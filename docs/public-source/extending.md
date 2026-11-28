@@ -3,6 +3,8 @@ Last checked: 2026-11-23 against 0.2.9
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
+Use the [plugin author guide](plugins.md) to write and verify a custom factor with the installed CLI.
+
 ## Source owners and expected changes
 
 Extend the existing declaration and execution path. A new file alone does not register a capability.

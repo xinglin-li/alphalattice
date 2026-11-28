@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -25,33 +26,23 @@ from alphalattice.control.task_control.plugin_staging import StagingRefused, che
 from alphalattice.kernel.execution import ExecutionStopped
 
 TEST_SOURCE = "src/alphalattice/control/product_host/plugins/authoring.py"
+PLUGIN_GUIDE = Path(__file__).resolve().parents[4] / "docs/public-source/plugins.md"
 GUARDED = {
-    "network": (
-        "task_control.plugin_network_refused",
-        "socket.connect",
-        "plugin_verify.network",
-    ),
-    "subprocess": (
-        "task_control.plugin_subprocess_refused",
-        "subprocess.Popen",
-        "plugin_verify.subprocess",
-    ),
-    "import": (
-        "task_control.plugin_import_outside_environment",
-        "requests",
-        "plugin_verify.import_outside_environment",
-    ),
-    "guard-write": (
-        "task_control.plugin_write_outside_staging",
-        "open /etc/x",
-        "plugin_verify.write_outside_staging",
-    ),
-    "raises": ("task_control.plugin_failed", "", "plugin_verify.failed"),
+    "network": ("task_control.plugin_network_refused", "socket.connect"),
+    "subprocess": ("task_control.plugin_subprocess_refused", "subprocess.Popen"),
+    "import": ("task_control.plugin_import_outside_environment", "requests"),
+    "guard-write": ("task_control.plugin_write_outside_staging", "open /etc/x"),
+    "raises": ("task_control.plugin_failed", ""),
+    "timeout": ("task_control.plugin_lease_timeout", ""),
+    "guard-unavailable": ("task_control.plugin_guard_unavailable", ""),
+    "confinement": ("task_control.plugin_confinement_failed", ""),
+    "unanswered": ("task_control.plugin_child_unanswered", ""),
 }
 # Each case: what it changes, the check it fails, verify's code (None: it passes) and how many
 # checks pass before it; a run proves schema, network and write_outside_staging together.
 CASES = [
     ("passes", None, None, len(CHECKS)),
+    ("name", "schema", "plugin_verify.name_invalid", 0),
     ("manifest", "schema", "plugin_verify.manifest_invalid", 0),
     ("no-sample", "schema", "plugin_verify.sample_unreadable", 0),
     ("linked-sample", "schema", "plugin_verify.sample_unreadable", 0),
@@ -67,6 +58,10 @@ CASES = [
     ("one-type", "deterministic", "plugin_verify.nondeterministic", 3),
     ("memory", "memory_cap", "plugin_verify.memory_cap", 0),
     ("later-memory", "memory_cap", "plugin_verify.memory_cap", 3),
+    ("timeout", "memory_cap", "plugin_verify.timeout", 0),
+    ("guard-unavailable", "schema", "task_control.plugin_guard_unavailable", 0),
+    ("confinement", "schema", "task_control.plugin_confinement_failed", 0),
+    ("unanswered", "schema", "task_control.plugin_child_unanswered", 0),
     ("slow-cancel", "cancel", "plugin_verify.cancel_slow", 5),
     ("bootstrap-stop", "cancel", "plugin_verify.cancel_unproved", 5),
     ("next-session", "look_ahead", "plugin_verify.look_ahead", 6),
@@ -99,7 +94,7 @@ def _in_process(folder: Path, case: str) -> Runner:
             return Run(None, 0, 1.5 if case == "slow-cancel" else 0.01)
         runs.append(params)
         if case in GUARDED:
-            code, detail, _ = GUARDED[case]
+            code, detail = GUARDED[case]
             refusals = ({"code": code, "event": "e", "detail": detail},) if detail else ()
             raise StagingRefused(code, "ZeroDivisionError: x; repair it", refusals)
         if case == "own-folder":
@@ -160,20 +155,26 @@ def test_verify_names_each_fault_with_what_to_change(
         empty = {"dates": [], "symbols": ["AAA"], "close": [], "volume": []}
         (folder / "sample.json").write_text(json.dumps(empty), encoding="utf-8")
 
-    answer = verify_plugin(tmp_path, "my-factor", run=_in_process(folder, case))
+    name = "My Factor" if case == "name" else "my-factor"
+    answer = verify_plugin(tmp_path, name, run=_in_process(folder, case))
 
     assert written["files"] == [
         f"plugins/my-factor/{file}"
         for file in ("plugin.json", "my_factor.py", "sample.json", "test_my_factor.py")
     ]
     assert tuple(answer["passed"]) == CHECKS[:passed], answer
+    guide = PLUGIN_GUIDE.read_text(encoding="utf-8")
     if code is None:
+        assert set(
+            re.findall(r"(?m)^\| `((?:plugin_verify|task_control)\.[a-z_]+)` \|", guide)
+        ) == {failure for _, _, failure, _ in CASES if failure is not None}
         assert answer["status"] == "PASSED"
         assert answer["fingerprint"] in answer["next"]
         return
     failed = answer["failed"]
     assert (answer["status"], failed["check"], failed["code"]) == ("FAILED", check, code)
     assert failed["what"] and failed["change"]
+    assert f"| `{failed['code']}` | `{failed['check']}` | " in guide
     if case in GUARDED:
         assert GUARDED[case][1] in failed["what"] or "ZeroDivisionError: x" in failed["what"]
 
@@ -209,8 +210,7 @@ def test_new_refuses_a_taken_invalid_or_linked_name(tmp_path: Path, name: str, c
 def test_a_new_plugin_passes_verify_in_its_guarded_child_and_enables_by_its_fingerprint(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A new plugin's own test passes isolated verify in its real child, enabling by its
-    fingerprint, and verify refuses its network reach under a granted lease."""
+    """The public example passes guarded verify and enables by its fingerprint."""
     from alphalattice.control.product_host.composition.entry import plugin
     from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.interface.local_application import cli
@@ -219,6 +219,11 @@ def test_a_new_plugin_passes_verify_in_its_guarded_child_and_enables_by_its_fing
     assert cli.main(line, serve=lambda _: 99, plugin=plugin) == 0
     assert json.loads(capsys.readouterr().out)["data"]["status"] == "WRITTEN"
     folder = tmp_path / "plugins" / "my-factor"
+    guide = PLUGIN_GUIDE.read_text(encoding="utf-8")
+    _, opening, fence = guide.partition("```python\n")
+    example, closing, _ = fence.partition("```")
+    assert opening and closing, "the guide must supply a complete Python example"
+    (folder / "my_factor.py").write_text(example, encoding="utf-8")
     spec = importlib.util.spec_from_file_location("test_my_factor", folder / "test_my_factor.py")
     assert spec is not None and spec.loader is not None
     generated = importlib.util.module_from_spec(spec)
