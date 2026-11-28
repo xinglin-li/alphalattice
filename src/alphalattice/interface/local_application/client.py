@@ -85,6 +85,7 @@ from alphalattice.interface.local_application.thin_cli import (
     ENDPOINT_FOLDER as ENDPOINT_FOLDER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    HOST_READY_SECONDS,
     OPERATIONS_PATH,
     agent_session_values,
     configured_residency,
@@ -127,6 +128,7 @@ class LocalResearchConnection:
     schema_id: Literal["local-research-connection"] = "local-research-connection"
     build_version: str | None = None
     build_code: str | None = None
+    launch: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed or non-loopback connection descriptors.
@@ -137,6 +139,8 @@ class LocalResearchConnection:
         connection_port(
             self.schema_id, self.workspace, self.workspace_id, self.url, self.instance, self.token
         )
+        if self.launch not in (None, "foreground", "detached"):
+            raise ValueError("local_client.connection_unreadable")
 
     def to_json(self) -> str:
         """Serialize the connection descriptor for its controlled local file.
@@ -154,6 +158,7 @@ class LocalResearchConnection:
                 "token": self.token,
                 "build_version": self.build_version,
                 "build_code": self.build_code,
+                **({"launch": self.launch} if self.launch is not None else {}),
             },
             separators=(",", ":"),
         )
@@ -262,6 +267,7 @@ class LocalResearchClient:
                 token=record["token"],
                 build_version=record.get("build_version"),
                 build_code=record.get("build_code"),
+                launch=record.get("launch"),
             )
         else:
             self.connection = LocalResearchConnection.read(workspace)
@@ -2133,21 +2139,32 @@ def _sleep_before_read(delay: float, deadline: float) -> bool:
 
 
 def _read_through_restarts(
-    client: LocalResearchClient, document: dict[str, Any], deadline: float
+    client: LocalResearchClient,
+    document: dict[str, Any],
+    deadline: float,
+    *,
+    bounded_restart: bool = False,
 ) -> tuple[LocalResearchClient, dict[str, Any] | None]:
-    """One read, waiting out a Host that stopped or restarted, including a last read at the cap.
+    """Read through a restart, including a final read at the cap.
 
-    Each request waits no longer than the time left, beyond a long poll's own wait.
+    Strategy build begins its reconnect window at the first missed read. A Host known
+    to have launched in the foreground has no detached restart window.
     """
 
     def read() -> dict[str, Any] | None:
         """The Host's answer, or None while it stops or restarts."""
-        remaining = deadline - time.monotonic()
+        remaining = max(0.0, deadline - time.monotonic())
         request = {k: v for k, v in document.items() if k != "wait_seconds"}
-        if "wait_seconds" in document and remaining > 0:  # the last read at the cap waits not
-            request["wait_seconds"] = min(document["wait_seconds"], remaining)
+        wait_seconds = min(document.get("wait_seconds", 0.0), remaining)
+        timeout = remaining + _POLL_MARGIN
+        if bounded_restart:
+            # Leave reply time inside the socket budget, even with a short --request-timeout.
+            wait_seconds = min(wait_seconds, client.timeout - _POLL_MARGIN)
+            timeout = max(0.0, wait_seconds) + _POLL_MARGIN
+        if wait_seconds > 0:
+            request["wait_seconds"] = wait_seconds
         try:
-            body = client.request(request, timeout=max(0, remaining) + _POLL_MARGIN)
+            body = client.request(request, timeout=timeout)
         except LocalResearchClientError as error:
             if str(error) not in RECONNECT:
                 raise
@@ -2156,8 +2173,12 @@ def _read_through_restarts(
             return None
         return body
 
-    delay = 1.0
-    while (body := read()) is None and _sleep_before_read(delay, deadline):
+    delay, body = 1.0, read()
+    if body is None and bounded_restart:
+        if getattr(getattr(client, "connection", None), "launch", None) == "foreground":
+            return client, None
+        deadline = min(deadline, time.monotonic() + HOST_READY_SECONDS)
+    while body is None and _sleep_before_read(delay, deadline):
         delay = min(delay * 2, 30.0)
         with suppress(LocalResearchClientError):
             client = LocalResearchClient(
@@ -2166,6 +2187,7 @@ def _read_through_restarts(
                 goal=getattr(client, "goal", None),
                 require_current_build=True,
             )
+        body = read()
     return client, body
 
 
@@ -2248,8 +2270,13 @@ def _follow(
     each_stage: bool = False,
     deadline: float | None = None,
     receipt: _FollowReceipt = _follow_receipt,
+    rebind: Callable[[LocalResearchClient], None] | None = None,
 ) -> dict[str, Any]:
-    """Follow work across Host restarts, ending at an action, stage boundary or deadline."""
+    """Follow work across Host restarts, ending at an action, stage boundary or deadline.
+
+    A strategy build rebinds its next request to a replacement Host after a successful
+    status read within the launch window.
+    """
     _max_wait(max_wait)
     trial = body.get("feature_trial_id") if body.get("status") == "FEATURE_TRIAL" else None
     # A promotion follows its new Alpha Task, not the answer's subject.
@@ -2316,9 +2343,24 @@ def _follow(
             else {**document, "wait_seconds": round(min(20.0, remaining), 3)}
         )
         began = time.monotonic()
-        client, read = _read_through_restarts(client, request, deadline)
+        previous_client = client
+        client, read = _read_through_restarts(
+            client, request, deadline, bounded_restart=rebind is not None
+        )
         if read is None:
+            if rebind is not None:
+                code = "local_client.connection_lost_task_may_still_run"
+                refusal = client_refusal(code)
+                return {
+                    "status": "REFUSED",
+                    "failure_code": code,
+                    "detail": refusal.detail,
+                    "next_action": refusal.next_action,
+                    "next_requests": {"read": document},
+                }
             return final(current, "MAX_WAIT_REACHED", wait_status="MAX_WAIT_TASK_CONTINUES")
+        if rebind is not None and client is not previous_client:
+            rebind(client)
         current = read
         state = (
             (
@@ -2551,6 +2593,9 @@ class _Chain:
     def stop(self, step: str, body: dict[str, Any]) -> dict[str, Any]:
         return {**body, self.name: {"stopped_at": step, "steps": self.steps}}
 
+    def _rebind(self, client: LocalResearchClient) -> None:
+        self.client = client
+
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
         """The admitted Task followed to its end; None when it ended well."""
         if outcome_of(body) != "PENDING":
@@ -2570,7 +2615,14 @@ class _Chain:
             )
             return self.stop(step, registered)
         # The chain's own deadline bounds the follow; no --max-wait is re-derived from it.
-        ended = _follow(self.client, body, None, deadline=self.deadline, receipt=self.receipt)
+        ended = _follow(
+            self.client,
+            body,
+            None,
+            deadline=self.deadline,
+            receipt=self.receipt,
+            rebind=self._rebind if self.name == "strategy_build" else None,
+        )
         self.steps.append({"step": step + "_task", "sent": "STATUS", "outcome": outcome_of(ended)})
         self.followed_answer = ended
         return None if outcome_of(ended) == "OK" else self.stop(step, ended)

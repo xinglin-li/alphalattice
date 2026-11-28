@@ -242,7 +242,31 @@ class _Stub:
         return {"status": "RECORDED"}
 
 
-def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(monkeypatch) -> None:
+@pytest.mark.proves("local_application.strategy_build_bounds_host_reconnect")
+@pytest.mark.parametrize(
+    ("launch", "returns_after", "new_host", "request_timeout"),
+    [
+        pytest.param(None, None, False, None, id="ordinary-wait-through-restart"),
+        pytest.param("foreground", None, False, None, id="foreground-host-ended"),
+        pytest.param("detached", 31.0, True, None, id="detached-host-restarts"),
+        pytest.param("detached", None, False, None, id="detached-host-does-not-return"),
+        pytest.param("detached", 3.0, False, None, id="same-host-answers-again"),
+        pytest.param("foreground", 12.0, False, 10.0, id="foreground-short-request-timeout"),
+        pytest.param("foreground", 0.5, False, 2.0, id="foreground-immediate-status"),
+    ],
+)
+def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+) -> None:
+    if launch is None:
+        _assert_ordinary_wait_through_host_restart(monkeypatch)
+    else:
+        _assert_strategy_build_after_host_loss(
+            monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+        )
+
+
+def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
     """requirement (WK): without --max-wait the follow waits until the Task ends, a
     Host that stopped or restarted included, and ends with one line: the event and its read."""
 
@@ -295,6 +319,88 @@ def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(monkeypat
     # The installed command and the workspace, as every printed command starts.
     assert event["read"].startswith("alphalattice ") and "--workspace" in event["read"]
     assert len(stub.sent) == 4
+
+
+def _assert_strategy_build_after_host_loss(
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+):
+    """A missing Host cannot make a strategy build publish a stale Task status."""
+    from alphalattice.control.product_host.composition.web_launcher import READY_SECONDS
+
+    task = str(uuid4())
+    admission = {"status": "TASK_ADMITTED", "task_id": task, "lifecycle": "QUEUED"}
+    running = {"status": "RUNNING", "task_id": task, "lifecycle": "RUNNING"}
+    finished = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
+    clock = [0.0]
+    reads = []
+    controls = []
+
+    class Host:
+        workspace = tmp_path
+        goal = None
+        connection = SimpleNamespace(launch=launch)
+        timeout = request_timeout or client_module.DEFAULT_HTTP_WAIT_SECONDS
+
+        def request(self, request, *, timeout=None):
+            if request["operation"] == "RESEARCH_STRATEGY_CONTROLS":
+                controls.append(self)
+                return {"status": "REFUSED" if new_host and self is not replacement else "OK"}
+            reads.append(request)
+            if request_timeout is not None:
+                # A serving Host can hold STATUS at the same stage until its requested
+                # wait ends. The socket has its own, possibly shorter, reply budget.
+                response_time = request.get("wait_seconds", 0.0) + 0.25
+                socket_budget = max(0.1, min(self.timeout, timeout))
+                if response_time > socket_budget:
+                    raise client_module.LocalResearchClientError(
+                        "local_client.connection_lost_task_may_still_run"
+                    )
+                clock[0] += response_time
+                return finished if clock[0] >= returns_after else running
+            if len(reads) == 1:
+                return running
+            if (
+                returns_after is not None
+                and clock[0] >= returns_after
+                and (not new_host or self is replacement)
+            ):
+                return finished
+            raise client_module.LocalResearchClientError("local_client.service_not_running")
+
+    host, replacement = Host(), Host()
+
+    def reconnect(*_args, **_kwargs):
+        if new_host and clock[0] >= returns_after:
+            return replacement
+        raise client_module.LocalResearchClientError("local_client.service_not_running")
+
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        client_module, "pause", lambda value: clock.__setitem__(0, clock[0] + value)
+    )
+    monkeypatch.setattr(client_module, "LocalResearchClient", reconnect)
+    chain = client_module._Chain(host, "strategy_build", 3600.0, receipt=lambda *_: None)
+    answer = chain.followed("training", admission)
+    read = {"operation": "STATUS", "task_id": task}
+    assert all({k: v for k, v in item.items() if k != "wait_seconds"} == read for item in reads)
+    if returns_after is not None:
+        assert answer is None and chain.followed_answer["lifecycle"] == "SUCCEEDED"
+        assert chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"}) == {
+            "status": "OK"
+        }
+        assert controls == [replacement if new_host else host]
+        if request_timeout is None:
+            assert clock[0] == returns_after
+        else:
+            assert len(reads) >= 2 and clock[0] >= returns_after
+            expected_wait = 5.0 if request_timeout == 10.0 else None
+            assert {item.get("wait_seconds") for item in reads} == {expected_wait}
+    else:
+        assert answer["status"] == "REFUSED"
+        assert answer["failure_code"] == "local_client.connection_lost_task_may_still_run"
+        assert answer["next_requests"]["read"] == read
+        assert "lifecycle" not in answer
+        assert clock[0] == (0 if launch == "foreground" else READY_SECONDS)
 
 
 def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypatch) -> None:
@@ -1906,6 +2012,8 @@ class _BuildHost:
     """A Host answering a strategy's controls, training, studies and installation, admitting
     each as its owner does: training and the strategy's preparation only beside no unfinished
     Task, a study whenever."""
+
+    timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
     def __init__(self, workspace: Path, *, risk_template: bool = True, covers: bool = True):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template

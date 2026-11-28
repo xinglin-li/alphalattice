@@ -2244,6 +2244,13 @@
       "seconds": 1,
       "lower_layer": "The smoke module starts its commands through subprocess, which the unit layer refuses; this case calls only its pure diagnostic."
     },
+    "local_application.strategy_build_bounds_host_reconnect": {
+      "description": "A strategy build bounds recovery by the Host's launch window, follows a Host that returns in time, and names the Task read without a stale status when the Host stays gone.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The local client composes process and Host facilities outside the unit layer; the probe uses a fake clock and Host."
+    },
     "local_application.strategy_readback_requests_keep_their_scope": {
       "description": "Work planned per strategy retains the strategy package and task selectors on its readback request.",
       "owner": "alphalattice.interface.local_application",

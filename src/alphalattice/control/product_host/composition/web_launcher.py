@@ -51,6 +51,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
+from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.thin_cli import (
     HOST_RESIDENT_INVALID,
     configured_residency,
@@ -170,8 +171,6 @@ def _wait_for_stop_on_stdin() -> None:
             return
 
 
-READY_SECONDS = 300
-"""How long a detached launch waits for its Host to report it serves."""
 HANDED_KEY = "key=<from the launcher>"
 """What a detached Host prints in place of the launch key its launcher made and holds."""
 READY_VARIABLE = "ALPHALATTICE_HOST_READY"
@@ -666,6 +665,7 @@ def _serve(arguments: argparse.Namespace) -> int:
         arguments.workspace,
         port=arguments.port,
     )
+    session.launched_detached = handed
     if not handed:
         session.idle_timeout_seconds = 0
     # `start` is inside the cleanup boundary, not before it. It acquires a

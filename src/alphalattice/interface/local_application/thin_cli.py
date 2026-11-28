@@ -53,8 +53,10 @@ ENDPOINT_FOLDER: Final = "host-endpoints"
 """The data root's endpoint records, one per served workspace, beside its lock."""
 MANIFEST_NAME: Final = "research-workspace.json"
 """A workspace's manifest: only an initialized workspace starts a Host from a read."""
-START_SECONDS: Final = 330.0
-"""The detached start's own ready wait (web_launcher.READY_SECONDS, 300 s) and its exit."""
+HOST_READY_SECONDS: Final = 300
+"""How long a detached start has to report that it serves."""
+START_SECONDS: Final = HOST_READY_SECONDS + 30.0
+"""The detached start's ready wait and the time for its launcher to exit."""
 CLIENT_HEADER: Final = "X-Alphalattice-Client"
 WORKSPACE_HEADER: Final = "X-Alphalattice-Workspace"
 INSTANCE_HEADER: Final = "X-Alphalattice-Instance"

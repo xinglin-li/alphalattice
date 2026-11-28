@@ -743,6 +743,7 @@ class LocalPortfolioWebSession:
     native_usage_reader: NativeUsageReader | None = field(default=None, init=False)
     web: LocalWebService | None = field(default=None, init=False)
     client_connection: LocalResearchConnection | None = field(default=None, init=False, repr=False)
+    launched_detached: bool = field(default=False, init=False)
     _history: bool = field(default=False, init=False, repr=False)
     _kept: Callable[[], None] | None = field(default=None, init=False, repr=False)
     """The end of this Host's storage session: each workspace file opened once while it serves."""
@@ -962,6 +963,7 @@ class LocalPortfolioWebSession:
             token=web.external_token,
             build_version=version,
             build_code=code,
+            launch="detached" if self.launched_detached else "foreground",
         )
         publish_client_connection(connection, serving_host=serving_host)
         self.client_connection = connection

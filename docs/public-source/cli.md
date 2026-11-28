@@ -179,7 +179,10 @@ A review that hands out more than one Evidence Analyst bundle asks the person on
 `--max-wait`, which leaves work running. Pending work exits `PENDING`;
 blocked or cancelled work exits `REFUSED`; completed non-refused work exits `OK`.
 A deferred Task offers its retry time and resume. After disconnect or timeout,
-read the existing Task before resubmitting.
+read the existing Task before resubmitting. If `strategy build` loses its
+foreground Host, it offers the current Task's read command. For a detached
+Host it allows the launcher's ready window to reconnect before giving that
+same answer. That command asks a serving Host for a fresh Task status.
 
 The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
 `review continue` follow each Task they start to its end. On Claude Code, run a
