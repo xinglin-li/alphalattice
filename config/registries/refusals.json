@@ -626,6 +626,46 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The Task is already RECOVERY_REQUIRED and must use its in-place recovery route rather than creating a competing plan."
 },
+"feature_research.custom_factor_failed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_field_unknown": {
+"owner": "feature_research",
+"category": "INVALID_ARGUMENT"
+},
+"feature_research.custom_factor_fingerprint_lapsed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_input_invalid": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_misaligned": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_not_enabled": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_output_invalid": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_refused": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_runs_once_per_build": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_unconfirmed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
 "feature_research.document_invalid": {
 "owner": "feature_research",
 "category": "INVALID_ARGUMENT",

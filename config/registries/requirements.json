@@ -3069,6 +3069,27 @@
       "seconds": 5,
       "lower_layer": "It composes a workspace session over a real workspace manifest and Task registry, which a pure unit cannot stand in for."
     },
+    "product_host.custom_factor_moves_no_built_in_identity": {
+      "description": "If enabling a custom factor moved a built-in factor's implementation hash, every built-in value would be recomputed and its history lost.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The workspace kernel registry is a product_host module, which the layer contract keeps out of unit tests."
+    },
+    "product_host.custom_factor_refuses_each_fault_by_name": {
+      "description": "If a factor not enabled, a lapsed fingerprint, a misaligned answer or a value outside its schema reached storage, research would keep values no reviewed plugin computed.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Two of its faults are answers the plugin's guarded child process gives, which a test in the test process cannot run."
+    },
+    "product_host.custom_factor_runs_once_in_its_guarded_child_as_its_kernel": {
+      "description": "If a custom factor ran once per listing, or its guarded run answered differently from its own kernel, research would be slow or store another value.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
+    },
     "product_host.first_start_asks_a_clean_workspace_once": {
       "description": "A start asks the upgrade families once of a workspace folder holding no old data; its next start asks nothing, and another folder or a changed declaration is asked again.",
       "owner": "alphalattice.control.product_host",
@@ -3400,6 +3421,12 @@
     },
     "task_control.a_plugin_run_commits_only_what_its_staging_proves": {
       "description": "If a plugin's staged output committed without the Host's checks, foreign code, a wrong answer or a stale input would enter the workspace; one run per key commits atomically or is refused by name.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_plugin_slice_decodes_one_field_at_a_time": {
+      "description": "If the Host's slice decode held more than the buffer budget reserves for it, the fields decoded before plus one field's Arrow column and output, a slice near the limit could pass admission and exceed the budget.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1

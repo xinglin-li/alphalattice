@@ -13,6 +13,9 @@ child that exited 0. The data stays in the staging folder. Every refusal is by n
 step, and whatever the child left in its home folder is removed before the staging run checks
 what was staged.
 
+Given `slice`, a Parquet file in the run's staging folder, the child reads the plugin's
+parameters from it rather than from the request (`plugin_guard.read_slice`).
+
 Given `started`, the run is held: the child makes its started mark once its hook has heard its
 probe, runs the plugin and stays alive, and `started` is called once that mark is seen, so a stop
 sent from it ends a running guarded child, never a launch bootstrap. The stopped run settles as
@@ -29,7 +32,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +80,7 @@ class GuardedPlugin:
     entry: str
     sources: Mapping[str, bytes]
     invocation: ActionInvocation
+    slice: Path | None = field(default=None, kw_only=True)
 
     def __call__(
         self, context: ExecutionContext, started: Callable[[], None] | None = None
@@ -99,6 +103,7 @@ class GuardedPlugin:
                 "staging_dir": str(context.staging_dir),
                 "context": context.model_dump(mode="json"),
                 "hold": started is not None,
+                "slice": None if self.slice is None else str(self.slice),
             },
         }
         ended = threading.Event()

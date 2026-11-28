@@ -1696,6 +1696,12 @@
     "meaning": "The installed kernels a factor may name, each with its `formula_ref`, method family and required fields."
    },
    {
+    "name": "custom_factors",
+    "kind": "array",
+    "required": true,
+    "meaning": "The custom factors this workspace's plugins.toml enables, each with the `formula_ref` a factor names it by (`factor.plugin.<name>`), its plugin's fingerprint and its required fields; empty when none is enabled."
+   },
+   {
     "name": "formula_language",
     "kind": "object",
     "required": true,
@@ -1975,7 +1981,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`ADMITTED` for a new build Task; `REUSED_EXACT` when an identical build finished; else the existing build Task's lifecycle, or `REFUSED_QUEUE_FULL` or `REFUSED_INVALID_COMMAND`."
+    "meaning": "`ADMITTED` for a new build Task; `REUSED_EXACT` when an identical build finished; else the existing build Task's lifecycle, or `REFUSED_QUEUE_FULL` or `REFUSED_INVALID_COMMAND`; `REFUSED`, before any Task, for a custom factor that may not record its values."
    },
    {
     "name": "task_id",
@@ -1988,6 +1994,12 @@
     "kind": "string|null",
     "required": true,
     "meaning": "Why the build Task stopped or the submission was refused, as a code; none otherwise."
+   },
+   {
+    "name": "decision_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `REFUSED` for `feature_research.custom_factor_unconfirmed:<name>` to an attended caller: the question that asks the person to confirm that plugin's fingerprint for recording results."
    },
    {
     "name": "next_requests",

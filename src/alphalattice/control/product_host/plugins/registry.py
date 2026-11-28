@@ -319,12 +319,45 @@ class PluginRegistry:
     def admit_workspace(self, capability: str, *, attended: bool) -> None:
         """Refuse a workspace plugin by name: unconfirmed, its fingerprint's confirmation is
         required (asked when attended); confirmed, it waits for its guarded child process."""
+        if self._action(capability).registration.expected_hash is None:
+            return
+        self.guarded(capability, attended=attended)
+        raise PluginRefused("plugin_registry.workspace_run_unavailable", capability)
+
+    def guarded(
+        self, capability: str, *, attended: bool, records_result: bool = False
+    ) -> VerifiedPlugin:
+        """A workspace plugin admitted to run in its guarded child: its closure is the one
+        plugins.toml pins, and its fingerprint's confirmation is held (asked when attended).
+        A run whose answer is recorded as a result (`records_result`) needs the result
+        confirmation whatever its effect mode declares.
+
+        Raises:
+            PluginRefused: `plugin_registry.dispatch_unverified` for a built-in, the pinned
+                closure's refusal (`plugin_registry.closure_changed`), or
+                `plugin_registry.confirmation_required`.
+        """
         action = self._action(capability)
         if action.registration.expected_hash is None:
-            return
+            raise PluginRefused("plugin_registry.dispatch_unverified", capability)
         with action.lock:
-            self._confirm(self._verify(action).spec, attended=attended)
-        raise PluginRefused("plugin_registry.workspace_run_unavailable", capability)
+            verified = self._verify(action)
+            self._confirm(verified.spec, attended=attended, records_result=records_result)
+        return verified
+
+    def workspace_plugins(self) -> dict[str, VerifiedPlugin | PluginRefused]:
+        """Each plugin plugins.toml enables, by name: its pinned closure, verified, or the
+        refusal that keeps it from running; no plugin code is imported."""
+        found: dict[str, VerifiedPlugin | PluginRefused] = dict(self._refusals)
+        for name, action in self._actions.items():
+            if action.registration.expected_hash is None:
+                continue
+            try:
+                with action.lock:
+                    found[name] = self._verify(action)
+            except PluginRefused as error:
+                found[name] = error
+        return dict(sorted(found.items()))
 
     def trusted_spec(self, capability: str) -> ActionSpec:
         """Admit a built-in closure for invocation keying, without starting a worker."""
@@ -474,11 +507,11 @@ class PluginRegistry:
                 self._decisions.lapse_plugin_confirmation(action.registration.name, pinned)
             raise
 
-    def _confirm(self, spec: ActionSpec, *, attended: bool) -> None:
+    def _confirm(self, spec: ActionSpec, *, attended: bool, records_result: bool = False) -> None:
         effects = tuple(
             name
             for name, declared in (
-                ("result", spec.effect_mode is EffectMode.STAGING_WRITE),
+                ("result", records_result or spec.effect_mode is EffectMode.STAGING_WRITE),
                 ("network", spec.lease.network),
                 ("data_layer", spec.effect_mode is EffectMode.LEDGER_COMMIT),
             )

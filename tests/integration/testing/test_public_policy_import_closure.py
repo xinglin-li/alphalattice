@@ -242,6 +242,7 @@ def test_the_local_application_service_reaches_no_solver_or_masked_lane() -> Non
         "trial",
         "result",
         "network",
+        "network-recorded",
         "data_layer",
         "confirmed",
         "lapsed-replaced",
@@ -325,7 +326,7 @@ def _assert_explicit_plugin_registrations(
                 "memory_bytes": 1024,
                 "threads": 1,
                 "timeout_ms": 1000,
-                "network": case == "network",
+                "network": case in {"network", "network-recorded"},
             },
             "input_schema": {"type": "object", "required": ["window"]},
             "output_schema": {"type": "object"},
@@ -442,14 +443,16 @@ def _assert_explicit_plugin_registrations(
         )
         assert not (tmp_path / DECISIONS_DATABASE).exists()
         return
-    if lapsing or case in {"result", "network", "data_layer", "confirmed"}:
+    if lapsing or case in {"result", "network", "network-recorded", "data_layer", "confirmed"}:
         confirmation_required = r"plugin_registry\.confirmation_required"
         with pytest.raises(registry.PluginRefused, match=confirmation_required) as prompt:
             plugins.activate(user, no_scan, attended=True)
         question = prompt.value.decision
         assert question is not None and question.operation == user
         assert prompt.value.fingerprint == digest
-        expected_effect = case if case in {"network", "data_layer"} else "result"
+        expected_effect = {"network-recorded": "network"}.get(case, case)
+        if expected_effect not in {"network", "data_layer"}:
+            expected_effect = "result"
         assert prompt.value.effects == (expected_effect,)
         with pytest.raises(registry.PluginRefused, match=confirmation_required) as repeated:
             plugins.activate(user, no_scan, attended=True)
@@ -462,6 +465,18 @@ def _assert_explicit_plugin_registrations(
         with pytest.raises(DoorRefusal, match=r"door\.decision_answer_invalid"):
             decisions.answer(question, "CONFIRMED", by_person=True)
         decisions.answer(question, "approve", by_person=True)
+        if case == "network-recorded":  # a network-only approval never covers a recorded result
+            with pytest.raises(registry.PluginRefused, match=confirmation_required) as narrower:
+                plugins.guarded(user, attended=False, records_result=True)
+            assert narrower.value.decision is None
+            with pytest.raises(registry.PluginRefused, match=confirmation_required) as wider:
+                plugins.guarded(user, attended=True, records_result=True)
+            asked = wider.value.decision
+            assert asked is not None and asked != question
+            assert wider.value.effects == ("result", "network")
+            decisions.answer(asked, "approve", by_person=True)
+            admitted = plugins.guarded(user, attended=False, records_result=True)
+            assert admitted.spec.code_role_hash == digest
         if lapsing:
             replacement = source.replace(b"return params", b"return {}")
             added = folder / "support.py"

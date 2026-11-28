@@ -9,6 +9,7 @@ from typing import Any
 import yaml  # type: ignore[import-untyped]
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.plugins.factor_slot import workspace_kernel_registry
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
@@ -30,9 +31,6 @@ from alphalattice.foundation.feature_engine.catalog.research import (
 from alphalattice.foundation.feature_engine.catalog.service import FeatureCatalogCrudPlanner
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.producers.factors.catalog import (
-    default_extension_kernel_registry,
 )
 from alphalattice.kernel.identity import blake3_filename
 
@@ -102,7 +100,9 @@ class ResearchFeatureDefinitions:
         if resolved is None:
             raise ValueError("feature_research.recorded_catalog_definition_unavailable")
         catalog = resolved
-        revision = FeatureCatalogCrudPlanner(default_extension_kernel_registry()).revision(catalog)
+        revision = FeatureCatalogCrudPlanner(workspace_kernel_registry(self.workspace)).revision(
+            catalog
+        )
         return catalog, revision, panel
 
     def controls(
@@ -120,7 +120,7 @@ class ResearchFeatureDefinitions:
         """
         catalog, revision, panel = self._base(input_binding_hash, parent_plan_hash)
         return {
-            **research_feature_controls(),
+            **research_feature_controls(workspace_kernel_registry(self.workspace)),
             "input_binding_hash": input_binding_hash,
             "source_panel_snapshot_hash": panel["snapshot_hash"],
             "base_revision": revision.model_dump(mode="json"),
@@ -173,6 +173,7 @@ class ResearchFeatureDefinitions:
                 if request.parent_plan_hash is None
                 else self.read(request.parent_plan_hash).preprocessing_recipes
             ),
+            registry=workspace_kernel_registry(self.workspace),
         )
         payload = plan.model_dump(mode="json")
         path = self.store.root / CATEGORY / f"{blake3_filename(plan.plan_hash)}.json"

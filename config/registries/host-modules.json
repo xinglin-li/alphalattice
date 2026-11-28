@@ -97,6 +97,7 @@
     "src/alphalattice/control/product_host/maintenance/signals.py": "COMPOSITION",
     "src/alphalattice/control/product_host/plugins/__init__.py": {"kind": "COMPOSITION", "description": "Names the Host's plugin composition package."},
     "src/alphalattice/control/product_host/plugins/authoring.py": {"kind": "COMPOSITION", "description": "Writes a workspace plugin from its template and runs its checks in the guarded child."},
+    "src/alphalattice/control/product_host/plugins/factor_slot.py": {"kind": "COMPOSITION", "description": "Binds an enabled workspace factor plugin to the factor registry and runs it once per build in the guarded child."},
     "src/alphalattice/control/product_host/plugins/registry.py": {"kind": "COMPOSITION", "description": "Binds installed and workspace plugin manifests to the Host's lazy worker activation."},
     "src/alphalattice/control/product_host/plugins/session_dollar_volume.py": {"kind": "COMPOSITION", "description": "Adapts the capability input schema to the existing Feature dollar volume kernel."},
     "src/alphalattice/control/product_host/publication/__init__.py": "COMPOSITION",

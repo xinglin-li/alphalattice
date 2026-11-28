@@ -1,4 +1,8 @@
-"""Build only local Formula columns over an exact, immutable research input."""
+"""Build only local Formula columns over an exact, immutable research input.
+
+A built-in factor is computed one listing at a time; a custom factor (plugins/factor_slot.py)
+once per build, in its guarded child, over every listing's window.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,12 @@ from alphalattice.capabilities.domain_contracts.identity_successors import is_cu
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory
+from alphalattice.control.product_host.plugins.factor_slot import (
+    custom_factor_values,
+    implementation_moved,
+    is_custom,
+    workspace_kernel_registry,
+)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
@@ -42,9 +52,6 @@ from alphalattice.foundation.feature_engine.panels.materialization_identity impo
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.feature_engine.producers.base_materializer import _REQUIRED_COLUMNS
-from alphalattice.foundation.feature_engine.producers.factors.catalog import (
-    default_extension_kernel_registry,
-)
 from alphalattice.foundation.feature_engine.producers.factors.core_bundle import numerical_spec_hash
 from alphalattice.foundation.feature_engine.producers.factors.formula import (
     FORMULA_POINT_IN_TIME_FIELDS,
@@ -198,7 +205,7 @@ def materialize_feature_columns(
     manifest = resolver.load_feature_panel_manifest(
         resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
     )
-    registry = default_extension_kernel_registry()
+    registry = workspace_kernel_registry(workspace)
     core = desktop_core_feature_bundle()
     columns, reused, pending, bindings = [], [], [], {}
     pending_keys: dict[str, str] = {}
@@ -206,7 +213,7 @@ def materialize_feature_columns(
     for entry in owned:
         spec = entry.specification
         if registry.implementation_hash(spec, core_bundle=core) != entry.implementation_hash:
-            raise ValueError("feature_research.implementation_changed_replan")
+            raise ValueError(implementation_moved(spec))
         missing = set(spec.required_fields) - {
             *_REQUIRED_COLUMNS,
             FORMULA_SECTOR_FIELD,
@@ -259,11 +266,30 @@ def materialize_feature_columns(
             resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
         )
         shape = (len(bundle.sessions), len(listings))
-        if len(pending) * shape[0] * shape[1] * 8 > MAXIMUM_NEW_COLUMN_BUFFER_BYTES:
+        built_in = [entry for entry in pending if not is_custom(entry.specification)]
+        custom = [
+            (entry, registry.custom_factor_of(entry.specification))
+            for entry in pending
+            if is_custom(entry.specification)
+        ]
+        # A custom factor's path also holds the observation counts, its answer and, one factor
+        # at a time, its input columns, then in their place its slice's decode (its fields, at
+        # least as many, with one field's read or conversion in flight).
+        held = len(pending) * shape[0] * shape[1] * 8
+        if custom:
+            from alphalattice.control.task_control.plugin_staging import (  # lazy: a custom factor
+                slice_decode_peak_bytes,
+            )
+
+            held += 2 * shape[0] * shape[1] * 8 + max(
+                slice_decode_peak_bytes(*shape, len(factor.fields)) for _, factor in custom
+            )
+        if held > MAXIMUM_NEW_COLUMN_BUFFER_BYTES:
             raise ValueError("feature_research.new_column_buffer_budget_exceeded")
         arrays: dict[str, npt.NDArray[np.float64]] = {
             entry.factor_id: np.full(shape, np.nan, dtype=np.float64) for entry in pending
         }
+        counts: npt.NDArray[np.int64] = np.zeros(shape if custom else (0, 0), dtype=np.int64)
         market = MarketDataRepository(source)
         feature = FeatureStateRepository(source, market_data=market)
         universe = market.load_universe_manifest_revision(
@@ -320,7 +346,9 @@ def materialize_feature_columns(
                 count: npt.NDArray[np.int64] = np.cumsum(
                     [day in observed for day in bundle.sessions], dtype=np.int64
                 )
-                for entry in pending:
+                if custom:
+                    counts[:, column] = count
+                for entry in built_in:
                     computed = registry.compute(frame, entry.specification).to_numpy(
                         dtype=np.float64
                     )
@@ -329,6 +357,25 @@ def materialize_feature_columns(
                         count >= entry.specification.minimum_observations
                     )
                     arrays[entry.factor_id][:, column] = np.where(valid, computed, np.nan)
+        for entry, factor in custom:  # once, over every listing's window
+            computed = custom_factor_values(
+                workspace,
+                factor,
+                sessions=bundle.sessions,
+                listings=listings,
+                columns={
+                    column: np.column_stack(
+                        [
+                            pd.to_numeric(frame[column], errors="coerce").to_numpy(np.float64)
+                            for frame, _ in sources
+                        ]
+                    )
+                    for column in factor.required_fields
+                },
+            )
+            calls += 1
+            valid = np.isfinite(computed) & (counts >= entry.specification.minimum_observations)
+            arrays[entry.factor_id] = np.where(valid, computed, np.nan)
         for entry in pending:
             if cancelled():
                 raise ValueError("feature_research.cancelled_at_safe_checkpoint")

@@ -1018,6 +1018,9 @@
     "alphalattice.control.product_host.maintenance.data_update::<module>": {
       "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
     },
+    "alphalattice.control.product_host.plugins.factor_slot::<module>": {
+      "alphalattice.foundation.feature_engine.producers.base_materializer._REQUIRED_COLUMNS": "A custom factor's slice fields are the materialization's projected columns, the same column contract and equality fence feature materialization reads."
+    },
     "alphalattice.control.product_host.research_authoring.feature_materialization::<module>": {
       "alphalattice.foundation.feature_engine.producers.base_materializer._REQUIRED_COLUMNS": "The existing materialization column contract remains the equality fence."
     },

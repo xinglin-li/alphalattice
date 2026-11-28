@@ -36,6 +36,9 @@ from alphalattice.foundation.feature_engine.producers.factors.formula import (
 from alphalattice.foundation.feature_engine.producers.factors.formula_language import (
     FormulaError,
 )
+from alphalattice.foundation.feature_engine.producers.factors.registry import (
+    FeatureKernelRegistry,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 _HASH = BLAKE3_PATTERN
@@ -143,9 +146,10 @@ class ResearchFeaturePlan(BaseModel):  # type: ignore[misc]
         return self
 
 
-def research_feature_controls() -> dict[str, object]:
-    """Discover code-owned recipes/kernels, not a second installation registry."""
-    registry = default_extension_kernel_registry()
+def research_feature_controls(registry: FeatureKernelRegistry | None = None) -> dict[str, object]:
+    """Discover code-owned recipes/kernels, not a second installation registry; a workspace's
+    registry adds the custom factors its plugins.toml enables."""
+    registry = registry or default_extension_kernel_registry()
     return {
         "request_schema": ResearchFeatureChange.model_json_schema(),
         "registered_formulas": [v.model_dump(mode="json") for v in installed_formula_specs()],
@@ -157,6 +161,7 @@ def research_feature_controls() -> dict[str, object]:
             }
             for v in sorted(installed_feature_kernels(), key=lambda v: v.implementation_id)
         ],
+        "custom_factors": registry.capability_payload().get("custom_factors", []),
         "formula_language": formula_controls(),
         "installed_capability_hash": registry.installed_capability_hash,
         "scope": "RESEARCH_LOCAL_NO_GLOBAL_ACTIVATION",
@@ -206,11 +211,13 @@ def plan_research_feature_change(
     source_panel_snapshot_hash: str,
     request: ResearchFeatureChange,
     preprocessing_recipes: Mapping[str, str] | None = None,
+    registry: FeatureKernelRegistry | None = None,
 ) -> ResearchFeaturePlan:
     """Pure edits plus the existing change classifier; never run a kernel here.
 
     `preprocessing_recipes` are the base's formula factors and their recipes (a parent plan's);
-    each edit of a formula factor names its own.
+    each edit of a formula factor names its own. `registry` is the workspace's kernels, the
+    built-in ones when omitted.
     """
     if request.base_revision_hash != base.revision_hash or tuple(catalog.factors) != tuple(
         v.specification for v in base.features
@@ -272,7 +279,7 @@ def plan_research_feature_change(
                 assert specification is not None
                 candidate = editor.rename(edit.factor_id, specification)
                 renames.append((edit.factor_id, specification.factor_id))
-    planner = FeatureCatalogCrudPlanner(default_extension_kernel_registry())
+    planner = FeatureCatalogCrudPlanner(registry or default_extension_kernel_registry())
     revision = planner.revision(candidate, parent_revision_hash=base.revision_hash)
     change = planner.prepare(base=base, candidate=revision, rename_pairs=tuple(renames))
     needed = set(change.plan.base_compute_factor_ids)

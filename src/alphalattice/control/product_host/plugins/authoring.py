@@ -63,7 +63,7 @@ CHECKS = (
 """Verify's checks, in the order it runs them."""
 
 _LEASE = {"memory_bytes": 536870912, "threads": 1, "timeout_ms": 30000}
-_ROWS = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
+_ROWS = {"type": "array", "items": {"type": "array", "items": {"type": ["number", "null"]}}}
 _DATES = {"type": "array", "items": {"type": "string", "format": "date"}}
 _INPUT_SCHEMA = {
     "type": "object",
@@ -117,7 +117,10 @@ def run(params: Mapping[str, Any], context: object) -> dict[str, Any]:
     values: list[list[float | None]] = [[None] * len(params["symbols"])]
     for earlier, today in zip(close, close[1:], strict=False):
         values.append(
-            [now / before - 1.0 if before else None for before, now in zip(earlier, today)]
+            [
+                now / before - 1.0 if before and now is not None else None
+                for before, now in zip(earlier, today)
+            ]
         )
     return {{"dates": list(params["dates"]), "values": values}}
 '''

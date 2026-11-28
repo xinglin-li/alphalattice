@@ -122,7 +122,11 @@ class Decisions:
     def plugin_confirmation(
         self, name: str, fingerprint: str, effects: tuple[str, ...], *, attended: bool
     ) -> tuple[bool, Decision | None]:
-        """Lapse older fingerprints and read or ask for this exact workspace confirmation."""
+        """Lapse older fingerprints and read or ask for this exact workspace confirmation.
+
+        An approval holds only for the effects it was asked for: one that does not cover
+        `effects` is asked again, for both, when attended.
+        """
         if not (effects and attended) and not self._has_database(name):
             return not effects, None
 
@@ -136,14 +140,19 @@ class Decisions:
             if not effects:
                 return True, None
             row = connection.execute(
-                "SELECT id, answer FROM decision WHERE external_key = ?", (key,)
+                "SELECT id, answer, request FROM decision WHERE external_key = ?", (key,)
             ).fetchone()
-            if row is not None and row[1] == "CONFIRMED":
+            asked = tuple(json.loads(row[2])["effects"]) if row is not None else ()
+            covered = set(effects) <= set(asked)
+            if row is not None and row[1] == "CONFIRMED" and covered:
                 return True, None
             if not attended:
                 return False, None
-            if row is not None:
+            if row is not None and covered:
                 return False, Decision(UUID(row[0]), "plugin_activation", name)
+            if row is not None:  # a narrower question or approval: asked again, for both
+                connection.execute(_PLUGIN_LAPSE + "AND external_key = ?", (name, key))
+                effects = tuple(dict.fromkeys((*asked, *effects)))
             question = Decision(self._mint(), "plugin_activation", name)
             request = {"plugin_name": name, "fingerprint": fingerprint, "effects": effects}
             connection.execute(

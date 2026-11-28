@@ -10,10 +10,12 @@ from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from importlib.machinery import ModuleSpec
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.control.task_control import plugin_staging
 from alphalattice.control.task_control.plugin_child import child_answer, signal_started
 from alphalattice.control.task_control.plugin_guard import STARTED, Guard, Refused, install
 from alphalattice.control.task_control.plugin_staging import (
@@ -21,6 +23,9 @@ from alphalattice.control.task_control.plugin_staging import (
     PROVENANCE,
     PluginStaging,
     StagingRefused,
+    read_slice_arrays,
+    slice_decode_peak_bytes,
+    write_slice,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -399,3 +404,63 @@ def test_a_held_run_signals_started_only_once_its_guarded_child_has_marked(
     signal_started(mark, lambda: signals.append(mark.exists()), threading.Event(), 0.1)
 
     assert signals == ([True] if marked else [])
+
+
+@pytest.mark.proves("task_control.a_plugin_slice_decodes_one_field_at_a_time")
+def test_a_slice_decode_holds_at_most_its_reserved_peak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At a slice near the budget's limit, each field's read and conversion stay within the peak
+    the admission reserves: the fields decoded before, then one field's read or conversion."""
+    import numpy as np
+    import pyarrow as pa
+
+    # Within a small test's footprint, and short of a power of two, so the reader's doubled
+    # buffers set the peak.
+    sessions, listings = 1000, 700
+    cells = np.arange(sessions * listings, dtype=np.float64).reshape(sessions, listings)
+    fields = {}
+    for index in range(3):  # three nullable fields, each a fresh NaN-filled output when decoded
+        field = cells + index
+        field[index, :: index + 2] = np.nan
+        fields[f"field{index}"] = field
+    slice_path = tmp_path / "slice.parquet"
+    write_slice(slice_path, {"dates": ["2024-01-02"] * sessions}, fields)
+    base = pa.default_memory_pool()  # every pool below forwards to it, so it counts all held
+    pools: list[pa.MemoryPool] = []  # each phase's own counter, kept alive with its buffers
+    reads: dict[str, int] = {}
+    conversions: list[int] = []
+    slice_column, field_cells = plugin_staging.read_slice_column, plugin_staging.slice_field_cells
+
+    def counted(phase: Callable[[], Any]) -> tuple[Any, int]:
+        held = base.bytes_allocated() - before
+        pools.append(pa.proxy_memory_pool(base))
+        pa.set_memory_pool(pools[-1])
+        try:
+            return phase(), held + pools[-1].max_memory()
+        finally:
+            pa.set_memory_pool(base)
+
+    def column_read(path: Path, name: str) -> Any:
+        column, reads[name] = counted(lambda: slice_column(path, name))
+        return column
+
+    def conversion(column: Any) -> Any:
+        decoded, peak = counted(lambda: field_cells(column))
+        conversions.append(peak + decoded.nbytes)  # its output is allocated past this counter
+        return decoded
+
+    monkeypatch.setattr(plugin_staging, "read_slice_column", column_read)
+    monkeypatch.setattr(plugin_staging, "slice_field_cells", conversion)
+    before = base.bytes_allocated()
+
+    given = read_slice_arrays(slice_path)
+
+    reserved = slice_decode_peak_bytes(sessions, listings, len(fields))
+    assert set(reads) == {"dates", *fields} and len(conversions) == len(fields)
+    assert max(reads.values()) <= reserved and max(conversions) <= reserved
+    # The last field reaches its reservation within one field: no copy hides in the bound.
+    assert reserved - cells.nbytes < max(*reads.values(), *conversions)
+    for name, field in fields.items():
+        np.testing.assert_array_equal(given[name], field)
+    assert given["dates"] == ["2024-01-02"] * sessions

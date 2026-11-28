@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:767b2dbb8230408123c5372dda48a12142b1479e9ed2f62e47a51a2b95e48048",
+   "successor": "blake3:fef4b24a0a6b97a89d126d7cd24feabeb4124a484110f23469b09cc60eab797f",
+   "change": "Compute a factor plugin you wrote in research like a built-in factor",
+   "reason": "A workspace's own factor plugin is computed like a built-in once a person approves the exact effects it uses, its input decoded within a stated memory peak the admission reserves; built-in results unchanged: the development equality replay reads ALL EQUAL with the custom factor equal; the three research feature roles move because they read the workspace's factor registry; after the replay only the successor record was redone"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:b8fc5f1b0370f04a148eaad5ad363f501a35a8eb67d6e35d488603cc589028d0",
+   "successor": "blake3:b19afccb10713b5c5e3f4cbb412bd5fa0d7c1d56ff7f3456def724f06fbdfcbc",
+   "change": "Compute a factor plugin you wrote in research like a built-in factor",
+   "reason": "A workspace's own factor plugin is computed like a built-in once a person approves the exact effects it uses, its input decoded within a stated memory peak the admission reserves; built-in results unchanged: the development equality replay reads ALL EQUAL with the custom factor equal; the three research feature roles move because they read the workspace's factor registry; after the replay only the successor record was redone"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:d2d50ed09de56449f6ccf4c2a93f733006c64a0a05b2c4b382fc1ba7062cecdc",
+   "successor": "blake3:bf2bc3a529b0e6b35ad335d8f8a08f9277ac129fc08ea7a7999e2eda93c1a98e",
+   "change": "Compute a factor plugin you wrote in research like a built-in factor",
+   "reason": "A workspace's own factor plugin is computed like a built-in once a person approves the exact effects it uses, its input decoded within a stated memory peak the admission reserves; built-in results unchanged: the development equality replay reads ALL EQUAL with the custom factor equal; the three research feature roles move because they read the workspace's factor registry; after the replay only the successor record was redone"
+  }
+ ]
+}

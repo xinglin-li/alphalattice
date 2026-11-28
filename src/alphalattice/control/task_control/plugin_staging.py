@@ -32,6 +32,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
+from typing import Any
 from uuid import uuid4
 
 from jsonschema import exceptions as schema_errors
@@ -314,6 +315,93 @@ def write_arrow_output(path: Path, output: Mapping[str, object]) -> None:
         writer.write_batch(batch)
 
 
+def write_slice(path: Path, given: Mapping[str, object], fields: Mapping[str, Any]) -> None:
+    """Write a slice as one Parquet row in its JSON shape: each of `given` as it is, and each
+    field, a sessions-by-listings array, as one row per session of one value per listing, NaN
+    written as null. It is built from the arrays, with no Python row."""
+    import numpy as np  # lazy: a slice's writer
+    import pyarrow as pa  # lazy: a slice's writer
+    import pyarrow.parquet as pq  # lazy: a slice's writer
+
+    def rows(values: Any) -> pa.Array:
+        cells = np.ascontiguousarray(values, dtype=np.float64)
+        flat = cells.reshape(-1)
+        per_session = pa.FixedSizeListArray.from_arrays(
+            pa.array(flat, mask=np.isnan(flat)), cells.shape[1]
+        )
+        return pa.ListArray.from_arrays(pa.array([0, cells.shape[0]], pa.int32()), per_session)
+
+    columns = {name: pa.array([value]) for name, value in given.items()}
+    # No dictionary pages: a field's values are mostly distinct, and decoding one would hold a
+    # second copy of the field beside its column (`slice_decode_peak_bytes`).
+    pq.write_table(
+        pa.table({**columns, **{name: rows(v) for name, v in fields.items()}}),
+        path,
+        use_dictionary=False,
+    )
+
+
+def slice_decode_peak_bytes(sessions: int, listings: int, fields: int) -> int:
+    """The most `read_slice_arrays` holds at once for a slice of `fields` sessions-by-listings
+    fields: the fields decoded before the last, then the larger of the last field's two steps.
+
+    - Its read: the Parquet reader grows its buffers by doubling, so it holds, for each cell
+      rounded up to a power of two, its value, its two two-byte levels and its validity bit.
+    - Its conversion: its Arrow column (its values and validity bitmap, each padded to Arrow's
+      64 bytes, and its one row's offsets) beside its NaN-filled output.
+    """
+
+    def aligned(size: int) -> int:
+        return -(-size // 64) * 64
+
+    cells = sessions * listings
+    capacity = 1 << max(cells - 1, 0).bit_length()
+    read = capacity * (8 + 2 + 2) + capacity // 8
+    conversion = aligned(8 * cells) + aligned(-(-cells // 8)) + 64 + 8 * cells
+    return (fields - 1) * 8 * cells + max(read, conversion)
+
+
+def read_slice_arrays(path: Path) -> dict[str, Any]:
+    """A slice `write_slice` wrote, each field decoded straight into its sessions-by-listings array
+    (NaN where null) and each other parameter as it is: what its child reads, with no Python rows.
+
+    It reads one column at a time, so beside the arrays decoded so far only one field's Arrow
+    column is live, converted with no copy and released before the next is read: at most
+    `slice_decode_peak_bytes`.
+    """
+    import pyarrow as pa  # lazy: a slice's reader
+    import pyarrow.parquet as pq  # lazy: a slice's reader
+
+    def listed(kind: pa.DataType) -> bool:
+        return bool(pa.types.is_list(kind) or pa.types.is_fixed_size_list(kind))
+
+    given: dict[str, Any] = {}
+    for name in pq.read_schema(path).names:
+        column = read_slice_column(path, name)
+        if listed(column.type) and listed(column.type.value_type):
+            given[name] = slice_field_cells(column)
+        else:
+            given[name] = column[0].as_py()
+        del column
+    return given
+
+
+def read_slice_column(path: Path, name: str) -> Any:
+    """One column of a slice through its own reader, whose level buffers go with it on return."""
+    import pyarrow.parquet as pq  # lazy: a slice's reader
+
+    return pq.ParquetFile(path).read(columns=[name]).column(0)
+
+
+def slice_field_cells(column: Any) -> Any:
+    """A field's column as its sessions-by-listings array, NaN where null: its one chunk is
+    converted as it is, with no concatenation copy."""
+    whole = column.chunk(0) if column.num_chunks == 1 else column.combine_chunks()
+    rows = whole.flatten()  # the one slice's rows, one per session
+    cells = rows.flatten().to_numpy(zero_copy_only=False)
+    return cells.reshape(len(rows), -1) if len(rows) else cells.reshape(0, 0)
+
+
 def read_arrow_output(path: Path) -> dict[str, object]:
     """Map the IPC buffers before projecting the one answer into the JSON contract."""
     import pyarrow as pa  # lazy: the Host maps an Arrow answer
@@ -332,6 +420,17 @@ def check_plugin_input(invocation: ActionInvocation, spec: ActionSpec) -> None:
     """Check the declared schema against the invocation's JSON-shaped parameters."""
     try:
         _validate_schema(spec, "input_schema", invocation.model_dump(mode="json")["params"])
+    except (ValueError, schema_errors.ValidationError, reference_errors.Unresolvable) as error:
+        raise StagingRefused(
+            "task_control.plugin_input_invalid", f"correct the inputs to {spec.capability_id}"
+        ) from error
+
+
+def check_plugin_slice(given: Mapping[str, object], spec: ActionSpec) -> None:
+    """Check the declared input schema against a slice `read_slice_arrays` decoded: each field's
+    array is an array of rows of cells, and a NaN cell is the null its child is given."""
+    try:
+        _validate_schema(spec, "input_schema", given, arrays=True)
     except (ValueError, schema_errors.ValidationError, reference_errors.Unresolvable) as error:
         raise StagingRefused(
             "task_control.plugin_input_invalid", f"correct the inputs to {spec.capability_id}"
@@ -359,6 +458,25 @@ def checked_plugin_output(path: Path, spec: ActionSpec) -> object:
     return output
 
 
-def _validate_schema(spec: ActionSpec, field: str, value: object) -> None:
+def _validate_schema(spec: ActionSpec, field: str, value: object, *, arrays: bool = False) -> None:
     schema = spec.model_dump(mode="json")[field]
-    validators.validator_for(schema)(schema, registry=Registry()).validate(value)
+    validator = validators.validator_for(schema)
+    if arrays:  # a slice's arrays as the JSON its child reads: rows of cells, NaN for null
+        import numpy as np  # lazy: a slice's check
+
+        def nan(cell: object) -> bool:
+            return isinstance(cell, float) and cell != cell
+
+        types = validator.TYPE_CHECKER
+        validator = validators.extend(
+            validator,
+            type_checker=types.redefine_many(
+                {
+                    "array": lambda _, cell: isinstance(cell, (list, np.ndarray)),
+                    "null": lambda _, cell: cell is None or nan(cell),
+                    "number": lambda _, cell: types.is_type(cell, "number") and not nan(cell),
+                    "integer": lambda _, cell: types.is_type(cell, "integer") and not nan(cell),
+                }
+            ),
+        )
+    validator(schema, registry=Registry()).validate(value)

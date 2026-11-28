@@ -27,6 +27,11 @@ silently, refuses the start. In a run its parent will cancel (`hold`), the child
 in its home once its hook has heard that probe, so its parent's started signal comes from this
 guarded interpreter and never from a launch bootstrap; it then runs the plugin and holds, alive,
 until the cancel ends its tree or its lease's timeout passes.
+
+A slice too large for its request comes as one Parquet file (`slice`), one row whose columns are
+the slice's parameters in their JSON shape (`plugin_staging.write_slice`). The child reads that
+row into the same parameters before its hook is installed, so the plugin is given the same
+parameters however its slice came.
 """
 
 from __future__ import annotations
@@ -477,11 +482,23 @@ def install(
         raise Refused("task_control.plugin_guard_unavailable", "the audit hook heard nothing")
 
 
+def read_slice(path: str) -> dict[str, Any]:
+    """A Parquet slice's one row, as the parameters it holds in their JSON shape."""
+    import pyarrow.parquet as pq  # lazy: only a slice given as Parquet
+
+    table = pq.read_table(path)
+    return {
+        name: column[0].as_py()
+        for name, column in zip(table.column_names, table.columns, strict=True)
+    }
+
+
 def serve(params: Mapping[str, Any]) -> dict[str, int]:
     """Confine, guard, load and run the plugin; its answer is staged as `output.json`."""
     staging = os.path.realpath(params["staging_dir"])
     lease = params["context"]["lease"]
     confine(staging, lease)
+    given = read_slice(params["slice"]) if params.get("slice") else params["params"]
     sources = _Sources({path: base64.b64decode(body) for path, body in params["sources"].items()})
     guard = Guard(
         staging,
@@ -500,7 +517,7 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        output = getattr(importlib.import_module(module), function)(params["params"], context)
+        output = getattr(importlib.import_module(module), function)(given, context)
         if not guard.refusals:
             with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
                 json.dump(output, answer, sort_keys=True, allow_nan=False)

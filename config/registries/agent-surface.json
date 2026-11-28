@@ -13823,6 +13823,13 @@
         "type": "array"
       }
     },
+    "answer:FEATURE_CATALOG_BUILD.decision_id": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "string"
+      }
+    },
     "answer:FEATURE_CATALOG_BUILD.downstream_readiness": {
       "required": false,
       "schema": {
@@ -14150,6 +14157,13 @@
       "required": true,
       "schema": {
         "type": "string"
+      }
+    },
+    "answer:FEATURE_CATALOG_CONTROLS.custom_factors": {
+      "required": true,
+      "schema": {
+        "items": {},
+        "type": "array"
       }
     },
     "answer:FEATURE_CATALOG_CONTROLS.defined_but_not_in_source": {
@@ -61205,6 +61219,16 @@
     "refusal:feature_research.complete_formula_specification_required": {},
     "refusal:feature_research.completed_preparation_required": {},
     "refusal:feature_research.create_factor_id_mismatch": {},
+    "refusal:feature_research.custom_factor_failed": {},
+    "refusal:feature_research.custom_factor_field_unknown": {},
+    "refusal:feature_research.custom_factor_fingerprint_lapsed": {},
+    "refusal:feature_research.custom_factor_input_invalid": {},
+    "refusal:feature_research.custom_factor_misaligned": {},
+    "refusal:feature_research.custom_factor_not_enabled": {},
+    "refusal:feature_research.custom_factor_output_invalid": {},
+    "refusal:feature_research.custom_factor_refused": {},
+    "refusal:feature_research.custom_factor_runs_once_per_build": {},
+    "refusal:feature_research.custom_factor_unconfirmed": {},
     "refusal:feature_research.definition_cycle": {},
     "refusal:feature_research.document_invalid": {},
     "refusal:feature_research.execution_changed_rebuild": {},
