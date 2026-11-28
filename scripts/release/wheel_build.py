@@ -12,10 +12,10 @@ from setuptools.command.build_py import build_py
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.capabilities.domain_contracts import runtime_resources, spawn  # noqa: E402
 from alphalattice.kernel.identity import integrity_blake3_path  # noqa: E402
 
-MANIFEST = ROOT / "config/release/runtime-resources.json"
+MANIFEST = ROOT / runtime_resources.RUNTIME_MANIFEST
 
 
 def runtime_requirements(root: Path = ROOT) -> str:
@@ -49,18 +49,11 @@ def runtime_overrides(root: Path = ROOT) -> str:
 
 def resource_files(root: Path = ROOT) -> tuple[str, ...]:
     """Enumerate the distribution's exact external resource inputs deterministically."""
-    document = json.loads((root / MANIFEST.relative_to(ROOT)).read_text(encoding="utf-8"))
-    paths = set(document["files"]) | set(document["host_declarations"])
-    for directory in document["directories"]:
-        paths.update(
-            path.relative_to(root).as_posix()
-            for path in (root / directory).rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts
-        )
-    for path in sorted(paths):
-        if not (root / path).is_file():
+    paths = runtime_resources.external_resource_files(root)
+    for path in paths:
+        if not runtime_resources.resource_path(root, path).is_file():
             raise FileNotFoundError(f"wheel.runtime_resource_missing:{path}")
-    return tuple(sorted(paths))
+    return paths
 
 
 class BuildPy(build_py):

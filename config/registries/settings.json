@@ -7383,6 +7383,29 @@
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
+    "host:--no-resident": {
+      "key": "host:--no-resident",
+      "description": "Turns off resident trimming and lets a detached Host stop after its idle delay.",
+      "owner": "alphalattice.control.product_host",
+      "type": "bool",
+      "default": {
+        "value": false,
+        "source": "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+      },
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+      ],
+      "identity_bearing": false,
+      "identity_scope": "Host launch/lifecycle",
+      "identity_basis": "The stop policy affects process lifetime and never changes research values.",
+      "readers": {
+        "literal": [
+          "src/alphalattice/interface/local_application/cli.py",
+          "src/alphalattice/control/product_host/composition/web_launcher.py"
+        ]
+      },
+      "reader_basis": "The command and detached child pass the switch to the launcher that owns Host lifetime."
+    },
     "host:--stop-on-stdin": {
       "key": "host:--stop-on-stdin",
       "description": "Sets a boolean that stops an attached Host on a stop line or end of standard input so its lifetime can follow the caller's input stream.",
@@ -7530,7 +7553,7 @@
     },
     "host.idle_timeout_seconds": {
       "key": "host.idle_timeout_seconds",
-      "description": "Sets the idle shutdown delay in seconds, with zero disabling it, so a detached Host can stop after inactivity while attached sessions can remain open.",
+      "description": "Sets the idle shutdown delay for a detached Host started with --no-resident, with zero disabling shutdown.",
       "owner": "alphalattice.control.product_host",
       "type": "int",
       "default": {
@@ -7549,7 +7572,7 @@
           "src/alphalattice/control/product_host/composition/local_web_session.py"
         ]
       },
-      "reader_basis": "Typed Host-lifetime field; detached default900, attached/debug0, zero disables. Operator setter is deferred; no scientific identity reads it."
+      "reader_basis": "Typed Host-lifetime field used with --no-resident; detached default 900, attached zero."
     },
     "env:ALPHALATTICE_TEST_LANE": {
       "key": "env:ALPHALATTICE_TEST_LANE",

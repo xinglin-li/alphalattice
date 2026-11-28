@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,6 +14,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     release_file_facts,
 )
 from alphalattice.kernel.clock import IncreasingClock, hold_writer_clock
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -84,6 +89,14 @@ class WorkspaceWriterLease:
             RuntimeError: `workspace_runtime.writer_already_owned`, the workspace already has
                 a writer owner, such as its running Host.
         """
+        lease = cls(_handle=None)
+        lease.reopen(workspace, keep_facts=keep_facts)
+        return lease
+
+    def reopen(self, workspace: Path, *, keep_facts: bool = True) -> None:
+        """Retake the OS lock while preserving the lease object held by workspace owners."""
+        if self.held:
+            raise RuntimeError("workspace_runtime.writer_already_owned")
         workspace.mkdir(parents=True, exist_ok=True)
         path = workspace / ".alphalattice-writer.lock"
         path.touch()  # read and written in place: the kept bound follows the lock byte
@@ -95,28 +108,23 @@ class WorkspaceWriterLease:
                 handle.write(b"0")
                 handle.flush()
             handle.seek(0)
-            if os.name == "nt":
-                import msvcrt
-
+            if sys.platform == "win32":
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:  # pragma: no cover - exercised by a future Linux playpen lane.
-                import fcntl
-
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             handle.close()
             raise RuntimeError("workspace_runtime.writer_already_owned") from exc
-        lease = cls(_handle=handle)
+        self._handle = handle
         try:
             seed = _seed(handle, workspace)
+            if keep_facts:
+                keep_file_facts(workspace)
+                self._workspace = workspace
+            self.clock, self._clock = hold_writer_clock(seed, _keeper(handle))
         except BaseException:
-            lease.close()  # an unreadable store leaves the root unheld
+            self.close()  # an unreadable store leaves the root unheld
             raise
-        if keep_facts:
-            keep_file_facts(workspace)
-            lease._workspace = workspace
-        lease.clock, lease._clock = hold_writer_clock(seed, _keeper(handle))
-        return lease
 
     def close(self) -> None:
         """Release the advisory writer lock and close its handle; absence is a no-op."""
@@ -127,13 +135,12 @@ class WorkspaceWriterLease:
         if self._workspace is not None:
             release_file_facts(self._workspace)
         handle.seek(0)
-        if os.name == "nt":
-            import msvcrt
-
+        if sys.platform == "win32":
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:  # pragma: no cover - exercised by a future Linux playpen lane.
-            import fcntl
-
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         handle.close()
         self._handle = None
+        self._workspace = None
+        self.clock = None
+        self._clock = lambda: None

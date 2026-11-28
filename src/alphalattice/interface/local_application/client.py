@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import os
@@ -86,10 +87,11 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     OPERATIONS_PATH,
     agent_session_values,
-    answers,
+    connect_current_host,
     connection_path,
     connection_port,
     endpoint_path,
+    matches_host_build,
     start_host,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -122,6 +124,8 @@ class LocalResearchConnection:
     instance: str
     token: str = field(repr=False)
     schema_id: Literal["local-research-connection"] = "local-research-connection"
+    build_version: str | None = None
+    build_code: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed or non-loopback connection descriptors.
@@ -147,6 +151,8 @@ class LocalResearchConnection:
                 "url": self.url,
                 "instance": self.instance,
                 "token": self.token,
+                "build_version": self.build_version,
+                "build_code": self.build_code,
             },
             separators=(",", ":"),
         )
@@ -215,7 +221,7 @@ def attached(workspace: Path, **options: Any) -> LocalResearchClient:
             raise
     if not start_host(Path(workspace).resolve()):
         raise LocalResearchClientError("local_client.service_not_running")
-    return LocalResearchClient(workspace, **options)
+    return LocalResearchClient(workspace, answering=True, **options)
 
 
 class LocalResearchClient:
@@ -228,16 +234,44 @@ class LocalResearchClient:
         timeout: float = DEFAULT_HTTP_WAIT_SECONDS,
         goal: str | None = None,
         answering: bool = False,
+        require_current_build: bool = False,
     ):
         """Bind a client to one served workspace, its HTTP wait limit and a named goal.
 
-        `answering` refuses `service_not_running` at once when no Host answers at the record,
-        which a crashed Host leaves behind, so a caller can start one before its request."""
+        `answering` selects this installation's Host, retiring an authenticated older build
+        and reporting when the caller should start the current one. A passive waiter sets
+        `require_current_build` to verify discovery without changing the serving Host."""
         self.workspace = workspace.resolve()
-        self.connection = LocalResearchConnection.read(workspace)
+        if answering:
+            try:
+                serving = connect_current_host(self.workspace, timeout)
+            except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
+                raise LocalResearchClientError("local_client.connection_unreadable") from error
+            if serving is None:
+                raise LocalResearchClientError("local_client.service_not_running")
+            record, exchange = serving
+            exchange.close()
+            self.connection = LocalResearchConnection(
+                workspace=record["workspace"],
+                workspace_id=record["workspace_id"],
+                url=record["url"],
+                instance=record["instance"],
+                token=record["token"],
+                build_version=record.get("build_version"),
+                build_code=record.get("build_code"),
+            )
+        else:
+            self.connection = LocalResearchConnection.read(workspace)
+            if require_current_build:
+                try:
+                    current = matches_host_build(
+                        self.connection.build_version, self.connection.build_code
+                    )
+                except (KeyError, OSError, TypeError, ValueError) as error:
+                    raise LocalResearchClientError("local_client.connection_unreadable") from error
+                if not current:
+                    raise LocalResearchClientError("local_client.service_not_running")
         self.timeout = timeout
-        if answering and not answers(self.connection.url, timeout):
-            raise LocalResearchClientError("local_client.service_not_running")
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
         self.goal = named["goal_id"]
@@ -370,8 +404,6 @@ class LocalResearchClient:
         expect_html: bool = False,
         timeout: float | None = None,
     ) -> tuple[dict[str, Any], bytes]:
-        import http.client  # with its email headers and ssl: only once a request is sent
-
         if document is not None:
             # In place: a page link and a wait built from the request read the whole values.
             whole_references(document, self.workspace)
@@ -2129,6 +2161,7 @@ def _read_through_restarts(
                 client.workspace,
                 timeout=getattr(client, "timeout", DEFAULT_HTTP_WAIT_SECONDS),
                 goal=getattr(client, "goal", None),
+                require_current_build=True,
             )
     return client, body
 
@@ -3496,7 +3529,12 @@ def run(
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         output = getattr(args, "output", None)
         replaced_output = output_replacement(output, line=getattr(args, "command_line", ()))
-        client = attached(
+        attach = (
+            LocalResearchClient
+            if (document.get("operation") or getattr(args, "operation", None)) == "HOST_STOP"
+            else attached
+        )
+        client = attach(
             args.workspace, timeout=args.request_timeout, goal=getattr(args, "goal", None)
         )
         args._follow_receipt = partial(

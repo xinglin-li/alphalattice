@@ -1361,6 +1361,18 @@ def _check_idle_worker_retirement(monkeypatch) -> None:
         calls.make({"value": 5})
         assert calls.answer()["value"] == 10
 
+    monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", 180)
+    worker = KeptWorker()
+    try:
+        first = worker.call(f"{HERE}:doubled", {"value": 4})
+        assert first["value"] == 8 and worker.is_alive()
+        child.retire_idle_workers()
+        assert not worker.is_alive()
+        resumed = worker.call(f"{HERE}:doubled", {"value": 4})
+        assert resumed["value"] == first["value"] and resumed["pid"] != first["pid"]
+    finally:
+        child.retire_idle_workers()
+
 
 def _check_bounded_host_calls(case: str) -> None:
     """Two admitted tasks keep their calls and stop signals separate without spawning."""

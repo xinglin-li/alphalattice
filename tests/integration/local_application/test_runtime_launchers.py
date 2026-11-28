@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from contextlib import redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from io import BytesIO, StringIO, TextIOWrapper
@@ -164,6 +165,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         operations = None
         dispatcher = None
         stop_requested = staticmethod(bool)
+
+        def seconds_to_trim(self):
+            return None
 
         def start(self):
             if during:  # a slow start: the stop, read from the start, is seen inside it
@@ -416,21 +420,41 @@ IDLE_TIME = SimpleNamespace(ticks=0.0, wall=datetime(2026, 10, 9, tzinfo=UTC))
 IDLE_CLOCK = ReplayClock(IDLE_TIME.wall, ticks=lambda: IDLE_TIME.ticks, wall=lambda: IDLE_TIME.wall)
 
 
-@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize(
+    ("held", "stop_form"),
+    [(False, None), (True, None), (None, "bare"), (None, "null"), (None, "awake")],
+    ids=["idle", "held", "resident", "resident-null", "resident-awake"],
+)
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize("live", [IDLE_CLOCK], indirect=True, ids=["idle-clock"])
 def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
-    live, monkeypatch, capsys, held, language
+    live, monkeypatch, capsys, held, stop_form, language
 ):
+    from alphalattice.control.observation_runtime.policy import PRODUCT_OPERATION_SCHEMA
+    from alphalattice.control.observation_runtime.telemetry import process_metrics
     from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.data_layer import recall
     from alphalattice.interface.local_application import cli_contract, dispatcher
+    from alphalattice.interface.local_application.activity import ActivityReadQuery
+    from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json
 
     origin = live.dispatcher._last_needed
     start = IDLE_TIME.ticks  # the shared replay clock never runs back: a case counts from here
     monkeypatch.setattr(IDLE_TIME, "wall", datetime.now(UTC) + timedelta(days=30))
-    monkeypatch.setattr(dispatcher, "monotonic", lambda: origin + IDLE_TIME.ticks - start)
+    monkeypatch.setattr(dispatcher, "monotonic", lambda: origin + (IDLE_TIME.ticks - start))
     owner, ran = live.operations.automation, []
+    unloaded = []
+    unload = recall.close
+    lease = live.session.writer_lease
+
+    def mark_unload():
+        unloaded.append(IDLE_TIME.ticks - start)
+        unload()
+
+    monkeypatch.setattr(recall, "close", mark_unload)
+    monkeypatch.setattr(process_metrics, "resident_memory_pressure", lambda: False)
     if held:
         owner.hold(live.clock() + timedelta(hours=7), lambda: ran.append(1))
 
@@ -440,10 +464,63 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
         def set(self):
             self.stopped = True
 
+        def clear(self):
+            self.stopped = False
+
         def is_set(self):
             return self.stopped
 
         def wait(self, seconds):
+            if held is None:
+                self.turn += 1
+                if self.turn == 1:
+                    assert 0 < seconds <= 120
+                    IDLE_TIME.ticks += 120
+                    return False
+                if self.turn == 2:
+                    assert seconds is not None and 0 < seconds <= 1680
+                    assert not lease.held and not unloaded, seconds
+                    IDLE_TIME.ticks += 1680
+                    return False
+                assert self.turn == 3 and seconds is None
+                assert unloaded == [1800]
+                assert not lease.held
+                assert _json(live, "/api/session")["workspace_id"] == live.workspace_id
+                assert lease.held
+                ownership = contextlib.nullcontext()
+                if stop_form != "awake":
+                    IDLE_TIME.ticks += 120
+                    assert live.trim_idle() and not lease.held
+                    ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
+                with ownership as other:
+                    # Use the same authenticated exchange used by an explicit or replacing stop.
+                    live.operations.stop_host = live.stop_host
+                    caller = LocalResearchClient(live.workspace)
+                    connection = caller.connection
+                    caller.connection = replace(connection, token="a" * 32)
+                    denied = caller.request({"operation": "HOST_STOP"})
+                    assert denied["refused"] == "local_web.external_token_invalid"
+                    assert not self.stopped
+                    caller.connection = connection
+                    document = {"operation": "HOST_STOP"}
+                    if stop_form == "null":
+                        document["task_id"] = None
+                    answer = caller.request(document)
+                    assert answer["status"] == "HOST_STOPPING"
+                    assert self.stopped
+                    if other is not None:
+                        assert other.held and not lease.held
+                    rows = live.activity.read(ActivityReadQuery(limit=200))["items"]
+                    requested, returned = [
+                        row["payload"]
+                        for row in rows
+                        if row["schema_kind"] == PRODUCT_OPERATION_SCHEMA
+                        and row["payload"].get("operation") == "HOST_STOP"
+                    ]
+                    assert requested["phase"] == "REQUESTED" and returned["phase"] == "RETURNED"
+                    assert requested["operation_ref"] == returned["operation_ref"]
+                    assert returned["status"] == "HOST_STOPPING"
+                return True
             assert seconds == 1
             if self.stopped:
                 return True
@@ -463,12 +540,15 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
     monkeypatch.setattr(type(live), "start", lambda self: live.url)
     token = cli_contract.ANSWER_LANGUAGE.set(language)
     try:
-        assert web_launcher.main(["--workspace", str(live.workspace), "--no-browser"]) == 0
+        arguments = ["--workspace", str(live.workspace), "--no-browser"]
+        if held is not None:
+            arguments.append("--no-resident")
+        assert web_launcher.main(arguments) == 0
     finally:
         cli_contract.ANSWER_LANGUAGE.reset(token)
     words = runtime_json("config/registries/messages.json")["entries"]["host.idle"]["words"]
     sentence = words["zh-CN" if language == "zh" else "en"].format(seconds=900)
-    assert sentence in capsys.readouterr().out
+    assert (sentence in capsys.readouterr().out) == (held is not None)
     if language == "zh":
         assert any("\u4e00" <= ch <= "\u9fff" for ch in sentence)
     assert live.clock.phase_metadata()["clock_drift"]
@@ -583,7 +663,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
 
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
-        args = SimpleNamespace(workspace=tmp_path, no_browser=True, pid=1)
+        args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
             with TextIOWrapper(data, encoding="cp1252") as stream, redirect_stdout(stream):
@@ -624,7 +704,16 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     temp = tmp_path / "temp"
     temp.mkdir()
     lang = "zh" if workspace_state == "initialized" else "en"
-    launch = ["--lang", lang, "--workspace", str(workspace), "serve", "--no-browser", "--detach"]
+    launch = [
+        "--lang",
+        lang,
+        "--workspace",
+        str(workspace),
+        "serve",
+        "--no-browser",
+        "--detach",
+        "--no-resident",
+    ]
     launch[5:5] = ["--port", "0"]
     out = _end_turn_after(launch, root, temp)
     if out.startswith("{"):

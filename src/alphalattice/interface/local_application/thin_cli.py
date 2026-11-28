@@ -6,8 +6,8 @@ CLI on that root finds it. A command none answers starts the Host detached here 
 the CLI's own `serve --detach`, which returns once the Host serves) and then sends, so a cold
 command loads no product module either. A command that leaves its workspace to an agent
 session's binding goes to the one Host answering on the root, which reads the binding; with none
-answering, the full CLI's Host-backed operation takes the start. The Host retires after its idle
-bound (web.DEFAULT_IDLE_TIMEOUT_SECONDS), never while a Task runs, and the next command starts it.
+answering, the full CLI's Host-backed operation takes the start. A resident Host releases idle
+resources and the next command reopens them. If its build differs, the next command replaces it.
 """
 
 from __future__ import annotations
@@ -16,18 +16,19 @@ import base64
 import http.client
 import json
 import os
-import socket
 import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from pathlib import Path
+from functools import lru_cache
+from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
 from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door import (
@@ -39,7 +40,13 @@ from alphalattice.kernel.door import (
 from alphalattice.kernel.door import (
     request_bytes,
 )
-from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    blake3_filename,
+    canonical_json,
+    identity_blake3,
+    tagged_blake3,
+)
 
 ENDPOINT_FOLDER: Final = "host-endpoints"
 """The data root's endpoint records, one per served workspace, beside its lock."""
@@ -124,6 +131,97 @@ class Invocation(NamedTuple):
 
 class DeliveryLost(ValueError):
     """The Host may have executed the command, so it cannot be run again."""
+
+
+def _installed_build(package: Path) -> tuple[str, dict[str, str]]:
+    """Read the wheel metadata beside the package this interpreter loaded."""
+    from csv import Error, reader  # lazy: only a wheel reads RECORD
+
+    prefix, suffix = "alphalattice-", ".dist-info"
+    with os.scandir(package.parent) as entries:
+        rows = [
+            entry.name
+            for entry in entries
+            if entry.name.startswith(prefix) and entry.name.endswith(suffix) and entry.is_dir()
+        ]
+    if len(rows) != 1:
+        raise ValueError("local_client.connection_unreadable")
+    version = rows[0][len(prefix) : -len(suffix)]
+    routing = f"{rows[0]}/entry_points.txt"
+    try:
+        with (package.parent / rows[0] / "RECORD").open(encoding="utf-8", newline="") as stream:
+            files = {
+                path: digest
+                for path, digest, _size in reader(stream, strict=True)
+                if digest and (path.startswith("alphalattice/") or path == routing)
+            }
+    except Error as error:
+        raise ValueError("local_client.connection_unreadable") from error
+    if routing not in files or len(files) < 2:
+        raise ValueError("local_client.connection_unreadable")
+    return version, files
+
+
+def _editable_build(package: Path, root: Path) -> tuple[str, dict[str, object]]:
+    """Read the checkout inputs and the installed routes this editable process resolves."""
+    import tomllib  # lazy: editable package and routing declarations
+    from importlib.metadata import PackageNotFoundError, distribution  # lazy: editable metadata
+
+    from alphalattice.capabilities.domain_contracts import runtime_resources  # lazy: editable files
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    patterns = project["tool"]["setuptools"]["package-data"]["alphalattice"]
+    files: dict[str, object] = {}
+    for folder, children, names in package.walk(on_error=unreadable):
+        children[:] = [name for name in children if name != "__pycache__"]
+        for name in names:
+            path = folder / name
+            relative = PurePosixPath(path.relative_to(package).as_posix())
+            if name.endswith(".py") or any(relative.full_match(pattern) for pattern in patterns):
+                files[path.relative_to(root).as_posix()] = FileDigestTrust.fresh_digest(path)
+
+    manifest = runtime_resources.json_file(root / runtime_resources.RUNTIME_MANIFEST)
+    for name in (
+        *runtime_resources.external_resource_files(root, allow_missing_roots=True),
+        *manifest["development_source_hashes"],
+    ):
+        try:
+            files[name] = FileDigestTrust.fresh_digest(runtime_resources.resource_path(root, name))
+        except FileNotFoundError:
+            # A frozen checkout can omit resources used only by another command.
+            files[name] = None
+
+    try:
+        installed = distribution("alphalattice")
+        routing = installed.read_text("entry_points.txt")
+    except PackageNotFoundError as error:
+        raise ValueError("local_client.connection_unreadable") from error
+    if not routing:
+        raise ValueError("local_client.connection_unreadable")
+    declarations = project["project"]
+    files["project.scripts"] = declarations.get("scripts", {})
+    files["project.entry-points"] = declarations.get("entry-points", {})
+    files["installed.entry_points.txt"] = routing
+    return installed.version, files
+
+
+@lru_cache(maxsize=1)
+def host_build() -> tuple[str, str]:
+    """Identify this process's version, code, runtime resources and routes."""
+    package = Path(__file__).resolve().parents[2]
+    root = package.parent.parent
+    inputs: Mapping[str, object]
+    if package.parent.name == "src" and (root / "pyproject.toml").is_file():
+        version, inputs = _editable_build(package, root)
+    else:
+        version, inputs = _installed_build(package)
+    if not version:
+        raise ValueError("local_client.connection_unreadable")
+    code = identity_blake3(canonical_json(inputs).encode("utf-8"))
+    return version, tagged_blake3(code)
 
 
 def workspace_connection_key(workspace: Path) -> str:
@@ -278,19 +376,6 @@ def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConne
     return exchange
 
 
-def answers(url: str, timeout: float) -> bool:
-    """Whether a Host listens at an endpoint record's `url`: a crashed Host's record outlives it.
-    A TCP connect, opened and closed, asks it; the request keeps its own connection."""
-    port = urlsplit(url).port
-    if port is None:
-        return False
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
-            return True
-    except OSError:
-        return False
-
-
 _ATTEMPTS: ContextVar[set[tuple[Path, Path]] | None] = ContextVar("host_starts", default=None)
 """The (data root, workspace) pairs the running console command has started a Host for."""
 
@@ -352,9 +437,9 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
     the full CLI answers."""
     if selected.workspace is None:
         return _resident(selected.timeout)
-    found = _answering(selected.workspace, selected.timeout)
+    found = connect_current_host(selected.workspace, selected.timeout, retire=selected.starts)
     if found is None and selected.starts and start_host(selected.workspace):
-        found = _answering(selected.workspace, selected.timeout)
+        found = connect_current_host(selected.workspace, selected.timeout, retire=False)
     return found
 
 
@@ -371,9 +456,17 @@ def _resident(timeout: float) -> tuple[dict[str, str], http.client.HTTPConnectio
         exchange = None if record is None else _connect(record, timeout)
         if record is not None and exchange is not None:
             found.append((record, exchange))
-    if len(found) == 1 and _confirmed(*found[0]):
-        return found[0]
-    for _record, exchange in found:
+    if len(found) == 1:
+        record, exchange = found[0]
+        try:
+            if matches_host_build(
+                record.get("build_version"), record.get("build_code")
+            ) and _confirmed(record, exchange):
+                return record, exchange
+        except BaseException:
+            exchange.close()
+            raise
+    for _, exchange in found:
         exchange.close()
     return None
 
@@ -403,18 +496,66 @@ def _headers(record: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def _answering(
-    workspace: Path, timeout: float
+def matches_host_build(version: object, code: object) -> bool:
+    """Whether the endpoint proves this installation's version and code."""
+    return (version, code) == host_build()
+
+
+def _retire(
+    path: Path,
+    record: Mapping[str, str],
+    exchange: http.client.HTTPConnection,
+    timeout: float,
+) -> None:
+    """Ask only the authenticated old Host to stop, then wait for discovery to retire."""
+    try:
+        exchange.request(
+            "POST",
+            OPERATIONS_PATH,
+            body=b'{"operation":"HOST_STOP"}',
+            headers={**_headers(record), "Connection": "close"},
+        )
+        response = exchange.getresponse()
+        answer = json.loads(response.read())
+        if (
+            response.status != 200
+            or not isinstance(answer, dict)
+            or answer.get("status") != "HOST_STOPPING"
+        ):
+            raise ValueError("local_client.connection_unreadable")
+    finally:
+        exchange.close()
+
+    def retired(_left: float) -> bool:
+        current = _endpoint(path)
+        return current is None or current["instance"] != record["instance"]
+
+    wait_until(retired, timeout=min(timeout, START_SECONDS), what="the old Host to stop")
+
+
+def connect_current_host(
+    workspace: Path, timeout: float, *, retire: bool = True
 ) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
-    """The record and a connection to the Host serving `workspace` on this data root, or None."""
-    record = _endpoint(connection_path(workspace))
-    exchange = None if record is None else _connect(record, timeout)
-    if record is None or exchange is None:
+    """Connect only to this build, retiring an authenticated predecessor when requested."""
+    path = connection_path(workspace)
+    record = _endpoint(path)
+    if record is None or Path(record["workspace"]).resolve() != workspace:
         return None
-    if Path(record["workspace"]).resolve() != workspace:
-        exchange.close()  # a record under this key naming another workspace is not this one's
+    exchange = _connect(record, timeout)
+    if exchange is None:
         return None
-    return record, exchange
+    try:
+        matches = matches_host_build(record.get("build_version"), record.get("build_code"))
+    except BaseException:
+        exchange.close()
+        raise
+    if matches:
+        return record, exchange
+    if retire:
+        _retire(path, record, exchange, timeout)
+    else:
+        exchange.close()
+    return None
 
 
 def _refused_before_dispatch(status: int, response: dict[str, object]) -> bool:

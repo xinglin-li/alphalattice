@@ -1298,6 +1298,16 @@ class PortfolioResearchOperations:
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if (
+            caller == "EXTERNAL_AUTOMATION"
+            and request.operation == "HOST_STOP"
+            and (stop := self.stop_host) is not None
+        ):
+            # Shutdown needs the process and its Activity log, even while its workspace is lent.
+            with self.dispatcher.serving_request(resume_writer=False):
+                return self._execute_observed(
+                    request, caller=caller, agent_execution=agent_execution, process_stop=stop
+                )
         run = partial(
             self._execute_request, request, caller=caller, agent_execution=agent_execution
         )
@@ -1680,6 +1690,7 @@ class PortfolioResearchOperations:
         *,
         caller: OperationCaller = "HUMAN",
         agent_execution: AgentExecutionBinding | None = None,
+        process_stop: Callable[[], dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Observe the actual caller and checked relay; domain owners keep authority.
 
@@ -1705,12 +1716,12 @@ class PortfolioResearchOperations:
         )
         operation_scope = _CURRENT_OPERATION.set(span)
         try:
-            recovery = self._recovery_context(request)
-            # Prove each lifecycle admission and Evidence record once per operation.
-            # Release the proof with the operation, never retain it across requests.
-            if isinstance(recovery, dict):
+            if process_stop is not None:
+                body = process_stop()
+            elif isinstance(recovery := self._recovery_context(request), dict):
                 body = recovery
             else:
+                # Prove each lifecycle admission and Evidence record once per operation.
                 from alphalattice.investment.alpha_research.scores import (  # lazy: first call
                     model_renewal,
                 )

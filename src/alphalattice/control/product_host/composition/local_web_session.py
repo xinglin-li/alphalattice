@@ -96,6 +96,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     OfficialSourceAdmission,
     admit_workspace_source,
 )
+from alphalattice.foundation.data_layer import recall
 from alphalattice.foundation.data_layer.history import (
     data_root,
     held,
@@ -120,6 +121,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     RequestProvenance,
     agent_session,
+    command_table,
     refusal_words,
 )
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
@@ -153,7 +155,11 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
-from alphalattice.interface.local_application.thin_cli import CLI_OPERATION
+from alphalattice.interface.local_application.thin_cli import (
+    CLI_OPERATION,
+    OPERATIONS_PATH,
+    host_build,
+)
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LocalWebApplication,
@@ -461,7 +467,10 @@ class PortfolioForwardPrewarm:
         self._wake = MaintenanceWakeController()
         self._stopping = Event()
         self._started = False
-        self._host = MaintenanceBackgroundHost(wake=self._wake, run_once=self._read_once)
+        self._host = MaintenanceBackgroundHost(
+            wake=self._wake,
+            run_once=lambda: operations.dispatcher.observe_while_awake(self._read_once),
+        )
 
     def attach(self, dispatcher: LocalBackgroundDispatcher) -> None:
         """Preserve command-return observations and add a non-blocking update wake.
@@ -707,6 +716,7 @@ class LocalPortfolioWebSession:
     resolver: PortfolioExecutionResolver | None
     port: int = 0
     idle_timeout_seconds: int = field(default=DEFAULT_IDLE_TIMEOUT_SECONDS, kw_only=True)
+    residency_wake: Callable[[], None] | None = field(default=None, kw_only=True, repr=False)
     upgrade: UpgradeRunner | None = field(default=None, kw_only=True)
     """A runner given in place of the first start's own (`FirstStart`); it finishes before the
     Host binds."""
@@ -809,9 +819,7 @@ class LocalPortfolioWebSession:
         try:
             # The session writes the market store (its data updates): it opens writable once, at
             # its first use, the history's own reads included.
-            self._kept = keep_workspace_databases(
-                writes=(self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME,)
-            )
+            self._keep_databases()
             WorkspaceApplicationSession.open_history(
                 self.workspace_manifest.workspace_id, self.workspace, self.clock
             )
@@ -820,6 +828,47 @@ class LocalPortfolioWebSession:
         except BaseException:
             self._teardown(timeout=None)
             raise
+
+    def _keep_databases(self) -> None:
+        self._kept = keep_workspace_databases(
+            writes=(self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME,)
+        )
+
+    def trim_idle(self, *, memory_pressure: bool = False) -> bool:
+        """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
+        if self.dispatcher is None:
+            return False
+        light = self.dispatcher.suspend_when_idle(
+            120, self._suspend_workspace, self._reopen_workspace
+        )
+        deep = self.dispatcher.deepen_when_idle(
+            0 if memory_pressure else 1800, self._drop_warm_work
+        )
+        return light or deep
+
+    def seconds_to_trim(self) -> float | None:
+        """Give the launcher the next trim deadline or wait for an idle signal."""
+        return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
+
+    @staticmethod
+    def _drop_warm_work() -> None:
+        from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
+
+        recall.close()
+        retire_idle_workers()
+
+    def _suspend_workspace(self) -> None:
+        kept, self._kept = self._kept, None
+        if kept is not None:
+            kept()
+        assert self.session is not None
+        self.session.close()
+
+    def _reopen_workspace(self) -> None:
+        assert self.session is not None
+        self.session.reopen_writer()
+        if self._kept is None:
+            self._keep_databases()
 
     def _start(self) -> str:
         if self._workspace_review_authority and self.review_authority is None:
@@ -904,12 +953,15 @@ class LocalPortfolioWebSession:
         self, web: LocalWebApplication, url: str, serving_host: dict[str, object] | None = None
     ) -> None:
         """Publish the connection the CLI reads to reach this Host's `web` at `url`."""
+        version, code = host_build()
         connection = LocalResearchConnection(
             workspace=str(self.workspace.resolve()),
             workspace_id=self.workspace_id,
             url=url,
             instance=web.external_instance,
             token=web.external_token,
+            build_version=version,
+            build_code=code,
         )
         publish_client_connection(connection, serving_host=serving_host)
         self.client_connection = connection
@@ -1032,6 +1084,8 @@ class LocalPortfolioWebSession:
         session.task_control_registry.overlapping = runs_beside_others
         session.task_control_registry.started = self.dispatcher.drive_waiting
         self.dispatcher.start()
+        if self.residency_wake is not None:
+            self.dispatcher.watch_foreground_idle(self.residency_wake)
         # The light history reader and the review owner share their publication store.
         # Bound workspace.
         from ....evidence.alternative_evidence.publication.artifacts import (  # lazy: on use
@@ -1120,7 +1174,10 @@ class LocalPortfolioWebSession:
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
         web_application.admission = self.dispatcher.admit_request
-        web_application.request_scope = self.dispatcher.serving_request
+        # The HTTP scope holds off trimming. Its workspace admission reopens the writer.
+        web_application.request_scope = partial(
+            self.dispatcher.serving_request, resume_writer=False
+        )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
         self.operations.stop_host = self.stop_host
         with self.operations.recover_after_connection():
@@ -1906,32 +1963,50 @@ def build_local_web_application(
     # Every hash and id answered to a client, which reads them back from a beginning.
     references = ReferenceLedger(operations.workspace_session.workspace)
 
-    @web.route("POST", "/api/client/operations", mutates=True, external_client=True)
-    def external_operation(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-        if payload.get("operation") == CLI_OPERATION:
-            return operations.door.dispatch(CLI_OPERATION, ForwardedCli(payload, session.workspace))
-        try:
-            document = validate_request_document(payload)
-        except ValidationError as error:
-            if activity is not None:
-                # A request that does not meet its schema is counted like any refusal, under
-                # the operation it named (AC, OP14).
-                named = payload.get("operation")
-                activity.refused(
-                    named
-                    if isinstance(named, str)
-                    and named in get_args(cast(Any, PortfolioResearchOperation).__value__)
-                    else "UNKNOWN",
-                    "local_client.request_invalid",
-                    caller="EXTERNAL_AUTOMATION",
-                )
-            return {
-                "status": "REFUSED",
-                **located_failure(error, "local_client.request_invalid", request=payload),
-            }
-        answer = operations.execute(document.to_operation_request(), caller="EXTERNAL_AUTOMATION")
+    def invalid_operation(payload: dict[str, Any], error: ValidationError) -> dict[str, Any]:
+        if activity is not None:
+            # Count a request that fails its schema under the operation it named (AC, OP14).
+            named = payload.get("operation")
+            activity.refused(
+                named
+                if isinstance(named, str)
+                and named in get_args(cast(Any, PortfolioResearchOperation).__value__)
+                else "UNKNOWN",
+                "local_client.request_invalid",
+                caller="EXTERNAL_AUTOMATION",
+            )
+        return {
+            "status": "REFUSED",
+            **located_failure(error, "local_client.request_invalid", request=payload),
+        }
+
+    def recorded_operation(request: PortfolioResearchOperationRequest) -> dict[str, object]:
+        answer = operations.execute(request, caller="EXTERNAL_AUTOMATION")
         references.record(answer)
         return answer
+
+    @web.route(
+        "POST", OPERATIONS_PATH, mutates=True, external_client=True, workspace_admission=False
+    )
+    def external_operation(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
+        named = payload.get("operation")
+        action: Callable[[], object]
+        if named == CLI_OPERATION:
+            action = partial(
+                operations.door.dispatch, CLI_OPERATION, ForwardedCli(payload, session.workspace)
+            )
+        else:
+            try:
+                request = validate_request_document(payload).to_operation_request()
+            except ValidationError as error:
+                action = partial(invalid_operation, payload, error)
+            else:
+                if request.operation == "HOST_STOP" and operations.stop_host is not None:
+                    return operations.execute(request, caller="EXTERNAL_AUTOMATION")
+                action = partial(recorded_operation, request)
+        route = web.routes["POST", OPERATIONS_PATH]
+        writes = not route.admits_read(named, command_table()["reads"])
+        return action() if web.admission is None else web.admission(action, writes)
 
     serve_assets(web, ASSET_ROOT)
 

@@ -189,6 +189,8 @@ class Route:
     """Native signal and catalog workspace id, supplied together by the serving Host."""
     traced: bool = True
     """Whether a client's call opens a step span; a call's own end opens none."""
+    workspace_admission: bool = True
+    """Whether the transport admits this route before calling its handler."""
 
     def admits_read(self, operation: object, declared_reads: Collection[str]) -> bool:
         """Recognize a registered read or the bounded carrier at its authenticated door."""
@@ -348,6 +350,7 @@ class LocalWebApplication:
         session: bool = False,
         otlp: tuple[str, str] | None = None,
         traced: bool = True,
+        workspace_admission: bool = True,
     ) -> Callable[
         [Callable[[Mapping[str, list[str]], dict[str, Any]], object]],
         Callable[[Mapping[str, list[str]], dict[str, Any]], object],
@@ -363,6 +366,7 @@ class LocalWebApplication:
                 cookie (the session read, which hands that browser its token).
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
+            workspace_admission: Whether the transport handles workspace admission for the route.
 
         Returns:
             A decorator that records the handler without changing it.
@@ -380,6 +384,7 @@ class LocalWebApplication:
                 session=session,
                 otlp=otlp,
                 traced=traced,
+                workspace_admission=workspace_admission,
             )
             return handler
 
@@ -691,7 +696,7 @@ class LocalWebApplication:
             action = partial(route.handler, admitted.query, payload)
             operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
-            if self.admission is not None:
+            if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)
             if admitted.call is not None and route.traced and not route.otlp:
                 record(admitted.call, admitted.provenance)

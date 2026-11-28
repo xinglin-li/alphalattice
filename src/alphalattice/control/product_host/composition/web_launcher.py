@@ -35,6 +35,7 @@ import time
 import webbrowser
 from contextlib import suppress
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,11 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
-from alphalattice.interface.local_application.thin_cli import connection_path
+from alphalattice.interface.local_application.thin_cli import (
+    connect_current_host,
+    connection_path,
+    matches_host_build,
+)
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
@@ -313,6 +318,10 @@ def _detach(
     shell: `alphalattice host stop` stops the Host. The log sits in the temporary directory,
     since a new workspace must be empty until the Host initializes it.
     """
+    with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
+        existing = connect_current_host(arguments.workspace.resolve(), READY_SECONDS)
+        if existing is not None:
+            existing[1].close()
     descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
     os.close(descriptor)
     log_path, key = Path(name), secrets.token_urlsafe(32)
@@ -325,6 +334,7 @@ def _detach(
         "--port",
         str(arguments.port),
         *(["--no-browser"] if arguments.no_browser else []),
+        *(["--no-resident"] if getattr(arguments, "no_resident", False) else []),
     ]
     reader, writer = os.pipe()
     try:
@@ -455,10 +465,14 @@ def _served(
         stream.reconfigure(encoding="utf-8")
     print(f"STARTED: a Host now serves {workspace} at {address[0] if address else 'its link'}.")
     print(launch)
+    idle = (
+        "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
+        if getattr(arguments, "no_resident", False)
+        else ""
+    )
     print(
         f"Loopback only. This Host (process {host.pid}) runs apart from the shell that "
-        f"started it and outlives it; `alphalattice host stop` stops it. Log: {log_path}\n"
-        f"{str(worded('host.idle')).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)}",
+        f"started it and outlives it; `alphalattice host stop` stops it. Log: {log_path}{idle}",
         flush=True,
     )
     if arguments.no_browser:
@@ -482,6 +496,11 @@ def _failed_start(
             if seconds <= 0:  # nothing of the start's deadline is left to verify with
                 raise TimeoutError
             reader = client.LocalResearchClient(workspace, timeout=seconds)
+            connection = getattr(reader, "connection", None)
+            if not matches_host_build(
+                getattr(connection, "build_version", None), getattr(connection, "build_code", None)
+            ):
+                raise ValueError("local_client.connection_unreadable")
             body = reader.activity(limit=1)
             observer = body.get("observer")
             serving = observer.get("host") if isinstance(observer, dict) else None
@@ -573,6 +592,9 @@ def main(
     )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument(
+        "--no-resident", action="store_true", help="Let a detached Host stop after idle instead."
+    )
+    parser.add_argument(
         "--stop-on-stdin",
         action="store_true",
         help="For an attached host: stop on a 'stop' line or EOF; join Tasks before exit. With "
@@ -616,6 +638,9 @@ def _serve(arguments: argparse.Namespace) -> int:
     named = consume_secret(READY_VARIABLE)
     ready = None if named is None else spawn.inherited(named.reveal(), os.O_WRONLY)
 
+    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: RAM
+        resident_memory_pressure,
+    )
     from alphalattice.control.product_host.composition.local_web_session import (  # lazy: serve
         LocalPortfolioWebSession,
     )
@@ -630,10 +655,13 @@ def _serve(arguments: argparse.Namespace) -> int:
     # workspace lease and starts a worker before it binds a socket, so a failure
     # part-way through is released by `finally`.
     tied = arguments.stop_on_stdin and _stdin_ties()
-    stop = threading.Event()
+    stop, wake = threading.Event(), threading.Event()
+    if not arguments.no_resident:
+        session.residency_wake = wake.set
 
     def stopping() -> dict[str, object]:
         stop.set()
+        wake.set()
         if session.dispatcher is not None:
             session.dispatcher._begin_drain()
         return {
@@ -683,7 +711,7 @@ def _serve(arguments: argparse.Namespace) -> int:
             )
             + (
                 "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
-                if handed
+                if handed and arguments.no_resident
                 else ""
             ),
             flush=True,
@@ -700,11 +728,31 @@ def _serve(arguments: argparse.Namespace) -> int:
             print(OPEN_THE_WORKBENCH, flush=True)
         else:
             webbrowser.open(url)
-        while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
-            if session.dispatcher is not None and session.dispatcher._idle_expired(
-                session.idle_timeout_seconds, needed
-            ):
-                stopping()
+        if arguments.no_resident:
+            while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
+                if session.dispatcher is not None and session.dispatcher._idle_expired(
+                    session.idle_timeout_seconds, needed
+                ):
+                    stopping()
+        else:
+            pressure_at = time.monotonic()
+            while not stop.is_set():
+                wake.clear()
+                if stop.is_set():
+                    break
+                delay = session.seconds_to_trim()
+                if delay is not None:
+                    now = time.monotonic()
+                    pressure = now >= pressure_at and resident_memory_pressure()
+                    if now >= pressure_at:
+                        pressure_at = now + 60
+                    session.trim_idle(memory_pressure=pressure)
+                    delay = session.seconds_to_trim()
+                    if delay is not None:
+                        delay = min(delay, max(0.0, pressure_at - time.monotonic()))
+                if os.name == "nt" and not handed and not tied:
+                    delay = 1.0 if delay is None else min(delay, 1.0)  # Ctrl-C at the terminal
+                wake.wait(delay)
     except KeyboardInterrupt:
         stopping()
         print("\nStopping.")

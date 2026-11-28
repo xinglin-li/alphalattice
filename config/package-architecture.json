@@ -718,6 +718,7 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
     "alphalattice.control.observation_runtime.telemetry.process_metrics": "Read the Host's effective processor allowance when preparing native startup.",
     "alphalattice.evidence.alternative_evidence.runtime.execution": "Read the workspace's CPU setting before numerical imports or open Evidence execution on first use.",

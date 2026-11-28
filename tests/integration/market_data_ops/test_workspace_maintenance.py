@@ -3060,7 +3060,10 @@ def _held_clock_supervision() -> None:
     own clock is held at one moment (an as-of Host)."""
     passed = Event()
     host = SimpleNamespace(
-        dispatcher=SimpleNamespace(clock=lambda: NOW),  # held: never reaches a next pass
+        dispatcher=SimpleNamespace(
+            clock=lambda: NOW,  # held: never reaches a next pass
+            observe_while_awake=lambda action: action(),
+        ),
         workspace_session=SimpleNamespace(workspace=Path("unwritten")),
     )
     supervisor = TaskSupervisor(cast(Any, host), interval=0.05)

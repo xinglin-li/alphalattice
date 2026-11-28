@@ -246,19 +246,48 @@ def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(monkeypat
     """requirement (WK): without --max-wait the follow waits until the Task ends, a
     Host that stopped or restarted included, and ends with one line: the event and its read."""
 
+    from alphalattice.interface.local_application import thin_cli
+
     task_id = str(uuid4())
+    running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
     stub = _Stub(
-        [
-            {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id},
-            client_module.LocalResearchClientError("local_client.service_not_running"),
-            {"status": "REFUSED", "refused": "local_web.external_token_invalid"},
-            {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id},
-        ]
+        [running, lost, {"status": "REFUSED", "refused": "local_web.external_token_invalid"}, lost]
     )
+    build = "0.2.12", "blake3:" + "a" * 64
+    monkeypatch.setattr(thin_cli, "host_build", lambda: build)
+    records = {}
+    for port, (version, code) in enumerate(
+        [(build[0], "blake3:" + "b" * 64), (None, None), build], start=40001
+    ):
+        descriptor = client_module.LocalResearchConnection(
+            workspace=str(stub.workspace.resolve()),
+            workspace_id="test",
+            url=f"http://127.0.0.1:{port}",
+            instance="0" * 32,
+            token="0" * 32,
+            build_version=version,
+            build_code=code,
+        )
+        records[descriptor.url] = descriptor
+    discovery = iter(records.values())
+    contacted = []
+
+    def read(_cls, _workspace):
+        return next(discovery)
+
+    def answer(replacement, document, **_options):
+        contacted.append(replacement.connection.url)
+        assert document["operation"] == "STATUS"
+        return ended
+
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
+    monkeypatch.setattr(client_module.LocalResearchConnection, "read", classmethod(read))
+    monkeypatch.setattr(client_module.LocalResearchClient, "request", answer)
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]
+    assert contacted == ["http://127.0.0.1:40003"]
     assert final["lifecycle"] == "SUCCEEDED" and outcome_of(final) == "OK"
     event = final["wait_event"]
     assert event["event"] == "ENDED" and event["task_id"] == task_id

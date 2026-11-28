@@ -860,6 +860,19 @@ def runtime_machine_capacity() -> RuntimeMachineCapacity:
     )
 
 
+def _system_memory_reserve(total: int) -> int:
+    return max(4 * 1024**3, total // 10)
+
+
+def resident_memory_pressure() -> bool:
+    """Whether available physical memory has fallen below the existing OS reserve."""
+    try:
+        total, available = _memory_capacity()
+    except ProcessCapacityError:
+        return False
+    return available < _system_memory_reserve(total)
+
+
 def worker_processes(cores: int) -> int:
     """How many kept workers work given `cores` may use: one core stays with the caller.
 
@@ -898,7 +911,7 @@ def resolve_runtime_capacity_plan(
         else machine.total_memory_bytes
     )
     fraction_budget = int(machine.total_memory_bytes * request.capacity.maximum_memory_fraction)
-    os_reserve = max(4 * gib, machine.total_memory_bytes // 10)
+    os_reserve = _system_memory_reserve(machine.total_memory_bytes)
     available_budget = max(0, machine.available_memory_bytes - os_reserve)
     # An explicit absolute reservation is sealed policy. Machine total and
     # available RAM are live admission observations: they may refuse this plan,

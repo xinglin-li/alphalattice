@@ -52757,6 +52757,12 @@
       "required": false,
       "type": null
     },
+    "option:serve/--no-resident": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
     "option:serve/--port": {
       "choices": null,
       "nargs": null,

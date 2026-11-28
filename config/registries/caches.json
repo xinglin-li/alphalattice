@@ -2,6 +2,26 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/interface/local_application/thin_cli.py::host_build::process-host-build": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/thin_cli.py::host_build"
+      ],
+      "definition_line": 163,
+      "key": "Unit key for the current process's build",
+      "dependency_coverage": "Distribution version and installed wheel file commitments or editable checkout Python bytes",
+      "invalidation_rule": "Process restart after the installed build changes",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "After process exit. A running Host retains the build it loaded.",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory host_build in thin_cli"
+      },
+      "source_commit": "57a6b6657c4729242f5b124421c542fd2939d9df",
+      "description": "Keeps the installed build identity for local Host discovery during one process lifetime."
+    },
     "src/alphalattice/interface/local_application/cli_profile.py::registered_commands::module-cli-profile": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [

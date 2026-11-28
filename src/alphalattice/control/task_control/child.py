@@ -609,13 +609,13 @@ def _hold(
         scope.callback(ended, future)
 
 
-def _retire_idle(worker: _WorkerKey, pool: ProcessPoolExecutor) -> None:
+def _retire_idle(worker: _WorkerKey, pool: ProcessPoolExecutor, *, scheduled: bool = True) -> None:
     """Retire a kept worker that took no call since its idle wait began."""
     with worker._lock if isinstance(worker, KeptWorker) else nullcontext():
         with _WORKER_LOCK:
-            if _IDLE.get(pool) is not threading.current_thread():
+            if scheduled and _IDLE.get(pool) is not threading.current_thread():
                 return  # Cancelled while it waited for the lock.
-            del _IDLE[pool]
+            _cancel_idle(pool)
             if _BUSY.get(pool) or _WORKERS.get(worker) is not pool:
                 return
             if not isinstance(worker, KeptWorker):
@@ -625,7 +625,15 @@ def _retire_idle(worker: _WorkerKey, pool: ProcessPoolExecutor) -> None:
             _terminate_processes(pool)
             _retire_worker(worker, pool, wait_for_exit=True)
         else:
-            pool.shutdown(wait=False, cancel_futures=False)
+            pool.shutdown(wait=not scheduled, cancel_futures=False)
+
+
+def retire_idle_workers() -> None:
+    """Join the Host's idle reusable workers. Active and task-owned pools stay held."""
+    with _WORKER_LOCK:
+        idle = [(worker, pool) for worker, pool in _WORKERS.items() if not _BUSY.get(pool)]
+    for worker, pool in idle:
+        _retire_idle(worker, pool, scheduled=False)
 
 
 def _waited(

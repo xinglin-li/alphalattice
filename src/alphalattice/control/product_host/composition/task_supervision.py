@@ -155,7 +155,7 @@ class TaskSupervisor:
             if self._stop.is_set():
                 return
             with suppress(Exception):  # a failed pass is tried again at the next
-                self.supervise_once()
+                self.operations.dispatcher.observe_while_awake(self.supervise_once)
             self._arm()
 
     # ------------------------------------------------------------------ the rules' pass

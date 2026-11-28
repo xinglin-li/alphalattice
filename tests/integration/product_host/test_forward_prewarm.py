@@ -30,6 +30,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
 
 def _operations(states):
     return SimpleNamespace(
+        dispatcher=SimpleNamespace(observe_while_awake=lambda action: action()),
         activations=SimpleNamespace(summary=lambda package: states[package]),
         manifests=SimpleNamespace(
             current=SimpleNamespace(

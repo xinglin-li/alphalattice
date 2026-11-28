@@ -154,6 +154,7 @@ class _Loopback:
         self.foreign: set[int] = set()  # a crashed Host's port another service answers on
         self.closing: set[int] = set()  # a Host that closes each connection after its answer
         self.sent: list[dict[str, object]] = []  # each request body, as it reached a port
+        self.retiring: dict[int, Path] = {}
 
     def connection(self, host: str, port: int, timeout: float) -> SimpleNamespace:
         ended: list[bool] = []  # this connection, once a closing Host has answered on it
@@ -165,6 +166,10 @@ class _Loopback:
         def response() -> SimpleNamespace:
             answer = {"cli": "complete", "exit": 0, "stdout": "", "stderr": ""}
             answer = answer if "argv" in self.sent[-1] else {"cli": "local"}  # its handshake
+            if self.sent[-1] == {"operation": "HOST_STOP"} and port in self.retiring:
+                self.live.remove(port)
+                self.retiring[port].unlink()
+                answer = {"status": "HOST_STOPPING"}
             body = b"<html>another service</html>" if port in self.foreign else json.dumps(answer)
             ended.extend([True] * (port in self.closing))
             return SimpleNamespace(status=200, read=lambda: body)
@@ -183,7 +188,12 @@ class _Loopback:
         )
 
 
-def _record(root: Path, workspace: Path, port: int) -> None:
+_TEST_BUILD = ("0.2.9", "blake3:" + "a" * 64)
+
+
+def _record(
+    root: Path, workspace: Path, port: int, *, build: tuple[object, object] = _TEST_BUILD
+) -> None:
     path = thin_cli.endpoint_path(root, workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -195,6 +205,8 @@ def _record(root: Path, workspace: Path, port: int) -> None:
                 "url": f"http://127.0.0.1:{port}",
                 "instance": "i" * 16,
                 "token": "t" * 32,
+                "build_version": build[0],
+                "build_code": build[1],
             }
         ),
         encoding="utf-8",
@@ -210,6 +222,9 @@ def _workspace(path: Path) -> Path:
 RESIDENT = {
     "no-host-running": (1, ["thin:a"]),
     "a-host-running": (0, ["thin:a"]),
+    "another-version": (1, ["thin:a"]),
+    "another-code-build": (1, ["cli:a"]),
+    "unreadable-build": (1, ["thin:a"]),
     "two-data-roots": (2, ["thin:a", "thin:b"]),
     "one-data-root-twice": (1, ["thin:a", "thin:a"]),
     "idle-past-its-bound": (1, ["thin:a"]),
@@ -270,10 +285,21 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
 
     monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", loopback.connection)
     monkeypatch.setattr(thin_cli.subprocess, "run", serve_detached)
+    monkeypatch.setattr(thin_cli, "host_build", lambda: _TEST_BUILD)
+    foreign_builds = {
+        "another-version": ("0.2.8", _TEST_BUILD[1]),
+        "another-code-build": (_TEST_BUILD[0], "blake3:" + "b" * 64),
+        "unreadable-build": (_TEST_BUILD[0], {"bad": "identity"}),
+    }
     if case == "a-host-running":
         _record(roots["a"], workspaces["a"], 40001)
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
+    elif case in foreign_builds:
+        _record(roots["a"], workspaces["a"], 40001, build=foreign_builds[case])
+        loopback.live.add(40001)
+        loopback.holders[roots["a"]] = 40001
+        loopback.retiring[40001] = thin_cli.endpoint_path(roots["a"], workspaces["a"])
     elif case == "idle-past-its-bound":
         _record(roots["a"], workspaces["a"], 40001)  # it retired; its port no longer answers
     elif case == "a-crashed-hosts-record":
@@ -322,12 +348,15 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
                     _command(
                         argv,
                         workspaces[name],
-                        thin=case != "a-bound-sessions-first-command",
+                        thin=case not in {"a-bound-sessions-first-command", "another-code-build"},
                         hosted=not help_only,
                         entry=agent,
                     )
                 )
     assert (len(started), seen) == (starts, served)
+    if case in foreign_builds:
+        assert loopback.sent == [{"operation": "HOST_STOP"}]
+        assert 40001 not in loopback.live
     if agent:  # the Host counts the launch it dispatches; the console counts none of its own
         assert not list(console.rglob("*.count"))
     if bound:  # only the handshake, no caller data, on any connection
@@ -446,6 +475,90 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     assert not (uv / "starts").exists()
 
 
+BUILD_IDENTITY_INPUTS = (
+    "wheel-route",
+    "wheel-contract",
+    "editable-route",
+    "editable-declaration",
+    "editable-contract",
+    "editable-runtime",
+    "ignored",
+)
+
+
+def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An independent command sees a new build when the running inputs have changed."""
+    installed = changed.startswith("wheel-")
+    site = tmp_path / "site"
+    package = (site if installed else tmp_path / "src") / "alphalattice"
+    source = package / "interface/local_application/thin_cli.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("# same Python source", encoding="utf-8")
+    operations = source.with_name("operations.json")
+    operations.write_text('{"reads": []}', encoding="utf-8")
+
+    metadata = site / "alphalattice-0.2.12.dist-info"
+    metadata.mkdir(parents=True)
+    (metadata / "METADATA").write_text("Name: alphalattice\nVersion: 0.2.12\n", encoding="utf-8")
+    route = metadata / "entry_points.txt"
+    route.write_text("[alphalattice.capabilities]\na = package:First\n", encoding="utf-8")
+    project = tmp_path / "pyproject.toml"
+    project.write_text(
+        '[project.entry-points."alphalattice.capabilities"]\na = "package:First"\n'
+        '[tool.setuptools.package-data]\nalphalattice = ["**/*.json"]\n',
+        encoding="utf-8",
+    )
+    runtime = tmp_path / "config/registries/messages.json"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text("{}", encoding="utf-8")
+    manifest = tmp_path / "config/release/runtime-resources.json"
+    manifest.parent.mkdir()
+    manifest.write_text(
+        json.dumps(
+            {
+                "files": {"config/registries/messages.json": "catalog"},
+                "host_declarations": {},
+                "directories": {},
+                "development_source_hashes": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def seal_wheel() -> None:
+        records = [
+            f"{path.relative_to(site).as_posix()},blake3={blake3(path.read_bytes()).hexdigest()},0"
+            for path in (source, operations, route)
+        ]
+        (metadata / "RECORD").write_text("\n".join(records), encoding="utf-8")
+
+    if installed:
+        seal_wheel()
+    monkeypatch.syspath_prepend(str(site))
+    monkeypatch.setattr(thin_cli, "__file__", str(source))
+    thin_cli.host_build.cache_clear()
+    try:
+        before = thin_cli.host_build()
+        if changed.endswith("-route"):
+            route.write_text("[alphalattice.capabilities]\na = package:Second\n", encoding="utf-8")
+        elif changed.endswith("-contract"):
+            operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
+        elif changed == "editable-declaration":
+            project.write_text(project.read_text("utf-8").replace("First", "Second"), "utf-8")
+        elif changed == "editable-runtime":
+            runtime.write_text('{"entries": {}}', encoding="utf-8")
+        else:
+            source.with_name("unused.pyc").write_bytes(b"not a build input")
+        if installed:
+            seal_wheel()
+        thin_cli.host_build.cache_clear()  # the next process reads its current inputs
+        after = thin_cli.host_build()
+        assert before[0] == after[0] == "0.2.12"
+        assert (before[1] != after[1]) is (changed != "ignored")
+    finally:
+        thin_cli.host_build.cache_clear()
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -462,6 +575,13 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
                 case, marks=pytest.mark.proves("local_application.one_host_serves_its_data_root")
             )
             for case in RESIDENT
+        ),
+        *(
+            pytest.param(
+                f"build-identity:{change}",
+                marks=pytest.mark.proves("local_application.one_host_serves_its_data_root"),
+            )
+            for change in BUILD_IDENTITY_INPUTS
         ),
         *(
             pytest.param(
@@ -491,6 +611,9 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
     the install smoke's repo-link leg passes wherever product tests run, keeping no output."""
     if case in RESIDENT:
         _resident(tmp_path, monkeypatch, case)
+        return
+    if case.startswith("build-identity:"):
+        _build_identity(case.removeprefix("build-identity:"), tmp_path, monkeypatch)
         return
     if case.startswith("agent-session:"):
         _agent_session(case.removeprefix("agent-session:"), request, monkeypatch, tmp_path)
@@ -621,13 +744,18 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
     assert "editable" in guide and "no checkout" in guide
 
 
-def test_a_built_wheel_holds_the_exact_runtime_content_set(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "missing_directory", [None, ".codex/agents"], ids=["complete", "missing-declared-directory"]
+)
+def test_a_built_wheel_holds_the_exact_runtime_content_set(
+    tmp_path: Path, missing_directory: str | None
+) -> None:
     """requirement: actual wheel entries and bytes hold every declared runtime resource."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     patterns = project["tool"]["setuptools"]["package-data"]["alphalattice"]
     package = ROOT / "src/alphalattice"
     wheel_value = os.environ.get("ALPHALATTICE_TEST_WHEEL")
-    if wheel_value:
+    if wheel_value and missing_directory is None:
         wheel = Path(wheel_value)
     else:
         source = tmp_path / "source"
@@ -643,18 +771,25 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(tmp_path: Path) -> No
             }
         )
         for name in sorted(names):
+            if missing_directory is not None and name.startswith(missing_directory + "/"):
+                continue
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
         stale = source / "build/lib/alphalattice/retired_v429_module.py"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("raise RuntimeError('retired staging file')\n", encoding="utf-8")
-        spawn.run(
+        built = spawn.run(
             ["uv", "build", "--wheel", "--offline", "--out-dir", str(tmp_path)],
             cwd=source,
-            check=True,
+            check=missing_directory is None,
             capture_output=True,
         )
+        if missing_directory is not None:
+            assert built.returncode != 0
+            assert f"wheel.runtime_resource_missing:{missing_directory}".encode() in built.stderr
+            assert not list(tmp_path.glob("*.whl"))
+            return
         wheel = next(tmp_path.glob("*.whl"))
     expected = {path.relative_to(ROOT / "src").as_posix() for path in package.rglob("*.py")}
     expected.update(

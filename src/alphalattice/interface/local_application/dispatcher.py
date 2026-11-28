@@ -292,7 +292,11 @@ class LocalBackgroundDispatcher:
     _closed: bool = field(default=False, init=False, repr=False)
     _admitting: int = field(default=0, init=False, repr=False)
     _serving: int = field(default=0, init=False, repr=False)
-    _foreground_wake: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    _foreground_wakes: list[Callable[[], None]] = field(
+        default_factory=list, init=False, repr=False
+    )
+    _idle_resume: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    _deep_trimmed: bool = field(default=False, init=False, repr=False)
     _generation: int = field(default=0, init=False, repr=False)
     _depth: threading.local = field(default_factory=threading.local, init=False, repr=False)
     _last_needed: float = field(default_factory=lambda: monotonic(), init=False, repr=False)
@@ -314,6 +318,7 @@ class LocalBackgroundDispatcher:
         with self._lock:
             if self._closed and not depth and (activity or not self.stop_requested()):
                 raise _DispatcherClosed("local_application.dispatcher_closed")
+            self._resume_if_suspended()
             self._admitting += 1
             self._generation += activity
         self._depth.value = depth + 1
@@ -326,9 +331,11 @@ class LocalBackgroundDispatcher:
             self._release_admission(activity)
 
     @contextmanager
-    def serving_request(self) -> Iterator[None]:
+    def serving_request(self, *, resume_writer: bool = True) -> Iterator[None]:
         """Keep idle work out of the whole served request, including its response."""
         with self._lock:
+            if resume_writer:
+                self._resume_if_suspended()
             self._serving += 1
         try:
             with stage_digests(), verified_array_read_scope():
@@ -349,12 +356,14 @@ class LocalBackgroundDispatcher:
     def watch_foreground_idle(self, wake: Callable[[], None]) -> None:
         """Install the idle signal and offer the same handoff at startup."""
         with self._lock:
-            self._foreground_wake = wake
-            self._wake_if_idle()
+            self._foreground_wakes.append(wake)
+            if self._foreground_idle():
+                wake()
 
     def _wake_if_idle(self) -> None:
-        if self._foreground_wake is not None and self._foreground_idle():
-            self._foreground_wake()
+        if self._foreground_idle():
+            for wake in self._foreground_wakes:
+                wake()
 
     def admit_request(self, action: Callable[[], _Value], activity: bool = True) -> _Value:
         """Keep request admission on its caller and mark its queued work interactive."""
@@ -394,10 +403,80 @@ class LocalBackgroundDispatcher:
         with self._lock:
             return sorted(str(task_id) for task_id in self._executing)
 
-    def _foreground_idle(self) -> bool:
+    def _foreground_idle(self, *, suspended: bool = False) -> bool:
         return not (
-            self._closed or self._running or self._waiting or self._admitting or self._serving
+            self._closed
+            or (self._idle_resume is not None and not suspended)
+            or self._running
+            or self._waiting
+            or self._admitting
+            or self._serving
         )
+
+    def suspend_when_idle(
+        self, seconds: float, suspend: Callable[[], None], reopen: Callable[[], None]
+    ) -> bool:
+        """Reserve a quiescent writer turn until suspension finishes."""
+        with self._lock:
+            if (
+                not self._foreground_idle()
+                or self._idle_busy()
+                or monotonic() < self._last_needed + seconds
+            ):
+                return False
+            self._idle_resume = reopen
+            suspend()
+            return True
+
+    def deepen_when_idle(self, seconds: float, release: Callable[[], None]) -> bool:
+        """Trim reusable resources with no admitted work, including during suspension."""
+        with self._lock:
+            if (
+                self._deep_trimmed
+                or not self._foreground_idle(suspended=True)
+                or self._idle_busy()
+                or monotonic() < self._last_needed + seconds
+            ):
+                return False
+            release()
+            scope, self._threads = self._threads, None
+            if scope is not None:
+                scope.close()
+            self._deep_trimmed = True
+            return True
+
+    def seconds_to_trim(self, light: float, deep: float) -> float | None:
+        """Give the resident launcher its next deadline, or wait for an idle signal."""
+        with self._lock:
+            if not self._foreground_idle(suspended=True) or self._idle_busy():
+                return None
+            if self._idle_resume is None:
+                seconds = light
+            elif not self._deep_trimmed:
+                seconds = deep
+            else:
+                return None
+            return max(0.0, self._last_needed + seconds - monotonic())
+
+    def _resume_if_suspended(self) -> None:
+        resumed = self._idle_resume is not None or self._deep_trimmed
+        if self._idle_resume is not None:
+            self._idle_resume()
+            self._idle_resume = None
+        if resumed:
+            self._deep_trimmed = False
+            self._last_needed = monotonic()
+
+    def observe_while_awake(self, action: Callable[[], object]) -> None:
+        """Reserve an incidental background read without reopening a suspended workspace."""
+        with self._lock:
+            if self._closed or self._idle_resume is not None:
+                return
+            self._admitting += 1
+        try:
+            action()
+        finally:
+            self._release_admission(activity=False)
 
     def foreground_idle(self) -> bool:
         """Observe an idle turn before beginning a non-writing slice."""
@@ -963,6 +1042,7 @@ class LocalBackgroundDispatcher:
                 with self._lock:
                     self._pending -= 1
                     self._lock.notify_all()
+                    self._wake_if_idle()
 
     def _stamp(self) -> tuple[str, ...] | None:
         try:

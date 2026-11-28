@@ -473,6 +473,17 @@ class WorkspaceApplicationSession:
         """Release the retained workspace writer lease."""
         self.writer_lease.close()
 
+    def reopen_writer(self) -> None:
+        """Restore the workspace's OS writer and reconcile Task state before admission."""
+        if self.writer_lease.held:
+            return
+        self.writer_lease.reopen(self.workspace)
+        try:
+            self.task_control_registry.reconcile_after_writer_acquisition(observed_at=utc_now())
+        except BaseException:
+            self.writer_lease.close()
+            raise
+
     def __enter__(self) -> WorkspaceApplicationSession:
         """Enter the already acquired session context.
 

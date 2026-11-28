@@ -46,3 +46,16 @@ def test_a_writers_times_never_tie_or_run_back_even_across_a_restart(tmp_path):
     assert own < ahead and _kept(other) <= own + timedelta(milliseconds=1)
     assert _kept(root) > ahead + 2 * TICK
     assert utc_now() < ahead  # released: no root's clock answers
+
+    with closing(WorkspaceWriterLease.acquire(root, keep_facts=False)) as resident:
+        before_trim = utc_now()
+        resident.close()
+        with closing(WorkspaceWriterLease.acquire(root, keep_facts=False)):
+            after_trim = utc_now()
+            assert after_trim > before_trim and not resident.held
+            reopen = getattr(resident, "reopen", None)
+            assert callable(reopen)
+            with pytest.raises(RuntimeError, match="writer_already_owned"):
+                reopen(root, keep_facts=False)
+        reopen(root, keep_facts=False)
+        assert resident.held and utc_now() > after_trim

@@ -863,6 +863,14 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     live, tmp_path, monkeypatch, capsys
 ):
     "CLI attachment reads the existing Host's public context and operation contracts."
+    from importlib.metadata import version
+
+    from alphalattice.kernel.identity import is_blake3
+
+    endpoint = json.loads(LocalResearchConnection.path(live.workspace).read_bytes())
+    build_version, build_code = endpoint.get("build_version"), endpoint.get("build_code")
+    assert build_version == version("alphalattice")
+    assert isinstance(build_code, str) and is_blake3(build_code)
     client = LocalResearchClient(live.workspace)
     view = client.request()
     assert view["caller"] == "EXTERNAL_AUTOMATION" and "session_token" not in view
@@ -979,9 +987,15 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     class Connection:
         def __init__(self, host, port, *, timeout):
             assert host == "127.0.0.1"
-            timeouts.append(timeout)
+            self.timeout = timeout
+            self.sent = False
+
+        def connect(self):
+            pass  # The attachment probe opens the socket before a request is sent.
 
         def request(self, *args, **kwargs):
+            self.sent = True
+            timeouts.append(self.timeout)
             if fault == "timeout_open":
                 raise TimeoutError("private transport detail must not be printed")
 
@@ -989,7 +1003,8 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
             return InterruptedResponse()
 
         def close(self):
-            closed.append(True)
+            if self.sent:
+                closed.append(True)
 
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
     timeout_arguments = [] if fault == "timeout_body" else ["--request-timeout", "120"]

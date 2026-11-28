@@ -503,7 +503,14 @@ def test_an_invalid_strategy_declaration_offers_its_real_repair_route(live):
 
 
 def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+
+    from alphalattice.control.workspace_runtime.database import open_workspace_database
+    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.data_layer import recall
     from alphalattice.interface.local_application import dispatcher
+    from alphalattice.kernel import storage
 
     before = live.dispatcher._last_needed
     ticks = [before + 100]
@@ -511,6 +518,66 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
     client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
     assert live.dispatcher._last_needed == before
+    trim = getattr(live, "trim_idle", None)
+    assert callable(trim)
+    lease, address = live.session.writer_lease, live.url
+    store = live.workspace / "qa-resident-trim.duckdb"
+
+    def read_store():
+        with open_workspace_database(store, read_only=False) as connection:
+            assert connection.execute("SELECT 1").fetchone() == (1,)
+
+    read_store()
+    opened = storage.opens()[str(store.resolve())]
+    assert not trim() and lease.held  # less than two idle minutes
+    read_store()
+    assert storage.opens()[str(store.resolve())] == opened
+    ticks[0] = before + 120
+    released, finish_trim, arrived = (threading.Event() for _ in range(3))
+    close, scope = WorkspaceWriterLease.close, live.web.application.request_scope
+
+    def held_close(current):
+        close(current)
+        if current is lease and not released.is_set():
+            released.set()
+            assert finish_trim.wait(20)
+
+    @contextmanager
+    def entered_request():
+        arrived.set()
+        with scope():
+            assert finish_trim.is_set()
+            yield
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as calls:
+        patch.setattr(WorkspaceWriterLease, "close", held_close)
+        patch.setattr(live.web.application, "request_scope", entered_request)
+        trimming = calls.submit(trim)
+        try:
+            assert released.wait(20) and not lease.held
+            other = WorkspaceWriterLease.acquire(live.workspace)
+            try:
+                read_store()
+                assert storage.opens()[str(store.resolve())] == opened + 1
+            finally:
+                other.close()
+            reading = calls.submit(_json, live, "/api/session")
+            assert arrived.wait(20) and not reading.done()
+        finally:
+            finish_trim.set()
+        assert trimming.result(timeout=20)
+        assert reading.result(timeout=20)["workspace_id"] == live.workspace_manifest.workspace_id
+    assert live.session.writer_lease is lease and lease.held and live.url == address
+
+    pressure_trims = []
+    with monkeypatch.context() as patch:
+        patch.setattr(recall, "close", lambda: pressure_trims.append(ticks[0]))
+        assert trim(memory_pressure=True) and lease.held
+        assert not trim(memory_pressure=True)
+        assert pressure_trims == [before + 120]
+        assert not live.dispatcher.worker_alive
+        assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
+
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]

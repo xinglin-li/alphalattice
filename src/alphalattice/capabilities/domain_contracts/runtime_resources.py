@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partial
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Final
 
 REFUSAL_WORDS_RESOURCE: Final = "src/alphalattice/interface/local_application/refusal_words.json"
+RUNTIME_MANIFEST: Final = "config/release/runtime-resources.json"
 
 
 _RESOURCES_HELD = 64
@@ -85,6 +86,31 @@ def resource_path(root: Path, relative: str) -> Path:
     if not path.parts or path.is_absolute() or ".." in path.parts:
         raise ValueError("shared_kernel.resource_path_invalid")
     return source_root(root).joinpath(*path.parts[1:]) if path.parts[0] == "src" else root / path
+
+
+def external_resource_files(root: Path, *, allow_missing_roots: bool = False) -> tuple[str, ...]:
+    """Enumerate declared external files, requiring every directory root for a wheel."""
+
+    def unreadable(root_directory: Path, error: OSError) -> None:
+        if isinstance(error, FileNotFoundError) and error.filename == str(root_directory):
+            if allow_missing_roots:  # An editable frozen checkout can omit an optional tree.
+                return
+            name = root_directory.relative_to(root).as_posix()
+            raise FileNotFoundError(f"wheel.runtime_resource_missing:{name}") from error
+        raise error
+
+    document = json_file(root / RUNTIME_MANIFEST)
+    paths = set(document["files"]) | set(document["host_declarations"])
+    for directory in document["directories"]:
+        resource = resource_path(root, directory)
+        for folder, children, names in resource.walk(on_error=partial(unreadable, resource)):
+            children[:] = [name for name in children if name != "__pycache__"]
+            paths.update(
+                (folder / name).relative_to(root).as_posix()
+                for name in names
+                if (folder / name).is_file()
+            )
+    return tuple(sorted(paths))
 
 
 def tracked_path(root: Path, path: Path) -> str:
