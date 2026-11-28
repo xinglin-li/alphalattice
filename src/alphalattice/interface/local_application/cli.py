@@ -57,6 +57,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SURFACE_USE,
     WORKSPACE_FROM,
     Outcome,
+    add_residency_options,
     agent_session,
     agent_surface_manifest,
     answer_json,
@@ -404,9 +405,7 @@ def _serve_options(start: argparse.ArgumentParser) -> None:
     """`serve`'s own options: how the Host runs, and the person's yes to separate research."""
     start.add_argument("--stop-on-stdin", action="store_true")
     start.add_argument("--detach", action="store_true")
-    start.add_argument(
-        "--no-resident", action="store_true", help="Let a detached Host stop after idle instead."
-    )
+    add_residency_options(start)
     start.add_argument("--no-browser", action="store_true")
     start.add_argument("--new-research", action="store_true", help=NEW_RESEARCH_HELP)
     start.add_argument("--port", type=int, default=0)
@@ -2313,6 +2312,7 @@ def _command(
                         "no_browser",
                         "stop_on_stdin",
                         "detach",
+                        "resident",
                         "no_resident",
                         "new_research",
                     )

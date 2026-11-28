@@ -102,6 +102,48 @@
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
+    "env:ALPHALATTICE_HOST_RESIDENT": {
+      "key": "env:ALPHALATTICE_HOST_RESIDENT",
+      "description": "Selects the idle policy for newly launched Hosts when there is no per-launch override.",
+      "owner": "alphalattice.interface.local_application",
+      "source_commit": "fc6fae097f1b0c806e8f05a241d1622cdb1990e2",
+      "type": "str | absent",
+      "default": {
+        "value": "0",
+        "resolution": "Absent or 0 uses idle shutdown for detached Hosts. Only 1 enables detached residency. An explicit launch flag overrides a valid setting. Other values refuse launch.",
+        "source": "src/alphalattice/interface/local_application/thin_cli.py:398"
+      },
+      "defined_by": [
+        "src/alphalattice/interface/local_application/thin_cli.py::configured_residency"
+      ],
+      "definition_line": 396,
+      "identity_bearing": false,
+      "identity_scope": "environment/operational routing",
+      "identity_basis": "This launch setting selects Host lifetime and workspace trim behavior.",
+      "readers": {
+        "literal": [
+          "src/alphalattice/kernel/config/port.py:17",
+          "src/alphalattice/kernel/config/port.py:26",
+          "src/alphalattice/interface/local_application/thin_cli.py:398",
+          "src/alphalattice/interface/local_application/thin_cli.py:411",
+          "src/alphalattice/interface/local_application/thin_cli.py:562",
+          "src/alphalattice/control/product_host/composition/entry.py:40",
+          "src/alphalattice/control/product_host/composition/web_launcher.py:622",
+          "src/alphalattice/interface/local_application/client.py:224",
+          "tests/integration/local_application/test_runtime_launchers.py:556",
+          "tests/integration/local_application/test_runtime_launchers.py:559",
+          "tests/integration/local_application/test_runtime_launchers.py:639",
+          "tests/integration/local_application/test_runtime_launchers.py:651",
+          "tests/integration/local_application/test_wheel_runtime.py:295",
+          "AGENTS.md:101",
+          ".agents/skills/alphalattice-research/references/operating.md:83",
+          ".claude/skills/alphalattice-research/references/operating.md:83",
+          "docs/public-source/cli.md:31",
+          "docs/public-source/release-notes.md:17"
+        ]
+      },
+      "reader_basis": "Launch readers, tests and public documentation. Values are read from the process configuration snapshot."
+    },
     "env:ALPHALATTICE_NETWORK_DISABLED": {
       "key": "env:ALPHALATTICE_NETWORK_DISABLED",
       "description": "Uses the string 1 as an operator offline switch so network reads can be blocked even when a workspace permits them.",

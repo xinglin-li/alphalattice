@@ -46,11 +46,14 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE as ANSWER_LANGUAGE,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    add_residency_options,
     terminal_serve_command,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
 from alphalattice.interface.local_application.thin_cli import (
+    HOST_RESIDENT_INVALID,
+    configured_residency,
     connect_current_host,
     connection_path,
     matches_host_build,
@@ -220,6 +223,16 @@ def _refusal(
     return 2
 
 
+def refuse_residency_setting() -> int:
+    """Name the invalid launch setting without exposing its contents."""
+    return _refusal(
+        HOST_RESIDENT_INVALID,
+        str(worded("host.resident_invalid")),
+        "SET_HOST_RESIDENT_TO_0_OR_1",
+        message_id="host.resident_invalid",
+    )
+
+
 def attached_child(command: list[str], *, env: dict[str, str]) -> int:
     """Run the retrieval child with its caller's streams and parent-owned lifetime."""
     try:
@@ -334,6 +347,7 @@ def _detach(
         "--port",
         str(arguments.port),
         *(["--no-browser"] if arguments.no_browser else []),
+        *(["--resident"] if getattr(arguments, "resident", False) else []),
         *(["--no-resident"] if getattr(arguments, "no_resident", False) else []),
     ]
     reader, writer = os.pipe()
@@ -467,7 +481,7 @@ def _served(
     print(launch)
     idle = (
         "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
-        if getattr(arguments, "no_resident", False)
+        if not getattr(arguments, "resident", False)
         else ""
     )
     print(
@@ -591,9 +605,7 @@ def main(
         help="0 lets the operating system choose, which is the safe default",
     )
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument(
-        "--no-resident", action="store_true", help="Let a detached Host stop after idle instead."
-    )
+    add_residency_options(parser)
     parser.add_argument(
         "--stop-on-stdin",
         action="store_true",
@@ -607,6 +619,10 @@ def main(
         "once it serves; `alphalattice host stop` stops it.",
     )
     arguments = parser.parse_args(argv)
+    configured = configured_residency()
+    if configured is None:
+        return refuse_residency_setting()
+    arguments.resident = not arguments.no_resident and (arguments.resident or configured)
     if not native_threads_prepared:
         if (
             arguments.detach
@@ -634,6 +650,7 @@ def main(
 def _serve(arguments: argparse.Namespace) -> int:
     """Run one Host and drain its work before releasing the service."""
     handed = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
+    trims_idle = arguments.resident or (not handed and not arguments.no_resident)
     # A detached launch's ready pipe, taken before this Host starts any child of its own.
     named = consume_secret(READY_VARIABLE)
     ready = None if named is None else spawn.inherited(named.reveal(), os.O_WRONLY)
@@ -656,7 +673,7 @@ def _serve(arguments: argparse.Namespace) -> int:
     # part-way through is released by `finally`.
     tied = arguments.stop_on_stdin and _stdin_ties()
     stop, wake = threading.Event(), threading.Event()
-    if not arguments.no_resident:
+    if trims_idle:
         session.residency_wake = wake.set
 
     def stopping() -> dict[str, object]:
@@ -711,7 +728,7 @@ def _serve(arguments: argparse.Namespace) -> int:
             )
             + (
                 "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
-                if handed and arguments.no_resident
+                if handed and not trims_idle
                 else ""
             ),
             flush=True,
@@ -728,7 +745,7 @@ def _serve(arguments: argparse.Namespace) -> int:
             print(OPEN_THE_WORKBENCH, flush=True)
         else:
             webbrowser.open(url)
-        if arguments.no_resident:
+        if not trims_idle:
             while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
                 if session.dispatcher is not None and session.dispatcher._idle_expired(
                     session.idle_timeout_seconds, needed

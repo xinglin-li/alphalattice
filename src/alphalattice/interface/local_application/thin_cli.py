@@ -1,13 +1,14 @@
 """The console's standard-library client for finite, caller-independent Host commands.
 
-One Host stays resident per data root: it holds the root's lock (machine/host.lock) and writes
+One Host serves per data root: it holds the root's lock (machine/host.lock) and writes
 its endpoint record beside it (machine/host-endpoints/<workspace key>.json), so every checkout's
 CLI on that root finds it. A command none answers starts the Host detached here (`start_host`,
 the CLI's own `serve --detach`, which returns once the Host serves) and then sends, so a cold
 command loads no product module either. A command that leaves its workspace to an agent
 session's binding goes to the one Host answering on the root, which reads the binding; with none
-answering, the full CLI's Host-backed operation takes the start. A resident Host releases idle
-resources and the next command reopens them. If its build differs, the next command replaces it.
+answering, the full CLI's Host-backed operation takes the start. A detached Host stops after idle
+unless residency is enabled. A resident Host releases idle resources and reopens them on the next
+command. If its build differs, the next command replaces it.
 """
 
 from __future__ import annotations
@@ -29,8 +30,8 @@ from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.kernel.config import HOST_RESIDENT_ENV, data_root
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door import (
     CLI_OPERATION as CLI_OPERATION,
 )
@@ -88,6 +89,7 @@ temporary folder the caller's `tempfile` chose, where the Host counts the sessio
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 _DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
+HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
 # No input/output files, follows, launchers or Session binding work cross this operation.
@@ -391,6 +393,12 @@ def one_command() -> Iterator[None]:
         _ATTEMPTS.reset(scope)
 
 
+def configured_residency() -> bool | None:
+    """Read the setting for a new Host. None names an invalid configured value."""
+    value = process_config().get(HOST_RESIDENT_ENV, "0")
+    return value == "1" if value in {"0", "1"} else None
+
+
 def start_host(workspace: Path) -> bool:
     """Start the data root's Host detached for `workspace`, and return once it serves.
 
@@ -400,7 +408,7 @@ def start_host(workspace: Path) -> bool:
     from a command, once in a console command's scope (`one_command`).
     """
     attempts, attempt = _ATTEMPTS.get(), (data_root().resolve(), workspace)
-    if not (workspace / MANIFEST_NAME).is_file():
+    if not (workspace / MANIFEST_NAME).is_file() or configured_residency() is None:
         return False
     if attempts is not None:
         if attempt in attempts:
@@ -536,7 +544,7 @@ def _retire(
 def connect_current_host(
     workspace: Path, timeout: float, *, retire: bool = True
 ) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
-    """Connect only to this build, retiring an authenticated predecessor when requested."""
+    """Connect to this build and retire a predecessor only when the new launch is allowed."""
     path = connection_path(workspace)
     record = _endpoint(path)
     if record is None or Path(record["workspace"]).resolve() != workspace:
@@ -551,7 +559,7 @@ def connect_current_host(
         raise
     if matches:
         return record, exchange
-    if retire:
+    if retire and configured_residency() is not None:
         _retire(path, record, exchange, timeout)
     else:
         exchange.close()

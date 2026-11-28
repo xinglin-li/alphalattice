@@ -19252,6 +19252,13 @@
 "owner": "activity",
 "category": "FAILED_PRECONDITION"
 },
+"local_web.host_resident_invalid": {
+"owner": "alphalattice.control.product_host.composition",
+"message_id": "host.resident_invalid",
+"next_action": "SET_HOST_RESIDENT_TO_0_OR_1",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A Host launch accepts an absent setting or the exact string 0 or 1."
+},
 "local_web.serving_host_unverified": {
 "owner": "alphalattice.control.product_host.composition",
 "message_id": "host.reuse.unverified",

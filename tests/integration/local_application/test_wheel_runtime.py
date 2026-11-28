@@ -225,6 +225,10 @@ RESIDENT = {
     "another-version": (1, ["thin:a"]),
     "another-code-build": (1, ["cli:a"]),
     "unreadable-build": (1, ["thin:a"]),
+    "invalid-setting-predecessor-thin": (0, [None]),
+    "invalid-setting-predecessor-cli": (0, [None]),
+    "invalid-setting-matching-thin": (0, ["thin:a"]),
+    "invalid-setting-matching-cli": (0, ["cli:a"]),
     "two-data-roots": (2, ["thin:a", "thin:b"]),
     "one-data-root-twice": (1, ["thin:a", "thin:a"]),
     "idle-past-its-bound": (1, ["thin:a"]),
@@ -286,12 +290,17 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
     monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", loopback.connection)
     monkeypatch.setattr(thin_cli.subprocess, "run", serve_detached)
     monkeypatch.setattr(thin_cli, "host_build", lambda: _TEST_BUILD)
+    invalid_setting = case.startswith("invalid-setting-")
+    if invalid_setting:
+        monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
     foreign_builds = {
         "another-version": ("0.2.8", _TEST_BUILD[1]),
         "another-code-build": (_TEST_BUILD[0], "blake3:" + "b" * 64),
         "unreadable-build": (_TEST_BUILD[0], {"bad": "identity"}),
+        "invalid-setting-predecessor-thin": ("0.2.8", _TEST_BUILD[1]),
+        "invalid-setting-predecessor-cli": ("0.2.8", _TEST_BUILD[1]),
     }
-    if case == "a-host-running":
+    if case == "a-host-running" or case.startswith("invalid-setting-matching-"):
         _record(roots["a"], workspaces["a"], 40001)
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
@@ -348,13 +357,16 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
                     _command(
                         argv,
                         workspaces[name],
-                        thin=case not in {"a-bound-sessions-first-command", "another-code-build"},
+                        thin=case not in {"a-bound-sessions-first-command", "another-code-build"}
+                        and not case.endswith("-cli"),
                         hosted=not help_only,
                         entry=agent,
                     )
                 )
     assert (len(started), seen) == (starts, served)
-    if case in foreign_builds:
+    if invalid_setting:
+        assert loopback.live == {40001} and {"operation": "HOST_STOP"} not in loopback.sent
+    elif case in foreign_builds:
         assert loopback.sent == [{"operation": "HOST_STOP"}]
         assert 40001 not in loopback.live
     if agent:  # the Host counts the launch it dispatches; the console counts none of its own

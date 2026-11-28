@@ -12,6 +12,10 @@ backups created by an earlier release.
 
 Request fields carrying internal digests now require the `blake3:` prefix. Earlier digests are refused.
 
+**Background Host residency is opt-in.** A detached Host stops after 15 idle
+minutes when no work is due. Use `alphalattice serve --detach --resident` for one
+launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
+
 ## 0.2.9
 
 **AlphaLattice 0.2.9 starts faster, runs Tasks more reliably, frees unused storage, and makes research results easier to check.**

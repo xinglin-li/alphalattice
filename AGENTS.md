@@ -97,10 +97,13 @@ process starting: follow its offered log or stop recovery before another launch.
 An explicitly session-only Host still accepts `--stop-on-stdin`; a held update then waits
 for the next session. Never bypass Job containment through a broker, service
 or scheduler. `alphalattice host stop` joins running work and stops your Host.
-A detached Host stays resident. It releases its workspace connections and writer lease
-after two idle minutes and reopens them for the next request. After thirty idle minutes
-or under memory pressure it unloads cached models and retires idle workers.
-To restore idle shutdown, start the detached Host with `--no-resident`.
+A detached Host stops after fifteen idle minutes when it has no work due. Add
+`--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
+`--no-resident` selects idle shutdown for a detached launch. A resident Host
+releases its workspace connections and writer lease after two idle minutes and
+reopens them for the next request. After thirty idle minutes or under memory
+pressure it unloads cached models and retires idle workers. Terminal-attached
+Hosts also trim by default.
 
 <!-- message: host.reuse.guide -->
 A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.

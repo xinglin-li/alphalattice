@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -56,6 +56,10 @@ from alphalattice.interface.local_application.thin_cli import (
     CLIENT_HEADER as CLIENT_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    HOST_RESIDENT_INVALID,
+    agent_session_values,
+)
+from alphalattice.interface.local_application.thin_cli import (
     INSTANCE_HEADER as INSTANCE_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -64,12 +68,14 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
-from alphalattice.interface.local_application.thin_cli import agent_session_values
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
 from alphalattice.kernel.door import Outcome as Outcome
 from alphalattice.kernel.door import cli_answer
+
+if TYPE_CHECKING:
+    from argparse import ArgumentParser
 
 
 def _schema_branches(
@@ -1722,6 +1728,9 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {"local_client.workspace_context_mismatch", "local_client.bundle_workspace_invalid"}:
         words = runtime_json(REFUSAL_WORDS_RESOURCE)[code]
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
+    if code == HOST_RESIDENT_INVALID:
+        words = refusal_words(code)
+        return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
     for prefix, refusal in _CLIENT_REFUSALS:
         # A prefix ends in `_`, `:` or `.`: a code's family, a code's subjects, an owner's codes.
         if code == prefix or (prefix.endswith(("_", ":", ".")) and code.startswith(prefix)):
@@ -1838,6 +1847,17 @@ OTHER_BOUND: Final = (
     "This Session is bound to another workspace, {subject}: name that one with --workspace to "
     "use its Host."
 )
+
+
+def add_residency_options(parser: ArgumentParser) -> None:
+    """Expose the same launch mode switches at both Host entry points."""
+    residency = parser.add_mutually_exclusive_group()
+    residency.add_argument(
+        "--resident", action="store_true", help="Keep the Host resident after it becomes idle."
+    )
+    residency.add_argument(
+        "--no-resident", action="store_true", help="Use the default idle shutdown for this launch."
+    )
 
 
 def terminal_serve_command(

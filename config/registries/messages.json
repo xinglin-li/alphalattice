@@ -991,6 +991,15 @@
         "zh-CN": "转达的问题在发送任何请求之前即被拒绝。请读取所提供的问题，然后将其代码与本人的原话一同转达。"
       }
     },
+    "host.resident_invalid": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "ALPHALATTICE_HOST_RESIDENT must be unset, 0, or 1. Use 1 to keep the Host resident.",
+        "zh-CN": "请取消设置 ALPHALATTICE_HOST_RESIDENT，或将它设为 0 或 1。设为 1 可让 Host 常驻。"
+      }
+    },
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",

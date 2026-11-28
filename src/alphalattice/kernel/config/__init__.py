@@ -3,6 +3,7 @@
 from .port import (
     CACHE_ROOT_ENV,
     DATA_ROOT_ENV,
+    HOST_RESIDENT_ENV,
     Change,
     Config,
     ConfigEvent,
@@ -23,6 +24,7 @@ from .port import (
 __all__ = [
     "CACHE_ROOT_ENV",
     "DATA_ROOT_ENV",
+    "HOST_RESIDENT_ENV",
     "Change",
     "Config",
     "ConfigEvent",

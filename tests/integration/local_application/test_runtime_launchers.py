@@ -421,21 +421,32 @@ IDLE_CLOCK = ReplayClock(IDLE_TIME.wall, ticks=lambda: IDLE_TIME.ticks, wall=lam
 
 
 @pytest.mark.parametrize(
-    ("held", "stop_form"),
-    [(False, None), (True, None), (None, "bare"), (None, "null"), (None, "awake")],
-    ids=["idle", "held", "resident", "resident-null", "resident-awake"],
+    ("held", "stop_form", "selection"),
+    [
+        pytest.param(False, None, "default", id="idle"),
+        pytest.param(True, None, "default", id="held"),
+        pytest.param(False, None, "off", id="environment-off"),
+        pytest.param(False, None, "legacy", id="legacy-off"),
+        pytest.param(None, "awake", "attached", id="attached-default"),
+        pytest.param(None, "bare", "flag", id="resident-flag-bare"),
+        pytest.param(None, "null", "flag", id="resident-flag-null"),
+        pytest.param(None, "awake", "flag", id="resident-flag-awake"),
+        pytest.param(None, "bare", "environment", id="resident-environment-bare"),
+        pytest.param(None, "null", "environment", id="resident-environment-null"),
+        pytest.param(None, "awake", "environment", id="resident-environment-awake"),
+    ],
 )
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize("live", [IDLE_CLOCK], indirect=True, ids=["idle-clock"])
 def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
-    live, monkeypatch, capsys, held, stop_form, language
+    live, monkeypatch, capsys, held, stop_form, selection, language
 ):
     from alphalattice.control.observation_runtime.policy import PRODUCT_OPERATION_SCHEMA
     from alphalattice.control.observation_runtime.telemetry import process_metrics
     from alphalattice.control.product_host.composition import web_launcher
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import recall
-    from alphalattice.interface.local_application import cli_contract, dispatcher
+    from alphalattice.interface.local_application import cli, dispatcher
     from alphalattice.interface.local_application.activity import ActivityReadQuery
     from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json
@@ -482,7 +493,8 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                     assert not lease.held and not unloaded, seconds
                     IDLE_TIME.ticks += 1680
                     return False
-                assert self.turn == 3 and seconds is None
+                expected_wait = 1.0 if selection == "attached" and os.name == "nt" else None
+                assert self.turn == 3 and seconds == expected_wait
                 assert unloaded == [1800]
                 assert not lease.held
                 assert _json(live, "/api/session")["workspace_id"] == live.workspace_id
@@ -534,18 +546,24 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 assert ran == [1]
             return False
 
-    monkeypatch.setenv(web_launcher.LAUNCH_KEY_VARIABLE, "controlled-child-key")
+    if selection == "attached":
+        monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(web_launcher.LAUNCH_KEY_VARIABLE, "controlled-child-key")
     monkeypatch.setattr(web_launcher, "threading", SimpleNamespace(Event=Timer))
     monkeypatch.setattr(type(live), "from_workspace", lambda *a, **k: live)
     monkeypatch.setattr(type(live), "start", lambda self: live.url)
-    token = cli_contract.ANSWER_LANGUAGE.set(language)
-    try:
-        arguments = ["--workspace", str(live.workspace), "--no-browser"]
-        if held is not None:
-            arguments.append("--no-resident")
-        assert web_launcher.main(arguments) == 0
-    finally:
-        cli_contract.ANSWER_LANGUAGE.reset(token)
+    monkeypatch.delenv("ALPHALATTICE_HOST_RESIDENT", raising=False)
+    if selection in {"off", "flag", "environment", "legacy"}:
+        monkeypatch.setenv(
+            "ALPHALATTICE_HOST_RESIDENT", "0" if selection in {"off", "flag"} else "1"
+        )
+    arguments = ["--lang", language, "--workspace", str(live.workspace), "serve", "--no-browser"]
+    if selection == "flag":
+        arguments.append("--resident")
+    if selection == "legacy":
+        arguments.append("--no-resident")
+    assert cli.main(arguments, serve=web_launcher.main) == 0
     words = runtime_json("config/registries/messages.json")["entries"]["host.idle"]["words"]
     sentence = words["zh-CN" if language == "zh" else "en"].format(seconds=900)
     assert (sentence in capsys.readouterr().out) == (held is not None)
@@ -607,13 +625,40 @@ def _end_turn_after(command: list[str], root: Path, temp: Path) -> str:
                     os.killpg(turn.pid, signal.SIGKILL)
 
 
-@pytest.mark.parametrize("workspace_state", ["cp1252", "timeout", "attached"])
+@pytest.mark.parametrize("workspace_state", ["cp1252", "timeout", "attached", "invalid-residency"])
 def test_a_detached_host_outlives_the_turn_that_started_it(
     tmp_path: Path, workspace_state: str, request, monkeypatch, capsys
 ) -> None:
     """A turn's end kills everything its launch started; the Host `serve --detach` started, on
     a new workspace or an initialized one, serves a later client until `host stop`, with its
     key in no log; a second launch is refused by name and leaves no log."""
+    if workspace_state == "invalid-residency":
+        from alphalattice.control.product_host.composition import entry, web_launcher
+
+        workspace = tmp_path / "new-workspace"
+        monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
+        monkeypatch.setattr(
+            web_launcher, "prepare_native_threads", lambda _: pytest.fail("Host startup reached")
+        )
+        arguments = ["--workspace", str(workspace), "--detach", "--no-browser"]
+        for launch, selected in (
+            (entry.main, [*arguments[:2], "serve", *arguments[2:]]),
+            (web_launcher.main, arguments),
+        ):
+            assert launch(selected) == 2
+            answer = json.loads(capsys.readouterr().out)
+            assert answer["failure_code"] == "local_web.host_resident_invalid"
+            assert "ALPHALATTICE_HOST_RESIDENT" in answer["detail"]
+            assert not workspace.exists()
+        publish_research_workspace_manifest(
+            workspace, ResearchWorkspaceManifest.research_only("turn")
+        )
+        observe_starts(monkeypatch, lambda *a, **k: pytest.fail("on-demand Host spawned"))
+        with pytest.raises(
+            local_client.LocalResearchClientError, match=r"local_web\.host_resident_invalid"
+        ):
+            local_client.attached(workspace)
+        return
     if workspace_state == "attached":
         from alphalattice.capabilities.domain_contracts import spawn
         from alphalattice.control.product_host.composition import web_launcher

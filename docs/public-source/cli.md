@@ -19,6 +19,26 @@ fields. Help and `operation list` describe installed operations and grant no
 permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
 
+## Background Host residency
+
+In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
+To keep a Host resident for one launch, run:
+
+```powershell
+alphalattice serve --detach --resident
+```
+
+Set `ALPHALATTICE_HOST_RESIDENT=1` in the environment for future launches,
+including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
+`--no-resident` to use idle shutdown for one launch. Any other value is refused
+when the Host starts. These choices apply when a new Host starts. Use
+`alphalattice host stop` to stop a running Host.
+
+A resident Host releases its database connections and writer lease after two
+idle minutes and reopens them on the next request. After thirty idle minutes
+or under memory pressure it also unloads models and retires extra workers.
+Terminal-attached Hosts also trim by default and continue serving.
+
 ## Answers and refusals
 
 The envelope carries `operation`, `outcome`, `status`, `data`, `failure_code`,

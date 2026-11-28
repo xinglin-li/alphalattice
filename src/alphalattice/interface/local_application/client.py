@@ -87,6 +87,7 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     OPERATIONS_PATH,
     agent_session_values,
+    configured_residency,
     connect_current_host,
     connection_path,
     connection_port,
@@ -220,6 +221,8 @@ def attached(workspace: Path, **options: Any) -> LocalResearchClient:
         if str(error) != "local_client.service_not_running":
             raise
     if not start_host(Path(workspace).resolve()):
+        if configured_residency() is None:
+            raise LocalResearchClientError("local_web.host_resident_invalid")
         raise LocalResearchClientError("local_client.service_not_running")
     return LocalResearchClient(workspace, answering=True, **options)
 

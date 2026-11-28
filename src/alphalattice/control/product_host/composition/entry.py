@@ -32,10 +32,13 @@ def serve(arguments: list[str]) -> int:
         attached_child,
         detached_refusal,
         prepare_native_threads,
+        refuse_residency_setting,
     )
     from .web_launcher import main as start  # lazy: only serve starts a Host
 
     _bound_module(start.__module__)
+    if thin_cli.configured_residency() is None:
+        return refuse_residency_setting()
     if (
         selected.detach
         and (refusal := detached_refusal(selected.workspace, stop_on_stdin=selected.stop_on_stdin))
