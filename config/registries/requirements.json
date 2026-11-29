@@ -2090,6 +2090,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.checkout_retrieval_setup_builds_beside_its_lock": {
+      "description": "An editable checkout builds its retrieval environment beside its lock: its own locked sync, then the pinned retrieval lock.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.cli_profile_loads_only_selected_modules": {
       "description": "A fresh CLI command loads its selected profile modules and reports their canonical composition identity.",
       "owner": "alphalattice.interface.local_application",
@@ -2162,6 +2168,18 @@
     },
     "local_application.goal_revisions_enter_the_history": {
       "description": "A new goal is recorded once, a conclusion is drawn, and the person's supporting or rejecting response to one is feedback.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.installed_launcher_with_retrieval_needs_no_setup": {
+      "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.installed_retrieval_setup_builds_its_own_environment": {
+      "description": "A wheel installed without the retrieval additions builds them, pinned by the release's runtime requirements, into an environment in the user's cache folder that its process then reads, never into the environment that runs it.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

@@ -179,6 +179,10 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
     },
+    "retrieval_environment.locked_setup_disclosure": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "I will install the retrieval packages listed in config/requirements-retrieval.lock, at the versions this installation pins, downloading any missing packages as part of this setup.", "zh-CN": "我将安装 `config/requirements-retrieval.lock` 中列出的检索依赖包，版本以本安装锁定的为准，并在本次设置中下载缺失的包。"}
+    },
     "retrieval.legacy_canary_rebuild": {
       "owner": "alphalattice.capabilities.knowledge", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "the {subject} session's canary differs from the sealed canary at {subject} intra-op threads, the CPU budget's share: this machine's runtime moves a retrieval number; rebuild the index with the current int8 recipe", "zh-CN": "{subject} 会话在 CPU 预算分配的 {subject} 个运算线程下，其金丝雀结果与封存值不同：此机器的运行环境改变了检索数值；请使用当前的 int8 配方重建索引。"}

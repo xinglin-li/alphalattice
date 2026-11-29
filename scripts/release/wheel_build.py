@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -19,7 +20,12 @@ MANIFEST = ROOT / runtime_resources.RUNTIME_MANIFEST
 
 
 def runtime_requirements(root: Path = ROOT) -> str:
-    """Export the accepted runtime lock for installing either command leg."""
+    """Export the accepted runtime lock, then the retrieval additions it lacks.
+
+    Every documented launcher passes this file, so its environment holds the retrieval runtime
+    from the start and first use offers no setup. A package both files pin keeps the lock's
+    version: the lock is what CI and the development replay run.
+    """
     result = spawn.run(
         [
             "uv",
@@ -38,7 +44,18 @@ def runtime_requirements(root: Path = ROOT) -> str:
         capture_output=True,
         check=True,
     )
-    return result.stdout
+    locked = {_name(line) for line in result.stdout.splitlines() if line[:1].isalnum()}
+    additions = (root / "config" / "requirements-retrieval.lock").read_text(encoding="utf-8")
+    added = [line for line in additions.splitlines() if line.strip() and _name(line) not in locked]
+    return result.stdout + "".join(line + "\n" for line in added)
+
+
+def _name(requirement: str) -> str:
+    """A requirement line's project name, normalized as PEP 503 compares names."""
+    found = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+    if found is None:
+        raise ValueError(f"wheel.requirement_unreadable:{requirement}")
+    return re.sub(r"[-_.]+", "-", found.group(1)).lower()
 
 
 def runtime_overrides(root: Path = ROOT) -> str:

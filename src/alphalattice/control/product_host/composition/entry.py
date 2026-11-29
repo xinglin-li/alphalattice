@@ -92,6 +92,7 @@ def serve(arguments: list[str]) -> int:
         LOCKED_SETUP_WORDS,
         fill_command,
         interpreter_path,
+        load,
     )
 
     from .first_use_road import serve_road
@@ -110,9 +111,9 @@ def serve(arguments: list[str]) -> int:
     packaged = manifest is not None and manifest.evidence_review is not None
     # The Host runs in the declared retrieval environment whenever it exists, so an Evidence
     # package installed while it runs is served by it; a package with none to run in refuses.
-    if importlib.util.find_spec("fastembed") is None and (
-        packaged or (checkout and interpreter.is_file())
-    ):
+    # An installed distribution reads the environment its setup built beside it (`load`).
+    held = importlib.util.find_spec("fastembed") is not None if checkout else load()
+    if not held and (packaged or (checkout and interpreter.is_file())):
         if not checkout or not interpreter.is_file():
             print(
                 json.dumps(

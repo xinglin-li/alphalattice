@@ -8,18 +8,25 @@ the pinned additions from `config/requirements-retrieval.lock`, so the default
 committed files in this tree. No parent project, lock, or interpreter is
 consulted; a missing lock is a stop.
 
+An installed distribution's launcher already holds the additions: the release's runtime
+requirements carry them. One installed without them builds its own environment in the user's
+cache folder, pinned by the release's runtime requirements, and never writes into the
+environment that runs it, which under uvx is uv's own cache.
+
     uv run python scripts/create_retrieval_environment.py --offline
 
-Acceptance that needs a real model runs under the interpreter this prints. No
-interpreter is ever guessed: a caller either uses this path or does not. A setup
-that fails answers in words with its way on: uv's own exit, a cache that
-lacks a pinned package offline, uv missing, or a checkout it cannot write.
+Acceptance that needs a real model runs under the interpreter a checkout's setup prints; an
+installed distribution's prints the interpreter of the environment that received the additions,
+which its own process reads. No interpreter is ever guessed: a caller either uses this path or
+does not. A setup that fails answers in words with its way on: uv's own exit, a cache that
+lacks a pinned package offline, uv missing, a pin file missing, or a folder it cannot write.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -34,14 +41,21 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    resolve_playpen_root,
+    runtime_json,
+)
 from alphalattice.interface.local_application.failure_codes import setup_failure
+from alphalattice.kernel.config import cache_root
 from alphalattice.kernel.config import current as process_config
 
 PLAYPEN: Path = resolve_playpen_root(Path(__file__))
 LOCK = PLAYPEN / "uv.lock"
 ENVIRONMENT = PLAYPEN / ".venv-retrieval"
 ADDITIONS = PLAYPEN / "config" / "requirements-retrieval.lock"
+RUNTIME_REQUIREMENTS = PLAYPEN / "config" / "release" / "runtime-requirements.txt"
+RUNTIME_OVERRIDES = PLAYPEN / "config" / "release" / "runtime-overrides.txt"
+"""An installed distribution's pins: the runtime lock with the retrieval additions it lacks."""
 NETWORK = (
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -60,10 +74,11 @@ NETWORK = (
     "UV_OFFLINE",
 )
 """The settings uv's downloads read: proxies, indexes, TLS roots and timeouts."""
-LOCKED_SETUP_DISCLOSURE = (
-    "I will install the retrieval packages pinned in config/requirements-retrieval.lock, "
-    "downloading any missing packages as part of this setup."
-)
+LOCKED_SETUP_DISCLOSURE: str = runtime_json("config/registries/messages.json")["entries"][
+    "retrieval_environment.locked_setup_disclosure"
+]["words"]["en"]
+"""The setup's one-line disclosure: the lock names the packages, this installation's pins their
+versions (the release's runtime requirements once installed)."""
 LOCKED_SETUP_WORDS = (
     "Run the locked retrieval setup online as the agent's act, disclosing it in one line. "
     "An empty cache needs no second person question or renewed first-use network consent. "
@@ -76,13 +91,31 @@ def _uv() -> str:
     return executable
 
 
+def _installed() -> bool:
+    """Whether this process runs an installed distribution rather than a checkout."""
+    return not (PLAYPEN / "pyproject.toml").is_file()
+
+
+def declared_environment() -> Path:
+    """The declared retrieval environment this process reads and its setup builds.
+
+    A checkout's sits beside its lock. An installed distribution's sits in the user's cache
+    folder, one per product version and Python, outside the environment that runs it.
+    """
+    if not _installed():
+        return ENVIRONMENT
+    version = importlib.metadata.version("alphalattice")
+    return (
+        cache_root()
+        / "retrieval-environments"
+        / f"{version}-py{sys.version_info[0]}.{sys.version_info[1]}"
+    )
+
+
 def trace_path() -> Path:
     """Where the setup keeps each install step's verbose uv trace, beside what it builds."""
-    if not (PLAYPEN / "pyproject.toml").is_file():
-        return (
-            Path(sys.executable).parent.parent / "retrieval-setup.log"
-        )  # the filled environment's root
-    return ENVIRONMENT.with_name(ENVIRONMENT.name + "-setup.log")
+    built = declared_environment()
+    return built.with_name(built.name + "-setup.log")
 
 
 def network_environment(environment: dict[str, str] | None = None) -> dict[str, str]:
@@ -234,8 +267,9 @@ def load() -> bool:
     """
     importlib.invalidate_caches()
     running = str(recorded_environment()["python"]).split(".")
-    config, version = ENVIRONMENT / "pyvenv.cfg", ".".join(running[:2])
-    site = ENVIRONMENT / (
+    built = declared_environment()
+    config, version = built / "pyvenv.cfg", ".".join(running[:2])
+    site = built / (
         "Lib/site-packages" if os.name == "nt" else f"lib/python{version}/site-packages"
     )
     if importlib.util.find_spec("fastembed") is None and site.is_dir() and config.is_file():
@@ -265,64 +299,61 @@ def setup_environment(project: Path) -> Iterator[dict[str, str]]:
         yield environment
 
 
+def install_steps(*, offline: bool) -> list[tuple[str, ...]]:
+    """The uv steps a setup runs, in order, for this process's form.
+
+    A checkout syncs its own lock beside it, then adds the pinned retrieval lock. An installed
+    distribution may run from uv's own cache (uvx), so its additions go into an environment
+    this product owns, pinned by the release's runtime requirements, which `load` then reads.
+    Its steps run in the release folder (`RUNTIME_REQUIREMENTS.parent`) and name the pins by
+    file name: uv splits a `--constraints` or `--overrides` path at a space.
+    """
+    offline_flag = ("--offline",) if offline else ()
+    if not _installed():
+        sync = ("sync", "--project", str(PLAYPEN), "--locked", "--all-extras", "--group", "dev")
+        pip = ("pip", "install", "--python", str(interpreter_path()), "-r", str(ADDITIONS))
+        return [(*sync, *offline_flag), (*pip, *offline_flag)]
+    built = declared_environment()
+    python = built / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return [
+        ("venv", "--python", sys.executable, "--allow-existing", str(built), *offline_flag),
+        (
+            *("pip", "install", "--python", str(python), *_additions()),
+            *("--constraints", RUNTIME_REQUIREMENTS.name, "--overrides", RUNTIME_OVERRIDES.name),
+            *offline_flag,
+        ),
+    ]
+
+
 def create(*, offline: bool) -> Path:
     """Build the environment; return the interpreter that owns it."""
-    if not (PLAYPEN / "pyproject.toml").is_file():
-        # An installed distribution already owns its environment; pinned additions
-        # enter that environment, never the package or a workspace.
-        trace = trace_path()
+    steps, trace = install_steps(offline=offline), trace_path()
+    if _installed():
+        trace.parent.mkdir(parents=True, exist_ok=True)
         trace.write_text("", encoding="utf-8")
-        _run_uv(
-            (
-                "pip",
-                "install",
-                "--python",
-                sys.executable,
-                "-r",
-                str(ADDITIONS),
-                *(("--offline",) if offline else ()),
-            ),
-            trace,
-        )
-        return Path(sys.executable)
+        for step in steps:
+            _run_uv(step, trace, cwd=RUNTIME_REQUIREMENTS.parent)
+        built = declared_environment()
+        return built / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not LOCK.is_file():
         raise FileNotFoundError(LOCK)
-    interpreter = interpreter_path()
-    offline_flag = ("--offline",) if offline else ()
-    trace = trace_path()
     trace.write_text("", encoding="utf-8")
     with setup_environment(PLAYPEN) as environment:
         environment["UV_PROJECT_ENVIRONMENT"] = str(ENVIRONMENT)
-        _run_uv(
-            (
-                "sync",
-                "--project",
-                str(PLAYPEN),
-                "--locked",
-                "--all-extras",
-                "--group",
-                "dev",
-                *offline_flag,
-            ),
-            trace,
-            cwd=PLAYPEN,
-            env=environment,
-        )
-        _run_uv(
-            (
-                "pip",
-                "install",
-                "--python",
-                str(interpreter),
-                "-r",
-                str(ADDITIONS),
-                *offline_flag,
-            ),
-            trace,
-            cwd=PLAYPEN,
-            env=environment,
-        )
-    return interpreter
+        for step in steps:
+            _run_uv(step, trace, cwd=PLAYPEN, env=environment)
+    return interpreter_path()
+
+
+def _additions() -> list[str]:
+    """The retrieval additions by name and marker; the release's runtime requirements pin them."""
+    found = []
+    for line in ADDITIONS.read_text(encoding="utf-8").splitlines():
+        name, _, rest = line.partition("==")
+        marker = rest.partition(";")[2].strip()
+        if name.strip():
+            found.append(name.strip() + (f"; {marker}" if marker else ""))
+    return found
 
 
 def refusal(
@@ -330,8 +361,8 @@ def refusal(
     *,
     offline: bool,
     kind: str = "retrieval_environment",
-    environment: Path = ENVIRONMENT,
-    locks: tuple[Path, ...] = (LOCK,),
+    environment: Path | None = None,
+    locks: tuple[Path, ...] | None = None,
 ) -> dict[str, object]:
     """A setup's failure in words, with its way on.
 
@@ -343,12 +374,18 @@ def refusal(
         error: What stopped the setup.
         offline: Whether the setup read the local cache only.
         kind: The code's owner, `retrieval_environment` or `gpu_environment`.
-        environment: The environment being built.
-        locks: The committed files it is built from.
+        environment: The environment being built; this process's declared one by default.
+        locks: The files it is built from: a checkout's lock, or an installed distribution's
+            retrieval names and release pins, by default.
 
     Returns:
         The refusal: its code, words, way on and the environment it was building.
     """
+    environment = declared_environment() if environment is None else environment
+    installed = kind == "retrieval_environment" and _installed()
+    if locks is None:
+        locks = (ADDITIONS, RUNTIME_REQUIREMENTS, RUNTIME_OVERRIDES) if installed else (LOCK,)
+    holder = "cache folder" if installed else "checkout"
     place = environment.name
     missing = [path.name for path in locks if not path.is_file()]
     if isinstance(error, subprocess.CalledProcessError):
@@ -360,7 +397,7 @@ def refusal(
             "stops it: run the same setup without --offline, with the person's permission to "
             "download, which fetches it."
             if offline
-            else "Run it again once what uv names is resolved; a checkout this process cannot "
+            else f"Run it again once what uv names is resolved; a {holder} this process cannot "
             "write cannot hold the environment."
         )
         next_action = (
@@ -372,12 +409,18 @@ def refusal(
                 "without --offline. " + LOCKED_SETUP_WORDS
             )
             next_action = "RUN_LOCKED_DEPENDENCY_SETUP"
+    elif missing and installed:
+        code, next_action = f"{kind}.lock_missing", "REINSTALL_THE_RELEASE"
+        detail = (
+            f"This installation lacks {', '.join(missing)}, which {place} is built from; install "
+            "the release again with its runtime requirements."
+        )
     elif missing:
         code, next_action = f"{kind}.lock_missing", "RESTORE_THE_CHECKOUT"
         detail = (
             f"The checkout lacks {', '.join(missing)}, which {place} is built from; restore it."
         )
-    elif isinstance(error, FileNotFoundError) and not environment.parent.is_dir():
+    elif isinstance(error, FileNotFoundError) and not installed and not environment.parent.is_dir():
         code, next_action = f"{kind}.checkout_missing", "RESTORE_THE_CHECKOUT"
         detail = f"The checkout {place} belongs in is not there; restore it."
     elif isinstance(error, FileNotFoundError):
@@ -385,6 +428,14 @@ def refusal(
         detail = (
             "uv, which builds the environment, is not on this process's path (or UV names "
             "nothing); install uv, or name it in UV, and run the setup again."
+        )
+    elif isinstance(error, OSError) and installed:
+        code = f"{kind}.unwritable:{type(error).__name__}"
+        next_action = "MAKE_THE_CACHE_FOLDER_WRITABLE"
+        detail = (
+            f"The environment is built in this user's cache folder, at {environment}, and this "
+            "process could not write there; give it write access there, or name a writable "
+            "folder in ALPHALATTICE_CACHE_ROOT, and run the setup again."
         )
     elif isinstance(error, OSError):
         code = f"{kind}.unwritable:{type(error).__name__}"

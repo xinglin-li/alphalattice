@@ -689,10 +689,16 @@ print(json.dumps({
             wheel_build.spawn,
             "run",
             lambda *a, **kw: (
-                calls.append((a, kw)) or SimpleNamespace(stdout="locked requirements\n")
+                calls.append((a, kw)) or SimpleNamespace(stdout="numpy==2.5.4\nClick==8.5.0\n")
             ),
         )
-        assert runtime_requirements() == "locked requirements\n"
+        retrieval = (ROOT / "config/requirements-retrieval.lock").read_text(encoding="utf-8")
+        exported = runtime_requirements().splitlines()
+        # the launcher's file carries every retrieval pin; on an overlap the runtime lock's wins
+        assert exported[:2] == ["numpy==2.5.4", "Click==8.5.0"]
+        assert exported[2:] == [
+            line for line in retrieval.splitlines() if line.split("==")[0] not in {"numpy", "click"}
+        ]
         assert calls[0][0][0][:2] == ["uv", "export"]
         assert calls[0][1]["check"] and calls[0][1]["text"]
         return
