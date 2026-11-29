@@ -1624,7 +1624,14 @@
       "lower_layer": "The tags are read from the rows each process writes to its own file, by DuckDB's JSON reader and window queries, so the proof needs a real file and a real query engine.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires the census test to call each wrapped owner with its current signature; the census wrappers broke a served request when their owner gained a keyword, which no test saw.",
+        "decided": "2026-11-29: granted: one helper in the existing boundary case, no new test function and no fixture world, which calls four real owners' signatures through their wrappers and turns the restored fixed-signature request wrapper red with the Host's own TypeError"
+      }
     },
     "door.named_operations_preserve_bytes_and_person_authority": {
       "description": "The Door routes registered names without changing request or answer bytes, loads a family on first use, refuses invalid registrations and requests by name, and persists decisions that require a person.",
