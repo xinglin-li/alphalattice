@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import importlib.metadata
 import importlib.util
 import json
 import os
@@ -40,7 +39,11 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.environment import (
+    package_versions,
+    python_series,
+    recorded_environment,
+)
 from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
     runtime_json,
@@ -104,12 +107,8 @@ def declared_environment() -> Path:
     """
     if not _installed():
         return ENVIRONMENT
-    version = importlib.metadata.version("alphalattice")
-    return (
-        cache_root()
-        / "retrieval-environments"
-        / f"{version}-py{sys.version_info[0]}.{sys.version_info[1]}"
-    )
+    version = dict(package_versions(["alphalattice"]))["alphalattice"]
+    return cache_root() / "retrieval-environments" / f"{version}-py{python_series()}"
 
 
 def trace_path() -> Path:

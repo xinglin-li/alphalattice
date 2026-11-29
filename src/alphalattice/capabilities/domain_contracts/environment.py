@@ -90,6 +90,12 @@ def package_versions(names: Iterable[str]) -> tuple[tuple[str, str], ...]:
     return tuple((name, _installed_version(name)) for name in sorted(set(names)))
 
 
+def python_series() -> str:
+    """The interpreter's major and minor version (``3.14``), as an environment built for it is
+    keyed: a patch release of the same series reads the same environment."""
+    return f"{sys.version_info[0]}.{sys.version_info[1]}"
+
+
 def ducklake_extensions() -> Iterator[tuple[str, str]]:
     """The two engine-matched extension binaries installed with the data extra."""
     version = _installed_version("duckdb")
@@ -294,6 +300,7 @@ __all__ = [
     "numerical_thread_pools",
     "offline",
     "package_versions",
+    "python_series",
     "recorded_environment",
     "running_held_offline",
     "set_duckdb_pool_width",
