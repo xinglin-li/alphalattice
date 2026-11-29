@@ -26,6 +26,8 @@ fields. Help and `operation list` describe installed operations and grant no
 permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
 
+For all registered commands by help group, see the [Command reference](commands.md).
+
 ## Background Host residency
 
 In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
@@ -127,6 +129,8 @@ including quoting and the call operator; requests with double quotes use JSON
 through stdin to `request --file -`.
 
 ## Goal time profiles
+
+Use `goal profile <goal>` to read a goal's recorded timings and coverage.
 
 A Goal's profile reports recorded requests, Task stages, interval overlap and
 coverage gaps. Follow the Goal's profile read and use `--output` for the complete

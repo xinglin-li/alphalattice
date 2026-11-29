@@ -183,7 +183,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 | --- | --- |
 | [入门](docs/public-source/getting-started.md) | 安装和首次使用前的准备。 |
 | [CLI](docs/public-source/cli.md) | 阅读回答，继续保存的请求。 |
-| [研究流程](docs/public-source/research-flows.md) | 研究、组合与审阅的完整路径。 |
+| [研究流程](docs/public-source/research-flows.md) | 研究、组合与审阅的完整路径，以及如何[检索和记录研究经验](docs/public-source/research-flows.md#reuse-lessons-from-research)。 |
 | [代理](docs/public-source/agents.md) | 目标、会话与专家工作。 |
 | [扩展](docs/public-source/extending.md) | 开发并检查因子和模型。 |
 | [数据与维护](docs/public-source/data-and-care.md) | 更新、检查、备份与恢复工作区。 |

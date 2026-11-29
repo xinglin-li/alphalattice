@@ -30,6 +30,8 @@ from devtools.architecture.operation_registry import _compatible, _typed
 from devtools.architecture.registries import tracked
 
 SNAPSHOT = "config/registries/interfaces.json"
+COMMAND_TABLE = "src/alphalattice/interface/local_application/operations.json"
+COMMAND_REFERENCE = "docs/public-source/commands.md"
 _COMPOSITION = "alphalattice.control.product_host.composition"
 _ROUTES = "src/alphalattice/control/product_host/composition/operation_route_families.py"
 _FORWARDED = "src/alphalattice/interface/local_application/cli_invocation.py"
@@ -263,6 +265,84 @@ def inventory_text(root: Path) -> str:
     return json.dumps(interface_inventory(root), indent=2, sort_keys=True) + "\n"
 
 
+def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
+    """Render the registered position, flags and required alternatives for one command form."""
+    shape = table["fields"][operation]
+    flags = table["flags"]
+    positional = table["positional"].get(operation)
+    required = set(shape["required"])
+    alternatives = table["alternatives"].get(operation, [])
+    choices = {field for option in alternatives for field in option}
+
+    def argument(field: str) -> str:
+        label = flags[field]
+        return f"`<{label}>`" if field == positional else f"`--{label}`"
+
+    lines = []
+    for label, selected in (
+        ("Required", required),
+        ("Optional", set(shape["allowed"]) - required - choices),
+    ):
+        fields = dict.fromkeys(argument(field) for field in shape["allowed"] if field in selected)
+        if fields:
+            lines.append(f"- {label} {', '.join(fields)}.")
+    forms = list(
+        dict.fromkeys(" and ".join(argument(field) for field in option) for option in alternatives)
+    )
+    if len(forms) == 1:
+        lines.append(f"- Required {forms[0]}.")
+    elif forms:
+        picked = " or ".join(f"({form})" for form in forms)
+        lines.append(f"- Supply one set of arguments {picked}.")
+    return lines or ["This command has no command-specific arguments."]
+
+
+def command_reference_text(root: Path) -> str:
+    """Generate the public command reference from this checkout's operation table."""
+    table = json.loads((root / COMMAND_TABLE).read_text(encoding="utf-8"))
+    sections: dict[str, list[str]] = {group: [] for group, _ in table["help_groups"]}
+    group_of = {noun: group for group, nouns in table["help_groups"] for noun, _ in nouns}
+    for command, operations in sorted(table["commands"].items()):
+        lines = [f"### {command}", ""]
+        for operation in operations:
+            description = table["purposes"].get(operation)
+            if not isinstance(description, str) or not description.strip():
+                raise ValueError(
+                    f"interface_registry.command_description_missing: {command} ({operation})"
+                )
+            lines.extend((description.strip(), "", *_command_arguments(table, operation), ""))
+        noun = command.split()[0]
+        if noun not in group_of:
+            raise ValueError(f"interface_registry.command_help_group_missing: {command}")
+        sections[group_of[noun]].extend(lines)
+
+    page = [
+        "<!-- Generated from the command registry. -->",
+        "# Command reference",
+        "",
+        "Use each command with the `alphalattice` prefix. The",
+        "[CLI guide](cli.md) covers common options and saved answers. Run the command",
+        "with `--help` for argument types and limits.",
+        "",
+    ]
+    for group, commands in sections.items():
+        if commands:
+            page.extend((f"## {group}", "", *commands))
+    return "\n".join(page).rstrip() + "\n"
+
+
+def command_reference_problems(root: Path) -> list[str]:
+    """Refuse missing descriptions and any change to the generated page's bytes."""
+    try:
+        generated = command_reference_text(root).encode("utf-8")
+    except ValueError as error:
+        return [str(error)]
+    path = root / COMMAND_REFERENCE
+    if path.is_file() and path.read_bytes() == generated:
+        return []
+    return [f"interface_registry.stale_command_reference: {COMMAND_REFERENCE}"]
+
+
 def snapshot_problems(path: Path, generated: str) -> list[str]:
     """Refuse an inventory that differs from a fresh generation."""
     if path.is_file() and path.read_bytes() == generated.encode("utf-8"):
@@ -337,9 +417,20 @@ def problems(root: Path, base_ref: str) -> list[str]:
 def main() -> int:
     """Regenerate or check the current checkout's inventory."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="Regenerate the inventory")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="Regenerate the inventory")
+    mode.add_argument(
+        "--write-commands", action="store_true", help="Regenerate the command reference"
+    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
+    if args.write_commands:
+        try:
+            text = command_reference_text(root)
+        except ValueError as error:
+            parser.exit(1, f"{error}\n")
+        (root / COMMAND_REFERENCE).write_text(text, encoding="utf-8", newline="\n")
+        return 0
     if args.write:
         (root / SNAPSHOT).write_text(inventory_text(root), encoding="utf-8", newline="\n")
         return 0

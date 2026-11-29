@@ -265,7 +265,7 @@ historical source availability alongside the performance.
 | --- | --- |
 | [Getting started](docs/public-source/getting-started.md) | Prepare for installation and first use. |
 | [CLI](docs/public-source/cli.md) | Read answers and continue saved requests. |
-| [Research flows](docs/public-source/research-flows.md) | Follow studies, portfolios and review. |
+| [Research flows](docs/public-source/research-flows.md) | Follow studies, portfolios and review, and [recall or record research experience](docs/public-source/research-flows.md#reuse-lessons-from-research). |
 | [Agents](docs/public-source/agents.md) | Follow goals, sessions and specialist work. |
 | [Extending](docs/public-source/extending.md) | Develop and inspect factors and models. |
 | [Data and care](docs/public-source/data-and-care.md) | Update, inspect, back up and restore a workspace. |

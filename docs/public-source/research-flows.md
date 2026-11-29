@@ -33,6 +33,23 @@ An activated agent model can be qualified with its declared family. Its current 
 
 Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in `portfolio.risk_task_id`; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.
 
+## Reuse lessons from research
+
+Before planning a new study, use `experience recall` with its question in the
+served workspace. With the retrieval model packs installed, recall returns the
+text of similar experiences and their linked trial classes. Use what they show
+about earlier methods, failures and lessons to decide what to test.
+
+```powershell
+alphalattice experience recall --query "momentum after costs" --limit 5
+```
+
+Record an experience after reviewing an ended trial or Task, or after reviewing
+a goal. Use `experience record` for the hypothesis, method, conclusion,
+lessons and verdict. When the sealing answer offers `RECORD_THE_EXPERIENCE`,
+follow its offered readbacks. The [command reference](commands.md) also covers
+`experience list` and read-only `experience sql`.
+
 ## Read an installed strategy's book and positions
 
 A date's positions are reviewed on their own publication: the [guide's review path](../../AGENTS.md#review-the-dates-positions) uses `strategy-book review --update` and `review continue` to carry them through Analysts and the CRO. Ask for the whole-support book's review when you want the installed strategy's historical evidence; it replays the complete supported interval.

@@ -151,7 +151,9 @@ def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
 
 
 @pytest.mark.proves("architecture.interface_inventory_tracks_owners")
-@pytest.mark.parametrize("case", ["inventory", "forwarding", "storage", "export", "schema"])
+@pytest.mark.parametrize(
+    "case", ["inventory", "forwarding", "storage", "export", "schema", "commands"]
+)
 def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -159,6 +161,35 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
     from devtools.architecture import interface_registry
 
     root = SCRIPT.parents[1]
+    if case == "commands":
+        assert not interface_registry.command_reference_problems(root)
+        registry = tmp_path / interface_registry.COMMAND_TABLE
+        registry.parent.mkdir(parents=True)
+        table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
+        registry.write_text(json.dumps(table), encoding="utf-8")
+        page = tmp_path / interface_registry.COMMAND_REFERENCE
+        page.parent.mkdir(parents=True)
+        published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
+
+        def entry(command: str) -> str:
+            return published.split(f"\n### {command}\n", 1)[1].split("\n### ", 1)[0]
+
+        cancel = entry("task cancel")
+        assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        for command in ("declaration convert", "study plan", "handoff preview"):
+            assert entry(command).count("`--file`") == 1
+        page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")
+        assert interface_registry.command_reference_problems(tmp_path) == [
+            f"interface_registry.stale_command_reference: {interface_registry.COMMAND_REFERENCE}",
+        ]
+        table["commands"]["experience unnamed"] = ["EXPERIENCE_UNNAMED"]
+        table["fields"]["EXPERIENCE_UNNAMED"] = {"allowed": [], "required": []}
+        registry.write_text(json.dumps(table), encoding="utf-8")
+        assert interface_registry.command_reference_problems(tmp_path) == [
+            "interface_registry.command_description_missing: "
+            "experience unnamed (EXPERIENCE_UNNAMED)",
+        ]
+        return
     package = "src/alphalattice/protocols/plugin_contract"
     export_path = f"{package}/__init__.py"
     contract_path = f"{package}/contracts.py"
