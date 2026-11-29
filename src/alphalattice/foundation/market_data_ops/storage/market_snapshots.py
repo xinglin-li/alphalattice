@@ -133,10 +133,10 @@ def write_selection_index(
             if selected is None:
                 raise ValueError("market_data_ops.catalog_selection_unpublished")
             connection.execute(f"COPY FROM DATABASE {quoted} TO frozen_selection (SCHEMA)")
-            tables = connection.execute(
+            tables = connection.sql(
                 "SELECT table_name FROM duckdb_tables() WHERE database_name = ?"
                 " AND schema_name = 'main' ORDER BY table_name",
-                [source],
+                params=[source],
             ).to_arrow_table()
             for name in tables["table_name"].to_pylist():
                 if name in omit or name in OVERLAYS:
@@ -268,7 +268,7 @@ def place_versions(
     cutoff_us: int,
 ) -> None:
     """Replace the changed keys' references in the workspace's open transaction."""
-    listings = connection.execute("SELECT listing_id FROM listing").to_arrow_table()
+    listings = connection.sql("SELECT listing_id FROM listing").to_arrow_table()
     locals_ = listings["listing_id"].to_pylist()
     aliases = pa.table(
         {
@@ -453,7 +453,7 @@ def _copy_selection(connection: Any, attached: bool, root: Path) -> bool:
         )
     _require_held(connection, lambda view: f"{CACHE}.main.{view}")
     _READ[(str(root), selected)] = {
-        name: connection.execute(f"SELECT * FROM {CACHE}.main.{name}").to_arrow_table()
+        name: connection.sql(f"SELECT * FROM {CACHE}.main.{name}").to_arrow_table()
         for name in relations
     }
     return True

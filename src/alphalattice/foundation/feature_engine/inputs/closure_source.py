@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import Blake3Digest, identity_blake3, tagged_blake3
 
 _CLOSURE_KEY_RELATION = "feature_closure_keys"
@@ -209,14 +210,14 @@ class FeatureClosureSourceRepository:
         marks: list[tuple[date, Blake3Digest, int]] = []
         previous: object = None
         with self._connection(connection) as active:
-            reader = active.execute(
+            reader = active.sql(
                 """
                 SELECT session_date, listing_id, row_hash
                 FROM feature_daily_runtime
                 WHERE catalog_hash = ?
                 ORDER BY session_date, listing_id
                 """,
-                [catalog_hash],
+                params=[catalog_hash],
             ).to_arrow_reader(_DIGEST_BATCH_ROWS)
             for batch in reader:
                 if batch.num_rows == 0:
@@ -279,23 +280,25 @@ class FeatureClosureSourceRepository:
         marks = [mark for mark in state.marks if mark[0] <= start[0]]
         previous: object = None
         with self._connection(connection) as active:
-            before = active.execute(
-                """
+            before = storage.first(
+                active.execute(
+                    """
                 SELECT count(*) FROM feature_daily_runtime
                 WHERE catalog_hash = ? AND session_date < ?
                 """,
-                [catalog_hash, start[0]],
-            ).fetchone()
+                    [catalog_hash, start[0]],
+                )
+            )
             if before is None or int(before[0]) != start[2]:
                 return None
-            reader = active.execute(
+            reader = active.sql(
                 """
                 SELECT session_date, listing_id, row_hash
                 FROM feature_daily_runtime
                 WHERE catalog_hash = ? AND session_date >= ?
                 ORDER BY session_date, listing_id
                 """,
-                [catalog_hash, start[0]],
+                params=[catalog_hash, start[0]],
             ).to_arrow_reader(_DIGEST_BATCH_ROWS)
             for batch in reader:
                 if batch.num_rows == 0:

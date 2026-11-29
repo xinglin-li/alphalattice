@@ -149,7 +149,7 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
         f'COALESCE("{factor}", 0::DOUBLE) AS value_{index}, "{factor}" IS NULL AS null_{index}'
         for index, factor in enumerate(factors)
     )
-    rows = connection.execute(
+    rows = connection.sql(
         f"""
         SELECT listing_id, session_date, catalog_hash,
                COALESCE(raw_input_hash, '') AS raw_input_hash,
@@ -168,7 +168,7 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
           AND session_date BETWEEN ? AND ?
         ORDER BY session_date, listing_id
         """,
-        [scope, catalog_hash, start, end],
+        params=[scope, catalog_hash, start, end],
     ).to_arrow_table()
     normalized = rows.replace_schema_metadata(None).combine_chunks()
     sink = pa.BufferOutputStream()
@@ -808,6 +808,11 @@ def test_a_closed_year_answers_by_its_seal_as_its_values_would(feature_source):
             if "FROM feature_daily_runtime" in str(query):
                 starts.append(parameters[-2])
             return inner.execute(query, parameters)
+
+        def sql(self, query, *, params=()):
+            if "FROM feature_daily_runtime" in str(query):
+                starts.append(params[-2])
+            return inner.sql(query, params=params)
 
         def __getattr__(self, name):
             return getattr(inner, name)

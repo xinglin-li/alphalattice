@@ -279,7 +279,7 @@ class PanelClosureSourceRepository:
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
             connection.register("panel_required_keys", required_keys)
-            table = connection.execute(
+            table = connection.sql(
                 f"""
                 SELECT CAST(k.session_date AS DATE) AS session_date,
                        CAST(k.listing_id AS VARCHAR) AS listing_id,
@@ -292,7 +292,7 @@ class PanelClosureSourceRepository:
                  AND f.listing_id = k.listing_id
                 ORDER BY k.session_date, k.listing_id
                 """,
-                [catalog_hash],
+                params=[catalog_hash],
             ).to_arrow_table()
             present = table.column("source_row_present").to_pylist()
             if table.num_rows != required_keys.num_rows:
@@ -392,7 +392,7 @@ class PanelClosureSourceRepository:
                     parameters.extend(
                         [item.cross_section_identity, item.first_session, item.last_session]
                     )
-                table = connection.execute(
+                table = connection.sql(
                     f"""
                     SELECT CAST(session_date AS DATE) AS session_date,
                            CAST(factor_id AS VARCHAR) AS factor_id,
@@ -406,10 +406,10 @@ class PanelClosureSourceRepository:
                     WHERE catalog_hash = ? AND policy_hash = ? AND ({predicate})
                     ORDER BY session_date, factor_id
                     """,
-                    parameters,
+                    params=parameters,
                 ).to_arrow_table()
             else:
-                table = connection.execute(
+                table = connection.sql(
                     """
                     SELECT CAST(session_date AS DATE) AS session_date,
                            CAST(factor_id AS VARCHAR) AS factor_id,
@@ -424,7 +424,7 @@ class PanelClosureSourceRepository:
                       AND session_date BETWEEN ? AND ?
                     ORDER BY session_date, factor_id
                     """,
-                    [
+                    params=[
                         lineage["manifest_revision"],
                         lineage["sector_revision"],
                         lineage["catalog_hash"],

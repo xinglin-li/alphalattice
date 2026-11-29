@@ -78,10 +78,10 @@ def feature_source_listing_proofs(
     with boundary as connection:
         # The scope proof's own projection; only its values are read, ordered by listing.
         statement = feature._feature_prefix_statement(connection, factors, scoped=True)
-        rows = connection.execute(
+        rows = connection.sql(
             f"SELECT listing_id, session_date, {', '.join(names)} FROM ({statement}) "
             "ORDER BY listing_id, session_date",
-            [scope, catalog_hash, max(start, opening) if closed else start, max(cutoffs)],
+            params=[scope, catalog_hash, max(start, opening) if closed else start, max(cutoffs)],
         ).to_arrow_table()
     ids = rows.column("listing_id").to_numpy(zero_copy_only=False)
     days = rows.column("session_date").to_numpy(zero_copy_only=False).astype("datetime64[D]")

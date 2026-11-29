@@ -1447,14 +1447,15 @@ def _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monk
         ).fetchone()
     assert active <= 2 + storeport.IDLE_MAINTENANCE_WRITES
     assert 0 <= 126 * listings - filed < storeport.IDLE_MAINTENANCE_WRITES * listings
-    before = run(image, (at,)).to_arrow_table()
-    before_cutoff = run(image, (at - timedelta(seconds=1),)).to_arrow_table()
+    before = port.lake.sql(image, params=(at,)).to_arrow_table()
+    before_cutoff = port.lake.sql(image, params=(at - timedelta(seconds=1),)).to_arrow_table()
     old = run("SELECT count(*) FROM lake.snapshots()").fetchone()[0]
     port.maintain_idle(now + timedelta(days=8))
-    assert run("SELECT count(*) FROM lake.snapshots()").fetchone()[0] == 1
+    assert run("SELECT count(*) FROM lake.snapshots()").fetchall() == [(1,)]
     assert old > 1 and before.num_rows == 126 * listings and before_cutoff.num_rows == 0
-    assert run(image, (at,)).to_arrow_table().equals(before)
-    assert run(image, (at - timedelta(seconds=1),)).to_arrow_table().equals(before_cutoff)
+    assert port.lake.sql(image, params=(at,)).to_arrow_table().equals(before)
+    cutoff = port.lake.sql(image, params=(at - timedelta(seconds=1),))
+    assert cutoff.to_arrow_table().equals(before_cutoff)
     assert run("SELECT current_setting('threads')").fetchone() == (6,)
 
 

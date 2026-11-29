@@ -947,6 +947,124 @@ def _unmoded_duckdb_lines(data: bytes, filename: str) -> list[int]:
     return lines
 
 
+def duckdb_copied_result_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse a DuckDB ``execute()`` result taken as Arrow, polars or pandas.
+
+    DuckDB's guide (``guides/python/export_arrow.md``) says such a result is first fetched,
+    then converted: every row is copied once more, and its reader streams nothing. A relation
+    (``con.sql(query, params=...)``, a prepared relation or the relational API) is read
+    straight into Arrow, streamed by ``to_arrow_reader``.
+    """
+    violations: list[str] = []
+    this = sys.modules[__name__]
+    with kept_facts("duckdb-copied-results", this):  # each file's lines, kept by its bytes
+        for path in paths:
+            violations += [
+                f"{path.as_posix()}:{line}: an execute() result taken as a frame copies every "
+                "row; read it from the relation, con.sql(query, params=...)"
+                for line in kept_fact(
+                    this,
+                    "duckdb-copied-results",
+                    path.read_bytes(),
+                    partial(_copied_result_lines, filename=str(path)),
+                    _int_list,
+                )
+            ]
+    return tuple(violations)
+
+
+_FRAME_READS = frozenset(
+    {
+        "to_arrow_table",
+        "to_arrow_reader",
+        "fetch_arrow_table",
+        "fetch_record_batch",
+        "fetch_arrow_reader",
+        "arrow",
+        "pl",
+        "df",
+        "fetchdf",
+        "fetch_df",
+    }
+)
+"""The methods that make a DuckDB result Arrow, polars or pandas."""
+
+_DBAPI_DOORS = frozenset({"execute", "executemany"})
+
+
+def _copied_result_lines(data: bytes, filename: str) -> list[int]:
+    """The lines of one file that take a frame from an ``execute()`` result: chained on the call
+    (``con.execute(q)``, or a name bound to ``con.execute``), on the connection or cursor it ran
+    on (through that name too), or on a name it was bound to, annotated or not, in each scope's
+    source order; a new binding ends a name."""
+    tree = ast.parse(file_text(data), filename=filename)
+    lines: set[int] = set()
+    for scope in ast.walk(tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        steps: list[tuple[int, int, ast.AST]] = [
+            (
+                node.lineno,
+                -1 if isinstance(node, ast.Assign | ast.AnnAssign) else node.col_offset,
+                node,
+            )
+            for node in ast.walk(scope)
+            if isinstance(node, ast.Assign | ast.AnnAssign | ast.Call)
+        ]
+        doors: dict[str, str] = {}  # a name bound to a connection's execute, and that connection
+        executed: set[str] = set()  # receivers and names holding an execute() result
+        for _line, _column, node in sorted(steps, key=lambda step: step[:2]):
+            if isinstance(node, ast.Assign | ast.AnnAssign):
+                for target, value in _bindings(node):
+                    name = ast.unparse(target)
+                    doors.pop(name, None)
+                    executed.discard(name)
+                    if isinstance(value, ast.Attribute) and value.attr in _DBAPI_DOORS:
+                        doors[name] = ast.unparse(value.value)
+                    elif _runs(value, doors):
+                        executed.add(name)
+                continue
+            assert isinstance(node, ast.Call)
+            if isinstance(node.func, ast.Name) and node.func.id in doors:
+                executed.add(doors[node.func.id])
+            if not isinstance(node.func, ast.Attribute):
+                continue
+            receiver, name = node.func.value, node.func.attr
+            if name in _DBAPI_DOORS:
+                executed.add(ast.unparse(receiver))
+            elif name in _FRAME_READS and (
+                _runs(receiver, doors) or ast.unparse(receiver) in executed
+            ):
+                lines.add(node.lineno)
+    return sorted(lines)
+
+
+def _runs(node: ast.AST | None, doors: Mapping[str, str]) -> bool:
+    """Whether a call runs a statement through DB-API: ``x.execute(...)`` or a bound door's."""
+    return isinstance(node, ast.Call) and (
+        (isinstance(node.func, ast.Attribute) and node.func.attr in _DBAPI_DOORS)
+        or (isinstance(node.func, ast.Name) and node.func.id in doors)
+    )
+
+
+def _bindings(node: ast.Assign | ast.AnnAssign) -> list[tuple[ast.expr, ast.expr | None]]:
+    """Each target an assignment binds with the value it takes, a tuple unpacked in place; a bare
+    annotation binds nothing."""
+    if isinstance(node, ast.AnnAssign):
+        return [] if node.value is None else [(node.target, node.value)]
+    pairs: list[tuple[ast.expr, ast.expr | None]] = []
+    for target in node.targets:
+        if (
+            isinstance(target, ast.Tuple)
+            and isinstance(node.value, ast.Tuple)
+            and len(target.elts) == len(node.value.elts)
+        ):
+            pairs += zip(target.elts, node.value.elts, strict=True)
+        else:
+            pairs.append((target, node.value))
+    return pairs
+
+
 def _int_list(value: Any) -> bool:
     """A kept fact's shape: a list of line numbers."""
     return isinstance(value, list) and all(type(item) is int for item in value)

@@ -93,14 +93,14 @@ def market_data_source_prefix_proofs(
     scope = tuple(sorted(scope))
     with market.market_reads(_connection, listings=scope) as (connection, tables):
         providers_sql = _selected_provider_sql(tables["mappings"])
-        providers = connection.execute(
+        providers = connection.sql(
             providers_sql
             + "SELECT listing_id, provider FROM selected_provider ORDER BY listing_id",
-            [scope],
+            params=[scope],
         ).to_arrow_table()
         if providers.column("provider").null_count:
             raise ValueError("listing has no provider mapping")
-        raw = connection.execute(
+        raw = connection.sql(
             f"""
             SELECT listing_id, provider, session_date,
                    COALESCE(open, 0::DOUBLE) AS open,
@@ -116,9 +116,9 @@ def market_data_source_prefix_proofs(
               AND session_date BETWEEN ? AND ?
             ORDER BY listing_id, session_date, provider
             """,
-            [scope, start, through],
+            params=[scope, start, through],
         ).to_arrow_table()
-        actions = connection.execute(
+        actions = connection.sql(
             providers_sql
             + f"""
             SELECT action.listing_id, action.provider, action.effective_date,
@@ -136,7 +136,7 @@ def market_data_source_prefix_proofs(
             WHERE action.status = 'ACTIVE' AND action.effective_date <= ?
             ORDER BY action.listing_id, action.effective_date, action.action_kind
             """,
-            [scope, through],
+            params=[scope, through],
         ).to_arrow_table()
     whole = _canonical_hash(
         {

@@ -340,6 +340,8 @@ tmp_path_retention_count = "1"
 # written under another security context made every run print a read-only
 # cache warning that had to be read past to find the real output.
 addopts = "--strict-config --strict-markers -p no:cacheprovider"
+# DuckDB copies every row of an execute() result it makes Arrow; the product reads relations.
+filterwarnings = ["error:Arrow output on a DB-API result:UserWarning"]
 pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
 markers = [

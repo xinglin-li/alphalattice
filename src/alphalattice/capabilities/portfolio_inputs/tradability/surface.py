@@ -69,7 +69,7 @@ def _read_raw_bar_table(
     if start > through:
         raise TradabilitySurfaceError("data_tradability.source_range_invalid")
     with store.market_reads(listings=listing_ids) as (connection, tables):
-        block: pa.Table = connection.execute(
+        block: pa.Table = connection.sql(
             f"""
             SELECT listing_id, provider, session_date, open, high, low, close, volume
             FROM {tables["bars"]}
@@ -77,7 +77,7 @@ def _read_raw_bar_table(
               AND session_date BETWEEN ? AND ?
             ORDER BY session_date, listing_id
             """,
-            [list(listing_ids), start, through],
+            params=[list(listing_ids), start, through],
         ).to_arrow_table()
     return block
 

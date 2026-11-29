@@ -409,11 +409,11 @@ def _export_table(database: Path, table: str, staging: Path) -> tuple[Path, int]
     try:
         # The name comes from the held set's own list, never from a request.
         try:
-            arrow: pa.Table = connection.execute(
+            arrow: pa.Table = connection.sql(
                 f'SELECT * FROM "{table}" ORDER BY ALL'
             ).to_arrow_table()
         except duckdb.Error:
-            arrow = connection.execute(f'SELECT * FROM "{table}"').to_arrow_table()
+            arrow = connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
     finally:
         connection.close()
     target = staging / f"{table}.parquet"

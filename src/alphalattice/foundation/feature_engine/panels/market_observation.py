@@ -153,13 +153,13 @@ def read_market_observation(
         The observation, or None when every span is complete.
     """
     with market.market_reads(listings=listing_ids) as (reading, tables):
-        bars = reading.execute(
+        bars = reading.sql(
             f"""
             SELECT listing_id, session_date FROM {tables["bars"]}
             WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))
               AND session_date IN (SELECT unnest(?::DATE[]))
             """,
-            [list(listing_ids), list(sessions)],
+            params=[list(listing_ids), list(sessions)],
         ).to_arrow_table()
     absent = sessions_without_a_bar(sessions, bars)
     if not absent:

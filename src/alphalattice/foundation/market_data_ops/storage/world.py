@@ -857,7 +857,7 @@ def carry_selection(source: Path, database: Path) -> int:
     with closing(open_workspace_database(database, read_only=True)) as connection:
         if not market_snapshots.enabled(connection):
             return 0
-        versions = connection.execute(
+        versions = connection.sql(
             "SELECT world_table, CAST(version_id AS VARCHAR) AS version_id"
             f" FROM {market_snapshots.VERSIONS}"
         ).to_arrow_table()
@@ -1522,7 +1522,7 @@ def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
                 else ""
             )
             params = [alias, provider, *([alias, provider] if forward else []), scheme]
-            batch = run(
+            batch = port.lake.sql(
                 "WITH facts AS (SELECT a.listing_id, min(l.first_session) AS valid_from,"
                 f" coalesce({prior}, c.sector_name) AS sector_code"
                 f" FROM {WORKSPACE}.sector_classification_current c"
@@ -1535,7 +1535,7 @@ def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
                 " strftime(lead(valid_from) OVER (PARTITION BY listing_id ORDER BY valid_from)"
                 " - INTERVAL 1 DAY, '%Y-%m-%d') AS valid_to,"
                 " sector_code FROM facts ORDER BY listing_id, valid_from",
-                params,
+                params=params,
             ).to_arrow_table()
             expected = storage.first(
                 run(

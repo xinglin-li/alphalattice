@@ -257,6 +257,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.an_execute_result_is_never_taken_as_a_frame": {
+      "description": "No read in the product, its tests or scripts takes Arrow, polars or pandas from a DuckDB execute() result; each such form is refused by name.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
+      "seconds": 2
+    },
     "architecture.an_unlisted_persisting_writer_is_refused": {
       "description": "A writer that persists bytes and no data family lists is refused by name at commit, while a read and an in-memory database are not.",
       "owner": "devtools.architecture",
@@ -4130,6 +4137,13 @@
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1
+    },
+    "workspace_runtime.the_guard_holds_through_every_door": {
+      "description": "A read-only workspace handle classifies every SQL door before it runs, and a cancel interrupts a relation's read and a streamed reader's batches it returns.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "lower_layer": "The engine's own statement classification and its interrupt of a running query define this boundary; a double cannot run a query that a cancel stops.",
+      "seconds": 2
     }
   }
 }

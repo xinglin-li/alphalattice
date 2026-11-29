@@ -195,7 +195,8 @@ class WorkspaceConnection:
     the same code; everything else (fetching, registering a frame, session
     functions and types) passes through, and a method that returns the
     engine's connection hands back the guarded handle instead. A relation
-    built on the handle runs inside the same transaction; writing a
+    built on the handle runs inside the same transaction and is read under
+    the same guard (``GuardedRelation``); writing a
     relation to a file is an export, not a database write, and is not
     refused. ``snapshot()`` keeps one transaction open across several
     statements for a consistent read.
@@ -590,7 +591,46 @@ class WorkspaceConnection:
                 self._mark(kinds)
                 if duckdb.StatementType.TRANSACTION in kinds:
                     self._began_writing(kinds)
+        if isinstance(result, duckdb.DuckDBPyRelation):
+            return GuardedRelation(self, result)
         return self if result is self._raw else result
+
+    def _read(
+        self,
+        name: str,
+        relation: duckdb.DuckDBPyRelation,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Any:
+        """Run one method of a relation this handle returned (``GuardedRelation``) under the
+        handle's interruption; a failed read re-arms a guarded reader, a relation it returns is
+        guarded too, and an Arrow reader stays under the same interruption until its last batch."""
+        args = tuple(item._raw if isinstance(item, GuardedRelation) else item for item in args)
+        try:
+            with interruptible(self._raw.interrupt):
+                result = getattr(relation, name)(*args, **kwargs)
+        except duckdb.Error:
+            self._recover()
+            raise
+        if isinstance(result, duckdb.DuckDBPyRelation):
+            return GuardedRelation(self, result)
+        if name in _ARROW_READERS:
+            import pyarrow as pa  # lazy: the optional data extra, as DuckDB's Arrow output
+
+            return pa.RecordBatchReader.from_batches(result.schema, self._batches(result))
+        return result
+
+    def _batches(self, reader: Any) -> Iterator[Any]:
+        """A streamed reader's batches, its query registered for interruption from the first
+        batch to the last: the query runs while they are read. A failed read re-arms a guarded
+        reader only once the reader is closed and its registration ended, so no interrupt meant
+        for the stream reaches the recovery's statements."""
+        try:
+            with reader, interruptible(self._raw.interrupt):
+                yield from reader
+        except (duckdb.Error, OSError):  # the reader raises DuckDB's error as Arrow's OSError
+            self._recover()
+            raise
 
     def _began_writing(self, kinds: set[duckdb.StatementType]) -> None:
         """A transaction statement ran on this writer: note the file's schema revision then."""
@@ -859,6 +899,38 @@ _SCHEMA_STATEMENTS = frozenset(
     {duckdb.StatementType.CREATE, duckdb.StatementType.ALTER, duckdb.StatementType.DROP}
 )
 """The statements that change a table's schema, which move the file's schema revision."""
+
+
+class GuardedRelation:
+    """A relation a ``WorkspaceConnection`` returned, read under that handle's guard.
+
+    DuckDB runs a relation that only reads each time it is read, so the read, not the door, runs
+    the query: each method runs through the handle (``WorkspaceConnection._read``), and a relation
+    passed back to DuckDB is unwrapped there. Taking Arrow from it is the form DuckDB streams
+    (``to_arrow_table``, ``to_arrow_reader``); an ``execute()`` result copies every row once more.
+    """
+
+    __slots__ = ("_handle", "_raw")
+
+    def __init__(self, handle: WorkspaceConnection, raw: duckdb.DuckDBPyRelation) -> None:
+        self._handle, self._raw = handle, raw
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        attribute = getattr(self._raw, name)
+        if not callable(attribute):
+            return attribute
+
+        def guarded_read(*args: Any, **kwargs: Any) -> Any:
+            return self._handle._read(name, self._raw, args, kwargs)
+
+        return guarded_read
+
+
+_ARROW_READERS = frozenset({"to_arrow_reader", "fetch_record_batch", "fetch_arrow_reader", "arrow"})
+"""A relation's methods that return an Arrow reader, which ``GuardedRelation`` reads batch by
+batch under its handle's interruption."""
 
 
 @dataclass

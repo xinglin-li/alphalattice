@@ -20,13 +20,14 @@ import subprocess
 import sys
 import textwrap
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import cast
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
@@ -34,6 +35,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect
+from alphalattice.control.workspace_runtime import database as database_module
 from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.control.workspace_runtime.database import (
     LiveConnections,
@@ -54,6 +56,7 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.data_layer import history_runtime
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.kernel import storage
+from alphalattice.kernel.execution.cancel import cancel_execution, execution_cancellation
 from alphalattice.kernel.identity import is_blake3
 
 
@@ -533,8 +536,26 @@ def test_same_thread_cannot_wait_for_its_own_read_only_connection(tmp_path: Path
     assert _rows(database) == [(1, "seed"), (2, "after closing")]
 
 
-def test_guard_holds_through_keyword_and_statement_doors(tmp_path: Path) -> None:
-    """The read-only guard classifies every exposed SQL keyword and statement entry."""
+_CANCELLED_READS = (
+    ("to_arrow_table", "SELECT sum(hash(i)) AS total FROM range(400000000) t(i)", duckdb.Error),
+    # Streamed batch by batch; DuckDB's reader raises its interrupt as Arrow's OSError.
+    ("to_arrow_reader", "SELECT i FROM range(4000000000) t(i)", OSError),
+)
+
+
+def _read_through(relation: object, read: str) -> None:
+    result = getattr(relation, read)()
+    for _batch in result if read == "to_arrow_reader" else ():
+        pass
+
+
+@pytest.mark.proves("workspace_runtime.the_guard_holds_through_every_door")
+def test_guard_holds_through_keyword_and_statement_doors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: the guard classifies every SQL keyword and statement door, a cancel stops a
+    relation's read and a streamed reader's batches, and the handle re-arms only once the read's
+    registration for that cancel has ended."""
 
     database = _prepared(tmp_path)
     with database.retain(read_only=False):
@@ -572,6 +593,35 @@ def test_guard_holds_through_keyword_and_statement_doors(tmp_path: Path) -> None
             assert reader.execute(query="SELECT count(*) FROM unit").fetchone() == (1,)
             assert reader.sql(query="SELECT count(*) FROM unit").fetchall() == [(1,)]
             assert reader.from_query("SELECT count(*) FROM unit").fetchall() == [(1,)]
+            # The handle's registrations for a cancel, and its re-arm (which ends the aborted
+            # transaction through suppress), in the order they happen.
+            events: list[str] = []
+            registered, ending = database_module.interruptible, database_module.suppress
+
+            @contextmanager
+            def watched(interrupt: Callable[[], object]) -> Iterator[None]:
+                with registered(interrupt):
+                    events.append("registered")
+                    try:
+                        yield
+                    finally:
+                        events.append("unregistered")
+
+            def re_arm(*errors: type[BaseException]) -> AbstractContextManager[None]:
+                events.append("re-armed")
+                return ending(*errors)
+
+            monkeypatch.setattr(database_module, "interruptible", watched)
+            monkeypatch.setattr(database_module, "suppress", re_arm)
+            for read, query, stopped in _CANCELLED_READS:
+                execution, relation = uuid4(), reader.sql(query)
+                events.clear()
+                with execution_cancellation(execution):
+                    threading.Timer(0.2, cancel_execution, (execution,)).start()
+                    with pytest.raises(stopped, match=r"(?i)interrupt"):
+                        _read_through(relation, read)
+                assert events[-2:] == ["unregistered", "re-armed"], (read, events)
+                assert reader.sql("SELECT count(*) FROM unit").fetchall() == [(1,)], read
         finally:
             reader.close()
     # Persisted state, read back on a fresh instance after every connection

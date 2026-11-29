@@ -3653,14 +3653,14 @@ class MarketDataRepository(WorkspaceRepository):
         finally:
             connection.close()
         with self.market_reads(cutoff_us=cutoff_us, listings=requested) as (connection, tables):
-            series = connection.execute(
+            series = connection.sql(
                 f"""
                 SELECT listing_id, session_date, close
                 FROM {tables["bars"]}
                 WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
                 ORDER BY listing_id, session_date
                 """,
-                [requested, through],
+                params=[requested, through],
             ).to_arrow_table()
             mapped = connection.execute(
                 f"""
@@ -7000,9 +7000,10 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> pa.Table:
         """The rows ``raw_bars`` reads, as columns: a reader that hands a listing's bars to
         another process builds no object per bar (``raw_bars_from_table`` builds them there)."""
-        table: pa.Table = connection.execute(
-            *_raw_bar_query(listing_id, start=start, through=through, bars=tables["bars"])
-        ).to_arrow_table()
+        query, parameters = _raw_bar_query(
+            listing_id, start=start, through=through, bars=tables["bars"]
+        )
+        table: pa.Table = connection.sql(query, params=parameters).to_arrow_table()
         return table
 
     @staticmethod
@@ -7016,11 +7017,11 @@ class MarketDataRepository(WorkspaceRepository):
         """``_raw_bar_table`` of many listings in one read, each from its own start."""
         if not starts:
             return {}
-        table: pa.Table = connection.execute(
+        table: pa.Table = connection.sql(
             f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {tables['bars']} "
             "WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ? "
             "ORDER BY listing_id, session_date",
-            [sorted(starts), min(starts.values()), through],
+            params=[sorted(starts), min(starts.values()), through],
         ).to_arrow_table()
         listings = table.column("listing_id").to_pylist()
         sessions = table.column("session_date").to_pylist()
@@ -7099,7 +7100,7 @@ class MarketDataRepository(WorkspaceRepository):
         ):
             raise ValueError("market_data_ops.raw_close_volume_request_invalid")
         with self.market_reads(listings=listing_ids) as (connection, tables):
-            rows: pa.Table = connection.execute(
+            rows: pa.Table = connection.sql(
                 f"""
                 SELECT listing_id, session_date, close, volume
                 FROM {tables["bars"]}
@@ -7108,7 +7109,7 @@ class MarketDataRepository(WorkspaceRepository):
                   AND session_date <= ?
                 ORDER BY session_date, listing_id
                 """,
-                [tuple(sorted(listing_ids)), start, through],
+                params=[tuple(sorted(listing_ids)), start, through],
             ).to_arrow_table()
         return rows
 

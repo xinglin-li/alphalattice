@@ -1358,7 +1358,7 @@ class StorePort:
                 " ORDER BY v.known_asof, v.version_id LIMIT 1)"
             )
         selected = " WHERE NOT n._opening" if table == "provider_symbol" else ""
-        return self.lake.execute(
+        return self.lake.sql(
             f"SELECT {key}, CASE WHEN n.fate = 'admit' THEN n.version_id"
             f" WHEN n.fate IN ('older', 'equal_time') THEN {older}"
             f" ELSE n._held END AS version_id FROM temp.admitting n{selected}"

@@ -256,7 +256,7 @@ def _hash_panel_rows(
         else:
             parameters.extend([catalog_hash, policy_hash])
         with interruptible(connection.interrupt):
-            return connection.execute(sql, parameters).to_arrow_table()
+            return connection.sql(sql, params=parameters).to_arrow_table()
 
 
 def _in_batches(table: pa.Table) -> pa.Table:

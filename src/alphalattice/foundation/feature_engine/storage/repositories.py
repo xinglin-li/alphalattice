@@ -884,14 +884,14 @@ class FeatureStateRepository(WorkspaceRepository):
             provider, actions = market._provider_actions(reading, (listing_id,), tables)[listing_id]
             adjusted_close = cast(
                 pa.Table,
-                reading.execute(
+                reading.sql(
                     f"""
                     SELECT session_date, adjusted_close
                     FROM {tables["adjusted"]}
                     WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
                     ORDER BY session_date
                     """,
-                    [listing_id, provider, first_session, through],
+                    params=[listing_id, provider, first_session, through],
                 ).to_arrow_table(),
             )
         connection = _connection or market._connect(read_only=True)
@@ -966,7 +966,7 @@ class FeatureStateRepository(WorkspaceRepository):
             }
             adjusted = cast(
                 pa.Table,
-                reading.execute(
+                reading.sql(
                     f"""
                     SELECT listing_id, provider, session_date, adjusted_close
                     FROM {named["adjusted"]}
@@ -974,7 +974,7 @@ class FeatureStateRepository(WorkspaceRepository):
                       AND session_date BETWEEN ? AND ?
                     ORDER BY listing_id, session_date
                     """,
-                    [held, min(firsts.values()), through],
+                    params=[held, min(firsts.values()), through],
                 ).to_arrow_table(),
             )
         connection = _connection or market._connect(read_only=True)
@@ -2007,19 +2007,19 @@ class FeatureStateRepository(WorkspaceRepository):
                     else "NULL"
                 )
                 leading_columns += f", {verification} AS source_verification_receipt_hash"
-            result = connection.execute(
-                f"""
+            statement = f"""
                 SELECT {leading_columns}{(", " + columns) if columns else ""}
                 FROM feature_daily_runtime
                 WHERE listing_id IN ({marks}) AND catalog_hash = ?
                   AND session_date BETWEEN ? AND ?
                 ORDER BY session_date, listing_id
-                """,
-                [*listing_ids, catalog_hash, start, end],
-            )
+                """
+            parameters = [*listing_ids, catalog_hash, start, end]
             if as_frame:
-                rows = result.to_arrow_table().to_pandas()
+                relation = connection.sql(statement, params=parameters)
+                rows = relation.to_arrow_table().to_pandas()
             else:
+                result = connection.execute(statement, parameters)
                 names = [column[0] for column in result.description]
                 rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
         finally:
@@ -2215,7 +2215,7 @@ class FeatureStateRepository(WorkspaceRepository):
         import numpy as np  # lazy: only the prefix reader searches the NumPy session axis
 
         latest = max(ends)
-        rows = connection.execute(statement, [*leading, start, latest]).to_arrow_table()
+        rows = connection.sql(statement, params=[*leading, start, latest]).to_arrow_table()
         multiple_chunks = any(column.num_chunks > 1 for column in rows.columns)
         session_axis = rows.column("session_date").to_numpy(zero_copy_only=False)
         hashes: dict[date, str] = {}
@@ -2228,7 +2228,9 @@ class FeatureStateRepository(WorkspaceRepository):
                 if all(column.num_chunks > 1 for column in bounded.columns):
                     prefix = bounded
                 else:
-                    prefix = connection.execute(statement, [*leading, start, end]).to_arrow_table()
+                    prefix = connection.sql(
+                        statement, params=[*leading, start, end]
+                    ).to_arrow_table()
             else:
                 prefix = (
                     connection.from_arrow(rows)
@@ -2274,9 +2276,9 @@ class FeatureStateRepository(WorkspaceRepository):
         a rebuild, never pass unseen.
         """
         factors = tuple(sorted(self._feature_factor_ids(catalog_hash)))
-        rows = connection.execute(
+        rows = connection.sql(
             self._feature_prefix_statement(connection, factors, scoped=False),
-            [catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)],
+            params=[catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)],
         ).to_arrow_table()
         return _source_prefix_arrow_hash(rows)
 
