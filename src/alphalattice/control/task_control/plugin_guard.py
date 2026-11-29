@@ -459,6 +459,12 @@ def _peak_bytes() -> int:
         ):
             raise ctypes.WinError()
         return int(counters.PeakWorkingSetSize)
+    if sys.platform == "linux":
+        # Its own image's peak: Linux keeps ru_maxrss across exec, so there it would carry the
+        # resident size of the process this child was forked from, its launcher's.
+        with open("/proc/self/status", "rb") as status:
+            fields = {key: value for key, _, value in (line.partition(b":") for line in status)}
+        return int(fields[b"VmHWM"].split()[0]) * 1024
     import resource  # lazy: POSIX only
 
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

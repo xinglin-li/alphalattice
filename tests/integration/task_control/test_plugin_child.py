@@ -170,7 +170,8 @@ def _labelled(path: Path) -> bool:
 def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name(
     tmp_path: Path,
 ) -> None:
-    """A plugin runs confined in its own child, and each wrong reach is refused by name."""
+    """A plugin runs confined in its own child, its receipt holding that child's own peak, and
+    each wrong reach is refused by name."""
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
     outside.mkdir()
@@ -185,6 +186,7 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     )
     helper = f"REDIRECTED = {REDIRECTED!r}\n".encode()
     confined = SPEC.invoke({"window": 20, "outside": str(outside)}, READ)
+    ballast = bytearray(b"") * (256 << 20)  # resident here while this process starts the child
     committed = staging.request(
         SPEC,
         confined,
@@ -194,6 +196,8 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
             confined,
         ),
     ).result()
+    launcher = len(ballast)
+    del ballast
     folder = next((artifacts / "plugin-result").iterdir())
 
     wrong = SPEC.invoke({"window": 21, "outside": str(outside)}, READ)
@@ -210,6 +214,8 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
         "linux": {"native_write": False} if "native_write" in output else {},
     }.get(sys.platform, {})
     assert output == {"redirected": True, "window": 20, **expected_native}
+    if sys.platform != "darwin":  # its own peak, never the launcher's; Darwin's is unmeasured here
+        assert 0 < committed.receipt.peak_bytes < launcher
     assert sorted(path.name for path in folder.iterdir()) == ["data.parquet", OUTPUT, PROVENANCE]
     if sys.platform == "win32":
         assert not any(_labelled(path) for path in [folder, *folder.iterdir()])

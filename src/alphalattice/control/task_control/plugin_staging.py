@@ -387,10 +387,11 @@ def read_slice_arrays(path: Path) -> dict[str, Any]:
 
 
 def read_slice_column(path: Path, name: str) -> Any:
-    """One column of a slice through its own reader, whose level buffers go with it on return."""
+    """One column of a slice through its own reader, whose level buffers go with it on return:
+    read on this thread, since a pool thread's read is released when that thread next runs."""
     import pyarrow.parquet as pq  # lazy: a slice's reader
 
-    return pq.ParquetFile(path).read(columns=[name]).column(0)
+    return pq.ParquetFile(path).read(columns=[name], use_threads=False).column(0)
 
 
 def slice_field_cells(column: Any) -> Any:

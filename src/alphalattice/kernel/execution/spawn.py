@@ -363,7 +363,10 @@ def _reap_time(deadline: float | None) -> float:
 
 def _join_pool_worker(child: Any, deadline: float) -> None:
     child.join(timeout=_reap_time(deadline))
-    if child.exitcode is None or time.monotonic() > deadline:
+    # Its sentinel, not its exit code, proves the exit: a broken pool's manager thread joins the
+    # same worker, and when its reap wins, this join's own reads no exit code.
+    exited = child.exitcode is not None or multiprocessing.connection.wait([child.sentinel], 0)
+    if not exited or time.monotonic() > deadline:
         raise TreeNotStopped(f"spawn.tree_not_stopped: worker {child.pid} exceeded its stop bound")
 
 
