@@ -55,6 +55,26 @@ def _source() -> FrozenPriceVolumeInputs:
     )
 
 
+def _joined_source() -> FrozenPriceVolumeInputs:
+    """Three blocks of 21 sessions, so its read joins them."""
+    sessions = 43
+    values = np.arange(sessions * 2, dtype=np.float64).reshape(sessions, 2) + 1.0
+    return FrozenPriceVolumeInputs(
+        formation_sessions=tuple(date(2026, 1, 1) + timedelta(days=i) for i in range(sessions)),
+        ordered_listing_ids=("QA-A", "QA-B"),
+        sector_by_listing_id={"QA-A": "Technology", "QA-B": "Technology"},
+        open=values,
+        high=values + 0.5,
+        low=values - 0.5,
+        close=values + 0.25,
+        volume=values * 1000.0,
+        market_context_values=np.ones((sessions, 3), dtype=np.float64),
+        sector_trend_values=np.ones((sessions, 1), dtype=np.float64),
+        source_binding_hash=canonical_hash("frozen-observation-source"),
+        formula_values={"momentum": values / 100.0},
+    )
+
+
 @pytest.fixture
 def current_artifacts(tmp_path):
     store = AlphaCurrentArtifactStore(tmp_path / "runtime" / "artifacts")
@@ -230,6 +250,36 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
         observations_b.open.setflags(write=True)
     with pytest.raises(ValueError, match="WRITEABLE"):
         surfaces_b[0].features.setflags(write=True)
+
+    # The exception: a joined snapshot copies each block out at once, so it decodes its blocks
+    # outside the process cache rather than keep a second copy of the joined values there.
+    source = _joined_source()
+    joined = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+    assert len(joined.array_files) == 3
+    cached = []
+    retain = development_artifacts.verified_source_value
+
+    def recorded(key, *args, **kwargs):
+        cached.append(key)
+        return retain(key, *args, **kwargs)
+
+    monkeypatch.setattr(development_artifacts, "verified_source_value", recorded)
+    blocks = {*joined.array_files, *observation.array_files}
+
+    def kept_blocks():
+        return {key[-1] for key in cached if key[0] == "alpha-packed-arrays"} & blocks
+
+    twin = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
+    assert twin.array_files == joined.array_files
+    load_calls = 0
+    _, read = store.load_frozen_observation(joined.snapshot_hash)
+    store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
+    assert load_calls == 2 * 3  # the read's, then the cohort's: each block it shares once
+    assert kept_blocks() == set()
+    assert np.array_equal(read.open, source.open)
+    assert np.array_equal(read.formula_values["momentum"], source.formula_values["momentum"])
+    store.load_frozen_observation(observation.snapshot_hash)  # one block: its cached read
+    assert kept_blocks() == set(observation.array_files)
 
 
 @pytest.mark.proves("alpha_research.current_artifacts_read_once_per_process")

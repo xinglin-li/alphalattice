@@ -429,7 +429,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
         """Read the verified snapshot and reconstruct the arrays it declares."""
         snapshot = self.load_frozen_observation_snapshot(content_hash)
-        arrays = self._frozen_blocks(snapshot, self._frozen_observation_block)
+        joined = len(snapshot.array_files) > 1
+        read = self._frozen_observation_part if joined else self._frozen_observation_block
+        arrays = self._frozen_blocks(snapshot, read)
         arrays = rebased(arrays, snapshot.ordered_listing_ids, snapshot.rebases, prefix="")
         return snapshot, self._frozen_observation_values(snapshot, arrays)
 
@@ -454,19 +456,22 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         def check() -> None:
             batch = object()
 
-            def read(block: str) -> dict[str, npt.NDArray[Any]]:
+            def read(block: str, *, joined: bool) -> dict[str, npt.NDArray[Any]]:
+                load = self._frozen_observation_part if joined else self._frozen_observation_block
                 if uses[block] == 1:
-                    return self._frozen_observation_block(block)
+                    return load(block)
                 kept = verified_request_value(
                     ("alpha-observation-proof-block", batch, block),
-                    lambda: tuple(self._frozen_observation_block(block).items()),
+                    lambda: tuple(load(block).items()),
                     nbytes=lambda values: sum(array.nbytes for _, array in values),
                     _request_only=True,
                 )
                 return dict(kept)
 
             def verify(snapshot: FrozenScoreObservationSnapshot) -> None:
-                self._frozen_observation_values(snapshot, self._frozen_blocks(snapshot, read))
+                joined = len(snapshot.array_files) > 1
+                arrays = self._frozen_blocks(snapshot, partial(read, joined=joined))
+                self._frozen_observation_values(snapshot, arrays)
 
             with verified_array_read_scope(), verified_source_observations():
                 for snapshot, identity in snapshots:
@@ -485,6 +490,21 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     def _frozen_observation_block(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
         arrays, _ = self._frozen_arrays_with_identity("frozen-observation-arrays", content_hash)
         return arrays
+
+    def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
+        """A block a join copies out at once: its proved payload, decoded outside the process
+        array cache, which would otherwise hold a second copy of the joined values. Its arrays
+        are backed by immutable bytes, as the cached decode's are, so a verification cohort
+        shares a block within its request. The Work Census counts each decode (CALL_INPUTS)."""
+        payload = self._frozen_payload("frozen-observation-arrays", content_hash)
+        with np.load(BytesIO(payload), allow_pickle=False) as archive:
+            parts = ((name, archive[name]) for name in archive.files)
+            return {
+                name: np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(
+                    array.shape
+                )
+                for name, array in parts
+            }
 
     @staticmethod
     def _frozen_blocks(

@@ -36,7 +36,7 @@
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
     "alpha_research.current_artifacts_read_once_per_process": {
-      "description": "If a sealed Alpha observation or feature artifact were read and decoded again for each request, every daily read would pay work its sealed name already settled.",
+      "description": "If a sealed Alpha observation or feature artifact were decoded again for each request, every daily read would repay work its sealed name settled; a joined multi-block observation alone decodes its blocks outside the process cache.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 5,

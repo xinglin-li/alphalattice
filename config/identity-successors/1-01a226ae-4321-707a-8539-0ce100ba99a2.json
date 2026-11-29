@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b8b77161ba92c6823d5781c92a48690a49b9bb5384ab94d69fdcecf9fdf2c714",
+   "successor": "blake3:847a4c9a3d872c03fc5738baaa39d8f45880cd156c76068cd7d0b1e44b4c52b6",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f27f6e3f4fc041c548fb78aaa1e3ceeb859c7b25b41e4c94944f4cff2c84e618",
+   "successor": "blake3:5bd07fc72b2eb8a100044aa817cff8515e1ef47fe9f2e54d9c59c22f8be8e6a4",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e161813d502db5ed2b8a9071f2290b2100ea391e7efe8a713a6f5ac4b42289f1",
+   "successor": "blake3:6c49bfd42913c925f81c996ed338ea6f9c352ffd13705c9a824f479d74495fe7",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:b19afccb10713b5c5e3f4cbb412bd5fa0d7c1d56ff7f3456def724f06fbdfcbc",
+   "successor": "blake3:e3c491a4b6062a4d8dd53028cd548dd4afbf3fe3aae6f77fbe9bd86c3dcc89ac",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:20b4e0d2dda8f15d1353e3fc900bb1792016a9f69db6dbbd96d32db04a9a80db",
+   "successor": "blake3:0cbbc3ab5536d1bc6fb417346150add97c5a07ba07a6ffe483093c3debc3aab1",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5cb043547bc8aa3b2036b32e603469683e92d7817cf8039e8b5e7fa234a8ca3b",
+   "successor": "blake3:d453d3d8bf3530c419a990808335f722e6021f9a0f1758cc3288dac9222ee6b9",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:40bff4b93d87be1881ade23748d7635d3a4b2b82910148d09faa7d5b52d9fb7c",
+   "successor": "blake3:0a7149ddbf294cfac1225b09a46be6f0ffccef815aac02e6b87c9360debc59a1",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:43a92daf8160024d7d2beb80208b2992e5b399d4d18f6c4c9dc4466cd4d4eaf3",
+   "successor": "blake3:68b4e5cdb55aa8e4ae358248cab089206719417abec7de6ace864f7871344bb3",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:43a92daf8160024d7d2beb80208b2992e5b399d4d18f6c4c9dc4466cd4d4eaf3",
+   "successor": "blake3:68b4e5cdb55aa8e4ae358248cab089206719417abec7de6ace864f7871344bb3",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:90c7b4b053ce8cba88625fc46410bb2300c3fb564402fac498b8f762fd9a6a36",
+   "successor": "blake3:34f0147ff0318d004d4095af1ef690e6e450a2a4dbff8255ca2e6f48c26afe86",
+   "change": "Reading a large strategy input keeps no second copy in memory",
+   "reason": "Equal-value change on the read path only, repaired after review: a multi-block frozen-observation join decodes its digest-proved blocks outside the process array cache; joined values are identical in every measured round and nothing on the write path moved, so artifact bytes and controls are unchanged."
+  }
+ ]
+}
