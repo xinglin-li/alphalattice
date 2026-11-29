@@ -16,6 +16,9 @@ from typing import Any
 from uuid import uuid4
 
 _CGROUP = Path("/sys/fs/cgroup")
+_RUNTIME = "XDG_RUNTIME_DIR"
+"""Where the scope launcher finds the user manager. A child whose environment lacks it (a
+plugin child keeps only a few names) has it lent to its launcher alone."""
 _BOOT = """import os, sys
 ready, start = map(int, sys.argv[1:3])
 with open("/proc/self/cgroup", "rb") as record:
@@ -24,7 +27,9 @@ os.close(ready)
 if os.read(start, 1) != b"1":
     raise SystemExit(1)
 os.close(start)
-os.execvpe(sys.argv[3], sys.argv[3:], os.environ)
+if sys.argv[3]:
+    del os.environ[sys.argv[3]]
+os.execvpe(sys.argv[4], sys.argv[4:], os.environ)
 """
 
 
@@ -65,8 +70,12 @@ def available() -> bool:
         sys.platform == "linux"
         and shutil.which("systemd-run") is not None
         and (_CGROUP / "cgroup.controllers").is_file()
-        and Path(f"/run/user/{os.getuid()}/systemd/private").is_socket()
+        and (_runtime_directory() / "systemd/private").is_socket()
     )
+
+
+def _runtime_directory() -> Path:
+    return Path(f"/run/user/{vars(os)['getuid']()}")  # absent from Windows's os
 
 
 def enable_child_subreaper() -> None:
@@ -156,6 +165,10 @@ def start(
     if limit is not None:
         command.extend((f"--property=MemoryMax={limit}", "--property=OOMPolicy=kill"))
     original = list(args) if isinstance(args, list | tuple) else [args]
+    environment = dict(options["env"])  # each caller names the child's whole environment
+    lent = "" if _RUNTIME in environment else _RUNTIME  # the boot removes it before the exec
+    environment.setdefault(_RUNTIME, str(_runtime_directory()))
+    options["env"] = environment
     ready_read, ready_write = os.pipe()
     start_read, start_write = os.pipe()
     with (
@@ -175,6 +188,7 @@ def start(
                 _BOOT,
                 str(ready_write),
                 str(start_read),
+                lent,
                 *original,
             ],
             pass_fds=tuple(sorted(pass_fds)),

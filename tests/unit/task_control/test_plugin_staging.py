@@ -426,14 +426,17 @@ def test_a_slice_decode_holds_at_most_its_reserved_peak(
         fields[f"field{index}"] = field
     slice_path = tmp_path / "slice.parquet"
     write_slice(slice_path, {"dates": ["2024-01-02"] * sessions}, fields)
-    base = pa.default_memory_pool()  # every pool below forwards to it, so it counts all held
+    base = pa.default_memory_pool()  # every pool below forwards to it
     pools: list[pa.MemoryPool] = []  # each phase's own counter, kept alive with its buffers
+    outputs: list[int] = []  # each decoded field's array, allocated past its phase's counter
     reads: dict[str, int] = {}
     conversions: list[int] = []
     slice_column, field_cells = plugin_staging.read_slice_column, plugin_staging.slice_field_cells
 
     def counted(phase: Callable[[], Any]) -> tuple[Any, int]:
-        held = base.bytes_allocated() - before
+        # Only this decode's own: what its phases still hold and the fields decoded so far, never
+        # the process-wide pool, which counts any other work in the same process.
+        held = sum(pool.bytes_allocated() for pool in pools) + sum(outputs)
         pools.append(pa.proxy_memory_pool(base))
         pa.set_memory_pool(pools[-1])
         try:
@@ -448,11 +451,11 @@ def test_a_slice_decode_holds_at_most_its_reserved_peak(
     def conversion(column: Any) -> Any:
         decoded, peak = counted(lambda: field_cells(column))
         conversions.append(peak + decoded.nbytes)  # its output is allocated past this counter
+        outputs.append(decoded.nbytes)
         return decoded
 
     monkeypatch.setattr(plugin_staging, "read_slice_column", column_read)
     monkeypatch.setattr(plugin_staging, "slice_field_cells", conversion)
-    before = base.bytes_allocated()
 
     given = read_slice_arrays(slice_path)
 

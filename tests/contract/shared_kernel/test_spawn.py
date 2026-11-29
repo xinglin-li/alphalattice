@@ -1,6 +1,7 @@
 """The process owner gives real children bounded, isolated streams and lifetimes."""
 
 import importlib.util
+import json
 import logging
 import multiprocessing
 import os
@@ -468,6 +469,78 @@ def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monke
         }
     assert memory.unproved == (reason and f"spawn.cgroup_admission_unproved: {reason}")
     assert observer.kill.called is (form == "observer late")
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux cgroup admission")
+def test_a_linux_child_whose_admission_is_unproved_runs_observing_its_budget(monkeypatch, tmp_path):
+    """A child its cgroup did not admit (its scope resolving outside the cgroup root, or its
+    launch acknowledgment late) runs with its budget observed and says why, as an unproved Host
+    does; any other failure to launch it is raised."""
+    # Acknowledges, through the boot's pipe, the very unit it was asked to start, placed outside
+    # the cgroup root: only the root check refuses it.
+    launcher = tmp_path / "systemd-run"
+    launcher.write_text(
+        f"#!{sys.executable}\nimport os, sys\n"
+        "ready, start = sys.argv[sys.argv.index('--') + 5 : sys.argv.index('--') + 7]\n"
+        "unit = next(a.removeprefix('--unit=') for a in sys.argv if a.startswith('--unit='))\n"
+        "os.write(int(ready), f'0::/../../../{unit}\\n'.encode())\nos.close(int(ready))\n"
+        "os.read(int(start), 1)\n"
+    )
+    launcher.chmod(0o755)
+    environment = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
+    monkeypatch.setattr(execution_spawn, "linux_scope_available", lambda: True)
+    command = [sys.executable, "-c", "print('ran')"]
+
+    def observed() -> tuple[bytes, tuple[str, str | None]]:
+        memory = execution_spawn.TreeMemory("plugin_child", 256 * 1024**2, "enforce")
+        result = execution_spawn.run(
+            psutil, dict, command, memory=memory, env=environment, timeout=30, capture_output=True
+        )
+        return result.stdout.strip(), (memory.mode, memory.unproved)
+
+    assert observed() == (b"ran", ("observe", "spawn.cgroup_admission_unproved"))
+    refusals = iter(
+        (
+            "spawn.cgroup_admission_unproved: launch acknowledgment timed out",
+            "spawn.child_subreaper_unavailable",
+        )
+    )
+
+    def refused(_args, *, limit, options):
+        options.clear()  # the launcher spends the options it is given
+        raise OSError(next(refusals))
+
+    monkeypatch.setattr(execution_spawn, "start_linux_scope", refused)
+    assert observed() == (
+        b"ran",
+        ("observe", "spawn.cgroup_admission_unproved: launch acknowledgment timed out"),
+    )
+    memory = execution_spawn.TreeMemory("plugin_child", 256 * 1024**2, "enforce")
+    with pytest.raises(OSError, match=r"spawn\.child_subreaper_unavailable"):
+        execution_spawn.run(psutil, dict, command, memory=memory, env=environment, timeout=30)
+    assert (memory.mode, memory.unproved) == ("enforce", None)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(not linux_scope.available(), reason="Linux user cgroup manager")
+def test_a_scoped_child_given_no_runtime_directory_is_admitted_and_never_sees_it(tmp_path):
+    """The launcher reaches the user manager although the child's environment names no
+    XDG_RUNTIME_DIR, as a plugin child's does not, and the child never sees the one lent."""
+    seen = tmp_path / "environment.json"
+    dump = "import json, os, sys; json.dump(dict(os.environ), open(sys.argv[1], 'w'))"
+    given = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    process, scope = linux_scope.start(
+        [sys.executable, "-I", "-c", dump, str(seen)], limit=None, options={"env": given}
+    )
+    try:
+        assert process.wait(timeout=30) == 0
+    finally:
+        scope.stop()
+        scope.close()
+    environment = json.loads(seen.read_text())
+    assert scope.directory.name.startswith("alphalattice-")
+    assert environment["PATH"] == given["PATH"] and "XDG_RUNTIME_DIR" not in environment
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

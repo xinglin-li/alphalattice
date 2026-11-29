@@ -745,8 +745,13 @@ def _start_posix(
     if sys.platform == "darwin":
         process, lineage = start_darwin(args, options=options)
     elif memory is not None and memory.enforce and not options.get("shell") and _cgroup_admits():
-        process, scope = start_linux_scope(args, limit=memory.budget_bytes, options=options)
-    else:
+        try:  # its own copy: a refused launch leaves the options whole for the start below
+            process, scope = start_linux_scope(args, limit=memory.budget_bytes, options={**options})
+        except OSError as error:
+            if not str(error).startswith("spawn.cgroup_admission_unproved"):
+                raise
+            memory.unprove(str(error))  # as a Host does; the refused launch never released it
+    if sys.platform != "darwin" and scope is None:
         process = subprocess.Popen(
             args,
             creationflags=options.pop("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0)),
