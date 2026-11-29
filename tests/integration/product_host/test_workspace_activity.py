@@ -1276,6 +1276,7 @@ def test_a_sessions_task_listing_reads_each_artifact_from_its_owner_a_page_at_a_
         "COMMITTEE_SUBMIT", session
     )
     assert not opens_goal("AGENT_ANSWER_SUBMIT", session, member=True)
+    assert not opens_goal("STORAGE_PLAN", session)  # the machine's disk care, as `host stop` is
     for row in page["tasks"]:
         assert row["submitted_by"]["goal_id"] is not None
         assert (row["submitted_by"]["vendor"], row["submitted_by"]["session"]) == (

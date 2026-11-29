@@ -34,7 +34,7 @@ import tempfile
 import threading
 import time
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from http.client import HTTPException
@@ -42,17 +42,19 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix, runtime_json
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE as ANSWER_LANGUAGE,
 )
 from alphalattice.interface.local_application.cli_contract import (
     add_residency_options,
+    agent_session,
     terminal_serve_command,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.thin_cli import (
     HOST_RESIDENT_INVALID,
@@ -464,6 +466,20 @@ def _ready(reader: int, seconds: float) -> bytes | None:
     return heard[0] if heard else None
 
 
+def stop_command(workspace: Path) -> str:
+    """The stop line's command, as the person launched this one (`command_prefix`): their own
+    launch and data root, then this workspace's `host stop`."""
+    return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
+
+
+def workbench_step(environ: Mapping[str, str]) -> str | None:
+    """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
+    when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
+    link and the stop line; an agent on a Host already serving reads the same step in its
+    Session's first answer (`workbench`)."""
+    return OPEN_THE_WORKBENCH if agent_session(environ) is not None else None
+
+
 def _served(
     arguments: argparse.Namespace,
     launch: str,
@@ -487,11 +503,12 @@ def _served(
     )
     print(
         f"Loopback only. This Host (process {host.pid}) runs apart from the shell that "
-        f"started it and outlives it; `alphalattice host stop` stops it. Log: {log_path}{idle}",
+        f"started it and outlives it; `{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
         flush=True,
     )
-    if arguments.no_browser:
-        print(OPEN_THE_WORKBENCH, flush=True)
+    step = workbench_step(process_config().public) if arguments.no_browser else None
+    if step:
+        print(step, flush=True)
     return 0
 
 
@@ -715,6 +732,8 @@ def _serve(arguments: argparse.Namespace) -> int:
     # next step instead of after it, past a caller's wait, with its connection left behind.
     session.stop_requested = stop.is_set
     session.stop_host = stopping
+    # A detached Host's standard error is its log already; an attached one's is the terminal.
+    warnings_log = None if handed else spawn.route_warnings()
     try:
         if tied:
             # Either way of stopping ends the wait: the input's own, or `host stop`.
@@ -735,16 +754,17 @@ def _serve(arguments: argparse.Namespace) -> int:
         # A detached launch holds the key it handed over and prints it itself (never on disk).
         shown = re.sub(r"key=[^&#]+", HANDED_KEY, url) if handed else url
         print(f"Portfolio Research workspace: {shown}")
+        stop_line = stop_command(arguments.workspace.resolve())
         print(
             (
-                "Loopback only. Send 'stop' or close stdin, or run "
-                "`alphalattice host stop`, to stop."
+                f"Loopback only. Send 'stop' or close stdin, or run `{stop_line}`, to stop."
                 if tied
                 else "Loopback only. No standard input holds this Host, so it serves until "
-                "`alphalattice host stop` or its process ends."
+                f"`{stop_line}` or its process ends."
                 if arguments.stop_on_stdin
-                else "Loopback only. Ctrl-C or `alphalattice host stop` to stop."
+                else f"Loopback only. Ctrl-C or `{stop_line}` to stop."
             )
+            + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (
                 "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
                 if handed and not trims_idle
@@ -760,10 +780,10 @@ def _serve(arguments: argparse.Namespace) -> int:
             with suppress(OSError), os.fdopen(ready, "wb", buffering=0) as pipe:
                 ready = None
                 pipe.write(b"1")
-        if arguments.no_browser:
-            print(OPEN_THE_WORKBENCH, flush=True)
-        else:
+        if not arguments.no_browser:
             webbrowser.open(url)
+        elif step := workbench_step(process_config().public):
+            print(step, flush=True)
         if not trims_idle:
             while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
                 if session.dispatcher is not None and session.dispatcher._idle_expired(
@@ -799,6 +819,8 @@ def _serve(arguments: argparse.Namespace) -> int:
         session.stop()
         if ready is not None:  # never served: the launcher reads the pipe's end as the exit
             os.close(ready)
+        if warnings_log is not None:
+            spawn.route_warnings(False)
     return 0
 
 

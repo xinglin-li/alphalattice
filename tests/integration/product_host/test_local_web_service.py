@@ -27,6 +27,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -612,7 +613,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     ]
     assert refused["detail"] == words["en"]
     assert refused["terminal_command"] == [
-        "alphalattice",
+        *command_prefix(),
         "--workspace",
         str(live.workspace),
         "serve",
@@ -2022,13 +2023,53 @@ def test_the_evidence_and_cro_section_names_why_it_waits(
     assert preview["failure_code"] == "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY", preview
 
 
-def test_storage_cleanup_offers_its_exact_confirmation(tmp_path: Path) -> None:
-    """A cleanup preview offers its exact confirmation and asks the person once."""
+def test_storage_cleanup_offers_its_exact_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cleanup preview with nothing to clean says so and asks nothing; one with a target
+    offers its exact confirmation and asks the person once."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
     from tests.portfolio_strategy_lab.node_runner import read_in_chinese
 
     with LocalPortfolioWebSession.from_workspace(tmp_path) as live:
+        empty = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
+        assert (empty["status"], empty["next_requests"], empty["ask_now"]) == (
+            "NOTHING_TO_CLEAN",
+            {},
+            "",
+        )
+        nothing = _json(
+            live,
+            "/api/workspace/storage/confirm",
+            method="POST",
+            payload={"storage_plan_hash": empty["plan_hash"]},
+        )
+        assert nothing["status"] == "COMPLETED" and nothing["plan_hash"] == empty["plan_hash"]
+        # One published Panel generation, current, and a chunk no generation published.
+        panel = tmp_path / "artifacts/feature-panel"
+        current = "blake3:" + "c" * 64
+        (panel / "manifests").mkdir(parents=True)
+        (panel / "chunks").mkdir()
+        (panel / "manifests" / f"{blake3_filename(current)}.json").write_text("{}")
+        kept = panel / "chunks" / f"{blake3_filename(current)}.parquet"
+        kept.write_bytes(b"the current generation's chunk")
+        orphan = panel / "chunks" / f"{blake3_filename('blake3:' + 'e' * 64)}.parquet"
+        orphan.write_bytes(b"a chunk no Panel generation published")
+        monkeypatch.setattr(
+            PanelStateRepository,
+            "feature_panel_snapshot_for_active",
+            lambda *_: {"snapshot_hash": current},
+        )
+        monkeypatch.setattr(
+            ArtifactResolver,
+            "load_feature_panel_manifest",
+            lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
+        )
+        released = orphan.relative_to(tmp_path).as_posix()
         plan = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
+        assert list(plan["targets"]) == [released], plan
         offer = plan["next_requests"]["confirm"]
         assert offer == {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan["plan_hash"]}
         assert plan["ask_now"].count("?") == 1 and "\n" not in plan["ask_now"]
@@ -2036,14 +2077,9 @@ def test_storage_cleanup_offers_its_exact_confirmation(tmp_path: Path) -> None:
         assert chinese["missing"] == [] and chinese["read"][0] != plan["ask_now"]
         assert continuation_problem(plan) is None
         continued = client.continued("STORAGE_CONFIRM", plan, {}, frozenset({"storage_plan_hash"}))
-        assert continued == offer
-        applied = _json(
-            live,
-            "/api/workspace/storage/confirm",
-            method="POST",
-            payload={key: value for key, value in continued.items() if key != "operation"},
-        )
-        assert applied["status"] == "COMPLETED" and applied["plan_hash"] == plan["plan_hash"]
+        assert continued == offer  # applying it is the storage owner's, proved with real Panels
+        assert orphan.exists() and kept.exists()  # a preview deletes nothing
+        monkeypatch.undo()
 
         pending = tmp_path / "artifacts/storage-governance/input-cleanup-started"
         pending.mkdir(parents=True, exist_ok=True)

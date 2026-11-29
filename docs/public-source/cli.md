@@ -5,7 +5,14 @@ Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
 operations need the workspace's Host; an agent session binds itself by working
 on that workspace. A command that needs the Host starts an initialized
-workspace's Host when none answers; later commands reuse it. [Getting started](getting-started.md) covers installation;
+workspace's Host when none answers; later commands reuse it. Global
+`--data-root <dir>` names the data root for one command and the Host it starts,
+in place of `ALPHALATTICE_DATA_ROOT`. Either must name an absolute folder; an
+empty or relative one is refused before the command runs. Every command the
+product offers back starts with your own launch (the uvx line you ran, or the
+installed `alphalattice`) and names that data root. A uvx line that carries a
+credential, such as a signed package URL, is never repeated: its offers name
+the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
 the [agent guide](../../AGENTS.md) owns procedures and person decisions.
 
 ```powershell

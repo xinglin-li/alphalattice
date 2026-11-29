@@ -34,7 +34,10 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    command_prefix,
+    resolve_playpen_root,
+)
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition import host_answer_submission as answer_owner
 from alphalattice.control.product_host.composition.evidence_review_application import (
@@ -739,7 +742,7 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     assert Path(offered["bundle_directory"]) == Path(cro["bundle_directory"])
     command = shlex.split(cro["submit_command"])
     # The installed command, as every printed command starts, then its arguments.
-    assert command[0] == "alphalattice" and command[1:] == cro["submit_arguments"]
+    assert command == [*command_prefix(), *cro["submit_arguments"]]
     dossier = service.review._resolve_review_dossier(service.review._review_selector(None))
     view = render_review_bundle(
         dossier, task_procedure=skill("chief-risk-officer/review-portfolio-evidence")

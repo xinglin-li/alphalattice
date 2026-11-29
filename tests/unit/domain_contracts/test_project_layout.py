@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts.project_layout import tool_bin
+from alphalattice.capabilities.domain_contracts import project_layout as layout
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    INSTALLATION_SETTING,
+    LAUNCH_SETTING,
+    command_prefix,
+    installation_kind,
+    launch_prefix,
+    tool_bin,
+)
+from alphalattice.kernel.config import DATA_ROOT_ENV
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/project_layout.py"
 
@@ -27,3 +38,294 @@ def test_the_tool_folder_follows_uvs_order_and_a_relative_override_is_the_caller
     assert (
         tool_bin({"XDG_DATA_HOME": str(tmp_path / "share"), **home}, tmp_path) == tmp_path / "bin"
     )
+
+
+@pytest.mark.proves("domain_contracts.installation_kind_read_from_its_record")
+@pytest.mark.parametrize(
+    ("direct_url", "prefix", "kind"),
+    [
+        pytest.param(
+            {"url": "file:///src", "dir_info": {"editable": True}},
+            "env",
+            "checkout",
+            id="an editable checkout",
+        ),
+        pytest.param(None, "env", "checkout", id="a source tree with no distribution record"),
+        pytest.param(
+            {"url": "file:///src", "dir_info": {}}, "env", "checkout", id="a folder install"
+        ),
+        pytest.param(
+            {"url": "file:///w.whl", "archive_info": {}},
+            "cache/archive-v0/Ab12",
+            "uvx",
+            id="a uvx run in uv's cache archive",
+        ),
+        pytest.param(
+            {"url": "file:///w.whl", "archive_info": {}},
+            "tools/alphalattice",
+            "wheel",
+            id="an installed release",
+        ),
+    ],
+)
+def test_the_installation_kind_is_read_from_the_installations_own_record(direct_url, prefix, kind):
+    """A wheel, a uvx run and an editable checkout are each told apart by their own record; a
+    source tree is a checkout whatever record sits beside it (a build's egg-info)."""
+    assert installation_kind(direct_url, Path(prefix)) == kind
+    assert installation_kind(direct_url, Path(prefix), source_tree=True) == "checkout"
+
+
+UVX = ["uvx", "--isolated", "--python", "3.14", "--from", "./w.whl", "alphalattice"]
+OWN = ["--workspace", "./ws", "workspace", "show"]
+DOCTOR = "alphalattice.interface.local_application.native_setup"
+PRIVATE = ["uvx", "--from", "https://me:t0ken@pkgs.example/w.whl", "alphalattice"]
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize(
+    ("ancestors", "module", "launch"),
+    [
+        pytest.param([["python", "x"], UVX + OWN], None, tuple(UVX), id="the person's uvx line"),
+        pytest.param(
+            [["uv", "tool", "uvx", *UVX[1:], *OWN], UVX + OWN],
+            None,
+            tuple(UVX),
+            id="the outermost of uvx and the uv it starts",
+        ),
+        pytest.param(
+            [[*UVX[:-1], "python", "-m", DOCTOR, *OWN]],
+            DOCTOR,
+            tuple(UVX),
+            id="the documented doctor's python -m names the product's command",
+        ),
+        pytest.param(
+            [[*UVX[:-1], "python", "-c", "x", *OWN]], None, None, id="another program: the tool"
+        ),
+        pytest.param(
+            [["uvx", "alphalattice@0.2.10", *OWN]],
+            None,
+            ("uvx", "alphalattice@0.2.10"),
+            id="a versioned command",
+        ),
+        pytest.param([PRIVATE + OWN], None, None, id="a credential in the line: the tool"),
+        pytest.param(
+            [
+                [
+                    "uvx",
+                    "--from",
+                    "https://pkgs.example/w.whl?X-Amz-Signature=s",
+                    "alphalattice",
+                    *OWN,
+                ]
+            ],
+            None,
+            None,
+            id="a signed URL's query: the tool",
+        ),
+        pytest.param(
+            [["uvx", "--from", "https://pkgs.example/w.whl#sha256=0f", "alphalattice", *OWN]],
+            None,
+            None,
+            id="a URL's fragment: the tool",
+        ),
+        pytest.param(
+            [["uvx", "--from", "--index-url=https://pkgs.example/s?t=1", "alphalattice", *OWN]],
+            None,
+            None,
+            id="a joined option's URL: the tool",
+        ),
+        pytest.param(
+            [["uvx", "--from", "--token=abc", "alphalattice", *OWN]],
+            None,
+            None,
+            id="a token's name: the tool",
+        ),
+        pytest.param(
+            [["uvx", "--from", "API_KEY=abc", "alphalattice", *OWN]],
+            None,
+            None,
+            id="a key's name: the tool",
+        ),
+        pytest.param(
+            [["uvx", "alphalattice", "other"]], None, None, id="another command's arguments"
+        ),
+        pytest.param([["powershell", *OWN]], None, None, id="no uv in the parents"),
+        pytest.param([[], OWN], None, None, id="unreadable parents"),
+    ],
+)
+def test_a_uvx_launch_is_its_command_line_cut_before_this_processs_arguments(
+    ancestors, module, launch
+):
+    """The launch an offered command starts with is the person's own uvx line ending in the
+    product's command, never a bare command whatever PATH holds, and never one carrying a
+    credential; with none readable there is none."""
+    assert launch_prefix(OWN, ancestors, search="", module=module) == launch
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize(
+    ("launch", "root", "prefix"),
+    [
+        pytest.param(json.dumps(UVX), "data", (*UVX, "--data-root"), id="uvx with its data root"),
+        pytest.param(json.dumps(UVX), "", tuple(UVX), id="uvx on the default data root"),
+        pytest.param(None, "data", ("alphalattice", "--data-root"), id="the tool, its data root"),
+        pytest.param("[]", "", ("alphalattice",), id="an unreadable launch names the tool"),
+        pytest.param(
+            json.dumps(PRIVATE), "", ("alphalattice",), id="a forwarded credential names the tool"
+        ),
+        pytest.param(
+            json.dumps(["uvx", "--from", "https://p.example/w.whl?sig=s", "alphalattice"]),
+            "data",
+            ("alphalattice", "--data-root"),
+            id="a forwarded signed URL names the tool, its data root",
+        ),
+    ],
+)
+def test_an_offered_command_is_the_callers_launch_and_data_root(tmp_path, launch, root, prefix):
+    """A forwarded command's offers start with the caller's launch and name the data root a
+    launch set, so following one reaches the same Host and data."""
+    from alphalattice.kernel.config import Change, override
+
+    settings = {"PATH": "", **({LAUNCH_SETTING: launch} if launch else {})}
+    with override(Change("test", {DATA_ROOT_ENV: str(tmp_path / root) if root else None})):
+        offered = command_prefix(environment=settings, cwd=tmp_path)
+    assert offered[: len(prefix)] == prefix
+    assert offered[len(prefix) :] == ((str(tmp_path / root),) if root else ())
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+def test_a_uvx_caller_whose_line_is_not_repeated_is_offered_its_environments_command(tmp_path):
+    """A uvx caller whose line may carry a credential is offered its environment's absolute
+    command with its data root, never the line and never a bare name another shell resolves."""
+    from alphalattice.kernel.config import Change, override
+
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    program = folder / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    program.write_bytes(b"")
+    program.chmod(0o755)
+    settings = {"PATH": str(folder), LAUNCH_SETTING: json.dumps(PRIVATE)}
+    settings[INSTALLATION_SETTING] = "uvx"
+    with override(Change("test", {DATA_ROOT_ENV: str(tmp_path / "data")})):
+        offered = command_prefix(environment=settings, cwd=tmp_path)
+    assert Path(offered[0]).samefile(program) and Path(offered[0]).is_absolute()
+    assert offered[1:] == ("--data-root", str(tmp_path / "data"))
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize(
+    ("line", "rest", "root"),
+    [
+        pytest.param(
+            ["--data-root", "<d>", "workspace", "show"], ["workspace", "show"], "d", id="spaced"
+        ),
+        pytest.param(["--data-root=<d>", "host", "stop"], ["host", "stop"], "d", id="joined"),
+        pytest.param(
+            ["--data-root", "<a>", "workspace", "show", "--data-root", "<b>"],
+            ["workspace", "show"],
+            "b",
+            id="a later one wins and none is left to a parser",
+        ),
+        pytest.param(
+            ["--", "--data-root", "d"],
+            ["--", "--data-root", "d"],
+            None,
+            id="after the end of options",
+        ),
+        pytest.param(
+            ["--data-root"],
+            None,
+            None,
+            id="no value: refused",
+        ),
+        pytest.param(
+            ["--data-root", "--workspace", "w"],
+            None,
+            None,
+            id="an option for its value: refused",
+        ),
+        pytest.param(
+            ["--data-root", "d", "workspace", "show"],
+            None,
+            None,
+            id="a relative folder: refused",
+        ),
+        pytest.param(
+            ["--data-root", "<a>", "workspace", "show", "--data-root="],
+            None,
+            None,
+            id="a later joined empty one after a valid one: refused",
+        ),
+        pytest.param(
+            ["--data-root= ", "host", "stop"],
+            None,
+            None,
+            id="a blank one: refused",
+        ),
+        pytest.param(
+            ["--data-root", "<a >", "workspace", "show"],
+            None,
+            None,
+            id="an absolute folder with a trailing space: refused, never trimmed",
+        ),
+    ],
+)
+def test_the_data_root_option_sets_the_processs_data_root_before_it_is_read(
+    tmp_path, monkeypatch, line, rest, root
+):
+    """`--data-root` is applied as ALPHALATTICE_DATA_ROOT and leaves the line; one that names
+    no absolute folder is refused by name before any command runs, never read as another root."""
+    declared = []
+    monkeypatch.setattr(layout, "declare", lambda change, **_: declared.append(dict(change.values)))
+    monkeypatch.chdir(tmp_path)
+    line = [part.replace("<", str(tmp_path) + "/").rstrip(">") for part in line]
+    if rest is None:
+        with pytest.raises(layout.DataRootInvalid, match="--data-root needs an absolute folder"):
+            layout.apply_data_root_option(line)
+        assert declared == []
+        return
+    assert layout.apply_data_root_option(line) == rest
+    assert declared == ([{DATA_ROOT_ENV: str(tmp_path) + "/" + root}] if root else [])
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize(
+    "inherited",
+    [
+        pytest.param("", id="set but empty"),
+        pytest.param("relative", id="a relative folder"),
+        pytest.param("<abs> ", id="an absolute folder with a trailing space"),
+    ],
+)
+def test_an_inherited_data_root_that_names_no_absolute_folder_is_refused(tmp_path, inherited):
+    """ALPHALATTICE_DATA_ROOT, read when no `--data-root` is given, is refused as the option is,
+    rather than read as the current or default folder."""
+    from alphalattice.kernel.config import Change, override
+
+    with (
+        override(Change("test", {DATA_ROOT_ENV: inherited.replace("<abs>", str(tmp_path))})),
+        pytest.raises(layout.DataRootInvalid, match="ALPHALATTICE_DATA_ROOT needs an absolute"),
+    ):
+        layout.apply_data_root_option(["workspace", "show"])
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize(
+    ("kind", "parents", "handed", "launch"),
+    [
+        pytest.param("uvx", tuple(UVX), None, tuple(UVX), id="read from its parents"),
+        pytest.param("uvx", None, json.dumps(UVX), tuple(UVX), id="handed on by its launcher"),
+        pytest.param("uvx", None, None, None, id="neither: the tool's command"),
+        pytest.param("wheel", tuple(UVX), json.dumps(UVX), None, id="no uvx run"),
+    ],
+)
+def test_a_host_whose_launcher_has_gone_keeps_the_persons_uvx_line(
+    monkeypatch, kind, parents, handed, launch
+):
+    """A detached Host, whose uvx parent has exited, offers the line its launcher handed on."""
+    from alphalattice.kernel.config import Change, override
+
+    monkeypatch.setattr(layout, "installation", lambda: kind)
+    monkeypatch.setattr(layout, "launch_from_parents", lambda: parents)
+    with override(Change("test", {LAUNCH_SETTING: handed})):
+        assert layout.own_launch.__wrapped__() == launch

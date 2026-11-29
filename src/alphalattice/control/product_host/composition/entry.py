@@ -11,7 +11,12 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    DataRootInvalid,
+    apply_data_root_option,
+    hand_on_launch,
+    resolve_playpen_root,
+)
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import current as process_config
@@ -249,8 +254,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(argv: list[str] | None) -> int:
+    try:
+        arguments = apply_data_root_option(sys.argv[1:] if argv is None else argv)
+    except DataRootInvalid as error:  # refused before the thin path or any command reads it
+        from alphalattice.interface.local_application.cli import refuse_usage  # lazy: refusal
+
+        return refuse_usage(str(error))
+    hand_on_launch()
     process_config()
-    arguments = sys.argv[1:] if argv is None else argv
     try:
         if argv is None:
             try:

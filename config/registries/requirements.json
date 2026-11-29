@@ -554,6 +554,13 @@
       "layer": "integration",
       "seconds": 30
     },
+    "composition.serve_offers_the_workbench_step_only_to_an_agent": {
+      "description": "A serve run by a person prints the Workbench link and stop line, while an agent session also reads OPEN_THE_WORKBENCH after them.",
+      "lower_layer": "The step's owner is the Host's launcher, a composition module a unit test may not import.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1
+    },
     "composition.session_observation_attribution": {
       "description": "A named sandbox-bound Session keeps its request attribution while an anonymous request remains unassigned and Activity names that attribution unknown.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1049,6 +1056,12 @@
     },
     "data_layer.expiry_keeps_what_repair_reads": {
       "description": "If expiry took the newest snapshot, a young one, or one from an admission whose event the log lacks on, a reader or the next start's repair would lose the commit it reads.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.extension_refusal_offers_the_installations_repair": {
+      "description": "A data extension that cannot load names its own installation's repair, so only a checkout is told to run uv sync.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1550,6 +1563,24 @@
       "layer": "contract",
       "seconds": 10,
       "lower_layer": "The process and its descendant must actually run for the operating system to establish their lifetime and pipe behavior."
+    },
+    "domain_contracts.host_warnings_go_to_its_log": {
+      "description": "An attached Host and its pool workers append library warnings to the Host's log, never to the person's terminal.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.installation_kind_read_from_its_record": {
+      "description": "The product reads its installation kind, a checkout, a uvx run or an installed release, from that installation's own source tree and distribution record.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.offered_commands_start_with_the_persons_launch": {
+      "description": "Every offered command starts with the person's own launch, their uvx line or the installed command, and names a set data root with --data-root.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
     },
     "domain_contracts.schema_hash_ignores_prose_and_binds_structure": {
       "description": "If a schema hash followed docstrings or missed a structural change, a rewording would rotate every identity or a real change would keep one.",
@@ -2090,6 +2121,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.an_invalid_data_root_is_refused_before_any_command": {
+      "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",
+      "lower_layer": "The refusal is the console entry's, a composition module a unit test may not import.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1
+    },
     "local_application.checkout_retrieval_setup_builds_beside_its_lock": {
       "description": "An editable checkout builds its retrieval environment beside its lock: its own locked sync, then the pinned retrieval lock.",
       "owner": "alphalattice.interface.local_application",
@@ -2165,6 +2203,12 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 5
+    },
+    "local_application.first_use_setup_refusal_names_the_installation": {
+      "description": "The first use's setup refusal names the installation that lacks setup, a checkout, a uvx run or an installed release, in the command's language.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.goal_revisions_enter_the_history": {
       "description": "A new goal is recorded once, a conclusion is drawn, and the person's supporting or rejecting response to one is feedback.",

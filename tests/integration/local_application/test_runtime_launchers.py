@@ -25,6 +25,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    data_root_option,
     resolve_playpen_root,
     runtime_json,
 )
@@ -122,6 +123,24 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
     assert (workspace / "research-workspace.json").is_file()
 
 
+@pytest.mark.proves("composition.serve_offers_the_workbench_step_only_to_an_agent")
+@pytest.mark.parametrize(
+    ("environ", "step"),
+    [
+        pytest.param({}, None, id="a person's terminal"),
+        pytest.param({"CLAUDE_CODE_SESSION_ID": "s-1"}, OPEN_THE_WORKBENCH, id="claude-code"),
+        pytest.param({"CODEX_THREAD_ID": "t-1"}, OPEN_THE_WORKBENCH, id="codex"),
+        pytest.param({"CLAUDE_CODE_SESSION_ID": " "}, None, id="a blank session"),
+    ],
+)
+def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(environ, step):
+    """A person who runs `serve` reads the link and the stop line; an agent session reads its
+    next action, OPEN_THE_WORKBENCH, after them."""
+    from alphalattice.control.product_host.composition.web_launcher import workbench_step
+
+    assert workbench_step(environ) == step
+
+
 _WATCHED_STDIN = """
 import subprocess, sys, threading
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/src"]
@@ -155,7 +174,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
 
     def shown_then_stoppable(*text, **options):
         builtins.print(*text, **options)
-        if text == (OPEN_THE_WORKBENCH,):
+        if text and str(text[0]).startswith("Loopback only."):
             launched.set()
 
     monkeypatch.setattr(web_launcher, "print", shown_then_stoppable, raising=False)
@@ -205,7 +224,8 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     if during:  # stopped while starting: no launch line, no browser, and still stopped
         assert shown == []
     else:
-        assert shown[0].endswith(Session.launch_url) and shown[2] == OPEN_THE_WORKBENCH
+        assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 
 
 @WINDOWS
@@ -266,7 +286,7 @@ raise SystemExit(entry.main(sys.argv[1:]))
                     line = stream.readline()
                     if line:
                         lines.append(line)
-                        if OPEN_THE_WORKBENCH in line:
+                        if line.startswith("Loopback only."):
                             ready.set()
                             return
                     else:
@@ -772,7 +792,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert words["zh-CN" if lang == "zh" else "en"].format(seconds=900) in out
     started = out.splitlines()[0]  # plainly STARTED, with the workspace and the address
     assert started.startswith("STARTED") and str(workspace.resolve()) in started
-    assert out.rstrip().endswith(OPEN_THE_WORKBENCH)  # the step right after the launch
+    assert OPEN_THE_WORKBENCH not in out  # a person's serve: the agent's step stays in JSON
     key = out.split("key=", 1)[1].split("#", 1)[0]
     logs = list(temp.glob("alphalattice-host-*.log"))
     assert len(logs) == 1 and key not in logs[0].read_text(encoding="utf-8")
@@ -1135,7 +1155,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         assert routes[1]["next_action"] == "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
         assert all(r["command_field"] == "terminal_command" for r in routes)
         command = exited["terminal_command"]
-        assert command[1:] == launch
+        assert command[1:] == [*data_root_option(), *launch]  # the program, this data root
         assert Path(command[0]).stem.casefold() == "alphalattice"
         resolved = shutil.which(command[0])
         assert resolved and Path(resolved).is_file()

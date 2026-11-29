@@ -1670,12 +1670,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RUN_THE_SETUP_COMMANDS_THEN_THIS_AGAIN",
-            "This checkout's first use lacks setup its agent fills, so nothing was opened: the "
-            "specialists' routes run the product's own command in fresh shells of their own, "
-            "and the Evidence review reads the retrieval environment. Run each item's `commands` "
-            "under "
-            "`missing`, disclosing them (ask the person once, in one line, for an item that is "
-            "theirs), then run the same command again.",
+            "first_use.setup_missing.checkout",  # named by its installation (`setup_missing`)
         ),
     ),
     (
@@ -1868,12 +1863,12 @@ def terminal_serve_command(
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
-    if prefix == ("alphalattice",) and shutil.which("alphalattice") is None:
+    if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
         sibling = Path(sys.executable).with_name(
             "alphalattice.exe" if os.name == "nt" else "alphalattice"
         )
         if sibling.is_file():
-            prefix = (str(sibling.absolute()),)
+            prefix = (str(sibling.absolute()), *prefix[1:])
     return [
         *prefix,
         "--lang",

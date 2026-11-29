@@ -484,14 +484,17 @@ class ResearchInputStorage:
             require_no_pending_cleanup(self.workspace)
             values = self._cleanup_values()
             identity = self.owner.publish_input_plan(values)
+            empty = not values["targets"] and not values.get("relinks")
             return {
-                "status": "CONFIRMATION_REQUIRED",
+                "status": "NOTHING_TO_CLEAN" if empty else "CONFIRMATION_REQUIRED",
                 "plan_hash": identity,
                 **values,
-                "next_requests": {
-                    "confirm": {"operation": "STORAGE_CONFIRM", "storage_plan_hash": identity}
-                },
-                "ask_now": (
+                "next_requests": {}
+                if empty
+                else {"confirm": {"operation": "STORAGE_CONFIRM", "storage_plan_hash": identity}},
+                "ask_now": ""  # nothing to delete or relink, so nothing to ask
+                if empty
+                else (
                     "May I apply this exact storage cleanup plan, deleting its listed targets "
                     "and applying its listed model relinks?"
                 ),

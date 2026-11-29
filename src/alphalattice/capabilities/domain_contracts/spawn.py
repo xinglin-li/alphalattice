@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import multiprocessing
 import multiprocessing.util
+import os
 import pickle
 import subprocess
 import sys
+import tempfile
+import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import AbstractContextManager
 from multiprocessing.connection import Connection
+from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, overload
 
@@ -34,6 +38,52 @@ TreeNotStopped = child_process.TreeNotStopped
 TreeMemoryLimit = child_process.TreeMemoryLimit
 held_memory = child_process.held_memory
 _worker_host: int | None = None
+_warnings_log: Path | None = None
+"""Where this Host's library warnings go (`route_warnings`); its pool workers are told it."""
+
+
+def route_warnings(routing: bool = True) -> Path | None:
+    """Send an attached Host's library warnings (Python's `warnings`: DuckDB's and numpy's
+    notices among them) to its own log, never the person's terminal, and tell each pool worker
+    it starts to send theirs there too. The log is a temporary `alphalattice-host-*.log`, as a
+    detached Host's is; its stop line names it. Called with False as the Host ends, it gives
+    the process its own warnings display back."""
+    global _warnings_log, _shown
+    if not routing:
+        if _shown is not None:
+            warnings.showwarning = _shown
+        _warnings_log = _shown = None
+        return None
+    descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
+    os.close(descriptor)
+    _warnings_log, _shown = Path(name), warnings.showwarning
+    _show_warnings_in(_warnings_log)
+    return _warnings_log
+
+
+_shown: Callable[..., None] | None = None
+"""The process's own warnings display while its Host routes them, given back as it ends."""
+
+
+def _show_warnings_in(log: Path) -> None:
+    """Append each warning this process shows to `log`, a line at a time."""
+
+    def show(
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: Any = None,
+        line: str | None = None,
+    ) -> None:
+        del file
+        try:
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(warnings.formatwarning(message, category, filename, lineno, line))
+        except OSError:
+            pass  # a removed log loses the warning, never the work
+
+    warnings.showwarning = show
 
 
 def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemory:
@@ -66,11 +116,14 @@ def _start_pool_worker(
     initialize: Callable[..., None] | bytes | None,
     arguments: tuple[Any, ...],
     operator_limits: dict[str, str | None],
+    warnings_log: Path | None = None,
     release: Connection | None = None,
     host_pid: int | None = None,
 ) -> None:
     global _worker_host
     _worker_host = host_pid
+    if warnings_log is not None:
+        _show_warnings_in(warnings_log)
     if release is not None:
         with release:
             if not release.poll(REAP_TIMEOUT) or release.recv_bytes() != b"1":
@@ -111,7 +164,7 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
     initialize, arguments = native._initializer, native._initargs
     if name == "causal-derivation":
         initialize, arguments = pickle.dumps((initialize, arguments)), ()
-    native._initargs = (kind, initialize, arguments, native_thread_settings())
+    native._initargs = (kind, initialize, arguments, native_thread_settings(), _warnings_log)
     native._initializer = _start_pool_worker
     if sys.platform != "win32":
         child_process.own_pool_trees(pool, psutil, tree_memory(kind))

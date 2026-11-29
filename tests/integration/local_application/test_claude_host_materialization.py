@@ -140,10 +140,11 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         execute = rest.split("Graph (")[0]
         capability = materialize.ROLE_COMMANDS[card.stem]
         assert re.findall(r"^- `([^`]+)`", reads, flags=re.MULTILINE) == [
-            " ".join((*command_prefix(), command.form)) for command in capability.reads
+            " ".join((*command_prefix(portable=True), command.form)) for command in capability.reads
         ]
         assert re.findall(r"^- `([^`]+)`", execute, flags=re.MULTILINE) == [
-            " ".join((*command_prefix(), command.form)) for command in capability.execute
+            " ".join((*command_prefix(portable=True), command.form))
+            for command in capability.execute
         ]
         assert "task show <task>" in reads, card.name
         written = re.findall(r'--(?:output|declaration) "([^"]+)"', execute)
@@ -174,7 +175,7 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
         tuple(span.split()[:2])
         for span in re.findall(
             r"`(?:"
-            + re.escape(" ".join(command_prefix()))
+            + re.escape(" ".join(command_prefix(portable=True)))
             + r" )?([a-z][a-z-]* [a-z][a-z-]*)[^`]*`",
             paths,
         )

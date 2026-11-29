@@ -25,7 +25,11 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    INSTALLATION_SETTING,
+    installation,
+    resolve_playpen_root,
+)
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     agent_session,
@@ -1695,6 +1699,16 @@ SETUP_GATE: Final = ("installed_leg", "retrieval_runtime", "project_trust")
 and on Codex the project's trust, without which Codex loads none of its specialists."""
 
 
+def setup_missing_words() -> str:
+    """The first use's setup refusal in the command's language, naming the caller's installation:
+    a checkout, a uvx run or an installed release. A forwarded command names its caller's
+    (`INSTALLATION_SETTING`), which may differ from the serving Host's; a local one, this
+    process's (`project_layout.installation`)."""
+    named = cli_invocation.environment().get(INSTALLATION_SETTING)
+    kind = named if named in {"checkout", "uvx", "wheel"} else installation()
+    return str(worded(f"first_use.setup_missing.{kind}"))
+
+
 def first_use_setup(workspace: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """This agent Session's setup and, while an item it fills is missing, the first use's refusal.
 
@@ -1708,7 +1722,7 @@ def first_use_setup(workspace: Path) -> tuple[dict[str, Any], dict[str, Any] | N
         return setup, None
     code = "local_client.first_use_setup_missing"
     words = client_refusal(code)
-    refused = {"status": "REFUSED", "failure_code": code, "detail": words.detail}
+    refused = {"status": "REFUSED", "failure_code": code, "detail": setup_missing_words()}
     return setup, {**refused, "next_action": words.next_action, "missing": missing}
 
 

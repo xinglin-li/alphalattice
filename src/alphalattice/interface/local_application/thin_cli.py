@@ -29,6 +29,12 @@ from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
 from urllib.parse import urlsplit
 
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    INSTALLATION_SETTING,
+    LAUNCH_SETTING,
+    installation,
+    own_launch,
+)
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.kernel.clock import wall_time_ns
@@ -86,11 +92,16 @@ CLI_ENVIRONMENT: Final = (
     "CODEX_HOME",
     "PROGRAMDATA",
     "TMPDIR",
+    "ALPHALATTICE_LAUNCH",
+    "ALPHALATTICE_INSTALLATION",
 )
 """The caller's settings a forwarded command reads, so the Host answers as the full CLI would in
 the caller's shell: its agent session, the shell's command path, the folders where uv puts a
-tool's command and each vendor's configuration folders, sent unchanged; and as TMPDIR, the
-temporary folder the caller's `tempfile` chose, where the Host counts the session's launch."""
+tool's command and each vendor's configuration folders, sent unchanged; as TMPDIR, the
+temporary folder the caller's `tempfile` chose, where the Host counts the session's launch; and
+as ALPHALATTICE_LAUNCH, a uvx caller's own launch (`project_layout.own_launch`), which the
+commands the Host offers back start with; and as ALPHALATTICE_INSTALLATION, the caller's
+installation kind, which the Host's words for that caller name."""
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 _DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
@@ -429,7 +440,10 @@ def agent_session_values(environ: Mapping[str, str]) -> dict[str, str]:
 def _settings() -> dict[str, str]:
     values = process_config().public
     named = {key: values[key] for key in CLI_ENVIRONMENT if key in values}
-    return {**named, "TMPDIR": os.path.abspath(tempfile.gettempdir())}  # "." too, in the caller
+    named["TMPDIR"] = os.path.abspath(tempfile.gettempdir())  # "." too, in the caller
+    named[INSTALLATION_SETTING] = installation()
+    launch = own_launch()
+    return {**named, **({LAUNCH_SETTING: json.dumps(list(launch))} if launch else {})}
 
 
 def _styles() -> list[list[str | None]]:

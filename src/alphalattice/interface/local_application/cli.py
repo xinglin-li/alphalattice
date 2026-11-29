@@ -45,6 +45,11 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    DATA_ROOT_OPTION,
+    DataRootInvalid,
+    absolute_data_root,
+)
 from alphalattice.interface.local_application import call_span, cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
@@ -859,6 +864,25 @@ def _person_confirmation_options(child: argparse.ArgumentParser) -> None:
     )
 
 
+def _data_root(value: str) -> Path:
+    """A `--data-root` the parser reads: the entry has applied every valid one, so this refuses
+    one that names no absolute folder rather than take it as the current directory."""
+    try:
+        return Path(absolute_data_root(value, DATA_ROOT_OPTION))
+    except DataRootInvalid as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def refuse_usage(message: str) -> int:
+    """Refuse a command line the entry's data-root pre-parser found unusable, before any command
+    runs, as the parser refuses a usage error; returns its exit code."""
+    try:
+        command_parser(frozenset()).error(message)
+    except SystemExit as stopped:
+        return int(stopped.code or 0)
+    return 0
+
+
 def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
     """The options that set the context a command works in, declared once.
 
@@ -881,6 +905,12 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
         type=Path,
         help="The workspace's folder; left out, the one this agent session is bound to "
         "(`session bind`).",
+    )
+    add(
+        "--data-root",
+        type=_data_root,
+        help="The data root's folder for this command and the Host it starts; left out, "
+        "ALPHALATTICE_DATA_ROOT, else the application data folder.",
     )
     add(
         "--view",

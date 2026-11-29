@@ -29,6 +29,7 @@ from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
@@ -176,6 +177,17 @@ def _database(path: Path, build) -> bool:
     return True
 
 
+EXTENSION_REPAIR: Final = {
+    "checkout": "Restore the locked data dependencies with uv sync --locked --extra data.",
+    "uvx": "Run your uvx launch again with --reinstall after uvx, which rebuilds its environment; "
+    "a uv cache on a deep path (UV_CACHE_DIR) can make an extension's file name too long to load.",
+    "wheel": "Reinstall this release as you installed it, with uv tool install --reinstall and "
+    "its runtime requirements and overrides.",
+}
+"""A data extension's repair by installation (`project_layout.installation`): only a checkout
+has the locked environment `uv sync` restores."""
+
+
 def load_extensions(connection) -> None:
     """Load engine-matched binaries from the installed wheels, never INSTALL or a repository."""
     import duckdb  # lazy: data is optional; log creation works without DuckDB
@@ -184,9 +196,9 @@ def load_extensions(connection) -> None:
         try:
             connection.execute(f"LOAD '{quoted}'").complete()
         except duckdb.Error as error:
+            repair = EXTENSION_REPAIR[installation()]
             raise DataError(
-                f"The installed {name} extension could not load. "
-                "Restore the locked data dependencies with uv sync --locked --extra data.",
+                f"The installed {name} extension could not load. {repair}",
                 code="data_layer.extension_unavailable",
             ) from error
 

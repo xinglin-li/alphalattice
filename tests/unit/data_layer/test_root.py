@@ -51,3 +51,20 @@ def test_a_lake_session_reads_ahead_no_scan_job():
 
     bound_reads(Session())
     assert run == ["SET read_ahead_depth = 0"]
+
+
+@pytest.mark.proves("data_layer.extension_refusal_offers_the_installations_repair")
+@pytest.mark.parametrize(
+    ("kind", "repair"),
+    [
+        pytest.param("checkout", "uv sync --locked --extra data", id="a checkout"),
+        pytest.param("uvx", "uvx launch again with --reinstall", id="a uvx run"),
+        pytest.param("wheel", "uv tool install --reinstall", id="an installed release"),
+    ],
+)
+def test_an_extension_that_cannot_load_names_its_installations_own_repair(kind, repair):
+    """Only a checkout is told to run uv sync; a wheel or uvx user is offered their own way."""
+    from alphalattice.foundation.data_layer.root import EXTENSION_REPAIR
+
+    assert repair in EXTENSION_REPAIR[kind]
+    assert (kind == "checkout") == ("uv sync" in EXTENSION_REPAIR[kind])

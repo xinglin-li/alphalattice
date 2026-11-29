@@ -255,7 +255,13 @@ def test_in_flight_task_protects_all_candidates_and_stales_prior_cleanup(prepara
     session.task_control_registry.admit(
         input_envelope=envelope, goal=goal, plan=workflow, observed_at=datetime.now(UTC)
     )
-    assert storage.plan()["targets"] == {}
+    empty = storage.plan()  # nothing to clean: it says so and asks nothing
+    assert (empty["targets"], empty["reclaimable_bytes"]) == ({}, 0)
+    assert (empty["status"], empty["next_requests"], empty["ask_now"]) == (
+        "NOTHING_TO_CLEAN",
+        {},
+        "",
+    )
     with pytest.raises(StorageRetentionError) as refused:
         storage.confirm(plan["plan_hash"], caller="HUMAN")
     assert refused.value.failure_code == "storage.cleanup_plan_stale"

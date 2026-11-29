@@ -751,23 +751,25 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
     from alphalattice.interface.local_application import cli, client, host_lookup
 
     good, stale = tmp_path / "workspaces" / "served", tmp_path / "workspaces" / "stale"
-    for directory in (good, stale):
+    launched = tmp_path / "alphalattice-workspace"  # the documented launch's own folder
+    for directory in (good, stale, launched):
         directory.mkdir(parents=True)
         (directory / "research-workspace.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("", encoding="utf-8")  # a file is no workspace
 
     class Host:
         def __init__(self, workspace, **_):
             self.workspace = workspace
 
         def request(self, document):
-            return {"status": "SERVING" if self.workspace == good else "REFUSED"}
+            return {"status": "SERVING" if self.workspace in {good, launched} else "REFUSED"}
 
     monkeypatch.setattr(client, "LocalResearchClient", Host)
     monkeypatch.chdir(tmp_path)
     items = {item["key"]: item for item in setup.host_readiness(tmp_path, "codex", None)}
     assert "windows_long_paths" in items and "model_store_scope" in items
     assert "serving_workspaces" in items
-    assert items["serving_workspaces"]["facts"]["workspaces"] == [str(good)]
+    assert items["serving_workspaces"]["facts"]["workspaces"] == sorted([str(launched), str(good)])
     cli._refused("local_client.service_not_running", 0, workspace=tmp_path)
     refusal = json.loads(capsys.readouterr().out)
     assert str(good) in refusal["detail"]

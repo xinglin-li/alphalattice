@@ -143,10 +143,11 @@ on return, whatever their outcome. A preview with no Task is recorded as exactly
 that; nothing here admits work or invents a Task."""
 
 
-OPERATIONAL_OPERATIONS: frozenset[str] = frozenset({"CPU_BUDGET_SET", "HOST_STOP"})
+OPERATIONAL_OPERATIONS: frozenset[str] = frozenset({"CPU_BUDGET_SET", "HOST_STOP", "STORAGE_PLAN"})
 """Observed operations that run the Host or the machine rather than research: recorded like the
 others, but never attributed to a goal and never opening one (a session's first research
-request opens it)."""
+request opens it). A storage cleanup plan cares for the machine's disk, decided before it runs,
+so an empty one opens no goal either."""
 
 
 RECORDS_ITSELF: frozenset[str] = frozenset(

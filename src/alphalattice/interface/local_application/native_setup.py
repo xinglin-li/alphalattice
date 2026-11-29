@@ -37,6 +37,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix,
     resolve_playpen_root,
     runtime_json,
+    tool_command,
 )
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
@@ -106,7 +107,7 @@ ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
 
 def _installed_leg() -> dict[str, Any]:
     """Compare the active distribution with this checkout, naming unproved PATH ownership."""
-    command = shutil.which(command_prefix()[0], path=fresh_path())
+    command = shutil.which(tool_command()[0], path=fresh_path())
     expected = None
     if (RESOURCE_ROOT / "pyproject.toml").is_file():
         expected = tomllib.loads((RESOURCE_ROOT / "pyproject.toml").read_text("utf-8"))["project"][
@@ -157,6 +158,12 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
         return {"scope": "LOCAL_PROCESS", "reason": str(error).partition(":")[0]}
 
 
+def _named(operation: str) -> str | None:
+    """A read the doctor's facts name, as a constant every process shares: the tool command,
+    never one process's uvx launch or data root."""
+    return command({"operation": operation}, prefix=tool_command())
+
+
 HOST_DEPENDENCIES = {
     "serving_workspaces": (
         str(worded("doctor.serving_workspaces.enables")),
@@ -204,8 +211,8 @@ HOST_DEPENDENCIES = {
     ),
     "disk": (
         "Keep admitted data within disk and storage capacity",
-        f"Read `{command({'operation': 'STORAGE_CAP_SHOW'})}` "
-        f"and `{command({'operation': 'STORAGE_PLAN'})}`; "
+        f"Read `{_named('STORAGE_CAP_SHOW')}` "
+        f"and `{_named('STORAGE_PLAN')}`; "
         "ask once before cleanup or changing the cap. "
         "Bind/start the Host to measure its cap; "
         "free space cannot prove it fits.",
@@ -213,14 +220,14 @@ HOST_DEPENDENCIES = {
     ),
     "cpu": (
         "Budget Task workers",
-        f"Read `{command({'operation': 'CPU_BUDGET_SHOW'})}`; "
+        f"Read `{_named('CPU_BUDGET_SHOW')}`; "
         "the agent sets workers and tasks_waiting within "
         "the reported machine budget.",
         "AGENT",
     ),
     "network": (
         "Know whether acquisition is admitted",
-        f"Read `{command({'operation': 'NETWORK_ACCESS'})}`; "
+        f"Read `{_named('NETWORK_ACCESS')}`; "
         "relay the person's permission before opening "
         "the network. A closed network remains a valid offline setting.",
         "PERSON",
@@ -997,8 +1004,10 @@ def _guidance_document(
 
 
 def _install_declarations(host: str) -> None:
-    """Project shipped commands into guidance; default host declarations add no product hooks."""
-    prefix = command_prefix()
+    """Project shipped commands into guidance; default host declarations add no product hooks.
+    Guidance outlives this process, so it names the tool command alone: never a uvx launch's
+    ephemeral line or this process's data root."""
+    prefix = tool_command()
     if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
         return
     render = _guidance_renderer(prefix, host)

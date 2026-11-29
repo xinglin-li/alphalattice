@@ -3816,6 +3816,46 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches this installation's root, resolved once per process."
     },
+    "src/alphalattice/capabilities/domain_contracts/project_layout.py::installation::installation-kind": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/project_layout.py::installation"
+      ],
+      "definition_line": 74,
+      "key": "unit key; this installation's kind",
+      "dependency_coverage": "A process never changes how it was installed",
+      "invalidation_rule": "none; process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "none; process end",
+      "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory installation in its module, instance, or call namespace"
+      },
+      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
+      "description": "Caches this installation's kind, read once per process from its own record."
+    },
+    "src/alphalattice/capabilities/domain_contracts/project_layout.py::own_launch::uvx-launch": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/project_layout.py::own_launch"
+      ],
+      "definition_line": 136,
+      "key": "unit key; this process's uvx launch line",
+      "dependency_coverage": "A process's launching command line never changes",
+      "invalidation_rule": "none; process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "none; process end",
+      "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory own_launch in its module, instance, or call namespace"
+      },
+      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
+      "description": "Caches the person's uvx launch line, read once per process from its parents or the launch it was handed."
+    },
     "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names::world-sector-names-at-cutoff": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [

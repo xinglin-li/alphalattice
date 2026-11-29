@@ -3449,10 +3449,10 @@ def reclaim_storage(
         return confirm(*confirmation)
     plan = client.request({"operation": "STORAGE_PLAN"})
     plan_hash = plan.get("plan_hash")
+    if plan.get("status") == "NOTHING_TO_CLEAN":  # nothing to delete, so nothing to ask
+        return {"status": "NOTHING_TO_CLEAN", "plan_hash": plan_hash, "deleted_paths": 0}
     if plan.get("status") != "CONFIRMATION_REQUIRED" or not isinstance(plan_hash, str):
         return plan
-    if not plan.get("targets") and not plan.get("relinks"):
-        return {"status": "COMPLETED", "plan_hash": plan_hash, "deleted_paths": 0}
     offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
     question = plan.get("ask_now")
     if offered_requests(plan).get("confirm") != offer or not isinstance(question, str):

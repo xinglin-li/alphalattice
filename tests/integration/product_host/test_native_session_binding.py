@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.cli_contract import client_refusal
@@ -30,6 +31,7 @@ from alphalattice.interface.local_application.native_setup import (
     declare_project,
     files_unavailable,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from tests.portfolio_strategy_lab.cli_support import _agent_project, _session_cli
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
@@ -965,7 +967,7 @@ def test_a_workspace_left_out_is_the_bound_sessions_and_any_other_is_refused_in_
     offered = [shlex.split(command) for command in re.findall(r"`([^`]+)`", body["detail"])]
     assert ["alphalattice", "--workspace", "<dir>", "session", "bind"] in offered
     # The refused line itself, its workspace named: the exact next command.
-    assert ["alphalattice", "--workspace", "<dir>", "task", "list"] in offered, body["detail"]
+    assert [*command_prefix(), "--workspace", "<dir>", "task", "list"] in offered, body["detail"]
     assert body["detail"].startswith(client_refusal("local_client.workspace_unbound").detail)
     assert body["next_action"] == client_refusal("local_client.workspace_unbound").next_action
     code, body = run("--workspace", str(workspace), "session", "bind", session=None)
@@ -1037,12 +1039,10 @@ def test_a_bound_session_is_printed_its_commands_clean_and_any_other_the_full_fo
     for session in (str(uuid4()), None):
         code, body = run(*named, *asked, session=session)
         commands = printed(body)
-        assert commands and all(
-            command.startswith(f"alphalattice --workspace {live.workspace.resolve()}")
-            or command.startswith(f'alphalattice --workspace "{live.workspace.resolve()}"')
-            or command.startswith(f"alphalattice --workspace '{live.workspace.resolve()}'")
-            for command in commands
-        ), commands
+        named_line = join(
+            [*command_prefix(), "--workspace", str(live.workspace.resolve())], shell()
+        )
+        assert commands and all(command.startswith(named_line) for command in commands), commands
 
 
 def test_session_unbind_removes_this_projects_binding_for_its_session_or_the_person(

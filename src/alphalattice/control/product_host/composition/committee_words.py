@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from typing import Final
 
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
 
-COMMAND: Final = join(list(command_prefix()), shell())
+COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
 RULE_WORDS: Final = {
     "ROLE": "Only its senders send this kind, each with the key in its own bundle: a STANCE or "
     "REPLY any member, a CHALLENGE or PASS a specialist, a RULING, VERDICT or PERSON_ANSWER the "

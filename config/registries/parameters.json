@@ -11533,6 +11533,11 @@
 "count": 1,
 "description": "The count of shipped JSON resources one process holds, a few dozen registries and catalogs."
 },
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_LAUNCH_ANCESTORS::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "A uvx launch is looked for in this process's nearest four parents: uvx, the uv it starts and uv's entry trampoline sit within three."
+},
 "src/alphalattice/capabilities/domain_contracts/project_layout.py::timeout::10": {
 "class": "EXECUTION",
 "count": 1,

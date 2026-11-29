@@ -25,6 +25,7 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -401,6 +402,7 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
         for missing in (False, True)
     ]
     + [("COMMITTEE_SUBMIT", False)],
+    ids=lambda value: value if isinstance(value, str) else ("missing" if value else "invalid"),
 )
 def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
     read_only_live, tmp_path, operation, missing
@@ -431,7 +433,7 @@ def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
     assert [field] in refusal["data"]["fields"]
     assert field in refusal["data"]["reasons"] and refusal["detail"]
     schema_line = refusal["data"]["schema_command"]
-    assert schema_line == ["alphalattice", "schema", "show", operation]
+    assert schema_line == [*command_prefix(), "schema", "show", operation]
     assert refusal["next_requests"]["schema"] == {
         "operation": "OPERATION_LIST",
         "schema_operation": operation,
@@ -748,6 +750,27 @@ raise SystemExit(main(["feature", "--help"]))
         assert all(noun in words for noun, _purpose in nouns)
 
 
+@pytest.mark.proves("local_application.an_invalid_data_root_is_refused_before_any_command")
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(["--data-root=", "workspace", "show"], id="a joined empty one"),
+        pytest.param(["--data-root", "relative", "host", "stop"], id="a relative one"),
+    ],
+)
+def test_an_invalid_data_root_is_refused_by_name_before_any_command(
+    capsys: pytest.CaptureFixture[str], line: list[str]
+) -> None:
+    """The console entry refuses a data root naming no absolute folder as a usage error, before
+    the thin path or any command reads a root."""
+    from alphalattice.control.product_host.composition import entry
+
+    assert entry.main(line) == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "local_client.usage_invalid"
+    assert answer["usage_error"]["observed"].startswith("--data-root ")  # the option, by name
+
+
 @pytest.mark.proves("local_application.cli_profile_refuses_unregistered_and_duplicate_commands")
 @pytest.mark.parametrize("form", ["unknown-operation", "missing", "duplicate"])
 def test_an_unknown_operation_is_answered_with_the_nearest_names(
@@ -1045,7 +1068,7 @@ def test_a_next_command_keeps_the_context_its_answer_came_in(
     assert cli.bundle_workspace(folder) == workspace.resolve()
     assert cli._workspace(workspace, folder)[::2] == (workspace, "OPTION")
     readme.write_text(kept, "utf-8")
-    assert bundle["submit_arguments"][:6] == [*prefix[1:]]
+    assert bundle["submit_arguments"][:6] == [*prefix[prefix.index("--workspace") :]]
     assert bundle["submit_arguments"][6:8] == ["bundle", "submit"]
     if "submit_command" in bundle:
         words = shlex.split(bundle["submit_command"], posix=False)

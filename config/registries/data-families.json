@@ -3314,6 +3314,7 @@
       "location": "workspace-runtime",
       "bytes": null,
       "writers": [
+        "domain_contracts.spawn:_show_warnings_in",
         "product_host.composition.entry:_run",
         "product_host.composition.web_launcher:_detach",
         "task_control.child:_call"

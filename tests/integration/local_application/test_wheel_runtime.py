@@ -475,7 +475,7 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     assert list(hosts.iterdir()) == [] and all(anchored) and (named is None or anchored)
     assert counts == ({} if named is None else {f"{named}.count": b"1\n" * launches})
     if case == "claude-code-under-uv":  # the Host names it from the settings and cwd it is sent
-        tool = (shutil.which("alphalattice", path=str(console)),)
+        tool = (shutil.which("alphalattice", path=str(console)), *project_layout.data_root_option())
         assert cli_invocation.command_prefix() == tool
         sent = {key: os.environ[key] for key in thin_cli.CLI_ENVIRONMENT if key in os.environ}
         (own := tmp_path / "host" / "cwd").mkdir(parents=True)
@@ -971,8 +971,9 @@ def test_resource_names_and_printed_commands_survive_the_installed_layout(
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((ROOT / name).read_bytes())
     monkeypatch.setattr(project_layout, "resolve_playpen_root", lambda _: installed)
-    assert project_layout.command_prefix() == ("alphalattice",)
-    assert cli_contract.entry(tmp_path) == ("alphalattice", "--workspace", str(tmp_path.resolve()))
+    command = ("alphalattice", *project_layout.data_root_option())
+    assert project_layout.command_prefix() == command
+    assert cli_contract.entry(tmp_path) == (*command, "--workspace", str(tmp_path.resolve()))
     from alphalattice.interface.local_application import client
 
     answer = client._write_bundle(
@@ -1008,9 +1009,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         monkeypatch.setenv("UV_TOOL_BIN_DIR", str(binary))
         launcher = shutil.which("alphalattice", path=str(binary))
         assert launcher
-        assert shutil.which("alphalattice") is None and project_layout.command_prefix() == (
-            launcher,
-        )
+        assert shutil.which("alphalattice") is None and project_layout.tool_command() == (launcher,)
 
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()

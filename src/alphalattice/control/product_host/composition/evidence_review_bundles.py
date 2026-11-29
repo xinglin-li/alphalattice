@@ -18,7 +18,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.evidence.alternative_evidence.analysis.read_model import earlier_findings
 from alphalattice.evidence.alternative_evidence.analysis.views import render_analyst_bundle
@@ -669,7 +669,7 @@ ANALYST_READS_ASK_HOW: Final = (
     "their words verbatim in place of `<their words>`:"
 )
 """How a review asks: its bundles wait for the answer, which then stands for later reviews."""
-_COMMAND: Final = join(list(command_prefix()), shell())
+_COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
 
 
 def analyst_reads(workspace: Path) -> tuple[str, int] | None:

@@ -126,6 +126,9 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/web_launcher.py", "_detach"): (
             "a detached Host's arguments to its own launcher"
         ),
+        ("control/product_host/composition/web_launcher.py", "stop_command"): (
+            "the stop line: the person's own launch and this workspace's host stop"
+        ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",
         ("interface/local_application/cli.py", "_repair"): (
             "a malformed --workspace's repair, the unexpected case"

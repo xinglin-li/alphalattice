@@ -192,8 +192,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "An installed data extension could not load. Restore the engine-matched data dependencies with uv sync --locked --extra data.",
-        "zh-CN": "已安装的数据扩展无法加载。请运行 uv sync --locked --extra data，恢复与数据库引擎版本匹配的数据依赖。"
+        "en": "An installed data extension could not load. Reinstall the product the way it was installed, then retry.",
+        "zh-CN": "已安装的数据扩展无法加载。请按原来的安装方式重新安装本产品，然后重试。"
       }
     },
     "workspace_database.runtime_extension_refused": {
@@ -660,6 +660,33 @@
       "words": {
         "en": "When Evidence is not set up, reviewing positions may acquire recent SEC filings within the default budget and download the retrieval model needed by its setup.",
         "zh-CN": "?????????????????????????? SEC ????????????????"
+      }
+    },
+    "first_use.setup_missing.checkout": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This checkout's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此检出的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
+      }
+    },
+    "first_use.setup_missing.uvx": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This uvx run's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此 uvx 运行的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
+      }
+    },
+    "first_use.setup_missing.wheel": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This installed release's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此已安装发行版的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
       }
     },
     "native_setup.complete_prerequisites": {
