@@ -1970,19 +1970,33 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
 
 
 def _repeated(data: Any, key: tuple[str, ...]) -> tuple[Any, ...] | None:
-    """The first key a later row repeats, in row order; None when every key is once."""
-    keys = data.select(list(key))
-    if key != ("doc_id",):
-        import pyarrow.acero  # noqa: F401  # lazy: the grouping engine for general admissions
+    """The first key a later row repeats, in row order; None when every key is once.
 
-        if keys.group_by(list(key)).aggregate([]).num_rows == keys.num_rows:
-            return None
-    seen: set[tuple[Any, ...]] = set()
-    for values in zip(*(keys.column(name).to_pylist() for name in key), strict=True):
-        if values in seen:
-            return values
-        seen.add(values)
-    return None
+    Each key column becomes its rows' positions among its distinct values, and the positions
+    one integer a row, numbered again from the distinct ones whenever their product would pass
+    int64. So the check holds a few bytes a row, never a grouped copy of the keys: a Risk
+    chunk's 2.3 million cells held 1.8 GB in a hash grouping."""
+    import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
+
+    keys = data.select(list(key))
+    rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
+    for name in key:
+        column = keys.column(name)
+        distinct = pc.unique(column)
+        if span * len(distinct) > np.iinfo(np.int64).max:
+            rows = np.unique(rows, return_inverse=True)[1].astype(np.int64, copy=False)
+            span = int(rows.max()) + 1
+        rows *= len(distinct)
+        rows += pc.index_in(column, value_set=distinct, skip_nulls=False).to_numpy()
+        span *= len(distinct)
+    ordered = np.sort(rows)
+    if not (ordered[1:] == ordered[:-1]).any():
+        return None
+    later = np.ones(keys.num_rows, dtype=bool)
+    later[np.unique(rows, return_index=True)[1]] = False  # each key's first row
+    first = keys.slice(int(np.argmax(later)), 1).to_pylist()[0]
+    return tuple(first[name] for name in key)
 
 
 def as_columns(rows: list[dict[str, Any]]) -> dict[str, list[Any]]:
