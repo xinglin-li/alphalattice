@@ -1267,6 +1267,11 @@
   "detail": "The saved result index could not be verified. Its Task and result contents are unknown. Read workspace show and backup list; restore a generation that holds this index into a new directory, then read the result there.",
   "next_action": "INSPECT_WORKSPACE_AND_RESTORE_RESULT_INDEX"
  },
+ "workspace_backup.generation_before_blake3": {
+  "detail": "This backup uses the earlier format. Restore it with the original release.",
+  "message_id": "workspace_backup.generation_before_blake3.detail",
+  "next_action": "RESTORE_WITH_THE_ORIGINAL_RELEASE"
+ },
  "workspace_backup.generation_unreadable": {
   "detail": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash with alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>. Do not select an unverified filename prefix.",
   "next_action": "READ_BACKUPS_AND_RESTORE_A_VERIFIED_FULL_GENERATION_HASH"

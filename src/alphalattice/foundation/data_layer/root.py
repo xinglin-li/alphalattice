@@ -157,7 +157,7 @@ def require_log_schema(path: Path) -> None:
     if found != SCHEMA_VERSION:
         raise DataError(
             f"{path} is schema version {found}. This product reads version {SCHEMA_VERSION}. "
-            "To use this version, start a fresh data root.",
+            "Open it with the original release, or start a fresh data root to use this version.",
             code="data_layer.schema_mismatch",
         )
 

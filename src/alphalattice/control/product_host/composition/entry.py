@@ -45,8 +45,6 @@ def serve(arguments: list[str]) -> int:
         is not None
     ):
         return refusal
-    _install_storage_driver()
-    prepare_native_threads(selected.workspace)
     from alphalattice.capabilities.data.errors import DataError  # lazy: Host format refusal
     from alphalattice.foundation.data_layer.root import require_log_schema  # lazy: Host log
     from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
@@ -80,7 +78,14 @@ def serve(arguments: list[str]) -> int:
         try:
             require_log_schema(log)  # immutable preflight, before a workspace or Host can write
         except DataError as error:
-            return _refusal(error.failure.code, str(error), "START_A_NEW_WORKSPACE")
+            return _refusal(
+                error.failure.code,
+                str(error),
+                "USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT",
+            )
+
+    _install_storage_driver()
+    prepare_native_threads(selected.workspace)
 
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,

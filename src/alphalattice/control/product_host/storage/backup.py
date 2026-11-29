@@ -32,7 +32,7 @@ from contextlib import ExitStack, closing, nullcontext
 from datetime import datetime
 from itertools import chain
 from pathlib import Path
-from typing import Any, BinaryIO, Final, Literal, Self
+from typing import Any, BinaryIO, Final, Literal, Self, cast
 
 import duckdb
 import pyarrow as pa
@@ -69,6 +69,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     market_format,
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
 )
@@ -703,7 +704,18 @@ class WorkspaceBackups:
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
             try:
-                value = BackupGeneration.model_validate_json(path.read_text(encoding="utf-8"))
+                value = self._read_generation(path)
+            except WorkspaceBackupError as error:
+                refusals.append(
+                    {
+                        "status": "REFUSED",
+                        "failure_code": public_failure(
+                            error, "workspace_backup.generation_unreadable"
+                        ),
+                        "generation_file": path.name,
+                    }
+                )
+                continue
             except (OSError, ValueError, TypeError):
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
@@ -728,14 +740,28 @@ class WorkspaceBackups:
             row["generation_hash"] = f"blake3:{suffix}"
         return row
 
+    @staticmethod
+    def _read_generation(path: Path, *, earlier_selector: str | None = None) -> BackupGeneration:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("kind") == "WorkspaceBackupGeneration":
+            seal = payload.get("generation_hash")
+            if (
+                isinstance(seal, str)
+                and len(seal) == 64
+                and set(seal) <= _HEX
+                and (earlier_selector is None or seal == earlier_selector)
+            ):
+                raise WorkspaceBackupError("workspace_backup.generation_before_blake3")
+        if earlier_selector is not None:
+            # An earlier selector only identifies a refusal from the matching earlier header.
+            raise WorkspaceBackupError("workspace_backup.generation_not_found")
+        return cast(BackupGeneration, BackupGeneration.model_validate(payload))
+
     def _all(self) -> list[tuple[Path, BackupGeneration]]:
         folder = self.root / "generations"
         if not folder.is_dir():
             return []
-        found = [
-            (path, BackupGeneration.model_validate_json(path.read_text(encoding="utf-8")))
-            for path in folder.glob("*.json")
-        ]
+        found = [(path, self._read_generation(path)) for path in folder.glob("*.json")]
         return sorted(found, key=lambda pair: pair[1].created_at, reverse=True)
 
     def _keep(self, generations_kept: int) -> None:
@@ -770,7 +796,11 @@ class WorkspaceBackups:
         except OSError as error:
             raise WorkspaceBackupError("workspace_backup.generation_not_found") from error
         prefix = generation_hash.removeprefix("blake3:")
-        if prefix == generation_hash or not 1 <= len(prefix) <= 64 or not set(prefix) <= _HEX:
+        earlier = prefix == generation_hash
+        if (
+            not (len(prefix) == 64 if earlier else 1 <= len(prefix) <= 64)
+            or not set(prefix) <= _HEX
+        ):
             raise WorkspaceBackupError("workspace_backup.generation_not_found")
         requested_prefix = prefix[:16]
         candidates = []
@@ -784,9 +814,16 @@ class WorkspaceBackups:
                 candidates.append(path)
         found: list[BackupGeneration] = []
         unreadable = False
+        earlier_format: WorkspaceBackupError | None = None
         for path in candidates:
             try:
-                value = BackupGeneration.model_validate_json(path.read_text(encoding="utf-8"))
+                value = self._read_generation(
+                    path, earlier_selector=generation_hash if earlier else None
+                )
+            except WorkspaceBackupError as error:
+                if str(error) == "workspace_backup.generation_before_blake3":
+                    earlier_format = error
+                continue
             except (OSError, ValueError, TypeError):
                 unreadable = True
                 continue
@@ -802,6 +839,10 @@ class WorkspaceBackups:
             # A full validated content hash selects this exact body even if an unrelated damaged
             # file shares the truncated filename prefix.
             return exact[0]
+        if earlier_format is not None:
+            raise earlier_format
+        if earlier:
+            raise WorkspaceBackupError("workspace_backup.generation_not_found")
         if unreadable:
             # A short selector cannot be proven unique while a matching filename is unreadable.
             raise WorkspaceBackupError("workspace_backup.generation_unreadable")
@@ -1241,6 +1282,8 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
                     "backups": {"operation": "WORKSPACE_BACKUPS"},
                 },
             }
+            if row["failure_code"] == "workspace_backup.generation_unreadable"
+            else {**row, **refusal_words(row["failure_code"])}
             for row in refusals
         ]
     return body

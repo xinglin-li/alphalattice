@@ -84,8 +84,7 @@ def read_manifest(generation: Path) -> dict[str, Any]:
         if isinstance(value, dict) and value.get("version") == 2:
             raise _refuse(
                 "schema_mismatch",
-                f"{path} uses an earlier backup format. "
-                "To use this version, start a fresh data root.",
+                f"{path} uses an earlier backup format. Restore it with the original release.",
             )
         head, files = value["head"], value["files"]
         valid_head = (

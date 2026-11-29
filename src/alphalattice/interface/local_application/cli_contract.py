@@ -1728,6 +1728,9 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {"local_client.workspace_context_mismatch", "local_client.bundle_workspace_invalid"}:
         words = runtime_json(REFUSAL_WORDS_RESOURCE)[code]
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
+    if code == "workspace_backup.generation_before_blake3":
+        words = refusal_words(code)
+        return ClientRefusal("REFUSED", words["next_action"], words["detail"])
     if code == HOST_RESIDENT_INVALID:
         words = refusal_words(code)
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])

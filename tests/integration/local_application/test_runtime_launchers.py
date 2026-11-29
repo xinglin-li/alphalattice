@@ -1083,7 +1083,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             assert main(["--workspace", str(tmp_path / "fresh"), "serve"], serve=entry.serve) == 2
         refused = json.loads(capsys.readouterr().out)
         assert refused["failure_code"] == "data_layer.schema_mismatch"
-        assert refused["next_action"] == "START_A_NEW_WORKSPACE"
+        assert refused["next_action"] == "USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT"
         assert "fresh data root" in refused["detail"]
         assert list(legacy.iterdir()) == [manifest]
         assert list(data.iterdir()) == [log.parent] and list(log.parent.iterdir()) == [log]
