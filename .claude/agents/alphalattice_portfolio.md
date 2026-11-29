@@ -23,6 +23,8 @@ The lead runs the Skill's shortest path "A book" and gives you its saved answers
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
+Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study show <task>`: A book or its Alpha study, verified: `standing` first.
@@ -36,13 +38,11 @@ EXECUTE (only as authorized):
 - `alphalattice study plan --from "<out>/draft.json" --file "<out>/portfolio.yaml" --output "<out>/book-plan.json"`: Plans it; nothing runs.
 - `alphalattice study run --from "<out>/book-plan.json" --wait --output "<out>/book-run.json"`: Runs it.
 - `alphalattice risk-link add --from "<out>/book-run.json" --risk-study <risk_task>`: Attaches a Risk report to the book as evidence; weights unchanged.
-- `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
-  --task: The Task to wait for.
 Graph (operation names; use the complete commands above; references carry over):
 - **workspace show** → **study show** (Alpha Task id) → **book draft** (alpha.json, a candidate) → edit portfolio.yaml → **study plan** (draft.json) → **study run** (book-plan.json) → **study show** (book Task id)
 - **study run** (book-run.json) → **risk-link add** (a Risk Task) | the lead's Evidence and CRO review (read the book's current Evidence before its CRO offers)
 - **study show** (two book Task ids) → **study compare** (both ids)
-- any answer: exit 2 → its `next_requests`; exit 3 → **activity wait** or **task show**
+- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
 
 # Method
 - Keep Alpha scores, recipe construction, execution, hold-only sessions and realized evidence

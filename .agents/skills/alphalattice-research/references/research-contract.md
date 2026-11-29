@@ -7,8 +7,36 @@ For a requested window, universe, model or clock change, the [request index](int
 
 - Data, Feature and Outcome preparation produce an explicit input revision. New source data never changes an experiment's sealed input.
 - Factor findings plus explicit curation can produce a non-current Foundation. Alpha and Risk are upstream peers; Portfolio consumes what its recipe declares.
+- Factor measures evidence one trading session ahead. Tell the person this before
+  using a one-day screen for a monthly prediction question. In the study readback,
+  report the class with its `reason_codes`. The `POSITIVE_OOS_EVIDENCE` class records
+  positive mean IC and spread after the support checks. The reason says whether the
+  adjusted q-value met the study's false-discovery threshold. Describe
+  `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` as directionally positive and unconfirmed.
 - A Risk report linked to an equal-weight book is report-only. A Portfolio declaration naming a completed Risk study on the same input sizes by it: `iv1` and `iv2` use per-name volatility; a catalog `portfolio.policy` uses its declared covariance construction (equal weight, minimum variance, score/risk/cost or sector deviation).
 - A model author implements the scaffold's `fit` and `predict` contract, runs `alphalattice model check <model>`, then uses `alphalattice model sandbox <model>` on a copy at rest with the Host stopped (`host stop`). Activating it is the person's decision: the lead asks them in one line and relays their yes.
 - Portfolio construction, Alternative Evidence, CRO review and report form a book's review path. A development report is not an installed strategy, prospective validation, protected permit, current recommendation or trading instruction.
 - Preserve declared ranges, cutoffs, held-out boundaries, failed candidates, claims and coverage gaps. Unavailable return is not zero. The explicitly authorized `quarantine_listings` policy keeps original inputs and reports the effective population; it is retrospective screening, not point-in-time validation. Strict mode remains available.
 - A comparison names no winner. Native evidence extraction needs admitted local sources and retrieval artifacts, not a managed DeepSeek credential.
+
+## Custom factor plugins
+
+Use the resolved CLI prefix and the assigned research workspace. For a plugin named
+`my-factor`, run `alphalattice plugin new my-factor` to scaffold the module,
+manifest and sample. Implement the factor using that sample's shape and return the
+dates in the same order as the input. Each value uses only information available
+at its date.
+
+Run `alphalattice plugin verify my-factor`. On FAILED, fix the named check and run
+Verify again. On PASSED, enable the exact returned fingerprint if the assignment
+permits editing the workspace's `plugins.toml`:
+
+```toml
+[enabled]
+my-factor = "<verified fingerprint>"
+```
+
+Keep any existing enabled entries. Use `factor.plugin.my-factor` in the Feature
+plan and take the offered request for the person's effect approval. Editing the
+plugin's declared files changes its fingerprint and requires a fresh Verify and
+approval.

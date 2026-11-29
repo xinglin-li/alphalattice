@@ -3,6 +3,10 @@ Last checked: 2026-11-23 against 0.2.9
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
+Factor studies screen returns one trading session ahead. For a monthly prediction
+question, your agent says up front that the available Factor study gives a one-day
+screen and reports what that screen found.
+
 ```mermaid
 flowchart LR
   I[Research input] --> F[Factor]
@@ -27,7 +31,7 @@ Preparation and updates can publish immutable inputs. Each study retains its inp
 | What challenges that book? | Completed book; cited Evidence findings followed by a CRO assessment |
 | Does a formula change the research result? | Compatible completed Factor-handoff Alpha, or a Portfolio built on it; a [formula trial](formula-factors.md#trial-and-review) |
 
-Read Factor coverage before curation and Alpha's support before drafting a book. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.
+Read Factor coverage, evidence class and `reason_codes` before curation, and Alpha's support before drafting a book. `POSITIVE_OOS_EVIDENCE` with `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` means positive direction without confirmation at the study's false-discovery threshold. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.
 
 An activated agent model can be qualified with its declared family. Its current refit binds the state projected by its adapter and its numerical binding. For kinds other than `LINEAR` and `TREE`, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED` because tree diagnostics read the installed family. The [model extension path](extending.md#alpha-model-extension) describes its contract, sandbox and activation requirements.
 

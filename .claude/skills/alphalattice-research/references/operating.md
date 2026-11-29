@@ -17,6 +17,8 @@ conversation text or private data to either form.
 
 ## Setup and launch
 
+### Source checkout only
+
 At first use and any missing-dependency refusal, run the doctor from the checkout's root, `uv run python -m alphalattice.interface.local_application.native_setup doctor`, after the `uv sync` below and before any tool install. Fill each missing `host_readiness` item by its `who_decides` (only a missing item carries one), disclosing locked repairs and relaying one question before an outside-lock install.
 
 Windows is the supported platform for this source-checkout setup; on macOS and Linux, CI checks installation and offline first use. Use Python 3.14, uv and a browser from the checkout root; the lock brings the Node that builds the Workbench. macOS also needs libomp (`brew install libomp`), which LightGBM loads, and Linux libatomic1, which the locked Node loads, and libgomp1, which LightGBM loads (`sudo apt install libatomic1 libgomp1`). They are system packages outside the lock: doctor's `system_libraries` names those missing with one install command, and the person is asked once. The agent discloses locked dependency downloads in one line; they prepare no research data:
@@ -30,9 +32,13 @@ uv run python -c "from pathlib import Path; from scripts.release.wheel_build imp
 uv tool install --python 3.14 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt
 ```
 
+`uv sync` installs the checkout command editable, and the tool install pins its runtime to the exported lock. From a checkout you may also run `python scripts/run_alphalattice.py` or `uv run alphalattice`.
+
+### Both installation types
+
 Run each missing item's returned `facts.commands` (the Workbench's `facts.command`). If retrieval setup is missing, run its offered locked command. The checkout reads its retrieval lock, and a wheel's runtime requirements include those dependencies. Say the setup's `disclosure` in one line, even on an empty cache. Explicit `--offline` reads only the local cache. Software outside the lock still needs the person's permission. Run the doctor again after repairs and configuration; optional user-layer readings and Host-dependent measurements do not prevent research by themselves.
 
-`uv sync` installs the checkout command editable, and the tool install pins its runtime to the exported lock. From a checkout you may also run `python scripts/run_alphalattice.py` or `uv run alphalattice`. Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell. Each host command starts a fresh shell, so variables do not carry over. The first use goal belongs to the session that ran `first-use prepare`; the same sentence and date reuse it from another session. With no agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching installation legs.
+Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell. Each host command starts a fresh shell, so variables do not carry over. The first use goal belongs to the session that ran `first-use prepare`; the same sentence and date reuse it from another session. With no agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching installation legs.
 
 For a wheel, use a separate directory; no checkout is needed. These commands install a wheel built from this checkout (`uv build --wheel`) or a release that declares Python 3.14: put its version in place of `<version>` in both commands. Use the Python series declared by the wheel when installing an earlier release. The published 0.2.9 wheel requires `--python 3.12`. Extract the wheel's locked requirements and resolver overrides, then pass both files to the installer:
 

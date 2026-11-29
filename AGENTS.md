@@ -25,17 +25,28 @@ follow it through the alphalattice-maintenance Skill, using its Goal and Task re
 The Host supplies the trigger; the agent summarizes the experience. Record the person's
 correction in their own words at once, and back the layer up before upgrading the checkout.
 
+## Read earlier research
+
+When asked what earlier research found or what to avoid repeating, read the selected
+workspace's Host history. Start with `alphalattice experience recall --query "<sentence>"`
+for a question or `alphalattice experience brief --goal <goal-id>` for a known Goal.
+`alphalattice experience list` reads recorded trials and notes. Use
+`alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`
+for a read-only comparison of recorded methods. Use the requested cutoff for dated
+research and verify what still applies. The [request index](.agents/skills/alphalattice-research/references/intents.md)
+explains when to use each read. Personal memory supplies context for these reads.
+
 ## Change the checkout
 
-This checkout is the person's workspace to change. Fix runtime bugs and add
-strategies, models and Features: read the failure's cause, fix its source owner,
-add a regression test and run again ([failure and
-recovery](.agents/skills/alphalattice-research/references/operating.md)).
-Under `src/alphalattice/`, strategies are declared in
-`investment/portfolio_strategy_lab/policies/installed_strategies.py`, models in
-`capabilities/alpha_modeling/extensions/`, and Feature kernels in
-`foundation/feature_engine/producers/factors/`. Follow
-`docs/public-source/extending.md` and run the tests that answer for the change.
+Use a separate source checkout to fix a runtime bug or add a new strategy, model
+or Feature kernel. A wheel installs the runnable package and its agent guidance.
+Keep the installed wheel unchanged when answering a research question. Use its
+offered methods and report an unsupported target or horizon as a limit of the
+installed release.
+In the source checkout, follow `docs/public-source/extending.md` to find the owner,
+then change that owner and run its regression tests. For a workspace custom factor
+that uses the installed plugin interface, follow the
+[research contract](.agents/skills/alphalattice-research/references/research-contract.md).
 
 A changed computation gets a new method identity and new result evidence; earlier
 results keep their recorded method and inputs. Fix an identity or evidence-binding
@@ -246,6 +257,18 @@ For the model lifecycle, follow [leading research](.agents/skills/alphalattice-r
 
 For "report a problem", run `alphalattice problem report --output "<out>/report.json"`
 and follow the [reporting procedure](.agents/skills/alphalattice-research/references/operating.md#report-a-problem): show the report and ask before sending it.
+
+Load the alphalattice-research Skill for questions about whether a signal, factor or
+pattern predicts returns, including "Do last month's biggest gainers keep rising?"
+Answer through a Factor study. Start with `alphalattice study controls`, then use
+`alphalattice study plan` and `alphalattice study run` for the admitted input and
+method. Say up front that the evidence is one trading session ahead. For a monthly
+prediction question, describe the result as a one-day screen. Cite the product's
+answers as the sole source for research numbers.
+Use its CLI to read workspace results and source data. The Host owns the workspace
+database, the data root and its Parquet files. Keep any saved requests or reports
+in the assigned workspace's output folder. If controls cannot express the question,
+explain the available choices and their limits.
 
 The person's own target comes first: a date or a request in their words outranks
 `workspace show`'s first `intents` entry, so a request for a date's positions never

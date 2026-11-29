@@ -14,7 +14,9 @@ For a request to stay offline or clean workspace storage, use the [request index
 
 ## Preview, confirm and continue
 
-1. Take the exact preview request from `next_requests`. A preview applies nothing; `CONFIRMATION_REQUIRED` and `effect_applied: false` are not success.
+1. Run `alphalattice issue preview` with the case token and the offered option from the issue
+   list. Keep any bound references in the offered preview. It applies nothing.
+   `CONFIRMATION_REQUIRED` and `effect_applied: false` mean a decision still stands.
 2. Confirm within the authority the [guide](../../../../AGENTS.md) gives: the person's yes, relayed, or the first use's delegation. The Host's declared workspace rule (the workspace's own, or the shipped default when it declares none) decides within its bound during first use, each dated active-book update and each data update an open Goal admitted, recorded in that Goal: an isolated verified move retained with its caveat, any other case quarantined, and a back-adjusted listing's full-history audit approved. A move re-raised with the same anomaly holds the rule's earlier decision and counts toward no bound; data cases and audits each keep their own bound. Disclose its `data_decisions_by_rule` line, which names whose rule decided and both counts against their bounds. What it leaves you is past its bound, or the rule could not decide or apply an option: judge the evidence, diagnose the stop, and use the offered preview, repair or retry. `escalated_by_rule` names a bound when one was exceeded. For a decision the rule leaves to you outside first use, confirm only on the person's yes or exact grant; never invent a first-use delegation. A stopped Task offers Data issues and its own continuation, not a replan loop.
 3. Read the applied effect and refreshed issues. Your last owed decision resumes the same stopped Task in the same answer (`continued`); otherwise follow the Task's offered continuation, its own confirm. Keep valid stages and source captures; never recreate a workspace to escape a stop.
 4. Read the continuing Task, readiness and input publication: a receipt alone does not prove a usable input.

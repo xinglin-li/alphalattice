@@ -129,9 +129,20 @@ count before and after; there is no separate ledger.
 2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host with `alphalattice host stop` and wait for it to release its workspace before replacing the installation.
    - **Moving to 0.2.10:** preserve the old data root, workspace and backups for their original release. 0.2.10 refuses those records and opens only data in its BLAKE3 format. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
+   - A detached Host stops when idle by default. If the person chooses residency, pass
+     `--resident` for that launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
    that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
    in full against the new version. Keep the last three backups.
+
+## Read and record experience
+
+Before new work, recall relevant method with `alphalattice experience recall` when the
+assigned workspace and permissions allow it. Check each recalled detail against the current
+Host and the cited result. When a Goal is sealed or a Task or trial has ended, pass a verified
+hypothesis, method, conclusion and lesson to the agent authorized to run
+`alphalattice experience record`. The experience record belongs to the Host's history.
+Keep a separate user-layer lesson only when it changes how the next session should act.
 
 ## Rules
 

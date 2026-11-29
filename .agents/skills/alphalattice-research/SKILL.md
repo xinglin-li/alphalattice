@@ -1,12 +1,24 @@
 ---
 name: alphalattice-research
-description: Conduct quantitative research in an AlphaLattice workspace through its CLI. Use for Factor, Alpha, Risk, Portfolio, feature, strategy, data, Evidence and CRO work; not for changing product code or live trading.
+description: Use the AlphaLattice CLI for research questions in everyday words about returns, signals, factors or patterns, such as whether last month's biggest gainers keep rising. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
 ---
 
 # AlphaLattice Research
 Last checked: 2026-11-29 against the 0.2.10 development build
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
+
+Before new research, run `alphalattice experience recall --query "<sentence>"` in the
+assigned workspace. Use the question or method as the query and its known-at cutoff
+for dated work. When asked about earlier research, go directly to the [history
+reads](references/intents.md) for recall, Goal briefs, recorded trials or a read-only
+SQL comparison. If recall reports missing models, use those other history reads and
+follow the [model pack setup](references/goals.md) when it is authorized. Check recalled
+lessons against the cited results.
+
+Factor studies screen returns one trading session ahead. Say that horizon before
+the study. For a monthly prediction question, describe the available result as a
+one-day screen and keep the conclusion to that horizon.
 
 At first use and any refusal naming a missing dependency, follow Open the workspace in the research-agent guide to run the doctor for the active installation. Fill each missing item by its `who_decides`, disclose locked repairs, and relay one question before an outside-lock install.
 
@@ -21,17 +33,22 @@ The app may ask the person to approve that one line.
 
 Begin at the person's own target (a date's positions, a named request), else at `alphalattice workspace show`'s first `intents` entry, and each answer offers the next request ([command contract](references/operating.md)). One exact read needs no goal; multi-step work runs under one ([goals](references/goals.md)).
 
+After a sealed answer or an ended Task or trial, record the verified hypothesis, method,
+conclusion and lesson through the Host's history. Restricted bundle specialists hand
+their findings back through their own routes. Use the
+[maintenance skill](../alphalattice-maintenance/SKILL.md) for the person's user layer.
+
 - **First use from one sentence**: `alphalattice first-use prepare --sentence "<sentence>" --date <date>` with the person's exact sentence and `--date` the date it names, then each answer's next action along its `first_use.road`: data, models and Risk, the book, activation with the date's update, the review of that date's positions ([guide](../../../AGENTS.md); [where a first use stands](references/research-lead.md)).
 - **Orient**: `alphalattice workspace show` → the first intent's offered request.
 - **Run an installed research strategy forward**: `alphalattice strategy-book controls` → activation, which admits its update → `alphalattice research-update show` → `alphalattice strategy-book review --update <task> --package <package> --dir "<out>/review"` → `alphalattice review continue --dir "<out>/review"` after the Analysts and again after the CRO → follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE` (on the first use's date, and on a later date with the person's daily committee setting on) convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed; `GIVE_THE_PM_VIEW` (a later date with the setting off) is your view as PM from the Host's materials, the committee offered in one line (`alphalattice committee open --update <task>` and the committee below; [leading research](references/research-lead.md)).
 - **Evidence and CRO review of a date's positions**: `alphalattice strategy-book review --update <task> --package <package> --dir "<out>/review"`, then `alphalattice review continue --dir "<out>/review"` after the Analysts and again after the CRO; without `--update`, of the whole-support book when asked ([specialists](references/specialist-handoff.md)).
 - **The committee on a date's positions**: `alphalattice committee open --update <task>` → `alphalattice bundle prepare` for Alpha, Risk and the CRO → start them in the background (on Claude Code, the Agent tool's `run_in_background`) → in that same turn, your stance with the open's `pm_key`, since the reveal waits for it → `alphalattice committee wait --update <task> --role PM --key <key>`, a ruling on every challenge, then the verdict once the wait answers `settled` (every specialist has spoken or passed its turn and no challenge stands unruled, or the discussion window has passed) → `alphalattice committee show` → its offered report; a resent message answers with its first admission, and a refusal's offered way back is sent as it stands ([guide](../../../AGENTS.md), [refusals](references/committee.md)).
-- **A Factor study**: `alphalattice study controls` → `alphalattice study plan` → `alphalattice study run` → `alphalattice study show`.
+- **A Factor study**: `alphalattice study controls` → `alphalattice study plan` → `alphalattice study run` → `alphalattice study show`. Report each evidence class with its `reason_codes`. A positive class with `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` means positive direction without confirmation at the study's false-discovery threshold. See the [research contract](references/research-contract.md).
 - **An Alpha study from a Factor study**: the Factor study's offered curation, then the handoff it offers → `alphalattice study plan` → `alphalattice study run`.
 - **A Risk study**: `alphalattice study controls --kind risk.covariance-development` → `alphalattice study plan` → `alphalattice study run`.
 - **A book**: `alphalattice book draft` → `alphalattice study plan` → `alphalattice study run` → `alphalattice study show` ([research contract](references/research-contract.md)).
-- **A formula factor**: `alphalattice feature controls` → its offered plan, trial and review.
-- **A data issue**: `alphalattice issue list` → its offered `request` ([pipeline issues](references/pipeline-issues.md)).
+- **A formula factor**: `alphalattice feature controls` → its offered plan, trial and review. For your own implementation, follow the custom factor steps in the [research contract](references/research-contract.md) before planning.
+- **A data issue**: `alphalattice issue list` → `alphalattice issue preview` for the returned case token and offered option ([pipeline issues](references/pipeline-issues.md)).
 - **Report a problem**: `problem report --output "<out>/report.json"` → show the report → ask before sending (the “Report a problem” section of the [operating contract](references/operating.md)).
 
 For an invalid Feature document or strategy declaration, send its offered controls or
@@ -65,7 +82,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice book draft --from "<out>/alpha.json" --candidate <candidate_id> --save-declaration "<out>/portfolio.yaml" --output "<out>/draft.json"`: Drafts a book from the Alpha study saved in alpha.json.
 - `alphalattice feature controls --binding <binding> --save-declaration "<out>/feature.yaml"`: The formula language and a feature declaration to edit.
 - `alphalattice issue list --output "<out>/issues.json"`: Open data cases and their preview requests.
-- `alphalattice request --from "<out>/issues.json" --action <preview_request> --output "<out>/preview.json"`: Previews one offered option; applies nothing.
+- `alphalattice issue preview <id> --option <id> --output "<out>/preview.json"`: Previews one offered option; applies nothing.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
 - `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
 

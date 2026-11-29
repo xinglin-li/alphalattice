@@ -40,3 +40,8 @@ How to write one -- the report shows these words first
 Limits
 
 8. Do not select a route, produce a number, name a weight, or suggest a trade.
+
+The lead handles experience recall for the review method before preparing this bundle.
+Submit once through the keyed route in README.md and correct only the items the Host
+names. The lead can record a verified lesson on the sealed review. Keep the judgment
+on this book tied to this bundle's findings and coverage.

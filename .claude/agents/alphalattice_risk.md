@@ -23,6 +23,8 @@ The lead runs the Skill's shortest path "A Risk study" and gives you its saved a
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
+Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study show <risk_task>`: A Risk study, verified: `standing` first, then diagnostics, support, coverage.
@@ -33,11 +35,9 @@ EXECUTE (only as authorized):
   --kind: The study kind whose controls to show, as `study controls` lists them; Factor when omitted.
 - `alphalattice study plan --input <input> --file "<out>/risk.yaml" --output "<out>/risk-plan.json"`: Plans it; nothing runs.
 - `alphalattice study run --from "<out>/risk-plan.json" --wait --output "<out>/risk-run.json"`: Runs it.
-- `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
-  --task: The Task to wait for.
 Graph (operation names; use the complete commands above; references carry over):
 - **workspace show** → **study controls** (input id) → edit risk.yaml → **study plan** → **study run** (risk-plan.json) → **study show** (Task id) → the Portfolio role sizes by it
-- any answer: exit 2 → its `next_requests`; exit 3 → **activity wait** or **task show**
+- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
 
 # Method
 - Explain the covariance and volatility diagnostics, support and calibration limits without
