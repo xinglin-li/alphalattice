@@ -54,15 +54,6 @@ class HttpSource(StrEnum):
 
 
 _SOURCE_HOSTS = {
-    HttpSource.MODEL_HUB: frozenset(
-        {
-            "huggingface.co",
-            "cdn-lfs.huggingface.co",
-            "cdn-lfs.hf.co",
-            "cdn-lfs-us-1.hf.co",
-            "cas-bridge.xethub.hf.co",
-        }
-    ),
     HttpSource.SEC: frozenset({"data.sec.gov", "www.sec.gov"}),
     HttpSource.UNIVERSE: frozenset({"en.wikipedia.org"}),
     HttpSource.YAHOO_FINANCE: frozenset(
@@ -76,7 +67,20 @@ _SOURCE_HOSTS = {
         }
     ),
 }
-"""Exact HTTPS hosts. Hub files also resolve through its existing LFS and Xet delivery hosts."""
+"""Exact HTTPS hosts for sources other than the model hub."""
+
+_MODEL_HUB_DOMAINS = ("hf.co", "huggingface.co")
+"""Registered domains whose hosts a source also admits. The hub moves its delivery hosts under
+its own domains (a pack redirects to us.aws.cdn.hf.co), and every pack file is pinned by sha256."""
+
+
+def _admitted_host(source: HttpSource, host: str | None) -> bool:
+    if host is None:
+        return False
+    if source == HttpSource.MODEL_HUB:
+        return any(host == domain or host.endswith(f".{domain}") for domain in _MODEL_HUB_DOMAINS)
+    return host in _SOURCE_HOSTS[source]
+
 
 # Connect, then read/write/pool. SEC callers can lower or raise their existing request timeout.
 _SOURCE_TIMEOUTS = {
@@ -117,7 +121,7 @@ def require_destination(source: HttpSource, url: str) -> None:
         target = urlsplit(url)
         allowed = (
             target.scheme == "https"
-            and target.hostname in _SOURCE_HOSTS[source]
+            and _admitted_host(source, target.hostname)
             and target.port in (None, 443)
             and target.username is None
             and target.password is None
