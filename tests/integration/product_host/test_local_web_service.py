@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
@@ -2894,3 +2894,37 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             payload={"experiment_plan_hash": plan["plan_hash"]},
         )
         assert reused["status"] == "REUSED_EXACT" and reused["publication_task_id"] == task
+
+
+@pytest.mark.proves("product_host.a_hosts_own_process_hands_its_heap_to_its_exit")
+@pytest.mark.parametrize("own_process", [True, False])
+def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(tmp_path, monkeypatch, own_process):
+    """The Host that owns its process freezes its heap once its session has stopped, so the exit's
+    collections skip it; a caller that goes on keeps its heap."""
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+
+    order: list[str] = []
+
+    class Session(SimpleNamespace):
+        operations = dispatcher = None
+
+        def start(self):  # stopped while starting: the launcher's own stop, then its finally
+            self.stop_host()
+            return "http://127.0.0.1:12345/"
+
+        def stop(self):
+            order.append("stopped")
+
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.delenv("ALPHALATTICE_HOST_RESIDENT", raising=False)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: Session()
+    )
+    monkeypatch.setattr(web_launcher.gc, "freeze", lambda: order.append("frozen"))
+    monkeypatch.setattr(spawn, "current_tree", lambda _kind: nullcontext())
+    arguments = ["--workspace", str(tmp_path), "--no-browser"]
+    launched = web_launcher.main(
+        arguments, own_process_tree=own_process, native_threads_prepared=True
+    )
+    assert launched == 0
+    assert order == (["stopped", "frozen"] if own_process else ["stopped"])

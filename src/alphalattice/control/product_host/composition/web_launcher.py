@@ -23,6 +23,7 @@ from the workspace's consent and network control (`alphalattice evidence-consent
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import re
@@ -33,7 +34,8 @@ import tempfile
 import threading
 import time
 import webbrowser
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
@@ -586,6 +588,21 @@ def prepare_native_threads(workspace: Path) -> None:
     )
 
 
+@contextmanager
+def served_process() -> Iterator[None]:
+    """Serve in the Host's own process tree, then hand its stopped heap to the process's end.
+
+    Once the serving returns, every close has, so the interpreter's finalizing collections
+    would only walk objects the exit frees anyway: about 0.5 to 0.8 s of a Host's stop after
+    first use, measured on Windows and macOS. Frozen, those passes skip them; reference counting
+    still frees each one, and the atexit callbacks still close the storage sessions. Only the
+    process that ends next serves in it: a frozen heap is never collected again.
+    """
+    with spawn.current_tree("host"):
+        yield
+    gc.freeze()
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -641,7 +658,7 @@ def main(
             # The detached launcher verifies it escaped its caller's Job before
             # we enter the serving process's own Job.
             sys.stdin.read()
-        with spawn.current_tree("host"):
+        with served_process():
             return _serve(arguments)
     return _serve(arguments)
 
