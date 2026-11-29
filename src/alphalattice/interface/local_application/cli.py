@@ -61,6 +61,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SESSION_LAUNCHES,
     SURFACE_USE,
     WORKSPACE_FROM,
+    ClientRefusal,
     Outcome,
     add_residency_options,
     agent_session,
@@ -79,6 +80,7 @@ from alphalattice.interface.local_application.cli_contract import (
     operation_schema,
     refusal_words,
     shell,
+    terminal_serve_command,
     worded,
 )
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
@@ -1345,9 +1347,16 @@ def _sandbox(
     return EXIT_CODES[refusal.outcome]
 
 
-def _model_refused(args: argparse.Namespace, operation: str, started: float, code: str) -> int:
+def _model_refused(
+    args: argparse.Namespace,
+    operation: str,
+    started: float,
+    code: str,
+    *,
+    refusal: ClientRefusal | None = None,
+) -> int:
     """Keep model-command refusals identical on stdout and in saved answers."""
-    refusal = client_refusal(code)
+    refusal = refusal or client_refusal(code)
     refused_body = {
         "status": "REFUSED",
         "failure_code": code,
@@ -1473,10 +1482,28 @@ def _plugin(
     try:
         answer = plugin(Path(args.workspace), args.client_command[1], args.plugin_name)
     except (ValueError, OSError) as error:
-        return _model_refused(args, operation, started, public_failure(error, "plugin_new.refused"))
+        code = public_failure(error, "plugin_new.refused")
+        if code.startswith("research_workspace.") and (manifest_words := refusal_words(code)):
+            return _model_refused(
+                args,
+                operation,
+                started,
+                code,
+                refusal=ClientRefusal(
+                    "REFUSED", manifest_words["next_action"], manifest_words["detail"]
+                ),
+            )
+        return _model_refused(args, operation, started, code)
     failed = answer.get("failed") or {}
     if not failed:
         return _checked(args, operation, started, answer, None)
+    if answer.get("next_action") == "SERVE_A_RESEARCH_WORKSPACE":
+        serve = join(terminal_serve_command(Path(args.workspace)), shell())
+        failed["change"] += (
+            f" Then run `{serve}` and retry the plugin command. "
+            "If this project has completed first use in another workspace, "
+            "add `--new-research` only if you intend to start separate research."
+        )
     words = f"{failed['what']}; {failed['change']}"
     return _checked(args, operation, started, answer, failed["code"], words)
 

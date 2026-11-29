@@ -92,6 +92,11 @@ FAULTS = {
 
 def _enable(workspace: Path, change: Callable[[Path], None] = _touch) -> str:
     """Write the template, change it, and enable it by fingerprint."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        initialize_research_workspace,
+    )
+
+    initialize_research_workspace(workspace)
     new_plugin(workspace, "my-factor")
     change(workspace / "plugins" / "my-factor")
     fingerprint: str = workspace_plugin(workspace, "my-factor").spec.code_role_hash

@@ -800,12 +800,19 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
         assert store["facts"]["applicable"] is False
 
 
-@pytest.mark.parametrize("missing", (None, *READINESS_KEYS), ids=lambda value: value or "none")
+@pytest.mark.parametrize(
+    "missing",
+    (None, "installed-workbench", "installed-missing-workbench", *READINESS_KEYS),
+    ids=lambda value: value or "none",
+)
 def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeypatch, missing):
-    """Each missing dependency has a way to fill it and Host facts override the caller's PATH."""
+    """Host facts override PATH, and only the checkout can build the Workbench."""
     python = tmp_path / "bin/python"
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
+    installed = missing in {"installed-workbench", "installed-missing-workbench"}
+    if not installed:
+        (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
     monkeypatch.setattr(setup, "RESOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(setup, "INSTALLED", installed)
     monkeypatch.setattr(setup.sys, "executable", str(python))
     monkeypatch.setattr(
         setup,
@@ -813,7 +820,27 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
         lambda: {"python": "3.12.0" if missing == "python" else "3.14.0"},
     )
     monkeypatch.setattr(os, "cpu_count", lambda: 0 if missing == "cpu" else 4)
-    monkeypatch.setattr(workbench_assets, "workbench_current", lambda: missing != "workbench_build")
+    if installed:
+        assets = tmp_path / "wheel/assets"
+        current = workbench_assets.workbench_current
+        monkeypatch.setattr(
+            workbench_assets,
+            "__file__",
+            str(
+                tmp_path
+                / "wheel/site-packages/alphalattice/interface/local_application/workbench_assets.py"
+            ),
+        )
+        for asset in (*workbench_assets.TYPES, "workbench-manifest.json"):
+            if asset != "workbench.html" or missing == "installed-workbench":
+                path = assets / asset
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"packaged")
+        monkeypatch.setattr(workbench_assets, "workbench_current", lambda: current(assets))
+    else:
+        monkeypatch.setattr(
+            workbench_assets, "workbench_current", lambda: missing != "workbench_build"
+        )
     monkeypatch.delenv("UV", raising=False)
 
     def which(name, **_):  # no `alphalattice` resolves where the installed leg is missing
@@ -899,9 +926,9 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     gate = session_setup(tmp_path, None)  # a first use reads what the doctor reads
     fillable = ("installed_leg", "retrieval_runtime")
     assert [key in gate for key in fillable] == [items[key]["present"] is False for key in fillable]
-    if missing is None:
+    if missing in {None, "installed-workbench"}:
         assert all(item["present"] is True for item in items.values())
-    else:
+    elif not installed:
         assert items[missing]["present"] is (None if missing == "network" else False)
     if missing == "installed_leg":
         commands = items[missing]["facts"]["commands"]
@@ -946,7 +973,16 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     if missing == "system_libraries":
         assert items[missing]["facts"]["install"] == "sudo apt install libgomp1"
         assert items[missing]["who_decides"] == "PERSON"
-    assert all(item["what_it_enables"] and item["how_to_fill"] for item in items.values())
+    assert all(item["what_it_enables"] for item in items.values())
+    assert {key for key, item in items.items() if not item.get("how_to_fill")} == (
+        {"workbench_build"} if missing == "installed-workbench" else set()
+    )
+    if installed:
+        workbench = items["workbench_build"]
+        assert "command" not in workbench["facts"]
+        assert workbench["present"] is (missing == "installed-workbench")
+        if missing == "installed-missing-workbench":
+            assert workbench["how_to_fill"] == items["installed_leg"]["how_to_fill"]
     assert items["network"]["facts"]["scope"] == "WORKSPACE_HOST"
 
 

@@ -967,6 +967,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "plugin_new.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "plugin.workspace_absent"),
+    ),
+    (
+        "plugin_verify.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "plugin.workspace_absent"),
+    ),
+    (
         "plugin_verify.",
         ClientRefusal(
             "REFUSED",

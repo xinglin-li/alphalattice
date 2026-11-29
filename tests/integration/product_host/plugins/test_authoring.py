@@ -13,6 +13,11 @@ from typing import Any, cast
 
 import pytest
 
+from alphalattice.control.product_host.composition.research_workspace import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    ResearchWorkspaceManifest,
+    create_research_workspace_manifest,
+)
 from alphalattice.control.product_host.plugins.authoring import (
     CHECKS,
     Run,
@@ -117,6 +122,10 @@ def _in_process(folder: Path, case: str) -> Runner:
     return run
 
 
+def _manifest(workspace: Path) -> None:
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
+
+
 def _link_directory(link: Path, target: Path) -> None:
     """A directory link made without privilege: a junction on Windows, a symlink elsewhere."""
     if sys.platform == "win32":
@@ -135,6 +144,7 @@ def test_verify_names_each_fault_with_what_to_change(
     tmp_path: Path, case: str, check: str | None, code: str | None, passed: int
 ) -> None:
     """A written plugin passes every check, and each fault is refused at its own check by name."""
+    _manifest(tmp_path)
     written = new_plugin(tmp_path, "my-factor")
     folder = tmp_path / "plugins" / "my-factor"
     entry = folder / "my_factor.py"
@@ -177,23 +187,87 @@ def test_verify_names_each_fault_with_what_to_change(
     assert f"| `{failed['code']}` | `{failed['check']}` | " in guide
     if case in GUARDED:
         assert GUARDED[case][1] in failed["what"] or "ZeroDivisionError: x" in failed["what"]
+    if case == "raises":
+        assert "plugin verify" in failed["change"] and "pytest" not in failed["change"]
 
 
 @pytest.mark.proves("product_host.plugin_verify_refuses_each_fault_by_name")
 @pytest.mark.parametrize(
-    ("name", "code"),
+    ("form", "name", "code"),
     [
-        pytest.param("my-factor", "plugin_new.exists:my-factor", id="exists"),
-        pytest.param("My Factor", "plugin_new.name_invalid:My Factor", id="name"),
-        pytest.param("linked", "plugin_new.outside_workspace:linked", id="linked-plugins"),
+        pytest.param("manifest", "my-factor", "plugin_new.exists:my-factor", id="exists"),
+        pytest.param("manifest", "My Factor", "plugin_new.name_invalid:My Factor", id="name"),
+        pytest.param(
+            "manifest", "linked", "plugin_new.outside_workspace:linked", id="linked-plugins"
+        ),
+        pytest.param("absent", "my-factor", None, id="absent-workspace"),
+        pytest.param("empty", "my-factor", None, id="empty-workspace"),
+        pytest.param("foreign", "my-factor", None, id="foreign-files"),
+        pytest.param("legacy", "my-factor", None, id="legacy-workspace"),
+        pytest.param("manifest", "my-factor", None, id="workspace-manifest"),
     ],
 )
-def test_new_refuses_a_taken_invalid_or_linked_name(tmp_path: Path, name: str, code: str) -> None:
-    """A plugin's folder is written once, inside the workspace, under a name the registry
-    accepts; a linked plugins folder leaves nothing written outside."""
-    workspace, outside = tmp_path / "workspace", tmp_path / "outside"
+def test_new_refuses_a_taken_invalid_or_linked_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str, name: str, code: str | None
+) -> None:
+    """Only a research workspace admits authoring, and its plugin names and files stay confined."""
+    workspace, outside = tmp_path / "workspace here", tmp_path / "outside"
+    if form != "manifest":
+        if form != "absent":
+            workspace.mkdir()
+        if form == "foreign":
+            (workspace / "notes.txt").write_text("keep this", encoding="utf-8")
+        manifest = workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
+        legacy = '{"manifest_schema":"research-workspace-manifest"}'
+        if form == "legacy":
+            manifest.write_text(legacy, encoding="utf-8")
+        from alphalattice.control.product_host.composition.entry import plugin
+        from alphalattice.interface.local_application import cli
+
+        replies = {}
+        for verb in ("verify", "new"):
+            line = ["--workspace", str(workspace), "plugin", verb, name]
+            exit_code = cli.main(line, serve=lambda _: 99, plugin=plugin)
+            replies[verb] = exit_code, json.loads(capsys.readouterr().out)
+        for verb, (exit_code, reply) in replies.items():
+            if form == "legacy":
+                assert (exit_code, reply.get("failure_code"), reply.get("next_action")) == (
+                    2,
+                    "research_workspace.manifest_before_blake3",
+                    "START_A_NEW_WORKSPACE",
+                )
+                continue
+            assert (exit_code, reply.get("failure_code"), reply.get("next_action")) == (
+                2,
+                f"plugin_{verb}.workspace_absent",
+                "SERVE_A_RESEARCH_WORKSPACE",
+            )
+            change = reply["data"]["failed"]["change"]
+            assert str(workspace) in change and " serve " in change
+            assert "--new-research" not in change.split("`")[1]
+            assert (
+                "If this project has completed first use in another workspace" in change
+                and "add `--new-research` only if you intend to start separate research" in change
+            )
+        assert workspace.exists() == (form != "absent")
+        assert not (workspace / "plugins").exists()
+        if form == "foreign":
+            assert (workspace / "notes.txt").read_text(encoding="utf-8") == "keep this"
+        if form == "legacy":
+            assert manifest.read_text(encoding="utf-8") == legacy
+        return
+    _manifest(workspace)
     outside.mkdir()
-    new_plugin(workspace, "my-factor")
+    written = new_plugin(workspace, "my-factor")
+    if code is None:
+        assert written["status"] == "WRITTEN"
+        assert (
+            verify_plugin(workspace, name, run=_in_process(workspace / "plugins" / name, "passes"))[
+                "status"
+            ]
+            == "PASSED"
+        )
+        return
     if name == "linked":
         (workspace / "plugins").rename(tmp_path / "plugins-before")
         _link_directory(workspace / "plugins", outside)
@@ -215,6 +289,7 @@ def test_a_new_plugin_passes_verify_in_its_guarded_child_and_enables_by_its_fing
     from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.interface.local_application import cli
 
+    _manifest(tmp_path)
     line = ["--workspace", str(tmp_path), "plugin", "new", "my-factor"]
     assert cli.main(line, serve=lambda _: 99, plugin=plugin) == 0
     assert json.loads(capsys.readouterr().out)["data"]["status"] == "WRITTEN"

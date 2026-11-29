@@ -16,8 +16,8 @@ memory lease, on every run; a cancel, sent at the guarded child's started signal
 runs, that takes more than a second to settle with its tree gone; and look-ahead, a value at a
 session T that changes when the sessions after T are added. An answer has one row per session of
 its slice: its `dates` are the slice's, and every list as long as `dates` is a per-session field,
-cut with it. Both commands read and write the workspace only through `plugins/<name>/`, refusing
-a link that leaves the workspace.
+cut with it. Both commands require a research workspace manifest. Plugin files stay under
+`plugins/<name>/`, refusing a link that leaves the workspace.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
     VerifiedPlugin,
@@ -198,7 +199,8 @@ _GUARD = {
         "schema",
         "plugin_verify.failed",
         "run() raised {detail}",
-        "fix the error; its test (pytest test_<module>.py in its folder) shows it",
+        "fix the reported error, then rerun `plugin verify <name>` with the installed CLI "
+        "to repeat the generated test's check",
     ),
     "task_control.plugin_input_invalid": (
         "schema",
@@ -231,16 +233,55 @@ raised as `StagingRefused`."""
 
 
 class _Fault(Exception):
-    def __init__(self, check: str, code: str, what: str, change: str) -> None:
+    def __init__(
+        self,
+        check: str,
+        code: str,
+        what: str,
+        change: str,
+        *,
+        next_action: str = "CHANGE_THE_PLUGIN_THEN_VERIFY_AGAIN",
+    ) -> None:
         super().__init__(code)
         self.check, self.code, self.what, self.change = check, code, what, change
+        self.next_action = next_action
+
+    def answer(
+        self, name: str, fingerprint: str | None = None, passed: list[str] | None = None
+    ) -> dict[str, Any]:
+        return {
+            "status": "FAILED",
+            "plugin": name,
+            "fingerprint": fingerprint,
+            "passed": [] if passed is None else passed,
+            "failed": {
+                "check": self.check,
+                "code": self.code,
+                "what": self.what,
+                "change": self.change,
+            },
+            "next_action": self.next_action,
+        }
+
+
+def _workspace_fault(workspace: Path, code: str) -> _Fault | None:
+    if named_workspace_id(workspace) is not None:
+        return None
+    return _Fault(
+        "schema",
+        code,
+        "This folder has no research workspace manifest",
+        "If it contains files, move them to a safe location first.",
+        next_action="SERVE_A_RESEARCH_WORKSPACE",
+    )
 
 
 def new_plugin(workspace: Path, name: str) -> dict[str, Any]:
     """`plugin new`: write a factor plugin's manifest, entry module, sample slice and test.
 
     Returns:
-        `WRITTEN`, the files written, and the next step.
+        `WRITTEN`, the files written, and the next step, or `FAILED` if the research workspace
+        manifest is absent.
 
     Raises:
         ValueError: `plugin_new.name_invalid` for a name no plugin may have;
@@ -252,6 +293,8 @@ def new_plugin(workspace: Path, name: str) -> dict[str, Any]:
         raise ValueError(f"plugin_new.name_invalid:{name}")
     module = name.replace("-", "_").replace(".", "_")
     root, relative = workspace.resolve(), Path("plugins") / name
+    if fault := _workspace_fault(root, "plugin_new.workspace_absent"):
+        return fault.answer(name)
     outside = f"plugin_new.outside_workspace:{name}"
     folder = _confined(root, relative, outside)
     if folder.exists():
@@ -330,19 +373,7 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
         for check in _runs(workspace / "plugins" / name, verified, sample, run or guarded_run):
             passed.append(check)
     except _Fault as fault:
-        return {
-            "status": "FAILED",
-            "plugin": name,
-            "fingerprint": fingerprint,
-            "passed": passed,
-            "failed": {
-                "check": fault.check,
-                "code": fault.code,
-                "what": fault.what,
-                "change": fault.change,
-            },
-            "next_action": "CHANGE_THE_PLUGIN_THEN_VERIFY_AGAIN",
-        }
+        return fault.answer(name, fingerprint, passed)
     return {
         "status": "PASSED",
         "plugin": name,
@@ -361,6 +392,8 @@ def _verified(workspace: Path, name: str) -> VerifiedPlugin:
             f"{name!r} is not a plugin's name",
             "name it in lowercase letters, digits, '-', '_' and '.', starting with a letter",
         )
+    if fault := _workspace_fault(workspace, "plugin_verify.workspace_absent"):
+        raise fault
     try:
         return workspace_plugin(workspace, name)
     except PluginRefused as error:

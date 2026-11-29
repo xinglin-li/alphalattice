@@ -572,6 +572,7 @@ def host_readiness(
     user = project / ".alphalattice/user"
     backups = sorted(path.name for path in (user / "backups").glob("*") if path.is_dir())
     python_version = str(recorded_environment()["python"])
+    workbench_ready = workbench_assets.workbench_current()
     specifications = (
         *_environment_specs(project, default_store_root()),
         (
@@ -589,7 +590,7 @@ def host_readiness(
             (tool := fillable["installed_leg"]).pop("present"),
             {**{k: v for k, v in _installed_leg().items() if k != "present"}, **tool},
         ),
-        ("workbench_build", workbench_assets.workbench_current(), {"command": _workbench_build()}),
+        ("workbench_build", workbench_ready, {} if INSTALLED else {"command": _workbench_build()}),
         (
             "retrieval_runtime",
             (retrieval := fillable["retrieval_runtime"]).pop("present"),
@@ -632,6 +633,13 @@ def host_readiness(
         ("user_backup", bool(backups), {"latest": backups[-1] if backups else None}),
     )
     guidance = dict(HOST_DEPENDENCIES)
+    if INSTALLED:
+        enables, _, who = guidance["workbench_build"]
+        guidance["workbench_build"] = (
+            enables,
+            "" if workbench_ready else guidance["installed_leg"][1],
+            who,
+        )
     if host == "claude-code":
         guidance["background_notices"] = (
             "Continue after background work ends",
@@ -1636,18 +1644,22 @@ def _missing_setup(host: str) -> list[dict[str, Any]]:
     steps, seen = [], set()
     readiness = host_readiness(ROOT, host, None)
     build = next(
-        (item["facts"]["command"] for item in readiness if item["key"] == "workbench_build"),
-        WORKBENCH_BUILD,
+        (item["facts"].get("command") for item in readiness if item["key"] == "workbench_build"),
+        None if INSTALLED else WORKBENCH_BUILD,
     )
     for item in readiness:
         if item["key"] not in required or item["present"] is not False:
             continue
         facts = item.get("facts") or {}
         commands = facts.get("commands") or ([facts["command"]] if facts.get("command") else [])
-        commands = [build if command == WORKBENCH_BUILD else command for command in commands]
+        commands = [
+            offered
+            for command in commands
+            if (offered := build if command == WORKBENCH_BUILD else command)
+        ]
         unique = [command for command in commands if command not in seen]
         seen.update(unique)
-        if item["key"] == "installed_leg" and facts.get("includes_workbench_build"):
+        if build and item["key"] == "installed_leg" and facts.get("includes_workbench_build"):
             seen.add(build)
         steps.append(
             {

@@ -142,8 +142,8 @@ when moving from 0.2.0 to a later 0.2.x patch in your existing workspace.
 Back up the agent project's `.alphalattice/user/`, note the workspace's absolute
 path, and stop its Host with `alphalattice host stop`, waiting for it to release
 the workspace before replacing the installation. For a source checkout, update the code, sync the locked dependencies
-and follow the doctor's repairs; a wheel uses its own runtime requirements and
-constraints. Continue in the same project and workspace, keeping earlier sealed
+and follow the doctor's repairs. A wheel uses its own runtime requirements and
+constraints and includes a built Workbench. Continue in the same project and workspace, keeping earlier sealed
 goals and reports.
 If a refusal remains unresolved, generate `alphalattice problem report --output "<out>/report.json"`
 and review it before sharing in a GitHub issue; your agent asks before sending it.

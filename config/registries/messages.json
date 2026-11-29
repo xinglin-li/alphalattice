@@ -43,6 +43,10 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Writing and verifying plugins is the entry's own: run `plugin new <name>` or `plugin verify <name>` through the installed command.", "zh-CN": "编写和验证插件属于入口自身：请通过已安装的命令运行 `plugin new <name>` 或 `plugin verify <name>`。"}
     },
+    "plugin.workspace_absent": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Serve this research workspace before retrying the plugin command.", "zh-CN": "请先启动这个研究工作区，再重试插件命令。"}
+    },
     "plugin_new.exists": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify <name>`.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify <name>`。"}

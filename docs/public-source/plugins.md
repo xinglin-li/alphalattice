@@ -7,7 +7,14 @@ provider-adjusted close by its raw volume. Replace `<dir>` with your workspace d
 
 ## Scaffold and verify
 
+Both commands require a research workspace manifest. Without it they return
+`plugin_new.workspace_absent` or `plugin_verify.workspace_absent`. To create a workspace,
+start the Host in a new or empty folder, then scaffold the plugin in that
+same folder. If this project has completed first use in another workspace,
+add `--new-research` to `serve` only if you intend to start separate research.
+
 ```powershell
+alphalattice --workspace "<dir>" serve --no-browser --detach
 alphalattice --workspace "<dir>" plugin new my-factor
 ```
 
@@ -38,7 +45,7 @@ def run(params, context):
 alphalattice --workspace "<dir>" plugin verify my-factor
 ```
 
-Both commands work without starting the Host. Verify reads the named plugin
+Once the workspace exists, authoring works with the Host stopped. Verify reads the named plugin
 directly, so you can run it before enabling or approving the plugin. A
 `PASSED` answer includes the `fingerprint` and the checks in `passed`. A
 `FAILED` answer gives the first failure in `failed.check`, `failed.code`,
@@ -189,7 +196,7 @@ security boundary for hostile code.
 | `plugin_verify.sample_invalid` | `schema` | Match the sample keys and value types to `input_schema`, or correct the declaration. |
 | `plugin_verify.output_invalid` | `schema` | Return a JSON object matching `output_schema`, or correct the declaration. |
 | `plugin_verify.import_outside_environment` | `schema` | Use an installed module or include the helper's file in the manifest. |
-| `plugin_verify.failed` | `schema` | Fix the reported exception or return a serializable answer. Use the generated test to reproduce it. |
+| `plugin_verify.failed` | `schema` | Fix the reported exception or return a serializable answer. Rerun `plugin verify <name>` with the installed CLI to repeat the generated test's check. |
 | `plugin_verify.network` | `network` | Remove network calls from the verified computation and use the supplied inputs. Verify always disables network. |
 | `plugin_verify.subprocess` | `network` | Perform the work in the plugin process without spawning or forking. |
 | `plugin_verify.write_outside_staging` | `write_outside_staging` | Return the answer and keep any file writes inside `context.staging_dir`, with direct paths. |
