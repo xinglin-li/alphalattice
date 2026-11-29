@@ -140,15 +140,25 @@ def position_rows(
         positions = portfolio_update_positions(value, history)
         body["schedule"] = positions.schedule.model_dump(mode="json")
         labels = cast(dict[str, str], body["listing_labels"])
-        groups = position_row_groups(
+        groups: dict[str, list[dict[str, Any]]] = position_row_groups(
             positions,
             labels,
             basis=position_basis(positions.basis, positions.schedule.entry_open_at, now),
         )
-        body.update(groups)
-        body["summary"] = position_summary(
-            positions, labels, groups["position_rows"] + groups["exit_rows"]
+        session = (
+            positions.schedule.formation_session
+            if positions.basis == "CONDITIONAL_ESTIMATE"
+            else positions.schedule.entry_session
         )
+        reference = {
+            "unit": "bps",
+            "prior_session": session.isoformat() if positions.preceding is not None else None,
+        }
+        rows = groups["position_rows"] + groups["exit_rows"]
+        for row in rows:
+            row["change_reference"] = reference
+        body.update(groups)
+        body["summary"] = position_summary(positions, labels, rows)
         body["review_selector"] = {
             "update_task_id": body["task_id"],
             "update_publication_hash": value.review_name,
@@ -185,7 +195,7 @@ def position_rows(
 
 
 def position_summary(
-    positions: PortfolioUpdatePositions, labels: Mapping[str, str], rows: list[dict[str, str]]
+    positions: PortfolioUpdatePositions, labels: Mapping[str, str], rows: list[dict[str, Any]]
 ) -> dict[str, object]:
     """Summarize exact current weights using the already formatted position rows.
 

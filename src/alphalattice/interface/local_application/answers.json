@@ -9810,13 +9810,13 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Exits are in exit_rows. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10134,13 +10134,13 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Exits are in exit_rows. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
    },
    {
     "name": "review_selector",

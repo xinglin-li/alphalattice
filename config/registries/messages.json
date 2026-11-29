@@ -2,6 +2,24 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "portfolio_update.position_rows": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication.",
+        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。仅在存在发布记录时提供。"
+      }
+    },
+    "portfolio_update.exit_rows": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication.",
+        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。仅在存在发布记录时提供。"
+      }
+    },
     "door.operation_unknown": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose a registered operation from operation list.", "zh-CN": "请从操作列表中选择已注册的操作。"}},
     "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Two families registered the same operation. Repair the Host installation.", "zh-CN": "两个模块组注册了同一操作。请修复 Host 安装。"}},
     "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host is missing a registered operation. Repair the Host installation.", "zh-CN": "Host 缺少已注册的操作。请修复 Host 安装。"}},

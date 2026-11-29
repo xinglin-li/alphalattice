@@ -101,6 +101,10 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     }
     assert len(answer["position_rows"]) == 1
     assert answer["position_rows"][0]["weight"] == "0.68%"
+    assert answer["position_rows"][0]["change_reference"] == {
+        "unit": "bps",
+        "prior_session": None,
+    }
     if broken:
         assert answer["review_standing"]["status"] == "UNREADABLE"
         assert answer["review_standing"]["failure_code"] == failure

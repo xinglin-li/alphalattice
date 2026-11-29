@@ -265,6 +265,11 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert expected_exits
     assert {r["listing_id"] for r in readback["position_rows"]} == expected_held
     assert {r["listing_id"] for r in readback["exit_rows"]} == expected_exits
+    for row in readback["position_rows"] + readback["exit_rows"]:
+        assert row["change_reference"] == {
+            "unit": "bps",
+            "prior_session": c.value.pending_proposal.schedule.formation_session.isoformat(),
+        }
     held_page, exit_page = readback["html"].split("<h2>Exits", 1)
     assert all(
         f"<td>{name}</td>" not in held_page and f"<td>{name}</td>" in exit_page
