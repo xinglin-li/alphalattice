@@ -23,6 +23,7 @@ import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
@@ -30,6 +31,7 @@ from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import HOST_RESIDENT_ENV, data_root
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import (
@@ -42,6 +44,7 @@ from alphalattice.kernel.door import (
     request_bytes,
 )
 from alphalattice.kernel.identity import (
+    RACY_SECONDS,
     FileDigestTrust,
     blake3_filename,
     canonical_json,
@@ -166,8 +169,8 @@ def _installed_build(package: Path) -> tuple[str, dict[str, str]]:
     return version, files
 
 
-def _editable_build(package: Path, root: Path) -> tuple[str, dict[str, object]]:
-    """Read the checkout inputs and the installed routes this editable process resolves."""
+def _editable_inputs(package: Path, root: Path) -> tuple[str, dict[str, Path], dict[str, object]]:
+    """The checkout's input files by name and the declared routes this editable process resolves."""
     import tomllib  # lazy: editable package and routing declarations
     from importlib.metadata import PackageNotFoundError, distribution  # lazy: editable metadata
 
@@ -178,25 +181,21 @@ def _editable_build(package: Path, root: Path) -> tuple[str, dict[str, object]]:
 
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     patterns = project["tool"]["setuptools"]["package-data"]["alphalattice"]
-    files: dict[str, object] = {}
+    paths: dict[str, Path] = {}
     for folder, children, names in package.walk(on_error=unreadable):
         children[:] = [name for name in children if name != "__pycache__"]
+        relative = PurePosixPath(folder.relative_to(package).as_posix())
+        prefix = folder.relative_to(root).as_posix()
         for name in names:
-            path = folder / name
-            relative = PurePosixPath(path.relative_to(package).as_posix())
-            if name.endswith(".py") or any(relative.full_match(pattern) for pattern in patterns):
-                files[path.relative_to(root).as_posix()] = FileDigestTrust.fresh_digest(path)
+            if name.endswith(".py") or any((relative / name).full_match(p) for p in patterns):
+                paths[f"{prefix}/{name}"] = folder / name
 
     manifest = runtime_resources.json_file(root / runtime_resources.RUNTIME_MANIFEST)
     for name in (
         *runtime_resources.external_resource_files(root, allow_missing_roots=True),
         *manifest["development_source_hashes"],
     ):
-        try:
-            files[name] = FileDigestTrust.fresh_digest(runtime_resources.resource_path(root, name))
-        except FileNotFoundError:
-            # A frozen checkout can omit resources used only by another command.
-            files[name] = None
+        paths[name] = runtime_resources.resource_path(root, name)
 
     try:
         installed = distribution("alphalattice")
@@ -206,26 +205,118 @@ def _editable_build(package: Path, root: Path) -> tuple[str, dict[str, object]]:
     if not routing:
         raise ValueError("local_client.connection_unreadable")
     declarations = project["project"]
-    files["project.scripts"] = declarations.get("scripts", {})
-    files["project.entry-points"] = declarations.get("entry-points", {})
-    files["installed.entry_points.txt"] = routing
-    return installed.version, files
+    declared = {
+        "project.scripts": declarations.get("scripts", {}),
+        "project.entry-points": declarations.get("entry-points", {}),
+        "installed.entry_points.txt": routing,
+    }
+    return installed.version, paths, declared
+
+
+def _stamps(paths: Mapping[str, Path]) -> dict[str, list[int] | None]:
+    """Each input's identity, size and change clocks; None for a resource it lacks."""
+    stamps: dict[str, list[int] | None] = {}
+    for name, path in paths.items():
+        try:
+            stamps[name] = list(FileDigestTrust.stamp(path))
+        except FileNotFoundError:
+            stamps[name] = None
+    return stamps
+
+
+def _stamp_code(version: str, stamps: Mapping[str, object], declared: Mapping[str, object]) -> str:
+    inputs = {"version": version, "stamps": stamps, "declared": declared}
+    return tagged_blake3(identity_blake3(canonical_json(inputs).encode("utf-8")))
+
+
+def _editable_build(package: Path, root: Path) -> tuple[str, dict[str, object], str | None]:
+    """Read the checkout inputs and the installed routes this editable process resolves, and the
+    stamp code naming them while every input's stamp held across the hash and is settled
+    (FileDigestTrust's rule), else None."""
+    version, paths, declared = _editable_inputs(package, root)
+    before = _stamps(paths)
+    files: dict[str, object] = {}
+    for name, path in paths.items():
+        try:
+            files[name] = FileDigestTrust.fresh_digest(path)
+        except FileNotFoundError:
+            # A frozen checkout can omit resources used only by another command.
+            files[name] = None
+    files.update(declared)
+    settled = wall_time_ns() - int(RACY_SECONDS * 10**9)
+    held = (
+        _stamps_trusted()
+        and before == _stamps(paths)
+        and all(stamp is None or max(stamp[-2:]) < settled for stamp in before.values())
+    )
+    return version, files, _stamp_code(version, before, declared) if held else None
+
+
+def _stamps_trusted() -> bool:
+    """Whether a stamp may stand for the bytes it names: FileDigestTrust's switch, off only with
+    ``ALPHALATTICE_FILE_TRUST=0``, when every read hashes (the content-proof path)."""
+    from alphalattice.capabilities.domain_contracts.environment import (  # lazy: stamp path
+        file_trust,
+    )
+
+    return file_trust()
 
 
 @lru_cache(maxsize=1)
-def host_build() -> tuple[str, str]:
-    """Identify this process's version, code, runtime resources and routes."""
+def _build() -> tuple[str, str, str | None]:
     package = Path(__file__).resolve().parents[2]
     root = package.parent.parent
     inputs: Mapping[str, object]
+    stamp: str | None = None
     if package.parent.name == "src" and (root / "pyproject.toml").is_file():
-        version, inputs = _editable_build(package, root)
+        version, inputs, stamp = _editable_build(package, root)
     else:
         version, inputs = _installed_build(package)
     if not version:
         raise ValueError("local_client.connection_unreadable")
     code = identity_blake3(canonical_json(inputs).encode("utf-8"))
-    return version, tagged_blake3(code)
+    return version, tagged_blake3(code), stamp
+
+
+def host_build() -> tuple[str, str]:
+    """Identify this process's version, code, runtime resources and routes (read once per
+    process: `_build`)."""
+    version, code, _ = _build()
+    return version, code
+
+
+def host_build_stamp() -> str | None:
+    """The stamp code of an editable build's inputs, which the Host publishes beside its build
+    code so a command proves the same build by stamps alone; None for a wheel, whose RECORD is
+    already cheap to read, when an input changed while it was hashed, or with trust off."""
+    return _build()[2]
+
+
+def _read_stamp() -> str | None:
+    """This checkout's editable inputs' stamp code as they are now, read without hashing a file."""
+    package = Path(__file__).resolve().parents[2]
+    root = package.parent.parent
+    if package.parent.name != "src" or not (root / "pyproject.toml").is_file():
+        return None
+    version, paths, declared = _editable_inputs(package, root)
+    return _stamp_code(version, _stamps(paths), declared)
+
+
+@dataclass
+class _ProcessBuildProof:
+    """The editable stamp and the content identity bound to this command process."""
+
+    stamp: str | None
+    content: tuple[str, str] | None = None
+
+
+@lru_cache(maxsize=1)
+def _process_stamp() -> _ProcessBuildProof:
+    """Keep the in-process proof, using the content already read when available."""
+    if _build.cache_info().currsize:
+        version, code, stamp = _build()
+        return _ProcessBuildProof(stamp, (version, code))
+    return _ProcessBuildProof(_read_stamp())
 
 
 def workspace_connection_key(workspace: Path) -> str:
@@ -470,7 +561,7 @@ def _resident(timeout: float) -> tuple[dict[str, str], http.client.HTTPConnectio
         record, exchange = found[0]
         try:
             if matches_host_build(
-                record.get("build_version"), record.get("build_code")
+                record.get("build_version"), record.get("build_code"), record.get("build_stamp")
             ) and _confirmed(record, exchange):
                 return record, exchange
         except BaseException:
@@ -506,9 +597,25 @@ def _headers(record: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def matches_host_build(version: object, code: object) -> bool:
-    """Whether the endpoint proves this installation's version and code."""
-    return (version, code) == host_build()
+def matches_host_build(version: object, code: object, stamp: object = None) -> bool:
+    """Match the process's version and content hash. A trusted stamp can supply that proof
+    without hashing locally. Once proved, the content identity survives a Host restart."""
+    offered = (version, code)
+    trusted_stamp = isinstance(stamp, str) and _stamps_trusted()
+    if not trusted_stamp and not _process_stamp.cache_info().currsize:
+        return offered == host_build()
+    proof = _process_stamp()
+    if proof.content is None:
+        if (
+            trusted_stamp
+            and stamp == proof.stamp
+            and isinstance(version, str)
+            and isinstance(code, str)
+        ):
+            proof.content = (version, code)
+        else:
+            proof.content = host_build()
+    return offered == proof.content
 
 
 def _retire(
@@ -555,7 +662,9 @@ def connect_current_host(
     if exchange is None:
         return None
     try:
-        matches = matches_host_build(record.get("build_version"), record.get("build_code"))
+        matches = matches_host_build(
+            record.get("build_version"), record.get("build_code"), record.get("build_stamp")
+        )
     except BaseException:
         exchange.close()
         raise

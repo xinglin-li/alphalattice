@@ -128,6 +128,7 @@ class LocalResearchConnection:
     schema_id: Literal["local-research-connection"] = "local-research-connection"
     build_version: str | None = None
     build_code: str | None = None
+    build_stamp: str | None = None
     launch: str | None = None
 
     def __post_init__(self) -> None:
@@ -158,6 +159,7 @@ class LocalResearchConnection:
                 "token": self.token,
                 "build_version": self.build_version,
                 "build_code": self.build_code,
+                "build_stamp": self.build_stamp,
                 **({"launch": self.launch} if self.launch is not None else {}),
             },
             separators=(",", ":"),
@@ -267,6 +269,7 @@ class LocalResearchClient:
                 token=record["token"],
                 build_version=record.get("build_version"),
                 build_code=record.get("build_code"),
+                build_stamp=record.get("build_stamp"),
                 launch=record.get("launch"),
             )
         else:
@@ -274,7 +277,9 @@ class LocalResearchClient:
             if require_current_build:
                 try:
                     current = matches_host_build(
-                        self.connection.build_version, self.connection.build_code
+                        self.connection.build_version,
+                        self.connection.build_code,
+                        self.connection.build_stamp,
                     )
                 except (KeyError, OSError, TypeError, ValueError) as error:
                     raise LocalResearchClientError("local_client.connection_unreadable") from error

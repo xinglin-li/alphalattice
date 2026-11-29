@@ -352,6 +352,9 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
                 ["--help"] if help_only else ["--workspace", str(workspaces[name]), "study", "list"]
             )
             argv = argv[2:] if bound else argv
+            # A simulated console entry owns its build proof for this command only.
+            thin_cli._build.cache_clear()
+            thin_cli._process_stamp.cache_clear()
             with thin_cli.one_command():  # one console command, as the entry holds it
                 seen.append(
                     _command(
@@ -494,6 +497,10 @@ BUILD_IDENTITY_INPUTS = (
     "editable-declaration",
     "editable-contract",
     "editable-runtime",
+    "editable-same-bytes-racy",
+    "editable-same-bytes-settled",
+    "editable-metadata-restart",
+    "editable-changed-bytes-racy",
     "ignored",
 )
 
@@ -548,10 +555,68 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         seal_wheel()
     monkeypatch.syspath_prepend(str(site))
     monkeypatch.setattr(thin_cli, "__file__", str(source))
-    thin_cli.host_build.cache_clear()
+
+    def new_process() -> None:  # a command process: no build read and no stamp accepted yet
+        thin_cli._build.cache_clear()
+        thin_cli._process_stamp.cache_clear()
+
+    new_process()
+    monkeypatch.setattr(thin_cli, "RACY_SECONDS", 0.0)  # the files written above count as settled
     try:
         before = thin_cli.host_build()
-        if changed.endswith("-route"):
+        stamp = thin_cli.host_build_stamp()
+        assert (stamp is None) is installed  # a wheel's RECORD is read as cheaply as its stamps
+        if not installed:  # the next command proves this build by its inputs' stamps, hashing none
+            with monkeypatch.context() as unhashed:
+                unhashed.setattr(
+                    thin_cli.FileDigestTrust, "fresh_digest", lambda *_, **__: pytest.fail("hashed")
+                )
+                new_process()
+                assert thin_cli.matches_host_build(*before, stamp)
+        if changed in {
+            "editable-same-bytes-racy",
+            "editable-same-bytes-settled",
+            "editable-metadata-restart",
+        }:
+            if changed != "editable-metadata-restart":
+                operations.write_bytes(operations.read_bytes())
+            info = operations.stat()
+            os.utime(operations, ns=(info.st_atime_ns, info.st_mtime_ns - 1_000_000_000))
+            assert thin_cli._read_stamp() != stamp
+            racy = changed == "editable-same-bytes-racy"
+            if racy:
+                monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)
+            version, code, restarted_stamp = thin_cli._build.__wrapped__()
+            assert (version, code) == before
+            assert (restarted_stamp is None) is racy
+            if changed == "editable-metadata-restart":
+                assert thin_cli.matches_host_build(version, code, restarted_stamp)
+                record = client.LocalResearchConnection(
+                    workspace=str(tmp_path.resolve()),
+                    workspace_id="build-identity",
+                    url="http://127.0.0.1:40001",
+                    instance="0" * 32,
+                    token="0" * 32,
+                    build_version=version,
+                    build_code=code,
+                    build_stamp=restarted_stamp,
+                )
+                monkeypatch.setattr(
+                    client.LocalResearchConnection, "read", classmethod(lambda *_: record)
+                )
+                assert (
+                    client.LocalResearchClient(tmp_path, require_current_build=True).connection
+                    == record
+                )
+                return
+            for published in (stamp, None):
+                new_process()
+                assert thin_cli.matches_host_build(version, code, published)
+            return
+        if changed == "editable-changed-bytes-racy":
+            monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)
+            operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
+        elif changed.endswith("-route"):
             route.write_text("[alphalattice.capabilities]\na = package:Second\n", encoding="utf-8")
         elif changed.endswith("-contract"):
             operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
@@ -563,12 +628,38 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             source.with_name("unused.pyc").write_bytes(b"not a build input")
         if installed:
             seal_wheel()
-        thin_cli.host_build.cache_clear()  # the next process reads its current inputs
+        else:  # a changed input changes the stamps, so the command hashes and sees the new build
+            assert (thin_cli._read_stamp() != stamp) is (changed != "ignored")
+            # The process that accepted `stamp` keeps that build: a Host restarted on the changed
+            # checkout publishes the stamps now on disk, and is another build to this process.
+            restarted = thin_cli._build.__wrapped__()
+            assert thin_cli.matches_host_build(*restarted) is (changed == "ignored")
+        new_process()  # the next process reads its current inputs
         after = thin_cli.host_build()
         assert before[0] == after[0] == "0.2.12"
         assert (before[1] != after[1]) is (changed != "ignored")
+        assert thin_cli.matches_host_build(*before, stamp) is (changed == "ignored")
+        if not installed:  # trust off is the content-proof path: no stamp is named or taken
+            with override(Change("file-trust-off", {"ALPHALATTICE_FILE_TRUST": "0"})):
+                new_process()
+                current = thin_cli.host_build()
+                assert thin_cli.host_build_stamp() is None
+                new_process()
+                with monkeypatch.context() as hashed:
+                    seen: list[Path] = []
+                    digest = thin_cli.FileDigestTrust.fresh_digest
+                    hashed.setattr(
+                        thin_cli.FileDigestTrust,
+                        "fresh_digest",
+                        lambda path, **kw: seen.append(path) or digest(path, **kw),
+                    )
+                    assert thin_cli.matches_host_build(*current, thin_cli._read_stamp())
+                    assert seen  # the published stamp was not taken: the inputs were hashed
+        monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)  # inputs inside the racy tick
+        new_process()
+        assert thin_cli.host_build_stamp() is None  # name no stamp: a same-tick rewrite keeps one
     finally:
-        thin_cli.host_build.cache_clear()
+        new_process()
 
 
 @pytest.mark.parametrize(

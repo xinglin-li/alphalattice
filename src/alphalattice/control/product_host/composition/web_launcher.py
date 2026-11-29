@@ -513,7 +513,9 @@ def _failed_start(
             reader = client.LocalResearchClient(workspace, timeout=seconds)
             connection = getattr(reader, "connection", None)
             if not matches_host_build(
-                getattr(connection, "build_version", None), getattr(connection, "build_code", None)
+                getattr(connection, "build_version", None),
+                getattr(connection, "build_code", None),
+                getattr(connection, "build_stamp", None),
             ):
                 raise ValueError("local_client.connection_unreadable")
             body = reader.activity(limit=1)

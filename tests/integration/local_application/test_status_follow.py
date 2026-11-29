@@ -280,10 +280,22 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
         [running, lost, {"status": "REFUSED", "refused": "local_web.external_token_invalid"}, lost]
     )
     build = "0.2.12", "blake3:" + "a" * 64
+    on_disk = [(1, 1, 1, 1, 1)]  # every input's stamp, as the file-trust owner reads it
+    monkeypatch.setattr(
+        thin_cli.FileDigestTrust, "stamp", staticmethod(lambda _path, **_: on_disk[0])
+    )
+    thin_cli._build.cache_clear()  # a new waiter process: no build read and no stamp accepted
+    thin_cli._process_stamp.cache_clear()
+    accepted = thin_cli._read_stamp()
     monkeypatch.setattr(thin_cli, "host_build", lambda: build)
+    monkeypatch.setattr(thin_cli, "host_build_stamp", lambda: accepted)  # the build it would hash
+    assert thin_cli.matches_host_build(*build, accepted)  # the waiter takes its build by stamp
+    on_disk[0] = (2, 2, 2, 2, 2)  # an ordinary checkout update; a restarted Host publishes it
+    changed = thin_cli._read_stamp()
+    assert changed != accepted
     records = {}
-    for port, (version, code) in enumerate(
-        [(build[0], "blake3:" + "b" * 64), (None, None), build], start=40001
+    for port, (version, code, stamp) in enumerate(
+        [(build[0], "blake3:" + "b" * 64, changed), (None, None, None), (*build, None)], start=40001
     ):
         descriptor = client_module.LocalResearchConnection(
             workspace=str(stub.workspace.resolve()),
@@ -293,6 +305,7 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
             token="0" * 32,
             build_version=version,
             build_code=code,
+            build_stamp=stamp,
         )
         records[descriptor.url] = descriptor
     discovery = iter(records.values())
@@ -319,6 +332,7 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
     # The installed command and the workspace, as every printed command starts.
     assert event["read"].startswith("alphalattice ") and "--workspace" in event["read"]
     assert len(stub.sent) == 4
+    thin_cli._process_stamp.cache_clear()
 
 
 def _assert_strategy_build_after_host_loss(

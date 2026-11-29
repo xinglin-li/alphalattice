@@ -159,6 +159,7 @@ from alphalattice.interface.local_application.thin_cli import (
     CLI_OPERATION,
     OPERATIONS_PATH,
     host_build,
+    host_build_stamp,
 )
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
@@ -963,6 +964,7 @@ class LocalPortfolioWebSession:
             token=web.external_token,
             build_version=version,
             build_code=code,
+            build_stamp=host_build_stamp(),
             launch="detached" if self.launched_detached else "foreground",
         )
         publish_client_connection(connection, serving_host=serving_host)
@@ -1182,6 +1184,18 @@ class LocalPortfolioWebSession:
         )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
         self.operations.stop_host = self.stop_host
+        # The first Query should find its read owners loaded when the endpoint appears.
+        from alphalattice.control.product_host.composition import (  # noqa: F401  # lazy: full Host Query
+            feature_trials,
+            research_experiment_projection,
+        )
+        from alphalattice.control.product_host.research_authoring import (  # noqa: F401  # lazy: full Host Query
+            authority as research_authority,
+        )
+        from alphalattice.foundation.factor_research.programs import (  # noqa: F401  # lazy: full Host Query
+            program,
+        )
+
         with self.operations.recover_after_connection():
             if self.web is None:
                 self.web = LocalWebService(application=web_application, port=self.port)
