@@ -25,7 +25,10 @@ class PortfolioResearchPipelineManifest(BaseModel):  # type: ignore[misc]
     kind: Literal["PortfolioResearchPipelineManifest"] = "PortfolioResearchPipelineManifest"
     workspace_id: str = Field(min_length=1, max_length=128)
     task_id: UUID
-    task_record_hash: str = Field(pattern=BLAKE3_PATTERN)
+    # Retain the identity of manifests already sealed with a Task record version.
+    task_record_hash: str | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda value: value is None
+    )
     program_hash: str = Field(pattern=BLAKE3_PATTERN)
     result_hash: str = Field(pattern=BLAKE3_PATTERN)
     report_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -99,6 +102,17 @@ class PortfolioResearchPipelineStore:
             value=value,
             identity_field="manifest_hash",
         )
+        # Complete the Task association before exposing a first result.
+        used = self._task_index(value.task_id)
+        if not used.is_file():
+            self.content.atomic_write(
+                used,
+                json.dumps(
+                    {"task_id": str(value.task_id), "manifest_hash": value.manifest_hash},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode(),
+            )
         index = self._result_index(value.result_hash)
         payload = json.dumps(
             {"result_hash": value.result_hash, "manifest_hash": value.manifest_hash},
@@ -106,20 +120,7 @@ class PortfolioResearchPipelineStore:
             separators=(",", ":"),
         ).encode()
         if not index.is_file():
-            index.parent.mkdir(parents=True, exist_ok=True)
-            index.write_bytes(payload)
-        # Every Task that published is named, a reuse of an earlier result
-        # included: the by-result index keeps the first, this keeps each.
-        used = self._task_index(value.task_id)
-        if not used.is_file():
-            used.parent.mkdir(parents=True, exist_ok=True)
-            used.write_bytes(
-                json.dumps(
-                    {"task_id": str(value.task_id), "manifest_hash": value.manifest_hash},
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ).encode()
-            )
+            self.content.atomic_write(index, payload)
         return uri
 
     def find_for_task(self, task_id: UUID) -> PortfolioResearchPipelineManifest | None:

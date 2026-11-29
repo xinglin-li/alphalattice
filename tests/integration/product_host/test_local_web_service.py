@@ -1785,6 +1785,7 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
         strategy_catalog_hash=application.resolver.strategy_catalog_hash,
         selected_strategy_package_id=admitted.authorities.strategy_package_id,
         executor=application.executor,
+        publish_result=application._publish_task_result,
     )
     started = registry.start_next(
         compatibility=adapter.compatibility(task),

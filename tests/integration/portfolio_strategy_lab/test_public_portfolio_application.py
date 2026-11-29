@@ -172,10 +172,17 @@ def test_only_one_application_session_can_own_a_workspace(tmp_path: Path) -> Non
 
 
 @pytest.mark.usefixtures("portfolio_result_history")
+@pytest.mark.parametrize(
+    "publication", ["published", "failed", "stopped", "verification-interrupted"]
+)
 def test_interrupted_verification_recovers_the_exact_published_result(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    publication: str,
 ) -> None:
+    """Success follows publication, and a stopped RUN can reopen its durable work."""
+    from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
+
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     spec = PortfolioResearchSpec.default()
@@ -188,26 +195,83 @@ def test_interrupted_verification_recovers_the_exact_published_result(
             resolver=_Resolver(_resolved()),
         )
         planned = application.plan(spec)
-        original_verify = PortfolioResearchTaskAdapter.verify_stage
+        registry = session.task_control_registry
+        pipeline = application.pipeline
+        publish = pipeline.publish
+        atomic_write = pipeline.content.atomic_write
+        at_publish = []
 
-        def _interrupt_after_publish(*args: object, **kwargs: object) -> object:
-            del args, kwargs
-            raise RuntimeError("simulated interruption after durable publication")
+        def write_association(path, content):
+            if path.parent.name == "by-task":
+                if publication == "failed":
+                    raise OSError("cannot write Task association")
+                if publication == "stopped":
+                    raise HostStopping()
+            atomic_write(path, content)
 
-        monkeypatch.setattr(
-            PortfolioResearchTaskAdapter,
-            "verify_stage",
-            _interrupt_after_publish,
+        def publish_observed(manifest):
+            at_publish.append(registry.task(manifest.task_id).lifecycle)
+            return publish(manifest)
+
+        monkeypatch.setattr(pipeline.content, "atomic_write", write_association)
+        monkeypatch.setattr(pipeline, "publish", publish_observed)
+        if publication == "published":
+            completed = application.run(spec=spec, planned=planned)
+        elif publication == "failed":
+            with pytest.raises(ValueError, match="task_not_succeeded:BLOCKED"):
+                application.run(spec=spec, planned=planned)
+            [task] = registry.tasks()
+            assert task.lifecycle is TaskLifecycle.BLOCKED
+            assert str(task.failure_code).startswith(
+                "portfolio_application.pipeline_publication_failed:OSError:"
+            )
+            partial = pipeline.find_for_task(task.task_id)
+            assert partial is not None
+            retry = application.plan(spec)
+            assert retry.preview.exact_cache_hit
+            assert retry.preview.cached_result_hash == partial.result_hash
+            assert application.reused(spec=spec, planned=retry) is None
+            assert pipeline.manifests() == ()
+        else:
+            with monkeypatch.context() as interrupted:
+                if publication == "verification-interrupted":
+
+                    def interrupt_verification(*args, **kwargs):
+                        raise RuntimeError("simulated interruption after durable publication")
+
+                    interrupted.setattr(
+                        PortfolioResearchTaskAdapter, "verify_stage", interrupt_verification
+                    )
+                expected = (
+                    "simulated interruption"
+                    if publication == "verification-interrupted"
+                    else "task_not_succeeded:RECOVERY_REQUIRED"
+                )
+                with pytest.raises((RuntimeError, ValueError), match=expected):
+                    application.run(spec=spec, planned=planned)
+            [task] = registry.tasks()
+            assert task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            partial = pipeline.find_for_task(task.task_id)
+            if publication == "stopped":
+                assert task.failure_code == "HOST_STOP_REQUESTED"
+                assert partial is not None
+                assert pipeline.find_for_result(partial.result_hash) is None
+            else:
+                assert partial is None
+            monkeypatch.setattr(pipeline, "publish", publish)
+            monkeypatch.setattr(pipeline.content, "atomic_write", atomic_write)
+            completed = application.recover(task_id=task.task_id)
+            assert completed.result.action == "REUSED_EXACT"
+            if partial is not None:
+                assert completed.pipeline_manifest == partial
+
+        if publication != "failed":
+            task_id = completed.pipeline_manifest.task_id
+            assert registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
+            assert application.pipeline.find_for_task(task_id) == completed.pipeline_manifest
+        assert at_publish == (
+            [] if publication == "verification-interrupted" else [TaskLifecycle.RUNNING]
         )
-        with pytest.raises(RuntimeError, match="simulated interruption"):
-            application.run(spec=spec, planned=planned)
-        task = session.task_control_registry.tasks()[0]
-        assert task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
-
-        monkeypatch.setattr(PortfolioResearchTaskAdapter, "verify_stage", original_verify)
-        recovered = application.recover(task_id=task.task_id)
-        assert recovered.result.action == "REUSED_EXACT"
-        assert session.task_control_registry.task(task.task_id).lifecycle is TaskLifecycle.SUCCEEDED
 
 
 # ============================================================ Gate 8C behaviour

@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -19,6 +21,7 @@ from alphalattice.control.product_host.storage.input_references import ResearchI
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord, TaskReplan
 from alphalattice.control.task_control.runner import TaskControlRunner
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioControlReceipt,
     PortfolioDeclaredPathReport,
@@ -443,6 +446,8 @@ class PortfolioResearchApplication:
         work = admitted.planned
         program = admitted.program
         authorities = admitted.authorities
+        record = self.session.task_control_registry.task(admitted.task_id)
+        recovering = record.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
         adapter = PortfolioResearchTaskAdapter(
             workspace_id=self.workspace_id,
             spec=spec,
@@ -455,6 +460,7 @@ class PortfolioResearchApplication:
             strategy_catalog_hash=self.resolver.strategy_catalog_hash,
             selected_strategy_package_id=authorities.strategy_package_id,
             executor=self.executor,
+            publish_result=partial(self._publish_task_result, recovering=recovering),
         )
         runner = TaskControlRunner(
             registry=self.session.task_control_registry,
@@ -465,8 +471,7 @@ class PortfolioResearchApplication:
             stage_scope=storage_capacity_scope,
         )
         try:
-            record = self.session.task_control_registry.task(admitted.task_id)
-            if record.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+            if recovering:
                 record = runner.recover(admitted.task_id, expected_task_hash=expected_task_hash)
             elif record.lifecycle is TaskLifecycle.QUEUED:
                 dispatched = runner.run_next(
@@ -479,26 +484,42 @@ class PortfolioResearchApplication:
             runner.close()
         if record.lifecycle is not TaskLifecycle.SUCCEEDED:
             raise ValueError(f"portfolio_application.task_not_succeeded:{record.lifecycle.value}")
-        result = self.ledger.find_result_for(
-            program_hash=program.program_hash, spec_hash=spec.spec_hash
-        )
-        if result is None:
+        manifest = self.pipeline.find_for_task(record.task_id)
+        if manifest is None:
             raise ValueError("portfolio_application.task_result_absent")
+        result = self.ledger.load_result(manifest.result_hash)
         if work.preview.exact_cache_hit:
             result = PortfolioResearchResult.model_validate(
                 result.model_copy(update={"action": "REUSED_EXACT"})
             )
-        manifest = PortfolioResearchPipelineManifest.create(
-            workspace_id=self.workspace_id,
-            task_id=record.task_id,
-            task_record_hash=record.record_hash,
-            program_hash=program.program_hash,
-            result_hash=result.result_hash,
-            report_hash=result.report_hash,
-            completed_at=self.clock(),
-        )
-        self.pipeline.publish(manifest)
         return CompletedPortfolioResearch(result=result, pipeline_manifest=manifest)
+
+    def _publish_task_result(
+        self, task: TaskRecord, result: PortfolioResearchResult, *, recovering: bool = False
+    ) -> str | None:
+        """Publish verified lineage at the Task's completion boundary."""
+        checkpoint()
+        try:
+            prior = self.pipeline.find_for_task(task.task_id) if recovering else None
+            if prior is not None and (
+                prior.workspace_id != self.workspace_id
+                or prior.program_hash != result.program_hash
+                or prior.result_hash != result.result_hash
+                or prior.report_hash != result.report_hash
+            ):
+                return "portfolio_application.pipeline_task_index_tampered"
+            manifest = prior or PortfolioResearchPipelineManifest.create(
+                workspace_id=self.workspace_id,
+                task_id=task.task_id,
+                program_hash=result.program_hash,
+                result_hash=result.result_hash,
+                report_hash=result.report_hash,
+                completed_at=self.clock(),
+            )
+            self.pipeline.publish(manifest)
+        except (OSError, ValueError) as error:
+            return public_failure(error, "portfolio_application.pipeline_publication_failed")
+        return None
 
     def recover(
         self,

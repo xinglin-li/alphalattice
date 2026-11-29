@@ -10992,6 +10992,10 @@
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
 },
+"portfolio_application.pipeline_publication_failed": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION"
+},
 "portfolio_application.pipeline_manifest_unreadable": {
 "owner": "portfolio_application",
 "category": "FAILED_PRECONDITION",
