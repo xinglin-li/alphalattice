@@ -568,10 +568,15 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
     unless named, and the world rows its market selections name
     (`_with_its_market_selections`). A Host on a fresh root needs those catalog rows to read or back
     up the copied workspace. The recorded review shares that root, so its nested Evidence
-    locators need their exact original bodies there too. An in-process Host names its data root
-    explicitly."""
+    locators need their exact original bodies there too. Rebind the copy's own manifest to the
+    root that carries these outcomes. An in-process Host names its data root explicitly."""
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
+        publish_research_workspace_manifest,
+        read_research_workspace_manifest,
+    )
+    from alphalattice.control.product_host.composition.workspace_folder import (
+        recorded_data_root,
     )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         committed_outcome_chunks,
@@ -584,6 +589,12 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
     from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactError
 
     target = served_root(copy) if root is None else root
+    recorded = recorded_data_root(copy)
+    if recorded is not None and recorded != str(target.resolve()):
+        manifest = read_research_workspace_manifest(copy)
+        publish_research_workspace_manifest(
+            copy, manifest.model_copy(update={"data_root": str(target.resolve())})
+        )
     if Path(os.path.realpath(target)) != Path(os.path.realpath(source)):
         with owning(source, target):
             _with_its_market_selections(copy, source, target)

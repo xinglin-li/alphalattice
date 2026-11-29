@@ -1667,6 +1667,12 @@
         "decided": "2026-11-29: granted: one helper in the existing boundary case, no new test function and no fixture world, which calls four real owners' signatures through their wrappers and turns the restored fixed-signature request wrapper red with the Host's own TypeError"
       }
     },
+    "domain_contracts.workspace_data_root_respects_the_manifest": {
+      "description": "The workspace uses its recorded data root when available, refuses a conflicting override while that folder exists, and requires an explicit path when the recorded folder is missing.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "door.named_operations_preserve_bytes_and_person_authority": {
       "description": "The Door routes registered names without changing request or answer bytes, loads a family on first use, refuses invalid registrations and requests by name, and persists decisions that require a person.",
       "owner": "alphalattice.kernel.door",

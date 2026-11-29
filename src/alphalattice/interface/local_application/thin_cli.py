@@ -20,7 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from alphalattice.capabilities.domain_contracts.project_layout import (
     INSTALLATION_SETTING,
     LAUNCH_SETTING,
+    DataRootInvalid,
     installation,
     own_launch,
 )
@@ -699,7 +700,7 @@ def _refused_before_dispatch(status: int, response: dict[str, object]) -> bool:
     )
 
 
-def invoke(argv: list[str]) -> int | None:
+def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = None) -> int | None:
     """Print the Host's bytes and return its exit code, or select the full CLI. A uv-launched
     command is sent too: the Host names its command from the settings it carries
     (`project_layout.command_prefix`), as the full CLI would in the caller's shell."""
@@ -708,7 +709,14 @@ def invoke(argv: list[str]) -> int | None:
         selected = select(argv, cwd)
         if selected is None or (selected.workspace is None and not _agent()):
             return None  # only an agent session's binding names a workspace left out
+        if bind_data_root is not None:
+            if selected.workspace is None:
+                return None  # the full CLI resolves and validates an agent's workspace binding
+            if selected.starts:
+                bind_data_root(selected.workspace)
         serving = _serving(selected)
+    except DataRootInvalid:
+        raise
     except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
         return None
     if serving is None:

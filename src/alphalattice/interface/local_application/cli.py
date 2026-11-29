@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
     DataRootInvalid,
+    WorkspaceDataRootRefusal,
     absolute_data_root,
 )
 from alphalattice.interface.local_application import call_span, cli_invocation
@@ -1610,6 +1611,7 @@ def main(
     restore: Callable[..., dict[str, Any]] | None = None,
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
+    bind_data_root: Callable[[Path], None] | None = None,
 ) -> int:
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
@@ -1617,7 +1619,14 @@ def main(
     code = 1  # what Python exits with when the line raises
     try:
         with composing(__name__):
-            code = _command_line(argv, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin)
+            code = _command_line(
+                argv,
+                serve=serve,
+                restore=restore,
+                sandbox=sandbox,
+                plugin=plugin,
+                bind_data_root=bind_data_root,
+            )
         return code
     except SystemExit as stopped:  # a refusal raised as the process's exit carries its code
         code = stopped.code if isinstance(stopped.code, int) else code
@@ -1634,6 +1643,7 @@ def _command_line(
     restore: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
+    bind_data_root: Callable[[Path], None] | None,
 ) -> int:
     """Run one command line and print its envelope.
 
@@ -1712,6 +1722,10 @@ def _command_line(
         except LocalResearchClientError as error:
             return _refused(error, started, line=arguments)
         if args.workspace is not None:
+            # The offline restore owner reads its own backup root and can recover a lost manifest.
+            recovering_backup = getattr(args, "client_command", None) == ("backup", "restore")
+            if bind_data_root is not None and not recovering_backup:
+                bind_data_root(Path(args.workspace))
             call_span.at(Path(args.workspace))  # where the call's span ends
         bound_token = BOUND_WORKSPACE.set(bound)
         args.bound_workspace = bound
@@ -2055,6 +2069,34 @@ def delivery_lost(arguments: list[str], error: ValueError) -> int:
         return _refused(str(error), time.perf_counter())
     finally:
         ANSWER_LANGUAGE.reset(language)
+
+
+def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRefusal) -> int:
+    """Report the root refusal in the language selected for either CLI entry."""
+    reading = READ_VIEW.set(READ_VIEW.get())
+    language = ANSWER_LANGUAGE.set(_line_context(arguments))
+    try:
+        words = refusal_words(error.failure_code)
+        detail = error.detail or str(worded(words["detail"]))
+        body: dict[str, object] = {
+            "status": "REFUSED",
+            "failure_code": error.failure_code,
+            "next_action": error.next_action or words["next_action"],
+            "detail": detail,
+        }
+        if error.recorded is not None:
+            if error.failure_code == "research_workspace.data_root_conflict":
+                option = join([DATA_ROOT_OPTION, error.recorded], shell())
+                body["required_options"] = [DATA_ROOT_OPTION, error.recorded]
+            else:
+                option = f"{DATA_ROOT_OPTION} <absolute-folder>"
+            body["recorded_data_root"] = error.recorded
+            body["detail"] = detail.format(root=error.recorded, option=option)
+        print(json.dumps(body))
+        return 2
+    finally:
+        ANSWER_LANGUAGE.reset(language)
+        READ_VIEW.reset(reading)
 
 
 WORKSPACE_FREE: Final = frozenset({("session", "unbind")})

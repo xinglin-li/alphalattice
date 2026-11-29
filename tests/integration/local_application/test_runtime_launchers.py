@@ -1077,6 +1077,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         import sqlite3
 
         from alphalattice.foundation.data_layer import history
+        from alphalattice.interface.local_application.cli_contract import join, shell
         from tests.portfolio_strategy_lab.cli_support import SCRIPT, cli_environment
 
         legacy = tmp_path / "earlier"
@@ -1113,6 +1114,56 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         assert list(legacy.iterdir()) == [manifest]
         assert list(data.iterdir()) == [log.parent] and list(log.parent.iterdir()) == [log]
         assert log.read_bytes() == before[1] and not (tmp_path / "fresh").exists()
+
+        relocating = tmp_path / "relocating"
+        gone = tmp_path / "gone"
+        workspace_manifest = ResearchWorkspaceManifest.research_only("relocating").model_copy(
+            update={"data_root": str(gone)}
+        )
+        saved = publish_research_workspace_manifest(relocating, workspace_manifest)
+        original = saved.read_bytes()
+        location = ["--workspace", str(relocating)]
+
+        with history.own_root(data):
+            assert entry.main([*location, "serve", "--no-browser"]) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "data_layer.schema_mismatch"
+        assert saved.read_bytes() == original
+
+        replacement = tmp_path / "replacement"
+        with history.own_root(replacement):
+            assert entry.main([*location, "schema", "show", "WORKSPACE_SHOW"]) == 0
+        capsys.readouterr()
+        moved = json.loads(saved.read_bytes())
+        assert moved["data_root"] == str(replacement.resolve())
+        assert moved["manifest_hash"] == workspace_manifest.manifest_hash
+
+        replacement.mkdir(exist_ok=True)
+        chinese = ["--lang", "zh", *location, "workspace", "show"]
+        conflict = "research_workspace.data_root_conflict"
+        missing = "research_workspace.data_root_missing"
+        messages = runtime_json("config/registries/messages.json")["entries"]
+        for invoke in (lambda: entry.main(chinese), lambda: entry.main()):
+            with monkeypatch.context() as command:
+                command.setattr(sys, "argv", ["alphalattice", *chinese])
+                with history.own_root(tmp_path / "conflicting"):
+                    assert invoke() == 2
+                refused = json.loads(capsys.readouterr().out)
+                assert refused["failure_code"] == conflict
+                assert refused["required_options"] == ["--data-root", str(replacement)]
+                expected = messages[conflict + ".detail"]["words"]["zh-CN"]
+                assert refused["detail"] == expected.format(
+                    root=replacement, option=join(refused["required_options"], shell())
+                )
+                replacement.rmdir()
+                command.delenv("ALPHALATTICE_DATA_ROOT", raising=False)
+                assert invoke() == 2
+                refused = json.loads(capsys.readouterr().out)
+                assert refused["failure_code"] == missing
+                assert refused["detail"] == messages[missing + ".detail"]["words"]["zh-CN"].format(
+                    root=replacement, option="--data-root <absolute-folder>"
+                )
+                replacement.mkdir()
     foreign_budget.unlink()
     with monkeypatch.context() as escaping:
         escaping.setattr(

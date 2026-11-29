@@ -13,14 +13,16 @@ from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
+    WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
     resolve_playpen_root,
+    resolve_workspace_data_root,
 )
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.config import data_root
 
 
 def serve(arguments: list[str]) -> int:
@@ -50,8 +52,6 @@ def serve(arguments: list[str]) -> int:
         is not None
     ):
         return refusal
-    from alphalattice.capabilities.data.errors import DataError  # lazy: Host format refusal
-    from alphalattice.foundation.data_layer.root import require_log_schema  # lazy: Host log
     from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
 
     from .research_workspace import (  # lazy: Host manifest
@@ -61,8 +61,6 @@ def serve(arguments: list[str]) -> int:
     )
 
     _bound_module(
-        "alphalattice.capabilities.data.errors",
-        "alphalattice.foundation.data_layer.root",
         "alphalattice.interface.local_application.cli_contract",
         read_research_workspace_manifest.__module__,
     )
@@ -78,16 +76,10 @@ def serve(arguments: list[str]) -> int:
             raise
         words = refusal_words(code)
         return _refusal(code, words["detail"], words["next_action"])
-    log = data_root() / "machine" / "log.sqlite"
-    if log.is_file():
-        try:
-            require_log_schema(log)  # immutable preflight, before a workspace or Host can write
-        except DataError as error:
-            return _refusal(
-                error.failure.code,
-                str(error),
-                "USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT",
-            )
+    try:
+        _require_data_root_log_schema(data_root())
+    except WorkspaceDataRootRefusal as error:
+        return _refusal(error.failure_code, error.detail, error.next_action)
 
     _install_storage_driver()
     prepare_native_threads(selected.workspace)
@@ -253,6 +245,50 @@ def main(argv: list[str] | None = None) -> int:
         return _run(argv)
 
 
+def _require_data_root_log_schema(root: Path) -> None:
+    """Read the log format before a workspace or Host can write."""
+    from alphalattice.capabilities.data.errors import DataError  # lazy: Host format refusal
+    from alphalattice.foundation.data_layer.root import require_log_schema  # lazy: Host log
+
+    _bound_module(DataError.__module__, require_log_schema.__module__)
+    log = root / "machine" / "log.sqlite"
+    if log.is_file():
+        try:
+            require_log_schema(log)
+        except DataError as error:
+            raise WorkspaceDataRootRefusal(
+                error.failure.code,
+                None,
+                detail=str(error),
+                next_action="USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT",
+            ) from error
+
+
+def _bind_workspace_data_root(workspace: Path) -> None:
+    """Bind the same root for the caller, endpoint lookup and the Host it starts."""
+    from .workspace_folder import recorded_data_root  # lazy: only a workspace command
+
+    _bound_module(recorded_data_root.__module__)
+    recorded = recorded_data_root(workspace)
+    if recorded is None:
+        return
+    chosen, relocate = resolve_workspace_data_root(recorded)
+    if relocate:
+        from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
+
+        _bound_module(relocate_workspace_data_root.__module__)
+        before, after = relocate_workspace_data_root(workspace, admit=_require_data_root_log_schema)
+        if before != after:
+            from alphalattice.interface.local_application.cli_contract import (  # lazy: relocation
+                worded,
+            )
+
+            notice = str(worded("research_workspace.data_root_relocated.detail"))
+            print(notice.format(before=before, after=after), file=sys.stderr)  # noqa: TID251
+    if process_config().public.get(DATA_ROOT_ENV) != str(chosen):
+        declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(chosen)}), native=True)
+
+
 def _run(argv: list[str] | None) -> int:
     try:
         arguments = apply_data_root_option(sys.argv[1:] if argv is None else argv)
@@ -265,7 +301,9 @@ def _run(argv: list[str] | None) -> int:
     try:
         if argv is None:
             try:
-                if (code := thin_cli.invoke(arguments)) is not None:
+                if (
+                    code := thin_cli.invoke(arguments, bind_data_root=_bind_workspace_data_root)
+                ) is not None:
                     return code
             except thin_cli.DeliveryLost as error:
                 from alphalattice.interface.local_application.cli import (  # lazy: lost reply
@@ -275,9 +313,24 @@ def _run(argv: list[str] | None) -> int:
                 return delivery_lost(arguments, error)
         from alphalattice.interface.local_application.cli import main as root  # lazy: CLI dispatch
 
-        result = int(root(arguments, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin))
+        result = int(
+            root(
+                arguments,
+                serve=serve,
+                restore=restore,
+                sandbox=sandbox,
+                plugin=plugin,
+                bind_data_root=_bind_workspace_data_root,
+            )
+        )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
+    except WorkspaceDataRootRefusal as error:
+        from alphalattice.interface.local_application.cli import (  # lazy: named root refusal
+            refuse_workspace_data_root,
+        )
+
+        return refuse_workspace_data_root(arguments, error)
     except OSError as error:
         if not _closed_output_pipe(error):
             raise

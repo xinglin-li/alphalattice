@@ -63207,6 +63207,8 @@
     "refusal:research_workspace.binding_field_unknown": {},
     "refusal:research_workspace.committee_agenda_limit_invalid": {},
     "refusal:research_workspace.configuration_changed_restart_required": {},
+    "refusal:research_workspace.data_root_conflict": {},
+    "refusal:research_workspace.data_root_missing": {},
     "refusal:research_workspace.evidence_review_path_invalid": {},
     "refusal:research_workspace.experiment_input_duplicate": {},
     "refusal:research_workspace.manifest_before_blake3": {},

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
@@ -21,6 +22,11 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    absolute_recorded_data_root,
+    resolve_workspace_data_root,
+)
 from alphalattice.capabilities.domain_contracts.retired_spellings import (
     PREPARED_BEFORE_RENAMES,
     retired_spelling_in,
@@ -33,12 +39,14 @@ from alphalattice.control.product_host.composition.workspace_folder import (
 )
 from alphalattice.control.product_host.composition.workspace_folder import (
     holds_foreign_files,
+    read_research_workspace_document,
 )
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     ScoreSourceMode,
 )
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 if TYPE_CHECKING:
@@ -233,6 +241,8 @@ class ResearchWorkspaceManifest(_Contract):
     decision_updates: tuple[ResearchWorkspaceDecisionUpdate, ...] | None = None
     experiment_inputs: tuple[ResearchWorkspaceExperimentInput, ...] | None = None
     model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None
+    data_root: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Absolute launch location, outside the portable research identity."""
     manifest_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -253,6 +263,7 @@ class ResearchWorkspaceManifest(_Contract):
         experiment_inputs: tuple[ResearchWorkspaceExperimentInput, ...] | None = None,
         model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None,
         strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None,
+        data_root: str | None = None,
     ) -> Self:
         """Seal normalized workspace declarations with absent optional fields excluded.
 
@@ -272,6 +283,7 @@ class ResearchWorkspaceManifest(_Contract):
             model_training_inputs: Optional component authority declarations, sorted by
                 component/authority.
             strategy_installation: Optional explicit installation mode.
+            data_root: Optional absolute launch location, outside the manifest hash.
 
         Returns:
             Validated manifest with canonical identity over its non-null fields.
@@ -317,7 +329,7 @@ class ResearchWorkspaceManifest(_Contract):
         identity = cls.model_construct(**values, manifest_hash="0" * 64).model_dump(
             mode="json", exclude={"manifest_hash"}, exclude_none=True
         )
-        return cls(**identity, manifest_hash=canonical_hash(identity))
+        return cls(**identity, data_root=data_root, manifest_hash=canonical_hash(identity))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -379,17 +391,25 @@ class ResearchWorkspaceManifest(_Contract):
                 raise ResearchWorkspaceError(
                     "research_workspace.artifact_key_unknown:" + ",".join(unknown)
                 )
-        identity = self.model_dump(mode="json", exclude={"manifest_hash"}, exclude_none=True)
+        if self.data_root is not None:
+            try:
+                absolute_recorded_data_root(self.data_root)
+            except WorkspaceDataRootRefusal as error:
+                raise ResearchWorkspaceError(error.failure_code) from error
+        identity = self.model_dump(
+            mode="json", exclude={"manifest_hash", "data_root"}, exclude_none=True
+        )
         if self.manifest_hash != canonical_hash(identity):
             raise ResearchWorkspaceError("research_workspace.manifest_identity_invalid")
         return self
 
     @classmethod
-    def research_only(cls, workspace_id: str) -> Self:
+    def research_only(cls, workspace_id: str, *, data_root: str | None = None) -> Self:
         """Declare a workspace with strategy installation explicitly absent.
 
         Args:
             workspace_id: Explicit workspace identity.
+            data_root: Absolute data root at initialization, when known.
 
         Returns:
             Sealed NOT_INSTALLED workspace manifest with no strategy defaults or artifacts.
@@ -400,6 +420,7 @@ class ResearchWorkspaceManifest(_Contract):
             default_score_source_mode=None,
             strategy_artifacts=(),
             strategy_installation="NOT_INSTALLED",
+            data_root=data_root,
         )
 
     def with_bindings(self, **changes: Any) -> Self:
@@ -597,10 +618,40 @@ def initialize_research_workspace(workspace: Path) -> None:
         if holds_foreign_files(root):
             raise ResearchWorkspaceError("research_workspace.nonempty_manifest_absent")
         create_research_workspace_manifest(
-            root, ResearchWorkspaceManifest.research_only(f"research-{uuid4()}")
+            root,
+            ResearchWorkspaceManifest.research_only(
+                f"research-{uuid4()}", data_root=str(data_root().resolve())
+            ),
         )
     finally:
         lease.close()
+
+
+def relocate_workspace_data_root(
+    workspace: Path, *, admit: Callable[[Path], None]
+) -> tuple[str | None, str | None]:
+    """Recheck the binding under the existing workspace lease and publish a relocation."""
+    from alphalattice.control.workspace_runtime.mutation_gate import (  # lazy: relocation writes
+        WorkspaceMutationGate,
+    )
+    from alphalattice.control.workspace_runtime.writer_lease import (  # lazy: relocation writes
+        WorkspaceWriterLease,
+    )
+
+    def moved(current: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
+        chosen, relocate = resolve_workspace_data_root(current.data_root)
+        if not relocate:
+            return current
+        admit(chosen)
+        return cast(
+            ResearchWorkspaceManifest, current.model_copy(update={"data_root": str(chosen)})
+        )
+
+    with closing(WorkspaceWriterLease.acquire(workspace.resolve())):
+        before, after = update_research_workspace_manifest(
+            workspace, moved, gate=WorkspaceMutationGate()
+        )
+    return before.data_root, after.data_root
 
 
 def named_workspace_id(workspace: Path) -> str | None:
@@ -617,9 +668,8 @@ def read_research_workspace_manifest(workspace: Path) -> ResearchWorkspaceManife
     The first format used SHA-256 seals. A different declared schema or extra field is
     reported as a newer format, with the unknown fields.
     """
-    path = workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = read_research_workspace_document(workspace)
     except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
         raise ResearchWorkspaceError("research_workspace.manifest_unreadable") from error
     if (

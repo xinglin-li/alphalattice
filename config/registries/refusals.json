@@ -16294,6 +16294,14 @@
 "owner": "research_workspace",
 "category": "INVALID_ARGUMENT"
 },
+"research_workspace.data_root_conflict": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION"
+},
+"research_workspace.data_root_missing": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION"
+},
 "research_workspace.manifest_identity_invalid": {
 "owner": "research_workspace",
 "category": "INVALID_ARGUMENT"

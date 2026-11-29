@@ -288,6 +288,43 @@ def test_the_data_root_option_sets_the_processs_data_root_before_it_is_read(
     assert declared == ([{DATA_ROOT_ENV: str(tmp_path) + "/" + root}] if root else [])
 
 
+@pytest.mark.proves("domain_contracts.workspace_data_root_respects_the_manifest")
+@pytest.mark.parametrize(
+    ("recorded", "given", "expected", "rehome"),
+    [
+        pytest.param("kept", None, "kept", False, id="remembered"),
+        pytest.param(None, None, "default", False, id="legacy"),
+        pytest.param("kept", "kept", "kept", False, id="matching"),
+        pytest.param("kept", "new", "research_workspace.data_root_conflict", False, id="different"),
+        pytest.param("gone", None, "research_workspace.data_root_missing", False, id="missing"),
+        pytest.param("gone", "new", "new", True, id="rehome"),
+        pytest.param("gone", "gone", "gone", False, id="recreate"),
+        pytest.param("kept", "relative", "invalid", False, id="relative"),
+    ],
+)
+def test_the_workspace_data_root_is_resolved_before_use(
+    tmp_path, monkeypatch, recorded, given, expected, rehome
+):
+    """A recorded root takes precedence over the machine default and governs relocation."""
+    from alphalattice.kernel.config import Change, override
+
+    (tmp_path / "kept").mkdir()
+    monkeypatch.setattr(layout, "data_root", lambda: tmp_path / "default")
+    override_value = str(tmp_path / given) if given not in (None, "relative") else given
+    stored = str(tmp_path / recorded) if recorded is not None else None
+    with override(Change("test", {DATA_ROOT_ENV: override_value})):
+        if expected == "invalid":
+            with pytest.raises(layout.DataRootInvalid, match="needs an absolute folder"):
+                layout.resolve_workspace_data_root(stored)
+        elif expected.startswith("research_workspace."):
+            with pytest.raises(layout.WorkspaceDataRootRefusal) as refused:
+                layout.resolve_workspace_data_root(stored)
+            assert refused.value.failure_code == expected
+            assert refused.value.recorded == stored
+        else:
+            assert layout.resolve_workspace_data_root(stored) == (tmp_path / expected, rehome)
+
+
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
 @pytest.mark.parametrize(
     "inherited",

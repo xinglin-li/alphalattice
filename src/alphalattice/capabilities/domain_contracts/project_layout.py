@@ -10,7 +10,7 @@ import re
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -35,7 +35,7 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     tracked_path as tracked_path,
 )
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
 
 LAUNCH_SETTING: Final = "ALPHALATTICE_LAUNCH"
@@ -194,6 +194,53 @@ def absolute_data_root(value: str, source: str) -> str:
             "root's folder in full, or leave it out for the default"
         )
     return value
+
+
+class WorkspaceDataRootRefusal(DataRootInvalid):
+    """The selected workspace cannot use the root named by this invocation."""
+
+    def __init__(
+        self, code: str, recorded: str | None = None, *, detail: str = "", next_action: str = ""
+    ) -> None:
+        """Carry the refusal name and the exact recorded root, when readable."""
+        self.failure_code = code
+        self.recorded = recorded
+        self.detail = detail
+        self.next_action = next_action
+        super().__init__(code)
+
+
+def absolute_recorded_data_root(value: str) -> str:
+    """Preserve the path written by a workspace, including paths from another platform."""
+    if value != value.strip() or not (
+        PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()
+    ):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    return value
+
+
+def resolve_workspace_data_root(recorded: str | None) -> tuple[Path, bool]:
+    """Resolve the process override and the workspace's recorded root before using either.
+
+    Return the chosen folder and whether relocation must be recorded by the manifest owner.
+    """
+    override = process_config().public.get(DATA_ROOT_ENV)
+    chosen = (
+        Path(absolute_data_root(override, DATA_ROOT_ENV)).resolve()
+        if override is not None
+        else None
+    )
+    if recorded is None:
+        return chosen if chosen is not None else data_root().absolute(), False
+    original = Path(absolute_recorded_data_root(recorded))
+    if original.is_absolute() and original.is_dir():
+        original = original.resolve()
+        if chosen is not None and chosen != original:
+            raise WorkspaceDataRootRefusal("research_workspace.data_root_conflict", recorded)
+        return original, False
+    if chosen is None:
+        raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    return chosen, not original.is_absolute() or chosen != original.resolve()
 
 
 def apply_data_root_option(arguments: list[str]) -> list[str]:

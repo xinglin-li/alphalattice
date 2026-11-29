@@ -1135,6 +1135,42 @@
         "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
       }
     },
+    "research_workspace.data_root_conflict.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root",
+        "option"
+      ],
+      "words": {
+        "en": "This workspace uses {root}. Use {option}.",
+        "zh-CN": "此工作区使用的数据根目录为 {root}。请使用 {option}。"
+      }
+    },
+    "research_workspace.data_root_missing.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root",
+        "option"
+      ],
+      "words": {
+        "en": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
+        "zh-CN": "工作区的数据根目录 {root} 不存在。请创建该目录，或使用 {option} 指定新的绝对路径。"
+      }
+    },
+    "research_workspace.data_root_relocated.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "before",
+        "after"
+      ],
+      "words": {
+        "en": "Workspace data root moved from {before} to {after}.",
+        "zh-CN": "工作区的数据根目录已从 {before} 改为 {after}。"
+      }
+    },
     "research_workspace.manifest_before_blake3.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

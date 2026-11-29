@@ -1001,6 +1001,16 @@
   "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
+ "research_workspace.data_root_conflict": {
+   "message_id": "research_workspace.data_root_conflict.detail",
+   "detail": "This workspace uses {root}. Use {option}.",
+   "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
+ },
+ "research_workspace.data_root_missing": {
+   "message_id": "research_workspace.data_root_missing.detail",
+   "detail": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
+   "next_action": "CREATE_OR_RELOCATE_THE_DATA_ROOT"
+ },
  "research_workspace.manifest_before_blake3": {
   "detail": "This workspace uses the earlier format. Open it with the earlier release, or start a fresh data root and research workspace to use this release.",
   "next_action": "START_A_NEW_WORKSPACE"

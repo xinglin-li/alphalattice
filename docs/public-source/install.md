@@ -15,9 +15,13 @@ again). The background Host outlives the terminal and stops after fifteen idle
 minutes when it has no work due. Use `alphalattice host stop` to shut it down in
 order.
 
-For follow-up commands keep the data-root setting and the launcher prefix through
-`--workspace ./alphalattice-workspace` in this folder. See [Getting started](getting-started.md) for
-system prerequisites and [Upgrading](upgrading.md) for existing workspaces.
+For follow-up commands in a new session, keep the launcher prefix through
+`--workspace ./alphalattice-workspace`. Starting in AlphaLattice 0.2.10, a new workspace
+remembers its data root, so you can leave out the data-root setting. For an older
+workspace, keep its setting if it uses a separate data root. If the recorded
+folder is missing, create it again or pass `--data-root` with the absolute path
+to the new data root. See [Getting started](getting-started.md) for system
+prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 
 ## 启动 AlphaLattice 0.2.9
 
@@ -29,8 +33,10 @@ system prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 （帮助命令不会；再次运行本页的 `serve` 命令仍会在终端中运行 Host）。关闭终端后，后台 Host 会继续运行。没有待处理的工作时，空闲十五分钟后会自动停止。
 `alphalattice host stop` 会在正在运行的任务和请求完成后有序关闭它。
 
-在同一目录中执行后续命令时，请沿用数据根设置及截至
-`--workspace ./alphalattice-workspace` 的命令前缀。系统依赖见[入门](getting-started.md)，
+在新会话中执行后续命令时，请沿用截至
+`--workspace ./alphalattice-workspace` 的命令前缀。从 AlphaLattice 0.2.10 开始，新建的工作区会记住数据根目录，
+可以省略数据根设置。使用独立数据根目录的旧工作区仍需沿用原有设置。如果记录的目录不存在，
+请重新创建该目录，或通过 `--data-root` 指定新的绝对路径。系统依赖见[入门](getting-started.md)，
 已有工作区的处理方式见[升级](upgrading.md)。
 
 ### Windows PowerShell

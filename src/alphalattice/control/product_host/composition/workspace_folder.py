@@ -2,10 +2,34 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
+
+from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
 
 RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
+
+
+def read_research_workspace_document(workspace: Path) -> Any:
+    """Read the manifest bytes at the workspace boundary without loading Host libraries."""
+    return json.loads((workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME).read_text("utf-8"))
+
+
+def recorded_data_root(workspace: Path) -> str | None:
+    """Read the launch location from an existing manifest."""
+    try:
+        document = read_research_workspace_document(workspace)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
+    if not isinstance(document, dict):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    root = document.get("data_root")
+    if root is not None and not isinstance(root, str):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    return root
 
 
 def holds_foreign_files(workspace: Path) -> bool:
