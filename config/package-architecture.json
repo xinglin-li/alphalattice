@@ -1513,10 +1513,6 @@
       "count": 2,
       "reason": "proves a binding document against the member seal the log's relation holds, in memory"
     },
-    "src/alphalattice/foundation/data_layer/inputs.py::view::unrecorded-seal": {
-      "count": 2,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
     "src/alphalattice/foundation/data_layer/knowledge.py::KnowledgeStore._experience_body::digest-tag": {
       "count": 2,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"

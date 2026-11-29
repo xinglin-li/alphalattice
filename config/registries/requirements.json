@@ -1174,6 +1174,20 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.lexical_commit_waits_out_a_held_meta": {
+      "description": "Tantivy's writer commits each indexed chunk exactly once after an antivirus releases meta.json or .managed.json, and a longer hold leaves the Evidence search with a typed conflict naming the index.",
+      "lower_layer": "The refusal is the real tantivy writer's rename over a file a real handle holds, which only the native index and the operating system produce.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires one table-driven case per input form (own reader, foreign under the bound, foreign over it) with a real held handle on Windows, for each of the two owners first use renames through: the view's folder rename and the lexical commit; only a real handle makes Windows refuse, so no deciding-function unit stands in.",
+        "decided": "2026-11-28: granted by the test manager: two three-case tables of about 60 lines each, each case red against the bare rename or commit (two of three cases per table), about 1 s and 3 s; the stage's cause rides on the existing preparation test with no new function"
+      }
+    },
     "data_layer.lexical_leaves_out_common_words": {
       "description": "From 10,000 indexed chunks the full-text query leaves out each word at least half the chunks hold, and counts each word again after a chunk is added.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1372,6 +1386,19 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.research_input_view_waits_out_a_held_link": {
+      "description": "A binding's folder of hard links is renamed into its view even while a reader keeps the kept body open, and a scanner on one link delays that rename only briefly.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires one table-driven case per input form (own reader, foreign under the bound, foreign over it) with a real held handle on Windows, for each of the two owners first use renames through: the view's folder rename and the lexical commit; only a real handle makes Windows refuse, so no deciding-function unit stands in.",
+        "decided": "2026-11-28: granted by the test manager: two three-case tables of about 60 lines each, each case red against the bare rename or commit (two of three cases per table), about 1 s and 3 s; the stage's cause rides on the existing preparation test with no new function"
+      }
     },
     "data_layer.research_input_views_go_with_their_bodies": {
       "description": "A view of a research input binding whose bodies were collected is removed with each pooled database no kept binding lists, while kept bindings' views stay.",

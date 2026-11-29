@@ -267,8 +267,10 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
     from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
     from tests.workspace_maintenance.local_data_provider import recording_provider
 
-    publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("retry"))
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    workspace = tmp_path / "held  twice"  # a valid folder name a collapsed cause would change
+    workspace.mkdir()
+    publish_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("retry"))
+    with WorkspaceApplicationSession.acquire(workspace) as session:
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: OBSERVED_AT,
@@ -318,7 +320,14 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
         failed = session.task_control_registry.task(task.task_id)
         assert failed.lifecycle is TaskLifecycle.BLOCKED
         assert failed.failure_code == "catalog.replace_blocked"
-        assert not (tmp_path / "market-data.duckdb").exists()
+        (cause,) = (
+            item.failure_cause
+            for item in session.task_control_registry.work_items(task.task_id)
+            if item.failure_code == "catalog.replace_blocked"
+        )
+        assert cause is not None and cause.exception_type == "PermissionError"
+        assert str(calls[-1]) in cause.detail  # the held file's whole path, as written
+        assert not (workspace / "market-data.duckdb").exists()
         assert list(target.parent.iterdir()) == [target]
         assert target.read_bytes() == before
 

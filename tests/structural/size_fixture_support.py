@@ -73,6 +73,13 @@ LAYER_CASES = (
             True,
         ),
         ("preloaded-pure", "unit", "import duckdb\n", "assert 2 + 2 == 4", False),
+        (  # a unit skipped where its OS is not (a skip mark) costs its call 0 s
+            "skipped-unit",
+            "unit",
+            "import pytest\npytestmark = pytest.mark.skip(reason='bound to another OS')\n",
+            "assert False",
+            False,
+        ),
         (
             "process-cache",
             "unit",
@@ -515,6 +522,7 @@ LAYER_IDS = (
         "database",
         "bound-database",
         "preloaded-pure",
+        "skipped-unit",
         "process-cache",
         "installed-metadata",
         "installed-timezone",

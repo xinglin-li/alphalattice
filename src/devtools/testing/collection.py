@@ -627,6 +627,9 @@ def pytest_runtest_makereport(item: Any, call: Any) -> Any:
     phases = item.stash.setdefault(PHASES, {})
     phases[report.when] = report.duration
     item.user_properties.append((report.when + "_seconds", report.duration))
+    if report.when == "setup" and not report.passed:  # a mark's skip runs no call: it costs 0 s
+        phases["call"] = 0.0  # as the harness's receipts count it (tools/pytest_receipts.py)
+        item.user_properties.append(("call_seconds", 0.0))
     report.user_properties = list(item.user_properties)
     if report.when != "teardown" or item.stash.get(FAILED, False):
         return

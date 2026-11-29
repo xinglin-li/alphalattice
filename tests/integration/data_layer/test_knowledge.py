@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gc
+import os
 import random
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import closing
@@ -14,6 +17,9 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import persistence
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
 from alphalattice.foundation.data_layer import create_data_root, knowledge, recall
 from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.encoders import Reranker, RerankScores, StaticEncoder
@@ -744,3 +750,65 @@ def test_recall_answers_within_a_second_at_100k_chunks(tmp_path: Path, record_pr
     assert all(value < BUDGET for value in measured.values()), {
         name: round(value, 3) for name, value in measured.items()
     }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it a held rename")
+@pytest.mark.proves("data_layer.lexical_commit_waits_out_a_held_meta")
+@pytest.mark.parametrize(
+    ("holder", "released_at", "pauses"),
+    [
+        pytest.param("searcher", None, 0, id="own-reader-holds-the-index"),
+        pytest.param("meta.json", 1, 1, id="foreign-reader-of-meta-under-the-bound"),
+        pytest.param(".managed.json", 1, 1, id="foreign-reader-of-managed-under-the-bound"),
+        pytest.param(
+            ".managed.json", None, len(DURABLE_REPLACE_DELAYS), id="foreign-over-the-bound"
+        ),
+    ],
+)
+def test_a_lexical_commit_waits_out_a_reader_holding_its_meta(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    holder: str,
+    released_at: int | None,
+    pauses: int,
+) -> None:
+    """A second searcher leaves the lexical commit free, a scanner on meta.json or .managed.json is
+    waited out with each chunk committed once, and past the bound it is refused naming the index."""
+    import tantivy
+
+    root = tmp_path / "root"
+    create_data_root(root)
+    meta = root / "machine" / "knowledge-lexical-v1" / "meta.json"
+    paused: list[float] = []
+    scanner: list[int] = []  # os.open shares read and write, never delete
+
+    def pause(seconds: float) -> None:
+        paused.append(seconds)
+        if len(paused) == released_at:
+            os.close(scanner.pop())
+
+    monkeypatch.setattr(persistence, "pause", pause)
+    with HostLog.open(root) as log:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "first"})
+        store = KnowledgeStore(log)
+        store.optimize()  # the empty view: its index and meta.json, no commit
+        body = "Keep the source of each conclusion. 市场风险已经增加。"
+        meta_data = {"document": {"document_id": "reference.held"}, "revision": 1}
+        version = store.publish_revision(workspace_id="w1", metadata=meta_data, content=body)
+        recipe = store.recipe({**recall._recipe(), "capacity": 80})
+        chunks = store.index_chunks(version_id=version, recipe_id=recipe, content=body)
+        searcher = tantivy.Index.open(str(meta.parent)).searcher()  # the product's own reader
+        if holder != "searcher":
+            scanner.append(os.open(meta.parent / holder, os.O_RDONLY))
+        if released_at is None and holder != "searcher":
+            with pytest.raises(WorkspaceConflictError) as refused:
+                store.optimize()
+            code, message = refused.value.failure.code, str(refused.value)
+            del refused  # its traceback holds the refused writer's lock
+            gc.collect()
+            assert (code, str(meta.parent) in message) == ("catalog.replace_blocked", True)
+            os.close(scanner.pop())
+        store.optimize()
+        assert log.knowledge_lexical.index.searcher().num_docs == len(chunks)
+        assert searcher.num_docs == 0  # held open through the commit, at its own snapshot
+    assert len(paused) == pauses

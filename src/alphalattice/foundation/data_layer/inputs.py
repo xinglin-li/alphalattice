@@ -32,6 +32,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import (
+    DURABLE_REPLACE_DELAYS,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
@@ -425,13 +429,23 @@ def view(root: Path, read: Any, binding_hash: str, holder: str) -> Path:
             if not place.exists():
                 place.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    os.replace(path, place)
-                except OSError:  # another reader placed the same body first (Windows refuses)
+                    replace_with_retry(
+                        path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
+                    )
+                except OSError:  # another reader placed the same body first
                     if not place.is_file():
                         raise
     (staged / binding_name).mkdir(parents=True, exist_ok=True)
+    # A scanner that opens a fresh link by its name here holds the folder against its rename
+    # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
+    # it out, and ends at once when another reader placed the same folder first.
     try:
-        os.replace(staged / binding_name, folder / binding_name)
+        replace_with_retry(
+            staged / binding_name,
+            folder / binding_name,
+            delays=DURABLE_REPLACE_DELAYS,
+            settled=(folder / binding_name).is_dir,
+        )
     except OSError:
         if not (folder / binding_name).is_dir():
             raise

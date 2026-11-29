@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -10,6 +12,9 @@ import pytest
 from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import persistence
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
 from alphalattice.foundation.data_layer import chain, inputs
 from alphalattice.kernel.identity import blake3_digest, blake3_filename, canonical_hash
 
@@ -123,6 +128,62 @@ def test_a_view_lays_out_each_binding_and_places_a_shared_database_once(tmp_path
     with pytest.raises(DataError) as refused:
         inputs.view(tmp_path, read, canonical_hash("missing"), "w")
     assert refused.value.failure.code == "data_layer.input_missing"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it a held rename")
+@pytest.mark.proves("data_layer.research_input_view_waits_out_a_held_link")
+@pytest.mark.parametrize(
+    ("holds", "released_at", "pauses"),
+    [
+        pytest.param("body", None, 0, id="own-reader-holds-the-kept-body"),
+        pytest.param("link", 1, 1, id="foreign-reader-under-the-bound"),
+        pytest.param("link", None, len(DURABLE_REPLACE_DELAYS), id="foreign-over-the-bound"),
+    ],
+)
+def test_a_view_waits_out_a_reader_holding_its_fresh_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    holds: str,
+    released_at: int | None,
+    pauses: int,
+) -> None:
+    """A reader on the kept body leaves the view's rename free, a scanner on its fresh link is
+    waited out, and past the bound it is refused naming the folder's whole path until released."""
+    binding = canonical_hash("held")
+    panel = f"{blake3_filename(binding)}/source/panel.parquet"
+    read = _store(tmp_path, {binding: {panel: b"panel"}})
+    place = tmp_path / "views" / "w" / "research-inputs" / blake3_filename(binding)
+    handles: list[int] = []  # os.open shares read and write, never delete
+    paused: list[float] = []
+    link = os.link
+
+    def linking(source: Path, target: Path) -> None:
+        link(source, target)
+        handles.append(os.open(source if holds == "body" else target, os.O_RDONLY))
+
+    def pause(seconds: float) -> None:
+        paused.append(seconds)
+        if len(paused) == released_at:
+            os.close(handles.pop())
+
+    monkeypatch.setattr(inputs.os, "link", linking)
+    monkeypatch.setattr(persistence, "pause", pause)
+    try:
+        if released_at is None and holds == "link":
+            with pytest.raises(WorkspaceConflictError) as held:
+                inputs.view(tmp_path, read, binding, "w")
+            assert (held.value.failure.code, str(place) in str(held.value)) == (
+                "catalog.replace_blocked",
+                True,
+            )
+            assert not place.exists()
+            os.close(handles.pop())
+            monkeypatch.setattr(inputs.os, "link", link)
+        assert (inputs.view(tmp_path, read, binding, "w") / panel).read_bytes() == b"panel"
+    finally:
+        for handle in handles:
+            os.close(handle)
+    assert len(paused) == pauses
 
 
 @pytest.mark.proves("data_layer.research_input_views_go_with_their_bodies")

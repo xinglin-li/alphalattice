@@ -26,6 +26,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import (
+    DURABLE_REPLACE_DELAYS,
+    retry_held,
+)
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.encoders import DEADLINE_SECONDS, SHORTLIST
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
@@ -283,6 +287,17 @@ class WordCounts:
         return frozenset(word for word in words if 2 * self.holding[word] >= self.documents)
 
 
+_HELD = re.compile(r"\(os error (?:5|32)\)|\bcode: (?:5|32), kind: PermissionDenied\b")
+"""Tantivy's two renderings of a file another program holds open (Windows' access denied, 5, or
+sharing violation, 32): a rename's "(os error 5)", and a new segment file's open for write
+(refused while its .managed.json is held), "Os { code: 5, kind: PermissionDenied, ... }"."""
+
+
+def _refused_by_a_handle(error: Exception) -> bool:
+    """A lexical write another program's handle refused, by either of tantivy's renderings."""
+    return isinstance(error, ValueError) and _HELD.search(str(error)) is not None
+
+
 class _LexicalView:
     """Tantivy's derived view of the log's normalized terms. The log owns chunk identity."""
 
@@ -301,6 +316,7 @@ class _LexicalView:
             .build()
         )
         directory.mkdir(exist_ok=True)
+        self.directory = directory
         self.index = tantivy.Index(self.schema, str(directory))
         self.index.register_tokenizer(
             "han_spaced", tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.whitespace()).build()
@@ -337,6 +353,23 @@ class _LexicalView:
             "CREATE VIRTUAL TABLE IF NOT EXISTS temp.knowledge_lexical_terms"
             " USING fts5vocab(main, knowledge_fts, instance)"
         )
+        # A scanner holding meta.json or .managed.json for an instant refuses the commit's rename
+        # or the new segment's open; that writer may already have drained its batch, so each
+        # attempt writes the whole batch again from the committed view with a fresh writer.
+        retry_held(
+            lambda: self._write(con, rebuild=rebuild, after=after),
+            self.directory,
+            delays=DURABLE_REPLACE_DELAYS,
+            held=_refused_by_a_handle,
+        )
+        self.index.reload()
+        self.reader = self.index.searcher()
+        self.tip = tip
+        self.read_bounds(con)
+
+    def _write(self, con: sqlite3.Connection, *, rebuild: bool, after: int) -> None:
+        """Index the log's chunks after `after` (all of them on a rebuild) and commit them, with
+        a fresh writer; a refused write leaves the committed view as it was."""
         # Both streams use chunk row order. Match them once instead of asking SQLite
         # to scan the temporary aggregate on the inner side for each indexed chunk.
         terms = iter(
@@ -358,38 +391,38 @@ class _LexicalView:
         ).fetchone()
         width = 1 if adding < SMALL_LEXICAL_BATCH else min(worker_width(cpu_width()), 8)
         writer = self.index.writer(num_threads=width)
-        if rebuild:
-            writer.delete_all_documents()
-        tokens = next(terms, None)
-        for rowid, chunk_id, version, recipe, ordinal in rows:
-            text = ""
-            if tokens is not None and tokens[0] < rowid:
+        try:
+            if rebuild:
+                writer.delete_all_documents()
+            tokens = next(terms, None)
+            for rowid, chunk_id, version, recipe, ordinal in rows:
+                text = ""
+                if tokens is not None and tokens[0] < rowid:
+                    raise DataError(
+                        "lexical terms do not name a held knowledge chunk",
+                        code="data_layer.knowledge_source_conflict",
+                    )
+                if tokens is not None and tokens[0] == rowid:
+                    text = tokens[1]
+                    tokens = next(terms, None)
+                doc = self.engine.Document()
+                doc.add_unsigned("rowid", rowid)
+                doc.add_unsigned("ordinal", ordinal)
+                doc.add_text("chunk", chunk_id)
+                doc.add_text("version", version)
+                doc.add_text("recipe", recipe)
+                doc.add_text("body", text)
+                writer.add_document(doc)
+            if tokens is not None:
                 raise DataError(
                     "lexical terms do not name a held knowledge chunk",
                     code="data_layer.knowledge_source_conflict",
                 )
-            if tokens is not None and tokens[0] == rowid:
-                text = tokens[1]
-                tokens = next(terms, None)
-            doc = self.engine.Document()
-            doc.add_unsigned("rowid", rowid)
-            doc.add_unsigned("ordinal", ordinal)
-            doc.add_text("chunk", chunk_id)
-            doc.add_text("version", version)
-            doc.add_text("recipe", recipe)
-            doc.add_text("body", text)
-            writer.add_document(doc)
-        if tokens is not None:
-            raise DataError(
-                "lexical terms do not name a held knowledge chunk",
-                code="data_layer.knowledge_source_conflict",
-            )
-        writer.commit()
-        writer.wait_merging_threads()
-        self.index.reload()
-        self.reader = self.index.searcher()
-        self.tip = tip
-        self.read_bounds(con)
+            writer.commit()
+            writer.wait_merging_threads()
+        except BaseException:
+            del writer  # its native lock goes with it, so the next attempt's writer can take it
+            raise
 
     def read_bounds(self, con: sqlite3.Connection) -> None:
         """Keep compact ordinal bounds for native admission and full-source ranges."""

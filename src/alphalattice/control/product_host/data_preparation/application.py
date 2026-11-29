@@ -1770,7 +1770,11 @@ class WorkspacePreparationApplication:
 
     @staticmethod
     def _blocked_preparation(error: ValueError | OSError | RuntimeError) -> StageExecutionResult:
-
+        """A stage's refusal by its code; a file another program held past the shared retry
+        also keeps that file's whole path, its message as written, as the cause."""
+        held = isinstance(error, WorkspaceConflictError) and (
+            error.failure.code == "catalog.replace_blocked"
+        )
         return StageExecutionResult(
             StageDisposition.BLOCKED,
             failure_code=(
@@ -1778,6 +1782,12 @@ class WorkspacePreparationApplication:
                 if isinstance(error, WorkspaceConflictError)
                 else str(getattr(error, "failure_code", str(error)))[:120]
             ),
+            failure_cause=StageFailureCause(
+                exception_type=type(error.__cause__ or error).__name__[:120],
+                detail=str(error)[:400],
+            )
+            if held
+            else None,
         )
 
     def _perform(
