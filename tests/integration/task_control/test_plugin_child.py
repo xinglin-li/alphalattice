@@ -23,9 +23,11 @@ from alphalattice.control.task_control.plugin_staging import (
     PROVENANCE,
     PluginStaging,
     StagingRefused,
+    write_slice,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.kernel.config import Change, override
 from alphalattice.protocols.plugin_contract import (
     ActionReceipt,
     ActionSpec,
@@ -125,6 +127,7 @@ def run(params, context):
     if hasattr(os, "posix_spawn"):
         attempt(lambda: os.posix_spawn(sys.executable, [sys.executable, "-c", "pass"], {}))
     attempt(lambda: open(os.path.join(outside, "escaped.txt"), "w"))
+    attempt(lambda: open(os.devnull, "w"))  # the null device is outside too
     attempt(lambda: os.rename(staging / "a", os.path.join(outside, "b")))
     attempt(lambda: os.remove(os.path.join(outside, "kept.txt")))
     attempt(lambda: os.rmdir(os.path.join(outside, "folder")))
@@ -170,8 +173,9 @@ def _labelled(path: Path) -> bool:
 def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name(
     tmp_path: Path,
 ) -> None:
-    """A plugin runs confined in its own child, its receipt holding that child's own peak, and
-    each wrong reach is refused by name."""
+    """A plugin runs confined in its own child, its receipt holding that child's own peak, even
+    when WMI fails from the start, and each wrong reach, the null device's too, is refused by
+    name, while no plugin module named as the slice's decoder reaches that read."""
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
     outside.mkdir()
@@ -187,23 +191,36 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     helper = f"REDIRECTED = {REDIRECTED!r}\n".encode()
     confined = SPEC.invoke({"window": 20, "outside": str(outside)}, READ)
     ballast = bytearray(b"") * (256 << 20)  # resident here while this process starts the child
-    committed = staging.request(
-        SPEC,
-        confined,
-        GuardedPlugin(
-            "probe:run",
-            {"probe.py": CONFINED.encode(), "helpers/__init__.py": b"", "helpers/names.py": helper},
+    # The child's WMI query fails from its start, as on a loaded host: COM finds WMI's provider
+    # through SYSTEMROOT. pyarrow's pandas asks platform for the machine at import.
+    unavailable = {"SYSTEMROOT": str(tmp_path / "no-system")} if sys.platform == "win32" else {}
+    with override(Change("test-wmi-unavailable", unavailable)):
+        committed = staging.request(
+            SPEC,
             confined,
-        ),
-    ).result()
+            GuardedPlugin(
+                "probe:run",
+                {
+                    "probe.py": CONFINED.encode(),
+                    "helpers/__init__.py": b"",
+                    "helpers/names.py": helper,
+                },
+                confined,
+            ),
+        ).result()
     launcher = len(ballast)
     del ballast
     folder = next((artifacts / "plugin-result").iterdir())
 
     wrong = SPEC.invoke({"window": 21, "outside": str(outside)}, READ)
+    slice_ = tmp_path / "slice.parquet"  # its parameters come as a large input's do
+    write_slice(slice_, wrong.params, {})
+    # named as the slice's decoder: the child's own read of the slice must never import it
+    decoy = b"raise RuntimeError('plugin code reached the decoder')"
+    sources = {"wrong.py": WRONG.encode(), "pyarrow/__init__.py": decoy}
     with pytest.raises(StagingRefused) as refused:
         staging.request(
-            SPEC, wrong, _LinkedStaging("wrong:run", {"wrong.py": WRONG.encode()}, wrong, outside)
+            SPEC, wrong, _LinkedStaging("wrong:run", sources, wrong, outside, slice=slice_)
         ).result()
     events = [refusal["event"] for refusal in refused.value.refusals]
 
@@ -233,6 +250,7 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
         "os.spawn" if sys.platform == "win32" else "os.fork",  # POSIX spawns by forking
         *spawns,
         "open",
+        "open",
         "os.rename",
         "os.remove",
         "os.rmdir",
@@ -242,6 +260,14 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
         "import",
     ]
     assert refused.value.refusals[-1]["detail"] == "planted"
+    write = "task_control.plugin_write_outside_staging"
+    opens = [refusal for refusal in refused.value.refusals if refusal["event"] == "open"]
+    assert opens[:2] == [
+        {"code": write, "event": "open", "detail": f"open {os.path.join(outside, 'escaped.txt')}"},
+        {"code": write, "event": "open", "detail": f"open {os.devnull}"},
+    ]
+    assert opens[2]["code"] == write
+    assert opens[2]["detail"].endswith(os.path.join("link", "through.txt"))
     assert sorted(path.name for path in outside.iterdir()) == ["folder", "kept.txt"]
     assert len(list((artifacts / "plugin-result").iterdir())) == 1
     assert not any((workspace / "staging" / "plugin-runs").iterdir())

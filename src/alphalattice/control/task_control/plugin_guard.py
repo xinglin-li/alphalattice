@@ -30,8 +30,9 @@ until the cancel ends its tree or its lease's timeout passes.
 
 A slice too large for its request comes as one Parquet file (`slice`), one row whose columns are
 the slice's parameters in their JSON shape (`plugin_staging.write_slice`). The child reads that
-row into the same parameters before its hook is installed, so the plugin is given the same
-parameters however its slice came.
+row into the same parameters once its hook is installed and its system facts held
+(`hold_system_facts`), and before the plugin's own sources can be found, so the plugin is given
+the same parameters however its slice came and none of its modules reaches that read.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ import importlib.util
 import json
 import math
 import os
+import platform
 import sys
 import threading
 import time
@@ -488,6 +490,17 @@ def install(
         raise Refused("task_control.plugin_guard_unavailable", "the audit hook heard nothing")
 
 
+def hold_system_facts() -> None:
+    """On Windows, ask the system's facts once, under the hook and before anything else asks:
+    platform keeps them, so a later ask (pandas asks at import) is answered from them. Should the
+    system's WMI query fail, platform's fallback starts `ver` in a shell; the hook refuses its first
+    step, opening the null device, so no process starts and platform answers from
+    sys.getwindowsversion. Those refusals are this child's own, never the plugin's: `serve` clears
+    them before the plugin's sources can be found."""
+    if sys.platform == "win32":
+        platform.uname()
+
+
 def read_slice(path: str) -> dict[str, Any]:
     """A Parquet slice's one row, as the parameters it holds in their JSON shape."""
     import pyarrow.parquet as pq  # lazy: only a slice given as Parquet
@@ -504,16 +517,19 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     staging = os.path.realpath(params["staging_dir"])
     lease = params["context"]["lease"]
     confine(staging, lease)
-    given = read_slice(params["slice"]) if params.get("slice") else params["params"]
     sources = _Sources({path: base64.b64decode(body) for path, body in params["sources"].items()})
     guard = Guard(
         staging,
         network=bool(lease["network"]),
         environment=environment_folders(),
     )
+    install(guard)
+    hold_system_facts()
+    given = read_slice(params["slice"]) if params.get("slice") else params["params"]
+    guard.refusals.clear()  # the warm-up's own, never the plugin's
+    # the plugin's own sources become findable only now, after the child's trusted steps
     sources.guard, guard.finder = guard, sources
     sys.meta_path.insert(0, sources)
-    install(guard)
     hold = bool(params.get("hold"))
     if hold:
         open(os.path.join(staging, HOME, STARTED), "x").close()  # a mark, no data
