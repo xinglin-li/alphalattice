@@ -13163,6 +13163,11 @@
 "count": 1,
 "description": "The catalog snapshot count that, with the one-day rule, triggers idle maintenance at the Host's next idle turn."
 },
+"src/alphalattice/foundation/data_layer/store.py::MERGE_BELOW::8388608": {
+"class": "LIMIT",
+"count": 1,
+"description": "The data file size in bytes from which idle maintenance leaves a file unmerged, so a merge never decodes a settled file again."
+},
 "src/alphalattice/foundation/data_layer/store.py::OWED_EVENTS_VERSION::2": {
 "class": "METHOD",
 "count": 1,

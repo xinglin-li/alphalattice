@@ -1367,14 +1367,49 @@ def _check_maintenance_keeps_owed_snapshots(root, log, port):
 
 
 @pytest.mark.proves("data_layer.maintenance_bounds_the_catalog")
-@pytest.mark.parametrize("listings", [None, 108, 1080], ids=["owed", "inlined", "parquet"])
-def test_maintenance_bounds_catalog_and_preserves_its_readers(root, listings, monkeypatch):
+@pytest.mark.parametrize("case", ["owed", "inlined", "parquet", "settled"])
+def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
     with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
-        if listings is None:
+        if case == "owed":
             _check_maintenance_keeps_owed_snapshots(root, log, port)
+        elif case == "settled":
+            _check_a_settled_file_is_left_unmerged(log, port, monkeypatch)
         else:
+            listings = {"inlined": 108, "parquet": 1080}[case]
             _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch)
+
+
+def _check_a_settled_file_is_left_unmerged(log, port, monkeypatch):
+    """A file already at the merge bound is never decoded again; the smaller ones after it merge,
+    and every row reads as before."""
+    run = port.lake.execute
+    provider = log.require_lineage("provider", "yf")
+    for day, listings in enumerate((4000, 1200, 1200)):  # over the inlining limit: one file each
+        run(
+            "INSERT INTO lake.world.raw_bar BY NAME "
+            " SELECT ? AS provider_id, md5(i::VARCHAR)::UUID AS listing_id,"
+            " (?::DATE + ?::INTEGER) AS session_date,"
+            " md5(i::VARCHAR || ':' || session_date::VARCHAR)::UUID AS version_id,"
+            " i::DOUBLE AS close, ? AS known_asof, false AS retracted,"
+            " 'synthetic-maintenance' AS admission_id"
+            " FROM range(?) t(i) ORDER BY listing_id",
+            (provider, date(2024, 1, 1), day, datetime(2024, 4, 1, tzinfo=UTC), listings),
+        ).complete()
+    files = (
+        "SELECT f.data_file_id, f.file_size_bytes FROM"
+        " __ducklake_metadata_lake.main.ducklake_data_file f JOIN"
+        " __ducklake_metadata_lake.main.ducklake_table t USING (table_id)"
+        " WHERE t.table_name = 'raw_bar' AND f.end_snapshot IS NULL ORDER BY f.data_file_id"
+    )
+    rows = "SELECT count(*), sum(hash(r)) FROM lake.world.raw_bar r"
+    (settled, *small), before = run(files).fetchall(), run(rows).fetchall()
+    monkeypatch.setattr(storeport, "MERGE_BELOW", settled[1])  # the first file is at the bound
+    port.maintain(datetime.now(UTC))
+    (kept, merged), after = run(files).fetchall(), run(rows).fetchall()
+    assert len(small) == 2 and all(size < settled[1] for _, size in small)
+    assert kept == settled and merged[0] not in {file for file, _ in small}
+    assert after == before
 
 
 def _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch):

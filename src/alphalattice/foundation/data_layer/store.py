@@ -180,6 +180,11 @@ DERIVED_REWRITE: Final = 0.5
 """The share of a derived file's rows that must be dead before maintenance rewrites it: a
 collected partition is the derived schema's normal churn, so its dead bytes never outgrow the live
 ones. World and results keep DuckLake's own 0.95, since their rows are rarely deleted."""
+MERGE_BELOW: Final = 8_388_608  # 8 MiB
+"""The size from which maintenance leaves a data file unmerged (merge_adjacent_files'
+max_file_size). A merge decodes every file of its group, about ten times its Parquet bytes held
+at the instance's width, while a file this size already has the few megabytes DuckLake asks of
+one; the small files that flushes and appends write still merge."""
 LEGACY_VALID: Final = {
     "listing": ("last_session", "first_session"),
     "provider_symbol": ("valid_to", "valid_from"),
@@ -1184,12 +1189,13 @@ class StorePort:
     def maintain(self, now: datetime | None = None) -> dict[str, int]:
         """Keep the catalog compact and its bytes bounded, in one writer hold: flush inlined
         rows, rewrite files past their delete threshold (DERIVED_REWRITE in the derived schema),
-        merge adjacent files, expire the snapshots older than KEEP_SNAPSHOTS, and delete the files
-        no kept snapshot names once they have waited SETTLE_FILES. Expiry never reaches the oldest
-        snapshot whose owed event the log lacks, which the next start's repair reads; when the log
-        cannot be read, nothing expires. A retained backup holds its own copy of every file
-        (backup.py, its files pool); a running one that finds a listed file deleted is refused by
-        name (backup_unreadable) and is run again. The snapshots expired and the files deleted."""
+        merge adjacent files below MERGE_BELOW, expire the snapshots older than KEEP_SNAPSHOTS,
+        and delete the files no kept snapshot names once they have waited SETTLE_FILES. Expiry
+        never reaches the oldest snapshot whose owed event the log lacks, which the next start's
+        repair reads; when the log cannot be read, nothing expires. A retained backup holds its
+        own copy of every file (backup.py, its files pool); a running one that finds a listed file
+        deleted is refused by name (backup_unreadable) and is run again. The snapshots expired and
+        the files deleted."""
         now = now or utc_now()
         run = self.lake.execute
         with self._writer:
@@ -1197,8 +1203,11 @@ class StorePort:
                 "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
                 (DERIVED_REWRITE,),
             ).fetchall()
-            for step in ("flush_inlined_data", "rewrite_data_files", "merge_adjacent_files"):
+            for step in ("flush_inlined_data", "rewrite_data_files"):
                 run(f"CALL ducklake_{step}('lake')").fetchall()
+            run(
+                "CALL ducklake_merge_adjacent_files('lake', max_file_size => ?)", (MERGE_BELOW,)
+            ).complete()
             snapshots = [
                 (snapshot, at, event["event_id"] if event else None)
                 for snapshot, at, message, info in run(
