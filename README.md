@@ -104,8 +104,9 @@ research intent.
 
 ## Before you start
 
-- **Environment:** Windows is the supported platform. Setup uses Python 3.14, uv
-  and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
+- **Environment:** Windows is the supported platform. The 0.2.10 checkout uses
+  Python 3.14, uv and locked dependencies, with Claude Code or Codex. The published
+  0.2.9 wheel requires Python 3.12. On Linux and macOS, CI checks
   installation and an offline first use; other use there is not guaranteed. On
   macOS, install the OpenMP runtime:
 
@@ -132,10 +133,14 @@ See [Getting started](docs/public-source/getting-started.md) and the
 [setup procedure](.agents/skills/alphalattice-research/references/operating.md)
 for installation, downloads and the permissions each step needs.
 
-Starting with 0.2.10, use a fresh data root and research workspace. This release
-uses BLAKE3 for internal identities and opens only data created in the new format.
-Earlier data roots, workspaces, and backups can still be opened with their original
-release.
+Starting with 0.2.10, set a fresh data root and use a new research workspace.
+Internal digests use tagged BLAKE3. The new release refuses earlier data roots,
+workspaces and backups when you open or restore them. Keep the original release
+to read those records. See [the 0.2.10 upgrade instructions](docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
+
+A detached 0.2.10 Host stops after 15 idle minutes when it has no work due.
+Choose a resident Host with `--resident` for one launch or
+`ALPHALATTICE_HOST_RESIDENT=1` for future launches. See [Host residency](docs/public-source/cli.md#background-host-residency).
 
 Upgrading to 0.2.9? Follow [Upgrading](docs/public-source/upgrading.md)
 when moving from 0.2.0 to a later 0.2.x patch in your existing workspace.
@@ -288,14 +293,13 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.10: the daily fits the machine, and you can try it.** One command to install and a Claude Code plugin. Its targets: first use and daily updates within 8 GB of memory, and a first result, labelled as a trial, within ten minutes from an empty folder.
-- **0.2.11: realistic replay.** Replay real-world events (corporate actions, late reports, provider outages) through the real data client and its cache.
-- **0.2.12: a plugin platform.** The product's parts register through one interface registry, with profiles and plugin trust; the model families become the first plugins.
-- **0.2.13: history you can query by date.** Ask what was known, tried and decided on a past date, with nothing learned after it.
-- **0.2.14: the product in plugins, and the agent protocol as an API.** The product's parts move onto the plugin platform one at a time, and the agent protocol is finished as an API that keeps working for existing callers.
-- **0.2.15: less waiting on the program.** The program prepares likely next steps while the agent is thinking.
-- **0.2.16: an evaluation flywheel.** One runner and fixed gates check every patch from the product's own records.
-- **0.2.17: ground for daily supervision.** What 0.3's daily supervision needs, including a store for the forward record of positions.
+- **0.2.10: the daily fits the machine, and you can try it.** One command to install, a Claude Code plugin, and replay of events such as corporate actions, late reports and provider outages through the real data client and cache. The performance targets are first use and daily updates within 8 GB of memory, and a first trial result within ten minutes from an empty folder.
+- **0.2.11: a plugin platform.** The product's parts register through one interface registry, with profiles and plugin trust. Model families are among the first plugins.
+- **0.2.12: the product in plugins, and the agent protocol as an API.** The product's parts move onto the plugin platform one at a time. The agent API keeps working for existing callers.
+- **0.2.13: less waiting on the program.** The program prepares likely next steps while the agent is thinking.
+- **0.2.14: an evaluation flywheel.** One runner and fixed gates check each patch from the product's own records.
+- **0.2.15: history you can query by date.** Ask what was known, tried and decided on a past date, with nothing learned after it.
+- **0.2.16: ground for daily supervision.** What 0.3's daily supervision needs, including a store for the forward record of positions.
 
 Later minor versions:
 
@@ -344,7 +348,9 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.9
+
+Development guidance checked on 2026-11-29 against the 0.2.10 checkout.
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.

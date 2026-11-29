@@ -17,7 +17,7 @@ socket and reads exact bound conversations from DuckLake at research milestones 
 storage. Native model, effort, counts, times and explicit parent links are observations;
 missing parents and member claims stay unmeasured. A Claude subagent's telemetry does
 not prove possession of a committee member key. Keyed submissions keep the product's
-recorded submitter, and prior file-derived observations remain readable.
+recorded submitter. Prior file-derived observations remain readable with the release that recorded them.
 
 Run `alphalattice session exporters --workspace <explicit-workspace>` to print both agents'
 settings. Only on the person's yes, `--configure-claude` writes Claude's project-local

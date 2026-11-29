@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
 **Your first step in every session, before any answer:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat` them),
@@ -62,7 +62,7 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 Fill each missing `host_readiness` item by its `who_decides`, disclose locked repairs,
 and relay one question before an outside-lock install.
 
-Data extensions come from the locked DuckLake and SQLite scanner packages. Do not use runtime SQL `INSTALL` to repair them; restore the locked data dependencies and follow the named refusal.
+The DuckLake and SQLite scanner binaries come from locked data dependencies. If one fails to load, follow the refusal's repair. Use `uv sync --locked --extra data` in a checkout, add `--reinstall` after `uvx` to repeat that launch, or reinstall the same wheel with `uv tool install --reinstall` and its locked requirements.
 
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell.
 
@@ -84,7 +84,12 @@ On Claude Code desktop, use the available Terminal panel through `run_in_termina
 
 The app may ask the person to approve that one line.
 
-Use a new workspace for new research:
+Use a new workspace for new research. On a move to 0.2.10, keep earlier
+workspaces, data roots and backups for their original release. Start the new Host
+with a fresh absolute data root and a new workspace. If an earlier store is
+refused, use its original release to read or restore it.
+
+For a new workspace under the current data root, run:
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
@@ -106,7 +111,7 @@ pressure it unloads cached models and retires idle workers. Terminal-attached
 Hosts also trim by default.
 
 <!-- message: host.reuse.guide -->
-A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
+A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
 
 Once it serves, its
 ready lines end with the next action, OPEN_THE_WORKBENCH. The rule: the
@@ -173,11 +178,11 @@ project-local configuration is disabled. `project_trust` is the person's item: r
 `words` and one step in one line, `codex exec --trust` in the project, and never change
 their Codex settings yourself. A `project_trust` whose `present` is null is unknown: a Codex
 configuration it names cannot be read; first use continues, and you relay its `words`.
-Run each `missing` item's `commands`,
-disclosing them (a person's item is asked once, in one line). Download and install
-`config/requirements-retrieval.lock` packages as your act, without repeating first-use
-network consent, even with an empty cache; say `disclosure` in one line and ask no
-second question. Software outside the lock still needs the person's permission. Run the same command
+On `local_client.first_use_setup_missing`, read the refusal for this installation (checkout, uvx or wheel). Run each `missing` item's `commands`,
+disclosing them (a person's item is asked once, in one line). If the retrieval
+runtime is missing, use its offered locked setup command. A checkout uses its
+retrieval lock, and an installed release uses its packaged runtime requirements.
+Say the returned `disclosure` in one line, including when the cache is empty. Software outside the lock still needs the person's permission. Run the same command
 again. It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
 goal's delegation and follows each Task. The goal is this session's; the same sentence and
 date reuse it from another session, and a shell with no agent session puts
@@ -313,8 +318,8 @@ a problem with particular holdings is a note and a suggestion to avoid or reduce
 DECLINE. DECLINE endorsement of action on the positions only for a book-level hard defect (a data
 error affecting the book, a breached book Risk bound, or key evidence missing for the book as a
 whole), naming it, and it preserves the research record and positions; FOR_THE_PERSON only for a named decision of the person; PROCEED when nothing needs noting. Stances remain blind until all four arrive or the stance window ends, and never reveal before the PM's stance; after the reveal each
-specialist takes one discussion turn, a CHALLENGE or REPLY or a PASS that yields it, with three
-challenges or replies in all, and the floor closes at its time box
+specialist takes one discussion turn, a CHALLENGE or REPLY or a PASS that yields it, and may send up to three
+challenges or replies before the floor closes at its time box
 whoever is silent. Messages name holdings, points, components, messages and facts by their
 floor alias listed in `aliases` and type no other digit; a member's role is never a target,
 so answer its message by M alias. A refused message names the rule it broke and the aliases

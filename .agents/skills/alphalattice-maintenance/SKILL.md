@@ -126,7 +126,9 @@ count before and after; there is no separate ledger.
 
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
-2. Upgrade: inspect the current installation and use its existing checkout branch (`git pull`) or release-wheel install route, following the upgrade and readiness answers. Ask about a version only when the installation and request leave the target unresolved. A Host serving from the installation holds its files: stop your own with `alphalattice host stop` before installing, and serve it again after. Neither route touches `.alphalattice/user/`.
+2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host with `alphalattice host stop` and wait for it to release its workspace before replacing the installation.
+   - **Moving to 0.2.10:** preserve the old data root, workspace and backups for their original release. 0.2.10 refuses those records and opens only data in its BLAKE3 format. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
+   - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
 3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
    that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
    in full against the new version. Keep the last three backups.

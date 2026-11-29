@@ -1,11 +1,37 @@
 # Upgrading AlphaLattice
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
-For 0.2.10 and later, start with a fresh data root and research workspace.
-These releases open only data created in the new format. Earlier data roots,
-workspaces, and backups can still be opened with their original release.
+## Start with fresh data on 0.2.10
 
-Use this guide to upgrade from 0.2.0 or later to 0.2.9. A workspace from before 0.2.8
+0.2.10 opens only data created in its BLAKE3 format. Keep your earlier data root,
+workspace and backups together with the original release. Use that release to
+read the records or restore those backups.
+
+1. Back up your project's `.alphalattice/user/` and record the earlier workspace
+   and data-root paths. Stop your own Host with `alphalattice host stop` and wait
+   for it to release its workspace if you are replacing that installation.
+2. Use Python 3.14 for the 0.2.10 checkout or wheel. Follow the
+   [installation checks](getting-started.md) for the installation you choose.
+3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
+   the shell where you launch the Host. You can also give the absolute path
+   through the global `--data-root` option. With that root selected, use a
+   new workspace. From the new project folder, run:
+
+   ```powershell
+   alphalattice --workspace "workspaces/new-research" serve --no-browser --detach
+   ```
+
+   Keep that data-root selection for follow-up commands or use the Host's offered
+   commands. Begin first use in the new workspace.
+
+An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
+workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
+as `workspace_backup.generation_before_blake3`. Use the original release for those
+stores. A fresh data root and workspace are the way to start research on 0.2.10.
+
+## Upgrading within releases through 0.2.9
+
+Use the following procedure to upgrade from 0.2.0 or later to 0.2.9. A workspace from before 0.2.8
 has its data moved once, at its first start on 0.2.8 or later
 ([the 0.2.8 data move](#the-028-data-move)). A workspace last opened by a release before
 0.2.7 still holds tables 0.2.7 retired and is refused with
@@ -75,8 +101,8 @@ the locked requirements and resolver overrides from that same wheel, as in the
 [operating reference](../../.agents/skills/alphalattice-research/references/operating.md#setup-and-launch).
 These commands install a release that declares Python 3.14, or a wheel built from
 this checkout (`uv build --wheel`): put its version in place of
-`<version>` in both commands. The published 0.2.9 wheel declares
-Python 3.12, so install it with `--python 3.12`, as the README's command does.
+`<version>` in both commands. For the published 0.2.9 wheel, use its declared Python series,
+`--python 3.12`.
 The wheel must contain both runtime files:
 
 ```powershell

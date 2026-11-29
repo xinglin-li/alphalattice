@@ -1,5 +1,5 @@
 # Maintain data and the workspace
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
@@ -15,11 +15,15 @@ A rule decision holds for the same anomaly while the rule's fresh choice still a
 
 Maintenance follows exchange sessions and settlement policy; recent provider bars may still be provisional. A completed download alone does not publish a research input. New Sector observations apply from their effective sessions, preserving published values. Historical revisions retain audit evidence. A full-history audit uses the recorded rule approval, or the offered authorization when the rule cannot decide. Later temporal statements do not repair an earlier study's point-in-time limitations.
 
-An older workspace's sessions generated from the pinned calendar rules remain reference data for historical reads. Their rule origin and version are retained. Recorded source observations keep their own times, and later calendar corrections become visible from their later knowledge time.
+Sessions generated from earlier pinned calendar rules within an admitted workspace remain reference data for historical reads. Their rule origin and version are retained. Recorded source observations keep their own times, and later calendar corrections become visible from their later knowledge time.
 
 The Host periodically rechecks the file digests it keeps for the workspace. The dispatcher starts the check during idle time, including at Host startup. It yields after the current file when a request or Task arrives and publishes its receipt during idle time. The last completed check records how many files it checked, skipped and found different in `runtime/file-trust-scrub.json`. The period defaults to seven days. Set `ALPHALATTICE_FILE_SCRUB_DAYS` to a positive whole number of days to change it. With `ALPHALATTICE_FILE_TRUST=0`, reads hash the files they need and the idle check stays off. After an interrupted scrub or a mismatch, the next Host rechecks file bytes before trusting earlier digests.
 
 ## Backup and restore
+
+Restore backups created in the new format on 0.2.10. An earlier generation is
+refused with `workspace_backup.generation_before_blake3`, including when selected
+by its full saved generation hash. Restore it with its original release.
 
 ```powershell
 alphalattice backup run --keep 7
@@ -37,7 +41,9 @@ Restore targets a new or empty directory and can run without a Host. The restore
 
 The restore receipt identifies the generation and limitations: market tables are staged as Parquet for rebuild, and listed inputs or packages may need recapture or installation. A restored workspace may still lack derived values or readable reports.
 
-## Machine data roots in 0.2.8
+<a id="machine-data-roots-in-028"></a>
+
+## Machine data-root backups
 
 Machine-root backups keep the admitted data, results, Evidence bodies and index text.
 They exclude raw transport, credentials, keychains and process locks. The existing

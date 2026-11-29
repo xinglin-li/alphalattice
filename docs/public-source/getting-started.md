@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -12,7 +12,9 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-Every system needs Python 3.14, uv and a browser; the lock brings the Node that builds the Workbench.
+The 0.2.10 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+uses locked Node dependencies to build the Workbench. When moving from an earlier
+release, [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
 - **macOS:** libomp, which LightGBM loads to train and score models: `brew install libomp`.
@@ -85,10 +87,10 @@ holds the installation and launch procedure.
    Without a panel, the first start can ask you to run the offered
    `terminal_command` once in a terminal you own, outside the agent's command
    shell. Tell the agent when it is running so it can continue. If Codex cannot
-   detach the Host, follow its offered terminal route as well. A detached Host stays
-   up between sessions and stops by itself
-   once no work is owed and it has been idle for its configured period. This startup step is separate from the network-permission
-   question. Follow the returned startup answer and keep its ready link.
+   detach the Host, follow its offered terminal route as well. A detached Host
+   stops after 15 idle minutes when no work is due. To keep it resident, add
+   `--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future
+   launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.
 
    The [agent guide](../../AGENTS.md) says how the agent opens that link visibly
    in its coding app's Workbench pane. Reuse a Host already serving this workspace.

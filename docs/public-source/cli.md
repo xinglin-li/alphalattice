@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -7,10 +7,10 @@ operations need the workspace's Host; an agent session binds itself by working
 on that workspace. A command that needs the Host starts an initialized
 workspace's Host when none answers; later commands reuse it. Global
 `--data-root <dir>` names the data root for one command and the Host it starts,
-in place of `ALPHALATTICE_DATA_ROOT`. Either must name an absolute folder; an
-empty or relative one is refused before the command runs. Every command the
-product offers back starts with your own launch (the uvx line you ran, or the
-installed `alphalattice`) and names that data root. A uvx line that carries a
+in place of `ALPHALATTICE_DATA_ROOT`. The last `--data-root` wins if repeated.
+Give an absolute folder without leading or trailing whitespace. Empty, padded
+or relative values are refused before the command runs. Offered commands include
+your safe launch prefix and the data root when explicitly selected. A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
 the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
 the [agent guide](../../AGENTS.md) owns procedures and person decisions.
@@ -152,7 +152,7 @@ person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
 words. The Host checks that the plan is still eligible before removing
-anything. See [storage and workspace care](data-and-care.md#storage).
+anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
 
@@ -172,7 +172,7 @@ The first use's report asks the person once whether each daily update also conve
 
 ## Installed capabilities
 
-The [plugin author guide](plugins.md) covers `plugin new`, `plugin verify` and custom factors.
+Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
 
 `alphalattice plugin list` lists each installed capability with its plugin, effect, state and input schema, read from its manifest; no plugin code runs. `alphalattice plugin run factor.session_dollar_volume --params @params.json` runs one capability and answers its receipt. The command also takes each string, integer, number or boolean parameter of the capability's input schema, or array of them, as an option of its own, which its `--help` lists; any other parameter goes in the `--params` object, inline JSON or `@` and a file. The Host refuses by name, before anything runs, a capability it does not list, parameters the schema refuses (a missing or mistyped one, or one it does not declare), a capability that writes the ledger, and workspace plugins. Workspace custom factors run through research after the person approves recording their results. The Workbench's Plugins page shows the same list and a run form made from the schema.
 

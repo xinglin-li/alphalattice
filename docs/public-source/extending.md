@@ -1,9 +1,9 @@
 # Change and extend the workspace
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against the 0.2.10 development build
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
-Use the [plugin author guide](plugins.md) to write and verify a custom factor with the installed CLI.
+Use the [plugin author guide](plugins.md) to scaffold and verify a custom factor with the installed CLI, then enable the verified fingerprint and obtain the person's approval for recorded results.
 
 ## Source owners and expected changes
 
