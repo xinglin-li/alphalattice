@@ -521,6 +521,11 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 assert lease.held
                 ownership = contextlib.nullcontext()
                 if stop_form != "awake":
+                    # The answer reaches this caller before its served request's scope ends;
+                    # that end is the idle signal the resident launcher itself waits on.
+                    served = threading.Event()
+                    live.dispatcher.watch_foreground_idle(served.set)
+                    assert served.wait(10)
                     IDLE_TIME.ticks += 120
                     assert live.trim_idle() and not lease.held
                     ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
