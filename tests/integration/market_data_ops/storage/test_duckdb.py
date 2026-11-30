@@ -11,6 +11,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.data_update_support import (
@@ -69,19 +70,23 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
             },
             observed_at=evaluated_at,
         )
-        for listing_id in ("listing-aapl", "listing-msft"):
-            market_data.record_current_universe_quality_admission(
-                onboarding_id=onboarding_id,
-                listing_id=listing_id,
-                eligible=eligible,
-                expected_sessions=4,
-                observed_sessions=4,
-                missing_sessions=0,
-                missing_ratio=0.0,
-                maximum_consecutive_gap=0,
-                reasons=() if eligible else ("QUALITY_FIXTURE",),
-                observed_at=evaluated_at,
-            )
+        market_data.record_current_universe_quality_admission(
+            [
+                CurrentUniverseQualityAdmission(
+                    onboarding_id=onboarding_id,
+                    listing_id=listing_id,
+                    eligible=eligible,
+                    expected_sessions=4,
+                    observed_sessions=4,
+                    missing_sessions=0,
+                    missing_ratio=0.0,
+                    maximum_consecutive_gap=0,
+                    reasons=() if eligible else ("QUALITY_FIXTURE",),
+                    evaluated_at=evaluated_at,
+                )
+                for listing_id in ("listing-aapl", "listing-msft")
+            ]
+        )
     audit_one(
         market_data,
         manifest,

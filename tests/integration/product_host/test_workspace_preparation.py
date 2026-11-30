@@ -935,6 +935,9 @@ def test_listing_activity_is_bound_bounded_and_optional(
             if len(refused) == 2:
                 raise WorkspaceConflictError("log delivery refused", code="catalog.replace_blocked")
         real_record(path, data)
+        if sidecar_path and path == sidecar_path[0] and len(refused) == 1:
+            # Read at the first delivery, while the stage still runs.
+            seen.setdefault(("delivered",), app.readback())
 
     monkeypatch.setattr(TaskTelemetry, "record_json", staticmethod(refuse_second_sidecar_write))
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
@@ -989,13 +992,17 @@ def test_listing_activity_is_bound_bounded_and_optional(
                 "last_delivered_at": None,
             },
         }
-        # The fifth transition advances activity while the durable chunk count stays zero.
-        during = seen[("FAIL",)]["listing_activity"]
-        work_timing = seen[("FAIL",)]["activity_timing"]
+        # A chunk's listings are staged, qualified and audited together once fetched, so
+        # nothing is announced while they are fetched.
+        assert seen[("FAIL",)]["listing_activity"]["availability"] == "NONE"
+        assert seen[("FAIL",)]["activity_timing"]["last_work_at"] is None
+        # The fifth transition delivers activity while the durable chunk count stays zero.
+        during = seen[("delivered",)]["listing_activity"]
+        work_timing = seen[("delivered",)]["activity_timing"]
         sampled, worked = (
             datetime.fromisoformat(work_timing[key]) for key in ("sampled_at", "last_work_at")
         )
-        assert sampled > worked > OBSERVED_AT
+        assert sampled >= worked > OBSERVED_AT
         assert worked == max(datetime.fromisoformat(row["noted_at"]) for row in during["rows"])
         assert during["availability"] == "BOUND"
         assert during["stage"] == "prepare_data"
@@ -1003,20 +1010,20 @@ def test_listing_activity_is_bound_bounded_and_optional(
             session.task_control_registry.task(task.task_id).latest_execution_id
         )
         assert (during["observed"], during["retained"], during["dropped"]) == (5, 5, 0)
-        assert (during["delivery"]["attempts"], during["delivery"]["delivered"]) == (1, 1)
+        assert during["delivery"]["attempts"] == 1
         assert during["counts"] == {
             "candidates": 4,
-            "raw_ready": 2,
-            "quality_eligible": 2,
-            "feature_ready": 1,
-            "failed": 0,
+            "raw_ready": 3,
+            "quality_eligible": 1,
+            "feature_ready": 0,
+            "failed": 1,
             "exclusion_counts": {
-                "acquisition_failure": 0,
+                "acquisition_failure": 1,
                 "history_ineligible": 0,
                 "quality_rejection": 0,
             },
         }
-        assert seen[("FAIL",)]["progress"]["raw_ready"] == 0, "the chunk record waits"
+        assert seen[("delivered",)]["progress"]["raw_ready"] == 0, "the chunk record waits"
         assert all(r["noted_at"] and r["observed_at"] for r in during["rows"])
 
         # Completed stage activity remains history, with each transition's origin and cause.
@@ -1026,20 +1033,22 @@ def test_listing_activity_is_bound_bounded_and_optional(
         assert activity["availability"] == "NOT_CURRENT"
         assert (activity["observed"], activity["retained"], activity["dropped"]) == (10, 10, 0)
         rows = activity["rows"]
+        # In chunk order: the failure as it happens, then the chunk's acquisitions, quality
+        # verdicts and audits.
         assert [(r["symbol"], r["state"], r["origin"]) for r in rows] == [
-            ("AAA", "RAW_READY", "ACQUIRED"),
-            ("AAA", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("AAA", "FEATURE_READY", "LOCAL"),
-            ("BBB", "RAW_READY", "ACQUIRED"),
-            ("BBB", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("BBB", "FEATURE_READY", "LOCAL"),
-            ("CCC", "RAW_READY", "ACQUIRED"),
-            ("CCC", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("CCC", "FEATURE_READY", "LOCAL"),
             ("FAIL", "RAW_FAILED", None),
+            ("AAA", "RAW_READY", "ACQUIRED"),
+            ("BBB", "RAW_READY", "ACQUIRED"),
+            ("CCC", "RAW_READY", "ACQUIRED"),
+            ("AAA", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("BBB", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("CCC", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("AAA", "FEATURE_READY", "LOCAL"),
+            ("BBB", "FEATURE_READY", "LOCAL"),
+            ("CCC", "FEATURE_READY", "LOCAL"),
         ]
-        assert rows[0]["raw_through"] is not None and rows[0]["observed_at"].startswith("2026-")
-        assert rows[-1]["failure_code"] == "data.provider_fetch_failed"
+        assert rows[1]["raw_through"] is not None and rows[1]["observed_at"].startswith("2026-")
+        assert rows[0]["failure_code"] == "data.provider_fetch_failed"
         assert all(len(r["listing_id"]) > 8 for r in rows), "the exact listing, not only a symbol"
         assert (
             activity["age_seconds"]

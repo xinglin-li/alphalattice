@@ -1,0 +1,168 @@
+"""A chunk's quality verdicts and its refused audit publish, decided over in-memory inputs."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+import pyarrow as pa
+import pytest
+
+from alphalattice.capabilities.data.calendar import calendar_schedule_schema
+from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+    publish_in_halves,
+    quality_verdicts,
+)
+
+TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py"
+OBSERVED_AT = datetime(2026, 8, 2, tzinfo=UTC)
+HISTORY_START = date(2016, 7, 29)
+AS_OF = date(2026, 7, 31)
+
+
+def _sessions() -> list[date]:
+    days = (AS_OF - HISTORY_START).days + 1
+    return [
+        day
+        for day in (HISTORY_START + timedelta(days=offset) for offset in range(days))
+        if day.weekday() < 5
+    ]
+
+
+SESSIONS = _sessions()
+
+
+def _schedule() -> pa.Table:
+    closes = [datetime(d.year, d.month, d.day, 21, tzinfo=UTC) for d in SESSIONS]
+    return pa.Table.from_pydict(
+        {
+            "calendar_id": ["XNYS"] * len(SESSIONS),
+            "session_date": SESSIONS,
+            "session_open_timestamp": [close - timedelta(hours=6, minutes=30) for close in closes],
+            "session_close_timestamp": closes,
+        },
+        schema=calendar_schedule_schema(),
+    )
+
+
+def _rows(listing: str, days: list[date], *, close: float = 100.0) -> dict[str, list[object]]:
+    return {
+        "listing_id": [listing] * len(days),
+        "session_date": days,
+        "open": [100.0] * len(days),
+        "high": [101.0] * len(days),
+        "low": [99.0] * len(days),
+        "close": [close] * len(days),
+        "volume": [1_000] * len(days),
+    }
+
+
+def _table(parts: list[dict[str, list[object]]]) -> pa.Table:
+    schema = pa.schema(
+        [
+            ("listing_id", pa.string()),
+            ("session_date", pa.date32()),
+            ("open", pa.float64()),
+            ("high", pa.float64()),
+            ("low", pa.float64()),
+            ("close", pa.float64()),
+            ("volume", pa.int64()),
+        ]
+    )
+    columns = {name: [value for part in parts for value in part[name]] for name in schema.names}
+    return pa.Table.from_pydict(columns, schema=schema)
+
+
+FORMS = {
+    "WHOLE": SESSIONS,
+    "EMPTY": [],
+    "SHORT": SESSIONS[-1260:],
+    "WKND": [*SESSIONS, date(2026, 7, 25)],
+    "DUP": [*SESSIONS[:500], SESSIONS[500], *SESSIONS[500:]],
+    "GAP": [*SESSIONS[:1000], *SESSIONS[1060:]],
+    "BEFORE": [date(2016, 7, 1), *SESSIONS],
+}
+
+
+def _verdicts(names: list[str], **kwargs: object) -> list[object]:
+    return quality_verdicts(
+        [(name, name, "XNYS") for name in names],
+        _table([_rows(name, FORMS[name]) for name in names]),
+        {"XNYS": _schedule()},
+        history_start=HISTORY_START,
+        observed_at=OBSERVED_AT,
+        provider="yfinance",
+        **kwargs,
+    )
+
+
+@pytest.mark.proves("market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict")
+def test_a_chunk_gives_each_form_the_verdict_it_gets_alone() -> None:
+    """Each row form's verdict in one chunk is the verdict it gets alone; only rows that pass
+    the history and session prechecks reach the daily table's value checks."""
+    names = list(FORMS)
+    together = _verdicts(names)
+    assert together == [_verdicts([name])[0] for name in names]
+    verdicts = dict(zip(names, together, strict=True))
+    assert verdicts["WHOLE"].eligible and verdicts["WHOLE"].diagnosed
+    assert verdicts["BEFORE"] == verdicts["WHOLE"]
+    for name in ("EMPTY", "SHORT"):
+        assert verdicts[name].reasons == ("insufficient_research_history",)
+    assert verdicts["WKND"].reasons == ("provider_returned_non_session_dates",)
+    assert verdicts["DUP"].reasons == ("duplicate_rows:1", "non_monotonic_rows:1")
+    assert verdicts["GAP"].reasons == (
+        "missing_ratio_exceeds_0.02:60/2609",
+        "maximum_consecutive_gap_exceeds_20:60",
+    )
+
+    drifted = _table([_rows("WHOLE", SESSIONS), _rows("DRIFT", SESSIONS, close=float("nan"))])
+    with pytest.raises(DataQualityError) as refused:
+        quality_verdicts(
+            [("WHOLE", "WHOLE", "XNYS"), ("DRIFT", "DRIFT", "XNYS")],
+            drifted,
+            {"XNYS": _schedule()},
+            history_start=HISTORY_START,
+            observed_at=OBSERVED_AT,
+            provider="yfinance",
+        )
+    assert refused.value.failure.code == "data.provider_schema_drift"
+    short_drift = _table([_rows("SHORT", SESSIONS[-1260:], close=float("nan"))])
+    assert quality_verdicts(
+        [("SHORT", "SHORT", "XNYS")],
+        short_drift,
+        {"XNYS": _schedule()},
+        history_start=HISTORY_START,
+        observed_at=OBSERVED_AT,
+        provider="yfinance",
+    )[0].reasons == ("insufficient_research_history",)
+
+
+@pytest.mark.proves("market_data_ops.a_refused_audit_group_is_retried_by_halves")
+@pytest.mark.parametrize(
+    "refused", [(), (7,), (3, 19), (0, 24)], ids=["none", "one", "two", "ends"]
+)
+def test_a_refused_group_publishes_its_halves_apart(refused: tuple[int, ...]) -> None:
+    """A refused group publishes its halves apart: each unit publishes once, a refused unit
+    alone, and a group without a refusal at once."""
+    published: list[list[int]] = []
+    alone: list[int] = []
+
+    def publish(group: list[int]) -> None:
+        if any(unit in refused for unit in group):
+            raise ValueError("refused")
+        published.append(list(group))
+
+    def single(unit: int) -> bool:
+        alone.append(unit)
+        return unit not in refused
+
+    units = list(range(25))
+    kept = [unit for unit in units if unit not in refused]
+    assert publish_in_halves(units, publish, single) == kept
+    assert set(refused) <= set(alone)
+    once = [unit for group in published for unit in group] + [u for u in alone if u not in refused]
+    assert sorted(once) == kept
+    if not refused:
+        assert (published, alone) == ([units], [])
+    assert len(alone) <= 3 * len(refused)
+    assert publish_in_halves([], publish, single) == []

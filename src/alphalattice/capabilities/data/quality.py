@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import date, datetime
-from itertools import pairwise
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import uuid4
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -27,111 +27,61 @@ def _anniversary(value: date, years: int = 10) -> date:
         return value.replace(year=value.year - years, day=28)
 
 
-def _maximum_missing_run(expected: Sequence[date], observed: set[date]) -> int:
-    longest = 0
-    current = 0
-    for session in expected:
-        if session in observed:
-            current = 0
-        else:
-            current += 1
-            longest = max(longest, current)
-    return longest
-
-
-_REPORT_COLUMNS = (
-    "session_date",
-    "open_raw",
-    "high_raw",
-    "low_raw",
-    "close_raw",
-    "volume_raw",
-    "cash_dividend",
-    "split_ratio",
-    "availability_timestamp",
-)
-"""The daily table's columns a symbol's report reads, one value per row in table order."""
+def _longest_false_run(present: np.ndarray) -> int:
+    """The longest run of False in ``present``, in its order."""
+    if not present.size or present.all():
+        return 0
+    padded = np.concatenate(([True], present, [True])).astype(np.int8)
+    edges = np.flatnonzero(np.diff(padded))
+    return int((edges[1::2] - edges[::2]).max())
 
 
 def _symbol_report(
     *,
     symbol: str,
     calendar_id: str,
-    columns: Mapping[str, Sequence[Any]],
-    expected: tuple[date, ...],
-    as_of_timestamp: datetime,
+    rows: Mapping[str, np.ndarray],
+    expected: np.ndarray,
 ) -> SymbolQualityReport:
-    row_dates = list(columns["session_date"])
-    unique_dates = set(row_dates)
-    expected_set = set(expected)
-    observed_expected = unique_dates & expected_set
-    missing = tuple(item for item in expected if item not in observed_expected)
-    expected_count = len(expected)
-    missing_ratio = len(missing) / expected_count if expected_count else 1.0
-    duplicate_rows = len(row_dates) - len(unique_dates)
-    non_monotonic_rows = sum(current <= previous for previous, current in pairwise(row_dates))
-    invalid_ohlc_rows = 0
-    invalid_volume_rows = 0
-    invalid_corporate_action_rows = 0
-    extreme_move_rows = 0
-    previous_close: float | None = None
-    availability_after_as_of = 0
-    for (
-        open_raw,
-        high_raw,
-        low_raw,
-        close_raw,
-        volume,
-        cash_dividend,
-        split_ratio,
-        available,
-    ) in zip(
-        columns["open_raw"],
-        columns["high_raw"],
-        columns["low_raw"],
-        columns["close_raw"],
-        columns["volume_raw"],
-        columns["cash_dividend"],
-        columns["split_ratio"],
-        columns["availability_timestamp"],
-        strict=True,
-    ):
-        open_value = float(open_raw)
-        high_value = float(high_raw)
-        low_value = float(low_raw)
-        close_value = float(close_raw)
-        if (
-            min(open_value, high_value, low_value, close_value) <= 0.0
-            or high_value < max(open_value, close_value)
-            or low_value > min(open_value, close_value)
-            or high_value < low_value
-        ):
-            invalid_ohlc_rows += 1
-        if volume is not None and int(volume) < 0:
-            invalid_volume_rows += 1
-        dividend = float(cash_dividend)
-        split = float(split_ratio)
-        if dividend < 0.0 or split <= 0.0:
-            invalid_corporate_action_rows += 1
-        if (
-            previous_close
-            and abs(close_value / previous_close - 1.0) > EXTREME_MOVE_THRESHOLD
-            and split == 1.0
-            and dividend == 0.0
-        ):
-            extreme_move_rows += 1
-        previous_close = close_value
-        if available > as_of_timestamp:
-            availability_after_as_of += 1
+    """One symbol's report from its rows' columns, in table order, as whole-array counts."""
+    dates = rows["session_date"]
+    unique_dates = np.unique(dates)
+    present = np.isin(expected, unique_dates)
+    expected_count = int(expected.size)
+    missing = expected_count - int(np.count_nonzero(present))
+    missing_ratio = missing / expected_count if expected_count else 1.0
+    duplicate_rows = int(dates.size - unique_dates.size)
+    non_monotonic_rows = int(np.count_nonzero(dates[1:] <= dates[:-1]))
+    open_, high, low, close = (
+        rows[name] for name in ("open_raw", "high_raw", "low_raw", "close_raw")
+    )
+    invalid_ohlc_rows = int(
+        np.count_nonzero(
+            (np.minimum(np.minimum(open_, high), np.minimum(low, close)) <= 0.0)
+            | (high < np.maximum(open_, close))
+            | (low > np.minimum(open_, close))
+            | (high < low)
+        )
+    )
+    invalid_volume_rows = int(np.count_nonzero(rows["volume_negative"]))
+    dividend, split = rows["cash_dividend"], rows["split_ratio"]
+    invalid_corporate_action_rows = int(np.count_nonzero((dividend < 0.0) | (split <= 0.0)))
+    previous = close[:-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moved = np.abs(close[1:] / previous - 1.0) > EXTREME_MOVE_THRESHOLD
+    extreme_move_rows = int(
+        np.count_nonzero((previous != 0.0) & moved & (split[1:] == 1.0) & (dividend[1:] == 0.0))
+    )
+    availability_after_as_of = int(np.count_nonzero(rows["available_after_as_of"]))
 
     reasons: list[str] = []
-    first_session = min(unique_dates) if unique_dates else None
-    last_session = max(unique_dates) if unique_dates else None
-    if not expected or first_session is None or first_session > expected[0]:
+    first_session = unique_dates[0].astype(date) if unique_dates.size else None
+    last_session = unique_dates[-1].astype(date) if unique_dates.size else None
+    if not expected_count or first_session is None or unique_dates[0] > expected[0]:
         reasons.append("history_shorter_than_ten_calendar_years")
     if missing_ratio > MISSING_RATIO_LIMIT:
-        reasons.append(f"missing_ratio_exceeds_0.02:{len(missing)}/{expected_count}")
-    maximum_gap = _maximum_missing_run(expected, observed_expected)
+        reasons.append(f"missing_ratio_exceeds_0.02:{missing}/{expected_count}")
+    maximum_gap = _longest_false_run(present)
     if maximum_gap > MAXIMUM_CONSECUTIVE_GAP:
         reasons.append(f"maximum_consecutive_gap_exceeds_20:{maximum_gap}")
     for label, count in (
@@ -152,8 +102,8 @@ def _symbol_report(
         symbol=symbol,
         calendar_id=calendar_literal,
         expected_sessions=expected_count,
-        observed_sessions=len(observed_expected),
-        missing_sessions=len(missing),
+        observed_sessions=expected_count - missing,
+        missing_sessions=missing,
         missing_ratio=missing_ratio,
         maximum_consecutive_gap=maximum_gap,
         duplicate_rows=duplicate_rows,
@@ -186,52 +136,60 @@ def diagnose_daily_table(
     about 20 s over its ~500 listings.
     """
     canonical_schedule = canonicalize_calendar_schedule(schedule)
-    positions_by_symbol: dict[str, list[int]] = {
-        symbol.strip().upper(): [] for symbol in symbol_calendars
+    calendars_by_symbol = {
+        symbol.strip().upper(): calendar.strip().upper()
+        for symbol, calendar in symbol_calendars.items()
     }
-    normalized: dict[object, str] = {}
-    for position, raw_symbol in enumerate(table.column("symbol").to_pylist()):
-        symbol = normalized.get(raw_symbol)
-        if symbol is None:
-            symbol = normalized[raw_symbol] = str(raw_symbol).strip().upper()
-        positions = positions_by_symbol.get(symbol)
-        if positions is None:
-            raise DataQualityError(
-                f"table contains unexpected symbol {symbol}",
-                code="data.symbol_mismatch",
-            )
-        positions.append(position)
-    columns = {name: table.column(name).to_pylist() for name in _REPORT_COLUMNS}
-
-    anniversary = _anniversary(as_of_timestamp.date())
-    reports: list[SymbolQualityReport] = []
-    for symbol in sorted(positions_by_symbol):
-        calendar_id = symbol_calendars[symbol].strip().upper()
-        expected = tuple(
-            canonical_schedule.filter(
-                pc.and_(
-                    pc.equal(canonical_schedule.column("calendar_id"), calendar_id),
-                    pc.greater_equal(canonical_schedule.column("session_date"), anniversary),
-                )
-            )
-            .column("session_date")
-            .to_pylist()
+    symbols = pc.utf8_upper(pc.utf8_trim_whitespace(table.column("symbol"))).to_numpy(
+        zero_copy_only=False
+    )
+    seen, first = np.unique(symbols, return_index=True)
+    stray = [str(value) for value in seen[np.argsort(first)] if value not in calendars_by_symbol]
+    if stray:
+        raise DataQualityError(
+            f"table contains unexpected symbol {stray[0]}", code="data.symbol_mismatch"
         )
-        positions = positions_by_symbol[symbol]
+    available = table.column("availability_timestamp")
+    columns: dict[str, np.ndarray] = {
+        "session_date": table.column("session_date").to_numpy(zero_copy_only=False),
+        **{
+            name: table.column(name).to_numpy(zero_copy_only=False).astype(np.float64)
+            for name in ("open_raw", "high_raw", "low_raw", "close_raw")
+        },
+        "cash_dividend": table.column("cash_dividend").to_numpy(zero_copy_only=False),
+        "split_ratio": table.column("split_ratio").to_numpy(zero_copy_only=False),
+        "volume_negative": pc.fill_null(pc.less(table.column("volume_raw"), 0), False).to_numpy(
+            zero_copy_only=False
+        ),
+        "available_after_as_of": pc.greater(
+            available, pa.scalar(as_of_timestamp, type=available.type)
+        ).to_numpy(zero_copy_only=False),
+    }
+    anniversary = _anniversary(as_of_timestamp.date())
+    sessions = canonical_schedule.filter(
+        pc.greater_equal(canonical_schedule.column("session_date"), anniversary)
+    )
+    session_calendars = sessions.column("calendar_id").to_numpy(zero_copy_only=False)
+    session_dates = sessions.column("session_date").to_numpy(zero_copy_only=False)
+    expected_by_calendar: dict[str, np.ndarray] = {}
+    reports: list[SymbolQualityReport] = []
+    for symbol in sorted(calendars_by_symbol):
+        calendar_id = calendars_by_symbol[symbol]
+        expected = expected_by_calendar.get(calendar_id)
+        if expected is None:
+            expected = session_dates[session_calendars == calendar_id]
+            expected_by_calendar[calendar_id] = expected
+        positions = np.flatnonzero(symbols == symbol)
         reports.append(
             _symbol_report(
                 symbol=symbol,
                 calendar_id=calendar_id,
-                columns=(
+                rows=(
                     columns
-                    if len(positions) == table.num_rows
-                    else {
-                        name: [values[position] for position in positions]
-                        for name, values in columns.items()
-                    }
+                    if positions.size == table.num_rows
+                    else {name: values[positions] for name, values in columns.items()}
                 ),
                 expected=expected,
-                as_of_timestamp=as_of_timestamp,
             )
         )
     caveats = tuple(

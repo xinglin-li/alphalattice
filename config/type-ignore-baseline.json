@@ -517,7 +517,6 @@
     "tests/integration/feature_engine/test_feature_factor_authoring.py::type-ignore[attr-defined]": 9,
     "tests/integration/feature_engine/test_feature_input_gateway.py::type-ignore[arg-type]": 1,
     "tests/integration/feature_engine/test_feature_input_gateway.py::type-ignore[union-attr]": 5,
-    "tests/integration/feature_engine/test_feature_observation_clock.py::type-ignore[arg-type]": 1,
     "tests/integration/feature_engine/test_feature_observation_clock.py::type-ignore[call-overload]": 2,
     "tests/integration/feature_engine/test_feature_observation_clock.py::type-ignore[no-untyped-def]": 1,
     "tests/integration/feature_engine/test_local_data_update.py::type-ignore[assignment]": 1,

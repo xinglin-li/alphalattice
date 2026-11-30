@@ -16,13 +16,23 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.data.contracts import SymbolQualityReport
+from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.data.quality import diagnose_daily_table
-from alphalattice.capabilities.data.table import coerce_daily_records
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.market_data_ops.sources.contracts import FailureEvidence, RawDailyBar
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    CorporateActionEvent,
+    FailureEvidence,
+    ProviderAdjustedClosePoint,
+    RawDailyBar,
+)
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     build_current_index_acquisition_manifest,
@@ -36,6 +46,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     CorruptedPayload,
+    SanitizedBatch,
     sanitize_payload,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
@@ -49,6 +60,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import ActionA
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
     CurrentUniverseOnboardingListing,
+    CurrentUniverseQualityAdmission,
     HydrationDeferred,
     MarketDataRepository,
 )
@@ -261,6 +273,218 @@ class _RunnerHold:
                 self.take()
 
 
+_Admitted = tuple[CurrentUniverseOnboardingListing, CurrentUniverseQualityAdmission]
+"""A unit's quality verdict, as the store records it."""
+
+_Acquired = tuple[CurrentUniverseOnboardingListing, SanitizedBatch, HydrationEvidence | None]
+"""A chunk's acquired unit: its sanitized payload, and its hydration when it was hydrated."""
+
+_StagedAudit = tuple[
+    CurrentUniverseOnboardingListing, HydrationEvidence | None, np.ndarray, ActionAuditObservation
+]
+"""A staged unit in a chunk's audit: its hydration, its raw sessions and its observation."""
+
+_QUALITY_COLUMNS = ["listing_id", "session_date", "open", "high", "low", "close", "volume"]
+
+
+def _rows_by_listing(table: pa.Table, listing_ids: Sequence[str]) -> tuple[pa.Table, np.ndarray]:
+    """``table``'s rows grouped in ``listing_ids``' order, each listing's in table order, and
+    the bounds of each listing's rows."""
+    index = pc.index_in(
+        table.column("listing_id"), value_set=pa.array(listing_ids, pa.string())
+    ).to_numpy(zero_copy_only=False)
+    order = np.argsort(index, kind="stable")
+    bounds = np.asarray(np.searchsorted(index[order], np.arange(len(listing_ids) + 1)))
+    return table.take(order), bounds
+
+
+def _sessions(bars: Sequence[RawDailyBar]) -> np.ndarray:
+    sessions: np.ndarray = np.array([bar.session_date for bar in bars], dtype="datetime64[D]")
+    return sessions
+
+
+def _same_sessions(points: Sequence[ProviderAdjustedClosePoint], sessions: np.ndarray) -> bool:
+    """Whether the points' sessions are the raw sessions, as sets."""
+    return np.array_equal(
+        np.unique(np.array([point.session_date for point in points], dtype="datetime64[D]")),
+        np.unique(sessions),
+    )
+
+
+@dataclass(frozen=True)
+class QualityVerdict:
+    """A unit's quality-gate verdict over its rows, as the store admits it."""
+
+    eligible: bool
+    expected_sessions: int
+    observed_sessions: int
+    missing_sessions: int
+    missing_ratio: float
+    maximum_consecutive_gap: int
+    reasons: tuple[str, ...]
+    diagnosed: bool
+    """Whether its rows passed the history and session prechecks and were diagnosed."""
+
+
+def quality_verdicts(
+    units: Sequence[tuple[str, str, str]],
+    table: pa.Table,
+    schedules: Mapping[str, pa.Table],
+    *,
+    history_start: date,
+    observed_at: datetime,
+    provider: str,
+) -> list[QualityVerdict]:
+    """Each unit's quality-gate verdict, ``(listing, symbol, calendar)`` in order, over one
+    table of their rows (``_QUALITY_COLUMNS``) and their calendars' schedules from the history
+    start: the verdict each gets alone, as one diagnosis of every unit that passes its
+    prechecks. A value the daily table refuses refuses the whole call with its code."""
+    listing_ids = [listing_id for listing_id, _symbol, _calendar in units]
+    table = table.filter(
+        pc.greater_equal(table.column("session_date"), pa.scalar(history_start, pa.date32()))
+    )
+    table, bounds = _rows_by_listing(table, listing_ids)
+    dates = table.column("session_date").to_numpy(zero_copy_only=False)
+    sessions = {
+        calendar_id: schedule.column("session_date").to_numpy(zero_copy_only=False)
+        for calendar_id, schedule in schedules.items()
+    }
+    verdicts: dict[int, QualityVerdict] = {}
+    diagnosed: list[int] = []
+    for index, (_listing, _symbol, calendar_id) in enumerate(units):
+        expected = sessions[calendar_id]
+        observed = np.unique(dates[bounds[index] : bounds[index + 1]])
+        seen = int(np.count_nonzero(np.isin(expected, observed)))
+        missing = int(expected.size) - seen
+        if not expected.size or not observed.size or observed[0] > expected[0]:
+            ratio = missing / int(expected.size) if expected.size else 1.0
+            verdicts[index] = QualityVerdict(
+                eligible=False,
+                expected_sessions=int(expected.size),
+                observed_sessions=seen,
+                missing_sessions=missing,
+                missing_ratio=ratio,
+                maximum_consecutive_gap=missing,
+                reasons=("insufficient_research_history",),
+                diagnosed=False,
+            )
+        elif not np.isin(observed, expected).all():
+            verdicts[index] = QualityVerdict(
+                eligible=False,
+                expected_sessions=int(expected.size),
+                observed_sessions=seen,
+                missing_sessions=missing,
+                missing_ratio=missing / int(expected.size),
+                maximum_consecutive_gap=0,
+                reasons=("provider_returned_non_session_dates",),
+                diagnosed=False,
+            )
+        else:
+            diagnosed.append(index)
+    if diagnosed:
+        reports = _diagnose(
+            units, diagnosed, table, bounds, schedules, observed_at=observed_at, provider=provider
+        )
+        for index, report in reports.items():
+            verdicts[index] = QualityVerdict(
+                report.eligible,
+                report.expected_sessions,
+                report.observed_sessions,
+                report.missing_sessions,
+                report.missing_ratio,
+                report.maximum_consecutive_gap,
+                tuple(report.reasons),
+                True,
+            )
+    return [verdicts[index] for index in range(len(units))]
+
+
+def _diagnose(
+    units: Sequence[tuple[str, str, str]],
+    diagnosed: Sequence[int],
+    table: pa.Table,
+    bounds: np.ndarray,
+    schedules: Mapping[str, pa.Table],
+    *,
+    observed_at: datetime,
+    provider: str,
+) -> dict[int, SymbolQualityReport]:
+    """The daily-table diagnosis of the units at ``diagnosed``, one call over their rows: a
+    unit's rows keyed by its position, observed and available at their session's close, and
+    refused by the daily table's checks of their values."""
+    if not provider.strip() or any(not units[i][1].strip() for i in diagnosed):
+        raise DataQualityError(
+            "invalid symbol/provider/calendar", code="data.provider_schema_drift"
+        )
+    part = table.take(np.concatenate([np.arange(bounds[i], bounds[i + 1]) for i in diagnosed]))
+    for name in ("open", "high", "low", "close"):
+        if not np.isfinite(part.column(name).to_numpy(zero_copy_only=False)).all():
+            raise DataQualityError(f"{name}_raw must be finite", code="data.provider_schema_drift")
+    keys = [f"U{index:05d}" for index in diagnosed]
+    counts = [int(bounds[index + 1] - bounds[index]) for index in diagnosed]
+    dates = part.column("session_date").to_numpy(zero_copy_only=False)
+    closes = []
+    start = 0
+    for index, count in zip(diagnosed, counts, strict=True):
+        schedule = schedules[units[index][2]]
+        at = np.searchsorted(
+            schedule.column("session_date").to_numpy(zero_copy_only=False),
+            dates[start : start + count],
+        )
+        closes.append(schedule.column("session_close_timestamp").to_numpy(zero_copy_only=False)[at])
+        start += count
+    rows = part.num_rows
+    frame = pa.table(
+        {
+            "symbol": pa.array(np.repeat(keys, counts), pa.string()),
+            "session_date": part.column("session_date"),
+            "open_raw": part.column("open"),
+            "high_raw": part.column("high"),
+            "low_raw": part.column("low"),
+            "close_raw": part.column("close"),
+            "volume_raw": part.column("volume"),
+            "cash_dividend": pa.array(np.zeros(rows)),
+            "split_ratio": pa.array(np.ones(rows)),
+            "availability_timestamp": pa.array(
+                np.concatenate(closes), pa.timestamp("us", tz="UTC")
+            ),
+        }
+    )
+    calendars = sorted({units[index][2] for index in diagnosed})
+    report = diagnose_daily_table(
+        frame,
+        symbol_calendars={key: units[i][2] for key, i in zip(keys, diagnosed, strict=True)},
+        schedule=pa.concat_tables([schedules[calendar_id] for calendar_id in calendars]),
+        as_of_timestamp=observed_at,
+        created_at=observed_at,
+    )
+    return {int(item.symbol[1:]): item for item in report.symbol_reports}
+
+
+def publish_in_halves[Unit](
+    group: Sequence[Unit],
+    publish: Callable[[Sequence[Unit]], None],
+    alone: Callable[[Unit], bool],
+) -> list[Unit]:
+    """Publish ``group`` at once; a refusal (``ValueError``) rolls it back whole and its halves
+    are published apart, down to single units, which ``alone`` publishes or refuses. Each unit
+    is published once; only a refused group's last halves reach ``alone``, a refused unit among
+    them. Returns the units published, in order."""
+    if not group:
+        return []
+    if len(group) == 1:
+        return [group[0]] if alone(group[0]) else []
+    try:
+        publish(group)
+    except ValueError:
+        half = len(group) // 2
+        return [
+            *publish_in_halves(group[:half], publish, alone),
+            *publish_in_halves(group[half:], publish, alone),
+        ]
+    return list(group)
+
+
 @dataclass
 class CurrentUniverseOnboarding:
     """A bounded-transport, crash-resumable full-universe maintenance task.
@@ -334,7 +558,7 @@ class CurrentUniverseOnboarding:
             requested_listing_ids=self.requested_listing_ids,
             retry_of=self.retry_of,
         )
-        self._calendar_cache: dict[str, tuple[object, tuple[dict[str, object], ...]]] = {}
+        self._calendar_cache: dict[str, pa.Table] = {}
         self._selection_cutoff_us: int | None = None
         self._admitted = False
 
@@ -399,64 +623,48 @@ class CurrentUniverseOnboarding:
         """Record one unit transition durably, then announce it to the observer."""
         self.store.update_current_universe_onboarding_listing(
             onboarding_id=self.onboarding_id,
-            listing_id=item.listing_id,
-            state=state,
-            raw_through=raw_through,
-            failure_code=failure_code,
+            units=((item.listing_id, state, failure_code, raw_through),),
             observed_at=observed_at,
         )
+        self._announce(
+            item,
+            state=state,
+            observed_at=observed_at,
+            origin=origin,
+            raw_through=raw_through,
+            failure_code=failure_code,
+            tail_acquired=tail_acquired,
+        )
+
+    def _announce(self, item: CurrentUniverseOnboardingListing, **transition: Any) -> None:
+        """Announce a unit transition the store has recorded to the observer: the
+        ``ListingUnitObservation`` fields after the unit's own."""
         if self.listing_observer is not None:
             self.listing_observer(
                 ListingUnitObservation(
                     listing_id=item.listing_id,
                     symbol=item.symbol,
-                    state=state,
-                    observed_at=observed_at,
                     run_start_state=item.state,
-                    origin=origin,
-                    raw_through=raw_through,
-                    failure_code=failure_code,
-                    tail_acquired=tail_acquired,
+                    **transition,
                 )
             )
 
-    def _admit_quality(
+    def _admit_qualities(
         self,
-        item: CurrentUniverseOnboardingListing,
-        *,
-        eligible: bool,
-        expected_sessions: int,
-        observed_sessions: int,
-        missing_sessions: int,
-        missing_ratio: float,
-        maximum_consecutive_gap: int,
-        reasons: Sequence[str],
-        observed_at: datetime,
+        verdicts: Sequence[_Admitted],
     ) -> None:
-        """Record the quality gate's verdict (which moves the unit's state), then announce it."""
+        """Record the quality gate's verdicts (which move the units' states) in one
+        transaction, then announce each."""
         self.store.record_current_universe_quality_admission(
-            onboarding_id=self.onboarding_id,
-            listing_id=item.listing_id,
-            eligible=eligible,
-            expected_sessions=expected_sessions,
-            observed_sessions=observed_sessions,
-            missing_sessions=missing_sessions,
-            missing_ratio=missing_ratio,
-            maximum_consecutive_gap=maximum_consecutive_gap,
-            reasons=reasons,
-            observed_at=observed_at,
+            [admission for _item, admission in verdicts]
         )
-        if self.listing_observer is not None:
-            self.listing_observer(
-                ListingUnitObservation(
-                    listing_id=item.listing_id,
-                    symbol=item.symbol,
-                    state="QUALITY_ELIGIBLE" if eligible else "QUALITY_INELIGIBLE",
-                    observed_at=observed_at,
-                    run_start_state=item.state,
-                    origin="LOCAL",
-                    reasons=tuple(reasons),
-                )
+        for item, admission in verdicts:
+            self._announce(
+                item,
+                state="QUALITY_ELIGIBLE" if admission.eligible else "QUALITY_INELIGIBLE",
+                observed_at=admission.evaluated_at,
+                origin="LOCAL",
+                reasons=tuple(admission.reasons),
             )
 
     def run(
@@ -695,6 +903,7 @@ class CurrentUniverseOnboarding:
                 # and released again whenever the next completion is still in
                 # flight, so nothing is held while the Provider is awaited.
                 pending = set(futures)
+                hydrated: list[_Acquired] = []
                 try:
                     for future in as_completed(futures):
                         pending.discard(future)
@@ -718,15 +927,32 @@ class CurrentUniverseOnboarding:
                                 network_elapsed,
                                 {"listing_count": 1, "provider_calls": 1},
                             )
-                            self._process_hydrated_listing(item, evidence, observed_at=observed_at)
+                            batch = self._sanitize_hydrated(item, evidence, observed_at=observed_at)
+                            if batch is not None:
+                                hydrated.append((item, batch, evidence))
                         if pending and not any(f.done() for f in pending):
                             self._hold.release()
                 finally:
                     self._hold.release()
+            if hydrated:
+                # A hydrated unit's audit falls back to the Provider by its own fetch; a
+                # provider-wide refusal there defers the run with the unit staged.
+                with self._retained():
+                    provider_wide.extend(
+                        self._advance_acquired(hydrated, observed_at=observed_at, timed=True)
+                    )
         elif addition_pending:
             resumed = (*resumed, *addition_pending)
         resumed = (*resumed, *retained_pending)
+        acquired: list[_Acquired] = []
         for item in resumed:
+            if item.state == "PENDING" and item.listing_id not in retained_ids:
+                refreshed = self._refresh_raw(item, observed_at=observed_at)
+                if isinstance(refreshed, ProviderFetchError):
+                    provider_wide.append((item, refreshed))
+                elif refreshed is not None:
+                    acquired.append((item, refreshed, None))
+                continue
             # A unit that already holds its raw history only reads and writes
             # the store; a pending one reaches the Provider first and is not
             # retained across that fetch.
@@ -737,6 +963,9 @@ class CurrentUniverseOnboarding:
                     result = self._advance_listing_without_evidence(item, observed_at=observed_at)
             if isinstance(result, ProviderFetchError):
                 provider_wide.append((item, result))
+        if acquired:
+            with self._retained():
+                provider_wide.extend(self._advance_acquired(acquired, observed_at=observed_at))
         return tuple(provider_wide)
 
     def _fetch_hydration_with_retry(
@@ -766,13 +995,14 @@ class CurrentUniverseOnboarding:
         started = time.perf_counter()
         return self._fetch_hydration_with_retry(item), time.perf_counter() - started
 
-    def _process_hydrated_listing(
+    def _sanitize_hydrated(
         self,
         item: CurrentUniverseOnboardingListing,
         evidence: HydrationEvidence,
         *,
         observed_at: datetime,
-    ) -> None:
+    ) -> SanitizedBatch | None:
+        """Sanitize one hydrated unit's raw payload; None when it is refused."""
         listing = self._listing(item.listing_id)
         sanitizer_started = time.perf_counter()
         try:
@@ -782,7 +1012,8 @@ class CurrentUniverseOnboarding:
                 {listing.symbol: evidence.daily_rows},
                 (listing.symbol,),
             )
-            raw_through = max(bar.session_date for bar in batch.bars)
+            if not batch.bars:
+                raise ValueError("sanitized payload has no bars")
         except (CorruptedPayload, ValueError):
             self._record_listing_failure(
                 item,
@@ -790,47 +1021,69 @@ class CurrentUniverseOnboarding:
                 observed_at=observed_at,
                 state="RAW_FAILED",
             )
-            return
+            return None
         self._record_timing(
             "sanitizer",
             sanitizer_started,
             {"listing_count": 1, "row_count": len(batch.bars)},
         )
+        return batch
+
+    def _advance_acquired(
+        self,
+        acquired: Sequence[_Acquired],
+        *,
+        observed_at: datetime,
+        timed: bool = False,
+    ) -> list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]]:
+        """Stage a chunk's acquired payloads in one transaction, qualify them in one read, then
+        audit those that pass in one transaction; each unit ends where it ends alone. Returns
+        the provider-wide refusals."""
         persistence_started = time.perf_counter()
         self.store.stage_onboarding_batch(
             self.acquisition_manifest,
-            batch,
+            [
+                (batch, f"{self.onboarding_id}:raw:{item.listing_id}")
+                for item, batch, _evidence in acquired
+            ],
             onboarding_id=self.onboarding_id,
-            ingestion_id=f"{self.onboarding_id}:raw:{listing.listing_id}",
             observed_at=observed_at,
         )
-        self._record_timing(
-            "raw_persistence",
-            persistence_started,
-            {"listing_count": 1, "row_count": len(batch.bars)},
-        )
-        self._mark_listing(
-            item,
-            state="RAW_READY",
-            raw_through=raw_through,
-            observed_at=observed_at,
-            origin="ACQUIRED",
-        )
-        quality_started = time.perf_counter()
-        qualified = self._qualify_raw_history(item, observed_at=observed_at)
-        self._record_timing(
-            "calendar_quality",
-            quality_started,
-            {"listing_count": 1, "qualified_count": int(qualified)},
-        )
-        if qualified:
-            audit_started = time.perf_counter()
-            self._audit_feature_admission(item, observed_at=observed_at, evidence=evidence)
+        if timed:
             self._record_timing(
-                "action_audit",
-                audit_started,
-                {"listing_count": 1},
+                "raw_persistence",
+                persistence_started,
+                {
+                    "listing_count": len(acquired),
+                    "row_count": sum(len(batch.bars) for _item, batch, _evidence in acquired),
+                },
             )
+        for item, batch, _evidence in acquired:
+            self._announce(
+                item,
+                state="RAW_READY",
+                raw_through=max(bar.session_date for bar in batch.bars),
+                observed_at=observed_at,
+                origin="ACQUIRED",
+            )
+        quality_started = time.perf_counter()
+        passing = self._qualify_listings([item for item, *_ in acquired], observed_at=observed_at)
+        if timed:
+            self._record_timing(
+                "calendar_quality",
+                quality_started,
+                {"listing_count": len(acquired), "qualified_count": len(passing)},
+            )
+        qualified = [
+            (item, evidence) for item, _batch, evidence in acquired if item.listing_id in passing
+        ]
+        if not qualified:
+            return []
+        audit_started = time.perf_counter()
+        refused = self._audit_staged(qualified, observed_at=observed_at)
+        if timed:
+            self._record_timing("action_audit", audit_started, {"listing_count": len(qualified)})
+        return refused
 
     def _record_timing(
         self,
@@ -850,18 +1103,14 @@ class CurrentUniverseOnboarding:
     ) -> ProviderFetchError | None:
         state = item.state
         if state == "PENDING":
-            result = (
-                self._refresh_retained_raw(item, observed_at=observed_at)
-                if item.listing_id in set(self.retained_listing_ids)
-                else self._refresh_raw(item, observed_at=observed_at)
-            )
+            result = self._refresh_retained_raw(item, observed_at=observed_at)
             if isinstance(result, ProviderFetchError):
                 return result
             if result != "READY":
                 return None
             state = "RAW_READY"
         if state == "RAW_READY":
-            if not self._qualify_raw_history(item, observed_at=observed_at):
+            if item.listing_id not in self._qualify_listings((item,), observed_at=observed_at):
                 return None
             state = "QUALITY_ELIGIBLE"
         if state == "QUALITY_ELIGIBLE":
@@ -957,9 +1206,8 @@ class CurrentUniverseOnboarding:
                     return "FAILED"
                 self.store.stage_onboarding_batch(
                     self.acquisition_manifest,
-                    batch,
+                    ((batch, f"{self.onboarding_id}:retained-tail:{listing.listing_id}"),),
                     onboarding_id=self.onboarding_id,
-                    ingestion_id=f"{self.onboarding_id}:retained-tail:{listing.listing_id}",
                     observed_at=observed_at,
                 )
                 self._mark_listing(
@@ -1038,19 +1286,21 @@ class CurrentUniverseOnboarding:
             with self.store.writing():
                 return self.store.complete_onboarding_audit(
                     self.acquisition_manifest,
-                    ActionAuditObservation(
-                        listing_id=item.listing_id,
-                        provider=self.provider.name,
-                        actions=tuple(action_by_key[key] for key in sorted(action_by_key)),
-                        adjusted_closes=tuple(
-                            adjusted_by_session[key] for key in sorted(adjusted_by_session)
+                    (
+                        ActionAuditObservation(
+                            listing_id=item.listing_id,
+                            provider=self.provider.name,
+                            actions=tuple(action_by_key[key] for key in sorted(action_by_key)),
+                            adjusted_closes=tuple(
+                                adjusted_by_session[key] for key in sorted(adjusted_by_session)
+                            ),
+                            history_start=bars[0].session_date,
+                            history_end=self.as_of_session,
+                            observed_at=observed_at,
                         ),
-                        history_start=bars[0].session_date,
-                        history_end=self.as_of_session,
-                        observed_at=observed_at,
                     ),
                     onboarding_id=self.onboarding_id,
-                )
+                )[0]
         except ValueError:
             self._record_listing_failure(
                 item,
@@ -1126,7 +1376,8 @@ class CurrentUniverseOnboarding:
 
     def _refresh_raw(
         self, item: CurrentUniverseOnboardingListing, *, observed_at: datetime
-    ) -> str | ProviderFetchError:
+    ) -> SanitizedBatch | ProviderFetchError | None:
+        """Fetch and sanitize one addition's history; None when the unit is refused."""
         listing = self._listing(item.listing_id)
         for attempt in range(1, self.retry_budget + 1):
             try:
@@ -1140,7 +1391,7 @@ class CurrentUniverseOnboarding:
                 self._record_listing_failure(
                     item, code="data.symbol_mismatch", observed_at=observed_at, state="RAW_FAILED"
                 )
-                return "FAILED"
+                return None
             except ProviderFetchError as exc:
                 if exc.retryable and attempt < self.retry_budget:
                     exc.backed_off(attempt, self.retry_budget)
@@ -1150,7 +1401,7 @@ class CurrentUniverseOnboarding:
                 self._record_listing_failure(
                     item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
                 )
-                return "FAILED"
+                return None
             try:
                 batch = sanitize_payload(
                     self.acquisition_manifest,
@@ -1158,7 +1409,8 @@ class CurrentUniverseOnboarding:
                     translated,
                     (listing.symbol,),
                 )
-                raw_through = max(bar.session_date for bar in batch.bars)
+                if not batch.bars:
+                    raise ValueError("sanitized payload has no bars")
             except (CorruptedPayload, ValueError):
                 self._record_listing_failure(
                     item,
@@ -1166,25 +1418,10 @@ class CurrentUniverseOnboarding:
                     observed_at=observed_at,
                     state="RAW_FAILED",
                 )
-                return "FAILED"
-            # A write or store failure is an owner failure, not a corrupt
-            # provider payload. Propagate it instead of silently excluding a
-            # listing under a misleading sanitizer code.
-            self.store.stage_onboarding_batch(
-                self.acquisition_manifest,
-                batch,
-                onboarding_id=self.onboarding_id,
-                ingestion_id=f"{self.onboarding_id}:raw:{listing.listing_id}",
-                observed_at=observed_at,
-            )
-            self._mark_listing(
-                item,
-                state="RAW_READY",
-                raw_through=raw_through,
-                observed_at=observed_at,
-                origin="ACQUIRED",
-            )
-            return "READY"
+                return None
+            # A write or store failure is an owner failure, not a corrupt provider payload:
+            # the chunk's staging propagates it.
+            return batch
         raise AssertionError("bounded raw refresh did not return")
 
     def _admit_audited(self, observed_at: datetime) -> None:
@@ -1197,105 +1434,99 @@ class CurrentUniverseOnboarding:
                 port.log.clock() if port is not None else world_reads.cutoff(observed_at)
             )
 
-    def _qualify_raw_history(
-        self, item: CurrentUniverseOnboardingListing, *, observed_at: datetime
-    ) -> bool:
-        cached = self._calendar_cache.get(item.calendar_id)
-        if cached is None:
+    def _calendar_schedule(self, calendar_id: str, *, observed_at: datetime) -> pa.Table:
+        """The calendar's sessions from the history start, materialized once per runner."""
+        schedule = self._calendar_cache.get(calendar_id)
+        if schedule is None:
             schedule = materialize_calendar_schedule(
-                (item.calendar_id,),
+                (calendar_id,),
                 start=self.history_start,
                 end=self.as_of_session,
                 as_of_timestamp=observed_at,
             )
-            schedule_rows = tuple(schedule.to_pylist())
-            self._calendar_cache[item.calendar_id] = (schedule, schedule_rows)
-        else:
-            schedule, schedule_rows = cached
-        pending = self.store.onboarding_bars(
-            self.onboarding_id, item.listing_id, through=self.as_of_session
-        )
-        if not pending and self._selection_cutoff_us is None:
-            self._admit_audited(observed_at)
-        with self._hold.released():
-            bars = tuple(
-                bar
-                for bar in (
-                    pending
-                    or self.store.raw_bars(
-                        item.listing_id,
-                        through=self.as_of_session,
-                        cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
-                    )
+            self._calendar_cache[calendar_id] = schedule
+        return schedule
+
+    def _qualify_listings(
+        self, items: Sequence[CurrentUniverseOnboardingListing], *, observed_at: datetime
+    ) -> set[str]:
+        """The quality gate of several units over one read of their rows, as columns.
+
+        A unit's rows are its staged overlay, or its durable history when it has no stage. Each
+        verdict is the one the unit gets alone: a staged unit that passes is only prechecked
+        (its admission is published from world after its payload and audit have committed
+        together); every other verdict is admitted. Returns the units that pass.
+        """
+        listing_ids = [item.listing_id for item in items]
+        table = self.store._onboarding_bar_table(
+            self.onboarding_id, listing_ids, through=self.as_of_session
+        ).select(_QUALITY_COLUMNS)
+        staged = set(pc.unique(table.column("listing_id")).to_pylist())
+        durable = [listing_id for listing_id in listing_ids if listing_id not in staged]
+        if durable:
+            if self._selection_cutoff_us is None:
+                self._admit_audited(observed_at)
+            with (
+                self._hold.released(),
+                self.store.market_reads(
+                    cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
+                    listings=durable,
+                ) as (connection, relations),
+            ):
+                history = self.store._raw_bar_tables(
+                    connection,
+                    dict.fromkeys(durable, self.history_start),
+                    through=self.as_of_session,
+                    tables=relations,
                 )
-                if bar.session_date >= self.history_start
+            table = pa.concat_tables(
+                [
+                    table,
+                    *(
+                        history[each].select(_QUALITY_COLUMNS).cast(table.schema)
+                        for each in durable
+                    ),
+                ]
             )
-        expected_dates = {
-            row["session_date"] for row in schedule_rows if row["calendar_id"] == item.calendar_id
+        schedules = {
+            item.calendar_id: self._calendar_schedule(item.calendar_id, observed_at=observed_at)
+            for item in items
         }
-        observed_dates = {bar.session_date for bar in bars}
-        if not expected_dates or not observed_dates or min(observed_dates) > min(expected_dates):
-            missing = expected_dates - observed_dates
-            self._admit_quality(
-                item,
-                eligible=False,
-                expected_sessions=len(expected_dates),
-                observed_sessions=len(observed_dates & expected_dates),
-                missing_sessions=len(missing),
-                missing_ratio=len(missing) / len(expected_dates) if expected_dates else 1.0,
-                maximum_consecutive_gap=len(missing),
-                reasons=("insufficient_research_history",),
-                observed_at=observed_at,
-            )
-            return False
-        unexpected_dates = sorted({bar.session_date for bar in bars} - expected_dates)
-        if unexpected_dates:
-            self._admit_quality(
-                item,
-                eligible=False,
-                expected_sessions=len(expected_dates),
-                observed_sessions=len({bar.session_date for bar in bars} & expected_dates),
-                missing_sessions=len(expected_dates - {bar.session_date for bar in bars}),
-                missing_ratio=(
-                    len(expected_dates - {bar.session_date for bar in bars}) / len(expected_dates)
-                ),
-                maximum_consecutive_gap=0,
-                reasons=("provider_returned_non_session_dates",),
-                observed_at=observed_at,
-            )
-            return False
-        closes = {row["session_date"]: row["session_close_timestamp"] for row in schedule_rows}
-        table = coerce_daily_records(
-            self._quality_rows(
-                symbol=item.symbol,
-                calendar_id=item.calendar_id,
-                bars=bars,
-                closes=closes,
-            )
-        )
-        report = diagnose_daily_table(
+        verdicts = quality_verdicts(
+            [(item.listing_id, item.symbol, item.calendar_id) for item in items],
             table,
-            symbol_calendars={item.symbol: item.calendar_id},
-            schedule=schedule,
-            as_of_timestamp=observed_at,
-            created_at=observed_at,
-        ).symbol_reports[0]
-        if pending and report.eligible:
-            # The writer's precheck only: publish the quality admission from world after
-            # this staged payload and its audit have committed together.
-            return True
-        self._admit_quality(
-            item,
-            eligible=report.eligible,
-            expected_sessions=report.expected_sessions,
-            observed_sessions=report.observed_sessions,
-            missing_sessions=report.missing_sessions,
-            missing_ratio=report.missing_ratio,
-            maximum_consecutive_gap=report.maximum_consecutive_gap,
-            reasons=report.reasons,
+            schedules,
+            history_start=cast(date, self.history_start),  # set at __post_init__
             observed_at=observed_at,
+            provider=self.provider.name,
         )
-        return bool(report.eligible)
+        passing: set[str] = set()
+        admitted: list[_Admitted] = []
+        for item, verdict in zip(items, verdicts, strict=True):
+            if verdict.eligible:
+                passing.add(item.listing_id)
+                if item.listing_id in staged and verdict.diagnosed:
+                    continue
+            admitted.append(
+                (
+                    item,
+                    CurrentUniverseQualityAdmission(
+                        onboarding_id=self.onboarding_id,
+                        listing_id=item.listing_id,
+                        eligible=verdict.eligible,
+                        expected_sessions=verdict.expected_sessions,
+                        observed_sessions=verdict.observed_sessions,
+                        missing_sessions=verdict.missing_sessions,
+                        missing_ratio=verdict.missing_ratio,
+                        maximum_consecutive_gap=verdict.maximum_consecutive_gap,
+                        reasons=verdict.reasons,
+                        evaluated_at=observed_at,
+                    ),
+                )
+            )
+        if admitted:
+            self._admit_qualities(admitted)
+        return passing
 
     def _audit_feature_admission(
         self,
@@ -1354,7 +1585,7 @@ class CurrentUniverseOnboarding:
                     receipt = self._complete_action_audit(
                         item,
                         listing.provider_symbol,
-                        bars,
+                        _sessions(bars),
                         observed_at=observed_at,
                         evidence=evidence,
                     )
@@ -1375,7 +1606,9 @@ class CurrentUniverseOnboarding:
             return "FAILED"
         assert receipt is not None
         self._admit_audited(observed_at)
-        if pending and not self._qualify_raw_history(item, observed_at=observed_at):
+        if pending and item.listing_id not in self._qualify_listings(
+            (item,), observed_at=observed_at
+        ):
             return "FAILED"
         with self._hold.released():
             adjusted = self.store.provider_adjusted_closes(
@@ -1384,7 +1617,7 @@ class CurrentUniverseOnboarding:
                 start=bars[0].session_date,
                 cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
             )
-        if {point.session_date for point in adjusted} != {bar.session_date for bar in bars}:
+        if not _same_sessions(adjusted, _sessions(bars)):
             self._record_listing_failure(
                 item,
                 code="data.provider_adjusted_series_incomplete",
@@ -1448,102 +1681,246 @@ class CurrentUniverseOnboarding:
             return None
         return link
 
-    def _complete_action_audit(
+    def _audit_staged(
         self,
-        item: CurrentUniverseOnboardingListing,
-        provider_symbol: str,
-        bars: Sequence[RawDailyBar],
+        staged: Sequence[tuple[CurrentUniverseOnboardingListing, HydrationEvidence | None]],
         *,
         observed_at: datetime,
-        evidence: HydrationEvidence | None,
-    ):
-        history_start = bars[0].session_date
+    ) -> list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]]:
+        """``_audit_feature_admission`` of a chunk's staged units that passed their precheck:
+        each unit's evidence first, then every payload and audit published in one transaction,
+        then the admission each unit gets from world. A refusal rolls the chunk back whole and
+        its halves are published apart (``_publish_audits``). Returns provider-wide refusals."""
+        listing_ids = [item.listing_id for item, _ in staged]
+        table, bounds = _rows_by_listing(
+            self.store._onboarding_bar_table(
+                self.onboarding_id, listing_ids, through=self.as_of_session
+            ).select(["listing_id", "session_date"]),
+            listing_ids,
+        )
+        dates = table.column("session_date").to_numpy(zero_copy_only=False)
+        refused: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]] = []
+        audited: list[_StagedAudit] = []
+        for index, (item, evidence) in enumerate(staged):
+            sessions = dates[bounds[index] : bounds[index + 1]]
+            if not sessions.size:
+                self._record_listing_failure(
+                    item, code="data.no_raw_history", observed_at=observed_at, state="AUDIT_FAILED"
+                )
+                continue
+            hydrated = (
+                self._hydration_evidence(sessions, evidence) if evidence is not None else None
+            )
+            try:
+                observed = hydrated or self._provider_evidence(item, sessions)
+            except (ProviderFetchError, ValueError) as exc:
+                self._audit_refused(item, exc, refused, observed_at=observed_at)
+                continue
+            audited.append(
+                (
+                    item,
+                    evidence if hydrated is not None else None,
+                    sessions,
+                    self._audit_observation(item, sessions, *observed, observed_at),
+                )
+            )
+        audited = self._publish_audits(audited, refused, observed_at=observed_at)
+        if not audited:
+            return refused
+        self._admit_audited(observed_at)
+        passing = self._qualify_listings([item for item, *_ in audited], observed_at=observed_at)
+        admitted = [unit for unit in audited if unit[0].listing_id in passing]
+        if not admitted:
+            return refused
+        with self._hold.released():
+            adjusted = self.store._adjusted_closes_by_listing(
+                {item.listing_id: sessions[0].item() for item, _e, sessions, _o in admitted},
+                through=self.as_of_session,
+                cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
+            )
+        ready = []
+        for item, _evidence, sessions, _observation in admitted:
+            if not _same_sessions(adjusted[item.listing_id], sessions):
+                self._record_listing_failure(
+                    item,
+                    code="data.provider_adjusted_series_incomplete",
+                    observed_at=observed_at,
+                    state="AUDIT_FAILED",
+                )
+                continue
+            ready.append(item)
+        self.store.update_current_universe_onboarding_listing(
+            onboarding_id=self.onboarding_id,
+            units=[(item.listing_id, "FEATURE_READY", None, None) for item in ready],
+            observed_at=observed_at,
+        )
+        for item in ready:
+            self._announce(item, state="FEATURE_READY", observed_at=observed_at, origin="LOCAL")
+        return refused
 
-        def complete(actions, adjusted_closes):
+    def _publish_audits(
+        self,
+        audited: Sequence[_StagedAudit],
+        refused: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
+        *,
+        observed_at: datetime,
+    ) -> list[_StagedAudit]:
+        """Publish units' staged payloads and audits in one transaction, a refused group by its
+        halves (``publish_in_halves``): a single unit publishes its prepared observation alone,
+        one from hydrated evidence falling back to the Provider's as ``_complete_action_audit``
+        does, so a refused unit ends with the code it gets alone. Returns the units published."""
+
+        def publish(group: Sequence[_StagedAudit]) -> None:
             with self.store.writing():
-                return self.store.complete_onboarding_audit(
+                self.store.complete_onboarding_audit(
                     self.acquisition_manifest,
-                    ActionAuditObservation(
-                        listing_id=item.listing_id,
-                        provider=self.provider.name,
-                        actions=actions,
-                        adjusted_closes=adjusted_closes,
-                        history_start=history_start,
-                        history_end=self.as_of_session,
-                        observed_at=observed_at,
-                    ),
+                    [observation for *_, observation in group],
                     onboarding_id=self.onboarding_id,
                 )
 
-        if evidence is not None:
+        def alone(unit: _StagedAudit) -> bool:
+            item, evidence, sessions, _observation = unit
             try:
-                actions = tuple(
-                    action
-                    for action in evidence.actions
-                    if history_start <= action.effective_date <= self.as_of_session
-                )
-                adjusted_closes = tuple(
-                    point
-                    for point in evidence.adjusted_closes
-                    if history_start <= point.session_date <= self.as_of_session
-                )
-                if {point.session_date for point in adjusted_closes} != {
-                    bar.session_date for bar in bars
-                }:
-                    raise ValueError("hydration adjusted-close sessions do not match raw bars")
-                return complete(actions, adjusted_closes)
-            except ValueError:
-                # Ephemeral evidence is an optimization, never an authority.
-                # Any scope mismatch falls back to the established provider path.
-                pass
+                try:
+                    publish((unit,))
+                except ValueError:
+                    if evidence is None:
+                        raise
+                    # Ephemeral evidence is an optimization, never an authority: a refused
+                    # hydrated audit falls back to the established provider path.
+                    observed = self._provider_evidence(item, sessions)
+                    publish(
+                        (
+                            (
+                                item,
+                                None,
+                                sessions,
+                                self._audit_observation(item, sessions, *observed, observed_at),
+                            ),
+                        )
+                    )
+            except (ProviderFetchError, ValueError) as exc:
+                self._audit_refused(item, exc, refused, observed_at=observed_at)
+                return False
+            return True
+
+        return publish_in_halves(audited, publish, alone)
+
+    def _audit_refused(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        exc: ProviderFetchError | ValueError,
+        refused: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
+        *,
+        observed_at: datetime,
+    ) -> None:
+        """Record a unit's audit refusal as ``_audit_feature_admission`` does."""
+        if isinstance(exc, ProviderFetchError) and exc.code in {
+            "data.rate_limited",
+            "data.provider_session_unstable",
+        }:
+            refused.append((item, exc))
+            return
+        self._record_listing_failure(
+            item,
+            code=exc.code if isinstance(exc, ProviderFetchError) else "data.action_audit_invalid",
+            observed_at=observed_at,
+            state="AUDIT_FAILED",
+        )
+
+    def _audit_observation(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        sessions: np.ndarray,
+        actions: Sequence[CorporateActionEvent],
+        adjusted_closes: Sequence[ProviderAdjustedClosePoint],
+        observed_at: datetime,
+    ) -> ActionAuditObservation:
+        return ActionAuditObservation(
+            listing_id=item.listing_id,
+            provider=self.provider.name,
+            actions=actions,
+            adjusted_closes=adjusted_closes,
+            history_start=sessions[0].item(),
+            history_end=self.as_of_session,
+            observed_at=observed_at,
+        )
+
+    def _hydration_evidence(
+        self, sessions: np.ndarray, evidence: HydrationEvidence
+    ) -> tuple[tuple[CorporateActionEvent, ...], tuple[ProviderAdjustedClosePoint, ...]] | None:
+        """The hydration's actions and adjusted closes over the unit's raw sessions; None when
+        its adjusted sessions are not the raw bars'."""
+        history_start: date = sessions[0].item()
+        actions = tuple(
+            action
+            for action in evidence.actions
+            if history_start <= action.effective_date <= self.as_of_session
+        )
+        adjusted_closes = tuple(
+            point
+            for point in evidence.adjusted_closes
+            if history_start <= point.session_date <= self.as_of_session
+        )
+        if not _same_sessions(adjusted_closes, sessions):
+            return None
+        return actions, adjusted_closes
+
+    def _provider_evidence(
+        self, item: CurrentUniverseOnboardingListing, sessions: np.ndarray
+    ) -> tuple[Sequence[CorporateActionEvent], Sequence[ProviderAdjustedClosePoint]]:
+        """The Provider's actions and adjusted closes over the unit's raw sessions, fetched with
+        the hold released."""
+        provider_symbol = self._listing(item.listing_id).provider_symbol
         with self._hold.released():
             actions = self.provider.fetch_action_history(
                 listing_id=item.listing_id,
                 provider_symbol=provider_symbol,
-                start=history_start,
+                start=sessions[0].item(),
                 end=self.as_of_session,
             )
             adjusted_closes = self.provider.fetch_adjusted_close_history(
                 listing_id=item.listing_id,
                 provider_symbol=provider_symbol,
-                start=history_start,
+                start=sessions[0].item(),
                 end=self.as_of_session,
             )
-        return complete(actions, adjusted_closes)
+        return actions, adjusted_closes
 
-    def _quality_rows(
+    def _complete_action_audit(
         self,
+        item: CurrentUniverseOnboardingListing,
+        provider_symbol: str,
+        sessions: np.ndarray,
         *,
-        symbol: str,
-        calendar_id: str,
-        bars: Sequence[RawDailyBar],
-        closes: dict[date, datetime],
-    ) -> Sequence[dict[str, object]]:
-        return tuple(
-            {
-                "symbol": symbol,
-                "calendar_id": calendar_id,
-                "session_date": bar.session_date,
-                "observation_timestamp": closes[bar.session_date],
-                "availability_timestamp": closes[bar.session_date],
-                "availability_method": "INFERRED_SESSION_CLOSE",
-                "open_raw": bar.open,
-                "high_raw": bar.high,
-                "low_raw": bar.low,
-                "close_raw": bar.close,
-                "volume_raw": bar.volume,
-                "open_split_adjusted": bar.open,
-                "high_split_adjusted": bar.high,
-                "low_split_adjusted": bar.low,
-                "close_split_adjusted": bar.close,
-                "close_total_return_adjusted": None,
-                "cash_dividend": 0.0,
-                "split_ratio": 1.0,
-                "provider": self.provider.name,
-                "attempt_id": f"quality:{self.onboarding_id}:{bar.listing_id}",
-            }
-            for bar in bars
-        )
+        observed_at: datetime,
+        evidence: HydrationEvidence | None,
+    ) -> ActionAuditReceipt:
+        def complete(
+            actions: Sequence[CorporateActionEvent],
+            adjusted_closes: Sequence[ProviderAdjustedClosePoint],
+        ) -> ActionAuditReceipt:
+            with self.store.writing():
+                return self.store.complete_onboarding_audit(
+                    self.acquisition_manifest,
+                    (
+                        self._audit_observation(
+                            item, sessions, actions, adjusted_closes, observed_at
+                        ),
+                    ),
+                    onboarding_id=self.onboarding_id,
+                )[0]
+
+        if evidence is not None:
+            observed = self._hydration_evidence(sessions, evidence)
+            if observed is not None:
+                try:
+                    return complete(*observed)
+                except ValueError:
+                    # Ephemeral evidence is an optimization, never an authority.
+                    # Any scope mismatch falls back to the established provider path.
+                    pass
+        return complete(*self._provider_evidence(item, sessions))
 
     def _listing(self, listing_id: str):
         listing = next(

@@ -57,8 +57,13 @@
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::complete_onboarding_audit::-2": {
 "class": "METHOD",
-"count": 1,
+"count": 2,
 "description": "The staged raw-bar row ends with ingestion_id and original observed_at, after the RawDailyBar fields."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::half::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A refused audit group is published again as its two halves, so only a refused unit is audited alone."
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::ingestion_id::-2": {
 "class": "METHOD",

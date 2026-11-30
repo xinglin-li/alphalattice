@@ -3440,62 +3440,71 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         *,
         onboarding_id: str,
-        listing_id: str,
-        state: str,
+        units: Sequence[tuple[str, str, str | None, date | None]],
         observed_at: datetime,
-        failure_code: str | None = None,
-        raw_through: date | None = None,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> None:
-        """Record one deterministic unit-of-work outcome without provider payloads."""
+        """Record deterministic unit-of-work outcomes without provider payloads: distinct units,
+        each ``(listing, state, failure code, raw through)``, in one statement."""
+        if not units:
+            return
+        listing_ids, states, failures, throughs = map(list, zip(*units, strict=True))
+        if len(set(listing_ids)) != len(listing_ids):
+            raise ValueError("onboarding unit updates must name distinct listings")
         connection = _connection or self._connect()
         try:
             result = connection.execute(
                 """
-                UPDATE current_universe_onboarding_listing
-                SET state = ?, failure_code = ?, raw_through = COALESCE(?, raw_through),
-                    updated_at = ?
-                WHERE onboarding_id = ? AND listing_id = ?
+                UPDATE current_universe_onboarding_listing AS unit
+                SET state = given.state, failure_code = given.failure_code,
+                    raw_through = COALESCE(given.raw_through, unit.raw_through), updated_at = ?
+                FROM (
+                    SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::VARCHAR[]) AS state,
+                           unnest(?::VARCHAR[]) AS failure_code, unnest(?::DATE[]) AS raw_through
+                ) AS given
+                WHERE unit.onboarding_id = ? AND unit.listing_id = given.listing_id
                 """,
                 [
-                    state,
-                    failure_code,
-                    raw_through,
                     _utc_naive(observed_at),
+                    listing_ids,
+                    states,
+                    failures,
+                    throughs,
                     onboarding_id,
-                    listing_id,
                 ],
             )
-            if result.rowcount == 0:
+            if result.rowcount != len(units):
                 raise ValueError("onboarding listing does not exist")
         finally:
             if _connection is None:
                 connection.close()
 
     def record_current_universe_quality_admission(
-        self,
-        *,
-        onboarding_id: str,
-        listing_id: str,
-        eligible: bool,
-        expected_sessions: int,
-        observed_sessions: int,
-        missing_sessions: int,
-        missing_ratio: float,
-        maximum_consecutive_gap: int,
-        reasons: Sequence[str],
-        observed_at: datetime,
+        self, admissions: Sequence[CurrentUniverseQualityAdmission]
     ) -> None:
-        """Persist the original quality thresholds before action-audit admission."""
-        state = "QUALITY_ELIGIBLE" if eligible else "QUALITY_INELIGIBLE"
-        summary = "quality gate passed" if eligible else "; ".join(reasons)
-        observed = _utc_naive(observed_at)
+        """Persist the original quality thresholds before action-audit admission: distinct units
+        of one onboarding, evaluated at one time, in one transaction, each admission with its
+        unit's state and, when ineligible, its listing's data quality."""
+        if not admissions:
+            return
+        onboarding_id, evaluated_at = admissions[0].onboarding_id, admissions[0].evaluated_at
+        if any(
+            item.onboarding_id != onboarding_id or item.evaluated_at != evaluated_at
+            for item in admissions
+        ):
+            raise ValueError("quality admissions recorded together share an onboarding and time")
+        observed = _utc_naive(evaluated_at)
+        listing_ids = [item.listing_id for item in admissions]
+        ineligible = [item for item in admissions if not item.eligible]
         connection = self._connect()
         try:
             connection.execute("BEGIN TRANSACTION")
             connection.execute(
                 """
-                INSERT INTO current_universe_quality_admission VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO current_universe_quality_admission
+                SELECT ?, unnest(?::VARCHAR[]), unnest(?::BOOLEAN[]), unnest(?::BIGINT[]),
+                       unnest(?::BIGINT[]), unnest(?::BIGINT[]), unnest(?::DOUBLE[]),
+                       unnest(?::BIGINT[]), unnest(?::VARCHAR[]), ?
                 ON CONFLICT (onboarding_id, listing_id) DO UPDATE SET
                     eligible = excluded.eligible,
                     expected_sessions = excluded.expected_sessions,
@@ -3508,34 +3517,47 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                 [
                     onboarding_id,
-                    listing_id,
-                    eligible,
-                    expected_sessions,
-                    observed_sessions,
-                    missing_sessions,
-                    missing_ratio,
-                    maximum_consecutive_gap,
-                    json.dumps(tuple(reasons), separators=(",", ":")),
+                    listing_ids,
+                    [item.eligible for item in admissions],
+                    [item.expected_sessions for item in admissions],
+                    [item.observed_sessions for item in admissions],
+                    [item.missing_sessions for item in admissions],
+                    [item.missing_ratio for item in admissions],
+                    [item.maximum_consecutive_gap for item in admissions],
+                    [json.dumps(tuple(item.reasons), separators=(",", ":")) for item in admissions],
                     observed,
                 ],
             )
-            result = connection.execute(
-                """
-                UPDATE current_universe_onboarding_listing
-                SET state = ?, failure_code = NULL, updated_at = ?
-                WHERE onboarding_id = ? AND listing_id = ?
-                """,
-                [state, observed, onboarding_id, listing_id],
+            self.update_current_universe_onboarding_listing(
+                onboarding_id=onboarding_id,
+                units=[
+                    (
+                        item.listing_id,
+                        "QUALITY_ELIGIBLE" if item.eligible else "QUALITY_INELIGIBLE",
+                        None,
+                        None,
+                    )
+                    for item in admissions
+                ],
+                observed_at=evaluated_at,
+                _connection=connection,
             )
-            if result.rowcount == 0:
-                raise ValueError("onboarding listing does not exist")
-            if not eligible:
+            if ineligible:
                 connection.execute(
                     """
-                    UPDATE data_quality SET quality_state = 'QUALITY_INELIGIBLE', summary = ?,
-                        updated_at = ? WHERE listing_id = ?
+                    UPDATE data_quality SET quality_state = 'QUALITY_INELIGIBLE',
+                        summary = given.summary, updated_at = ?
+                    FROM (
+                        SELECT unnest(?::VARCHAR[]) AS listing_id,
+                               unnest(?::VARCHAR[]) AS summary
+                    ) AS given
+                    WHERE data_quality.listing_id = given.listing_id
                     """,
-                    [summary, observed, listing_id],
+                    [
+                        observed,
+                        [item.listing_id for item in ineligible],
+                        ["; ".join(item.reasons) for item in ineligible],
+                    ],
                 )
             connection.execute("COMMIT")
         except Exception:
@@ -4458,17 +4480,34 @@ class MarketDataRepository(WorkspaceRepository):
     def stage_onboarding_batch(
         self,
         manifest: UniverseManifest,
-        batch: SanitizedBatch,
+        batches: Sequence[tuple[SanitizedBatch, str]],
         *,
         onboarding_id: str,
-        ingestion_id: str,
         observed_at: datetime,
     ) -> None:
-        """Retain a sanitized payload for audit/resume without publishing canonical rows."""
-        self._assert_manifest_scope(manifest, (bar.listing_id for bar in batch.bars))
+        """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
+        its own listings and with its own ingestion id, in one transaction, each listing's stage
+        replaced and its unit RAW_READY through its last session."""
+        listings: dict[str, date] = {}
+        owner: dict[str, int] = {}
+        for index, (batch, _ingestion_id) in enumerate(batches):
+            self._assert_manifest_scope(manifest, (bar.listing_id for bar in batch.bars))
+            for bar in batch.bars:
+                if owner.setdefault(bar.listing_id, index) != index:
+                    raise ValueError("payloads staged together must name distinct listings")
+                listings[bar.listing_id] = max(
+                    listings.get(bar.listing_id, bar.session_date), bar.session_date
+                )
         with self.database.transaction() as connection:
             connection.register(
-                "onboarding_payload", pa.Table.from_pylist([vars(b) for b in batch.bars])
+                "onboarding_payload",
+                pa.Table.from_pylist(
+                    [
+                        {"ingestion_id": ingestion_id, **vars(bar)}
+                        for batch, ingestion_id in batches
+                        for bar in batch.bars
+                    ]
+                ),
             )
             try:
                 for table in ("onboarding_raw_stage", "onboarding_action_stage"):
@@ -4478,16 +4517,17 @@ class MarketDataRepository(WorkspaceRepository):
                         [onboarding_id],
                     )
                 connection.execute(
-                    "INSERT INTO onboarding_raw_stage SELECT ?, ?, ?, "
+                    "INSERT INTO onboarding_raw_stage SELECT ?, ingestion_id, ?, "
                     + _ONBOARDING_BARS
                     + " FROM onboarding_payload",
-                    [onboarding_id, ingestion_id, _utc_naive(observed_at)],
+                    [onboarding_id, _utc_naive(observed_at)],
                 )
             finally:
                 connection.unregister("onboarding_payload")
-            if batch.actions:
+            actions = [action for batch, _ in batches for action in batch.actions]
+            if actions:
                 connection.register(
-                    "onboarding_actions", pa.Table.from_pylist([vars(a) for a in batch.actions])
+                    "onboarding_actions", pa.Table.from_pylist([vars(a) for a in actions])
                 )
                 try:
                     connection.execute(
@@ -4498,81 +4538,118 @@ class MarketDataRepository(WorkspaceRepository):
                     )
                 finally:
                     connection.unregister("onboarding_actions")
-            for listing in {bar.listing_id for bar in batch.bars}:
-                self.update_current_universe_onboarding_listing(
-                    onboarding_id=onboarding_id,
-                    listing_id=listing,
-                    state="RAW_READY",
-                    raw_through=max(
-                        bar.session_date for bar in batch.bars if bar.listing_id == listing
-                    ),
-                    observed_at=observed_at,
-                    _connection=connection,
-                )
+            self.update_current_universe_onboarding_listing(
+                onboarding_id=onboarding_id,
+                units=[
+                    (listing, "RAW_READY", None, through) for listing, through in listings.items()
+                ],
+                observed_at=observed_at,
+                _connection=connection,
+            )
 
     def onboarding_bars(
         self, onboarding_id: str, listing_id: str, *, through: date
     ) -> tuple[RawDailyBar, ...]:
         """The pending unit's staged overlay on its durable history; empty without a stage."""
+        return raw_bars_from_table(
+            self._onboarding_bar_table(onboarding_id, (listing_id,), through=through).select(
+                list(_RAW_BAR_COLUMNS)
+            )
+        )
+
+    def _onboarding_bar_table(
+        self, onboarding_id: str, listing_ids: Sequence[str], *, through: date
+    ) -> pa.Table:
+        """``onboarding_bars`` of many listings in one read, as columns: each staged listing's
+        overlay on its durable history, ordered by listing and session; a listing with no stage
+        has no rows. The chunk form a unit's quality and audit read, no object per bar."""
         with self._connect(read_only=True) as connection:
-            pending = connection.execute(
-                "SELECT 1 FROM onboarding_raw_stage"
-                " WHERE onboarding_id = ? AND listing_id = ? LIMIT 1",
-                [onboarding_id, listing_id],
-            ).fetchall()
-            if not pending:
-                return ()
-            rows = connection.execute(
-                f"SELECT {_ONBOARDING_BARS} FROM onboarding_raw_stage s"
-                " WHERE onboarding_id = ? AND listing_id = ? AND session_date <= ? UNION ALL "
-                f"SELECT {_ONBOARDING_BARS} FROM raw_daily_bar_current r"
-                " WHERE listing_id = ? AND session_date <= ? AND NOT EXISTS"
-                " (SELECT 1 FROM onboarding_raw_stage s WHERE s.onboarding_id = ?"
+            table: pa.Table = connection.sql(
+                f"WITH staged AS (SELECT DISTINCT listing_id FROM onboarding_raw_stage"
+                " WHERE onboarding_id = $onboarding"
+                " AND listing_id IN (SELECT unnest($listings::VARCHAR[])))"
+                f" SELECT {_ONBOARDING_BARS} FROM onboarding_raw_stage"
+                " WHERE onboarding_id = $onboarding AND session_date <= $through"
+                " AND listing_id IN (SELECT listing_id FROM staged) UNION ALL"
+                f" SELECT {_ONBOARDING_BARS} FROM raw_daily_bar_current r"
+                " WHERE r.listing_id IN (SELECT listing_id FROM staged)"
+                " AND r.session_date <= $through AND NOT EXISTS"
+                " (SELECT 1 FROM onboarding_raw_stage s WHERE s.onboarding_id = $onboarding"
                 " AND s.listing_id = r.listing_id AND s.provider = r.provider"
-                " AND s.session_date = r.session_date) ORDER BY session_date",
-                [onboarding_id, listing_id, through, listing_id, through, onboarding_id],
-            ).fetchall()
-        return tuple(RawDailyBar(*row) for row in rows)
+                " AND s.session_date = r.session_date) ORDER BY listing_id, session_date",
+                params={
+                    "onboarding": onboarding_id,
+                    "listings": sorted(listing_ids),
+                    "through": through,
+                },
+            ).to_arrow_table()
+        return table
 
     @market_update(lambda self: self)
     def complete_onboarding_audit(
-        self, manifest: UniverseManifest, observation: ActionAuditObservation, *, onboarding_id: str
-    ) -> ActionAuditReceipt:
-        """Publish a staged raw payload and its audit atomically; a failure leaves the stage."""
-        listing = observation.listing_id
+        self,
+        manifest: UniverseManifest,
+        observations: Sequence[ActionAuditObservation],
+        *,
+        onboarding_id: str,
+    ) -> tuple[ActionAuditReceipt, ...]:
+        """Publish staged raw payloads and their audits atomically, several listings in one
+        transaction, each payload's counts and each receipt the ones it gets alone
+        (``_apply_validated_batches``, ``complete_action_audit``); a refusal refuses the call
+        and leaves every stage."""
+        listings = [item.listing_id for item in observations]
         with market_snapshots.transaction(self.database) as connection:
             rows = connection.execute(
                 f"SELECT {_ONBOARDING_BARS}, ingestion_id, observed_at FROM onboarding_raw_stage"
-                " WHERE onboarding_id = ? AND listing_id = ? ORDER BY session_date",
-                [onboarding_id, listing],
+                " WHERE onboarding_id = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                " ORDER BY listing_id, session_date",
+                [onboarding_id, listings],
             ).fetchall()
-            if rows:
-                actions = connection.execute(
-                    f"SELECT {_ONBOARDING_ACTIONS} FROM onboarding_action_stage"
-                    " WHERE onboarding_id = ? AND listing_id = ?"
-                    " ORDER BY effective_date, action_kind",
-                    [onboarding_id, listing],
-                ).fetchall()
-                self.apply_validated_batch(
-                    manifest,
-                    SanitizedBatch(
-                        observation.provider,
-                        tuple(RawDailyBar(*r[:-2]) for r in rows),
-                        tuple(CorporateActionEvent(*r) for r in actions),
-                    ),
-                    ingestion_id=rows[0][-2],
-                    observed_at=rows[0][-1],
-                    _connection=connection,
+            actions: dict[str, list[CorporateActionEvent]] = {}
+            for row in connection.execute(
+                f"SELECT {_ONBOARDING_ACTIONS} FROM onboarding_action_stage"
+                " WHERE onboarding_id = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                " ORDER BY listing_id, effective_date, action_kind",
+                [onboarding_id, listings],
+            ).fetchall():
+                action = CorporateActionEvent(*row)
+                actions.setdefault(action.listing_id, []).append(action)
+            staged: dict[str, list[tuple[Any, ...]]] = {}
+            for row in rows:
+                staged.setdefault(row[0], []).append(row)
+            # Each payload is published with its own stage's ingestion and observation time.
+            writes: dict[datetime, list[tuple[SanitizedBatch, str, Sequence[RawBarRebase]]]] = {}
+            for item in observations:
+                bars = staged.get(item.listing_id)
+                if bars:
+                    writes.setdefault(bars[0][-1], []).append(
+                        (
+                            SanitizedBatch(
+                                item.provider,
+                                tuple(RawDailyBar(*r[:-2]) for r in bars),
+                                tuple(actions.get(item.listing_id, ())),
+                            ),
+                            bars[0][-2],
+                            (),
+                        )
+                    )
+            for observed_at, batches in writes.items():
+                self._apply_validated_batches(
+                    manifest, batches, observed_at=observed_at, _connection=connection
                 )
-            receipt = self.complete_action_audit(manifest, observation, _connection=connection)[0][
-                0
-            ]
+            receipts = tuple(
+                receipt
+                for receipt, _counts in self.complete_action_audit(
+                    manifest, *observations, _connection=connection
+                )
+            )
             for table in ("onboarding_raw_stage", "onboarding_action_stage"):
                 connection.execute(
-                    f"DELETE FROM {table} WHERE onboarding_id = ? AND listing_id = ?",
-                    [onboarding_id, listing],
+                    f"DELETE FROM {table} WHERE onboarding_id = ?"
+                    " AND listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                    [onboarding_id, listings],
                 )
-        return receipt
+        return receipts
 
     @market_update(lambda self: self)
     def apply_validated_batch(

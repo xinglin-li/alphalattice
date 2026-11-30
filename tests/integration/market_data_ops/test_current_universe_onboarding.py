@@ -416,19 +416,21 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     resumed = resumed_runner.run(observed_at=OBSERVED_AT)
 
     assert resumed.status is CurrentUniverseOnboardingStatus.COMPLETED
+    # A chunk fetches its units (a refusal is recorded at once), stages them, qualifies them,
+    # then audits them: each unit's transitions in its order, the chunk's steps in theirs.
     assert [(v.symbol, v.state, v.origin) for v in announced] == [
-        ("BAD", "RAW_READY", "ACQUIRED"),
-        ("BAD", "QUALITY_INELIGIBLE", "LOCAL"),
         ("FAIL", "RAW_FAILED", None),
+        ("BAD", "RAW_READY", "ACQUIRED"),
         ("MSFT", "RAW_READY", "ACQUIRED"),
+        ("BAD", "QUALITY_INELIGIBLE", "LOCAL"),
         ("MSFT", "QUALITY_ELIGIBLE", "LOCAL"),
         ("MSFT", "FEATURE_READY", "LOCAL"),
     ], "AAPL, already admitted, is not announced again"
-    assert set(announced[1].reasons) == {
+    assert set(announced[3].reasons) == {
         "maximum_consecutive_gap_exceeds_20:60",
         "missing_ratio_exceeds_0.02:60/2513",
     }
-    assert announced[2].failure_code == "data.provider_fetch_failed"
+    assert announced[0].failure_code == "data.provider_fetch_failed"
     assert {v.run_start_state for v in announced} == {"PENDING"}
     assert resumed.research_manifest is not None
     assert tuple(item.symbol for item in resumed.research_manifest.listings) == ("AAPL", "MSFT")
@@ -722,7 +724,21 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
     assert removed is not None
 
     target = AS_OF + timedelta(days=3) if tail else AS_OF
-    revision_provider = HydrationFixtureProvider(
+
+    class UnusableEvidenceProvider(HydrationFixtureProvider):
+        def fetch_hydration(self, **kwargs) -> HydrationEvidence:
+            evidence = super().fetch_hydration(**kwargs)
+            if kwargs["provider_symbol"] != "MSFT":
+                return evidence
+            # The addition's adjusted closes miss its last session: its evidence is unusable,
+            # so the audit's one Provider fetch also serves its publish alone.
+            return HydrationEvidence(
+                daily_rows=evidence.daily_rows,
+                actions=evidence.actions,
+                adjusted_closes=evidence.adjusted_closes[:-1],
+            )
+
+    revision_provider = UnusableEvidenceProvider(
         (*sessions, target) if tail else sessions, provider_wide_failures=0
     )
     announced: list[ListingUnitObservation] = []
@@ -771,6 +787,7 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
             == target
         )
     assert revision_provider.daily_calls == {}
+    assert revision_provider.fallback_adjusted_calls == {"MSFT": 1}
     assert "REM" not in revision_provider.hydration_calls
 
 
@@ -1339,7 +1356,11 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     )
     request.addfinalizer(history.release_history)
     interrupted = first.run(observed_at=OBSERVED_AT)
-    assert interrupted.status is CurrentUniverseOnboardingStatus.RUNNING
+    # A hydrated unit's provider-wide audit refusal defers the run, the unit left staged.
+    assert interrupted.status is CurrentUniverseOnboardingStatus.DEFERRED, interrupted
+    assert interrupted.failure_code == "data.rate_limited"
+    assert interrupted.retry_after_at is not None
+    assert interrupted.retry_after_at <= OBSERVED_AT + timedelta(minutes=20)
     states = {
         item.symbol: item.state
         for item in store.current_universe_onboarding_listings(first.onboarding_id)

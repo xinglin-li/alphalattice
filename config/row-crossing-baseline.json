@@ -4,7 +4,6 @@
   "counts": {
     "src/alphalattice/capabilities/causal_inputs/schedules.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/capabilities/data/calendar.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/capabilities/data/quality.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/capabilities/domain_contracts/arrow_identity.py::row-crossing[to_pylist]": 8,
     "src/alphalattice/capabilities/portfolio_inputs/benchmark.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/capabilities/portfolio_inputs/signed_score/execution_events.py::row-crossing[to_pylist]": 1,
@@ -77,7 +76,7 @@
     "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/market_data_ops/sources/membership.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/market_data_ops/sources/sector_forward.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-crossing[fetchall]": 59,
+    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-crossing[fetchall]": 57,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::row-crossing[fetchall]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::row-crossing[to_pylist]": 2,

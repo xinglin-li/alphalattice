@@ -2399,6 +2399,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
+      "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_host_reads_its_committed_selection_once": {
       "description": "If each fresh database instance read the published selection from the shared catalog again, a Host reopening its workspace would repeat that read.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -2451,6 +2457,12 @@
         "why": "The goal's Proof requires one unit test per bounded runtime loop; net source is negative because the card deletes the uncalled PreFactorWorkspaceHost.run.",
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
+    },
+    "market_data_ops.a_refused_audit_group_is_retried_by_halves": {
+      "description": "A refused audit publish is retried by halves, so each unit publishes once and each refused unit is audited alone, ending as it does alone.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.a_research_copy_is_named_by_its_place": {
       "description": "Only a database in a research-input binding's source folder is a copy that reads world through its selection; every other database reads as before.",
