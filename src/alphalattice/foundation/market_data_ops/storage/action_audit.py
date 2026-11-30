@@ -21,6 +21,7 @@ import pyarrow as pa
 
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
+    FeatureAdmissionBlocked,
     adjusted_ratio_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -37,6 +38,11 @@ ADJUSTMENT_SEGMENTS = "adjustment_segments"
 
 class ActionAuditScopeInsufficient(ValueError):
     """A rolling action audit needs a wider provider observation to reconcile safely."""
+
+
+def projection_refusal_listing(error: ValueError) -> str | None:
+    """Return the refused listing when the audit's projection established it."""
+    return error.audit_listing_id if isinstance(error, FeatureAdmissionBlocked) else None
 
 
 @dataclass(frozen=True)
@@ -113,19 +119,23 @@ def receipt_payload(
 ) -> dict[str, object]:
     """One observation's receipt payload over bars that cover its adjusted closes exactly,
     given as columns: their distinct sessions (``datetime64[D]``) and closes."""
-    _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_columns(
-        item.listing_id,
-        item.provider,
-        sessions,
-        closes,
-        tuple(
-            event
-            for event in active
-            if item.history_start <= event.effective_date <= item.history_end
-        ),
-        item.adjusted_closes,
-        daily_price_basis=manifest.profile.daily_price_basis,
-    )
+    try:
+        _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_columns(
+            item.listing_id,
+            item.provider,
+            sessions,
+            closes,
+            tuple(
+                event
+                for event in active
+                if item.history_start <= event.effective_date <= item.history_end
+            ),
+            item.adjusted_closes,
+            daily_price_basis=manifest.profile.daily_price_basis,
+        )
+    except FeatureAdmissionBlocked as error:
+        error.audit_listing_id = item.listing_id
+        raise
     mismatches = compared[difference_bps > 5.0]
     return {
         "listing_id": item.listing_id,

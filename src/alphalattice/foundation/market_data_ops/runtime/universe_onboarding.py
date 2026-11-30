@@ -56,7 +56,10 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     candidate_manifest_document,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
-from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
+from alphalattice.foundation.market_data_ops.storage.action_audit import (
+    ActionAuditObservation,
+    projection_refusal_listing,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
     CurrentUniverseOnboardingListing,
@@ -465,24 +468,36 @@ def publish_in_halves[Unit](
     group: Sequence[Unit],
     publish: Callable[[Sequence[Unit]], None],
     alone: Callable[[Unit], bool],
+    *,
+    refused_index: Callable[[Sequence[Unit], ValueError], int | None] | None = None,
 ) -> list[Unit]:
     """Publish ``group`` at once; a refusal (``ValueError``) rolls it back whole and its halves
     are published apart, down to single units, which ``alone`` publishes or refuses. Each unit
     is published once; only a refused group's last halves reach ``alone``, a refused unit among
-    them. Returns the units published, in order."""
-    if not group:
-        return []
-    if len(group) == 1:
-        return [group[0]] if alone(group[0]) else []
-    try:
-        publish(group)
-    except ValueError:
-        half = len(group) // 2
+    them. If a refusal names the unit whose evidence failed, there is no need to rerun a
+    group still holding that unit. Returns the units published, in order."""
+
+    def advance(units: Sequence[Unit], refused: int | None = None) -> list[Unit]:
+        if not units:
+            return []
+        if len(units) == 1:
+            return [units[0]] if alone(units[0]) else []
+        if refused is None:
+            try:
+                publish(units)
+            except ValueError as error:
+                refused = refused_index(units, error) if refused_index is not None else None
+            else:
+                return list(units)
+        half = len(units) // 2
         return [
-            *publish_in_halves(group[:half], publish, alone),
-            *publish_in_halves(group[half:], publish, alone),
+            *advance(units[:half], refused if refused is not None and refused < half else None),
+            *advance(
+                units[half:], refused - half if refused is not None and refused >= half else None
+            ),
         ]
-    return list(group)
+
+    return advance(group)
 
 
 @dataclass
@@ -1733,14 +1748,14 @@ class CurrentUniverseOnboarding:
         if not admitted:
             return refused
         with self._hold.released():
-            adjusted = self.store._adjusted_closes_by_listing(
+            adjusted = self.store._adjusted_sessions_by_listing(
                 {item.listing_id: sessions[0].item() for item, _e, sessions, _o in admitted},
                 through=self.as_of_session,
                 cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
             )
         ready = []
         for item, _evidence, sessions, _observation in admitted:
-            if not _same_sessions(adjusted[item.listing_id], sessions):
+            if not np.array_equal(adjusted[item.listing_id], np.unique(sessions)):
                 self._record_listing_failure(
                     item,
                     code="data.provider_adjusted_series_incomplete",
@@ -1766,7 +1781,7 @@ class CurrentUniverseOnboarding:
         observed_at: datetime,
     ) -> list[_StagedAudit]:
         """Publish units' staged payloads and audits in one transaction, a refused group by its
-        halves (``publish_in_halves``): a single unit publishes its prepared observation alone,
+        halves: a single unit publishes its prepared observation alone,
         one from hydrated evidence falling back to the Provider's as ``_complete_action_audit``
         does, so a refused unit ends with the code it gets alone. Returns the units published."""
 
@@ -1804,7 +1819,16 @@ class CurrentUniverseOnboarding:
                 return False
             return True
 
-        return publish_in_halves(audited, publish, alone)
+        def refused_index(group: Sequence[_StagedAudit], error: ValueError) -> int | None:
+            listing_id = projection_refusal_listing(error)
+            if listing_id is not None:
+                return next(
+                    (i for i, (unit, *_) in enumerate(group) if unit.listing_id == listing_id),
+                    None,
+                )
+            return None
+
+        return publish_in_halves(audited, publish, alone, refused_index=refused_index)
 
     def _audit_refused(
         self,

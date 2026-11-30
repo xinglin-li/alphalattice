@@ -41,6 +41,8 @@ ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = tagged_blake3(
 class FeatureAdmissionBlocked(ValueError):
     """A known action ambiguity must not be guessed into a feature series."""
 
+    audit_listing_id: str | None = None
+
     def __init__(self, code: str, detail: str) -> None:
         """Build a typed projection refusal with its failure code.
 
@@ -301,7 +303,8 @@ def provider_adjusted_close_evidence_hash(
         )
     else:
         names = {
-            key: json.dumps(key) for item in ordered for key in (item.listing_id, item.provider)
+            key: json.dumps(key)
+            for key in {value for item in ordered for value in (item.listing_id, item.provider)}
         }
         text = (
             "["

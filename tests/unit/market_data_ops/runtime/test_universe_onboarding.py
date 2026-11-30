@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
 import pyarrow as pa
@@ -139,18 +140,31 @@ def test_a_chunk_gives_each_form_the_verdict_it_gets_alone() -> None:
 
 @pytest.mark.proves("market_data_ops.a_refused_audit_group_is_retried_by_halves")
 @pytest.mark.parametrize(
-    "refused", [(), (7,), (3, 19), (0, 24)], ids=["none", "one", "two", "ends"]
+    ("refused", "located"),
+    [
+        pytest.param((), False, id="none"),
+        pytest.param((7,), False, id="one"),
+        pytest.param((3, 19), False, id="two"),
+        pytest.param((0, 24), False, id="ends"),
+        pytest.param((7,), True, id="known-unit"),
+    ],
 )
-def test_a_refused_group_publishes_its_halves_apart(refused: tuple[int, ...]) -> None:
-    """A refused group publishes its halves apart: each unit publishes once, a refused unit
-    alone, and a group without a refusal at once."""
+def test_a_refused_group_publishes_its_halves_apart(
+    refused: tuple[int, ...], located: bool
+) -> None:
+    """Each unit publishes once and a located refusal needs no further group attempts."""
+    attempted: list[list[int]] = []
     published: list[list[int]] = []
     alone: list[int] = []
 
-    def publish(group: list[int]) -> None:
+    def publish(group: Sequence[int]) -> None:
+        attempted.append(list(group))
         if any(unit in refused for unit in group):
             raise ValueError("refused")
         published.append(list(group))
+
+    def refused_index(group: Sequence[int], _error: ValueError) -> int | None:
+        return group.index(refused[0]) if located else None
 
     def single(unit: int) -> bool:
         alone.append(unit)
@@ -158,11 +172,14 @@ def test_a_refused_group_publishes_its_halves_apart(refused: tuple[int, ...]) ->
 
     units = list(range(25))
     kept = [unit for unit in units if unit not in refused]
-    assert publish_in_halves(units, publish, single) == kept
+    assert publish_in_halves(units, publish, single, refused_index=refused_index) == kept
     assert set(refused) <= set(alone)
     once = [unit for group in published for unit in group] + [u for u in alone if u not in refused]
     assert sorted(once) == kept
     if not refused:
         assert (published, alone) == ([units], [])
+    if located:
+        assert attempted == [units, units[:6], units[9:12], units[12:]]
+        assert alone == [6, 7, 8]
     assert len(alone) <= 3 * len(refused)
     assert publish_in_halves([], publish, single) == []

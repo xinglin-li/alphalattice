@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b5e5009f15c2ca4d2528ae6a20bfbc1b63778a553a9199dd6d4ebad1fac23c32",
+   "successor": "blake3:7ce533d4e85bbf8edc97e714acc65afa017e6b55d05bda06325fe66b1be20fd2",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:62cc862182969e922305c0ae3cab0526964f08c18ea771a7f5199543cbdf43cc",
+   "successor": "blake3:cf1d6a80a7267bb9e3e46b00ff2b9310af7a9cde6f000772f5b7db3cc6e047d2",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:078ea423790fc68c6c95e313015d949c161871b362965be3bf8553d0afa8532c",
+   "successor": "blake3:04d558662be51a0aad52b5ef3be4a5dd91da4f7eb4e300c20c779a669770f452",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:97e8f9559e010673c542388f6d13399da2b065c9e6c97bd8d341a20240decc2b",
+   "successor": "blake3:d2aa9d6fe4be427129a3891b329842ed9e6dec5b5979997cd79add4a26fc64f6",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:1eb530cd5352c50a7e4b05e098f91db3256efa11ed219d9f8ade5d332ca0929c",
+   "successor": "blake3:a5aabc96bbc3cec17dc5fd8883bbba23c5eb7b026179b6dd5118baec9b1cca31",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:00aaf6bdd24d76679323142bdfdd05ce3d9a306d87030f111dd601f9c0f9ab4a",
+   "successor": "blake3:06386c5e185d41e47bbb2802ad3b29b5185019888e3bf8c66422ee89e174315c",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a25fd3ec5b854360a053c8e41132817ca72117319e313456285036af36fceed7",
+   "successor": "blake3:08227ba5af1914e54891b77cc168f475642a33bfd4386274d3e2caf736062eea",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:e9fc3c32638dbcf0a39517d343ab4d3766ef14e65ecb6c8b7451baed012fdf6f",
+   "successor": "blake3:45e7cf5386d28a66b011e4675214f49730c96675a2842c770027a4d4ef2899e9",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:23cf32523114977bd402ce0ffd2c3fb09402fe79a5c301537797388c39baca9a",
+   "successor": "blake3:43a5fdb1061b32d8bdba8f736911e3304e2cee6030a2546f2b13f6cc96445cfd",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:65a41badf50a5af7cd00cbcf539894fc1b216ae17f8c4dfdf370ac31a90d27a4",
+   "successor": "blake3:e6ee4a1b6272dae9a349ed4eac043a9dd18385c831095aa62b0ed1a2495b5d4e",
+   "change": "First-use data preparation skips repeated audit work",
+   "reason": "First-use data preparation now takes 40 percent of its earlier time. The replay at this head gave first use, the next day and all 48,883 records equal, and every digest column of 45 tables matched."
+  }
+ ]
+}

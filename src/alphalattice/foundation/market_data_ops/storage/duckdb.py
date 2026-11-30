@@ -647,6 +647,26 @@ def _selected_provider_sql(mappings: str = "provider_symbol_mapping") -> str:
 """
 
 
+def _adjusted_close_scope(tables: Mapping[str, str]) -> str:
+    """The same provider, range, and empty listing row for close and session reads."""
+    return (
+        _selected_provider_sql(tables["mappings"])
+        + f""", bounds AS (
+        SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::DATE[]) AS start_date
+    ), scoped_adjusted AS (
+        SELECT selected.listing_id, selected.provider, adjusted.session_date,
+               adjusted.adjusted_close
+        FROM selected_provider AS selected
+        JOIN bounds ON bounds.listing_id = selected.listing_id
+        LEFT JOIN {tables["adjusted"]} AS adjusted
+          ON adjusted.listing_id = selected.listing_id
+         AND adjusted.provider = selected.provider
+         AND adjusted.session_date BETWEEN bounds.start_date AND ?
+    )
+"""
+    )
+
+
 def _selected_providers(
     connection: duckdb.DuckDBPyConnection,
     listing_ids: Sequence[str],
@@ -5152,20 +5172,23 @@ class MarketDataRepository(WorkspaceRepository):
         connection: duckdb.DuckDBPyConnection,
         ranges: Mapping[str, tuple[str, date, date]],
         tables: Mapping[str, str] = world_reads.WORKSPACE,
+        *,
+        sessions: dict[str, set[date]] | None = None,
     ) -> dict[str, str]:
         """Each listing's raw-evidence hash over its own provider and sessions, read once.
 
         A listing's current payload hashes and bar revisions in its range, by session (and
         revisions by observation), under one provider: the evidence an action audit and a
         Feature write bind. ``ranges`` maps a listing to its provider and first and last session.
+        When sessions is supplied, return the observed dates there from the same bar rows.
         """
         if not ranges:
             return {}
         scope = sorted(ranges)
         low = min(start for _provider, start, _end in ranges.values())
         high = max(end for _provider, _start, end in ranges.values())
-        current: dict[str, list[tuple[object, ...]]] = {listing: [] for listing in scope}
-        for listing, provider, *row in connection.execute(
+        current: dict[str, list[tuple[date, str]]] = {listing: [] for listing in scope}
+        for listing, provider, day, payload_hash in connection.execute(
             f"""
             SELECT listing_id, provider, session_date, payload_hash FROM {tables["bars"]}
             WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
@@ -5174,8 +5197,12 @@ class MarketDataRepository(WorkspaceRepository):
             [scope, low, high],
         ).fetchall():
             selected, start, end = ranges[listing]
-            if provider == selected and start <= row[0] <= end:
-                current[listing].append(tuple(row))
+            if provider == selected and start <= day <= end:
+                current[listing].append((day, payload_hash))
+        if sessions is not None:
+            sessions.update(
+                {listing: {day for day, _ in rows} for listing, rows in current.items()}
+            )
         revisions: dict[str, list[tuple[object, ...]]] = {listing: [] for listing in scope}
         for listing, provider, *row in connection.execute(
             f"""
@@ -5544,20 +5571,8 @@ class MarketDataRepository(WorkspaceRepository):
             tables,
         ):
             rows = connection.execute(
-                _selected_provider_sql(tables["mappings"])
-                + f""", bounds AS (
-                    SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::DATE[]) AS start_date
-                )
-                SELECT selected.listing_id, selected.provider, adjusted.session_date,
-                       adjusted.adjusted_close
-                FROM selected_provider AS selected
-                JOIN bounds ON bounds.listing_id = selected.listing_id
-                LEFT JOIN {tables["adjusted"]} AS adjusted
-                  ON adjusted.listing_id = selected.listing_id
-                 AND adjusted.provider = selected.provider
-                 AND adjusted.session_date BETWEEN bounds.start_date AND ?
-                ORDER BY selected.listing_id, adjusted.session_date
-                """,
+                _adjusted_close_scope(tables)
+                + "SELECT * FROM scoped_adjusted ORDER BY listing_id, session_date",
                 [scope, scope, [starts[each] or date.min for each in scope], through],
             ).fetchall()
         points: dict[str, list[ProviderAdjustedClosePoint]] = {each: [] for each in scope}
@@ -5569,6 +5584,38 @@ class MarketDataRepository(WorkspaceRepository):
                     ProviderAdjustedClosePoint(listing_id, provider, session, float(close))
                 )
         return {listing_id: tuple(each) for listing_id, each in points.items()}
+
+    def _adjusted_sessions_by_listing(
+        self,
+        starts: Mapping[str, date],
+        *,
+        through: date,
+        cutoff_us: int = world_reads.LATEST,
+    ) -> dict[str, np.ndarray]:
+        """The sorted distinct sessions of those same closes, without fetching their values."""
+        scope = list(starts)
+        with self.market_reads(cutoff_us=cutoff_us, listings=scope) as (connection, tables):
+            table: pa.Table = connection.sql(
+                _adjusted_close_scope(tables)
+                + """
+                SELECT listing_id, provider, list(DISTINCT session_date ORDER BY session_date)
+                    FILTER (WHERE session_date IS NOT NULL) AS sessions
+                FROM scoped_adjusted GROUP BY listing_id, provider ORDER BY listing_id
+                """,
+                params=[scope, scope, list(starts.values()), through],
+            ).to_arrow_table()
+        sessions = {}
+        for listing_id, provider, dates in zip(
+            table["listing_id"], table["provider"], table["sessions"], strict=True
+        ):
+            if not provider.is_valid:
+                raise ValueError("listing has no provider mapping")
+            sessions[listing_id.as_py()] = (
+                dates.values.to_numpy(zero_copy_only=False)
+                if dates.is_valid
+                else np.empty(0, dtype="datetime64[D]")
+            )
+        return sessions
 
     def provider_adjusted_close_panel(
         self,
@@ -6431,17 +6478,18 @@ class MarketDataRepository(WorkspaceRepository):
                 grouped[listing].append(tuple(row))
             return grouped
 
-        sessions = rows("bars", "session_date", "session_date", ranged=True)
         adjusted = rows("adjusted", "session_date, adjusted_close", "session_date", ranged=True)
         mappings = rows(
             "mappings",
             "provider_symbol, effective_from, effective_to, lifecycle_state",
             "effective_from",
         )
+        sessions: dict[str, set[date]] = {}
         raw = self._raw_evidence_hashes(
             connection,
             {listing: (provider, history_start, history_end) for listing in listings},
             tables,
+            sessions=sessions,
         )
         active = rows(
             "actions",
@@ -6483,8 +6531,7 @@ class MarketDataRepository(WorkspaceRepository):
                     self._adjusted_evidence_digest(
                         listing, provider, history_start, history_end, points
                     )
-                    if {point.session_date for point in points}
-                    == {session for (session,) in sessions[listing]}
+                    if {point.session_date for point in points} == sessions[listing]
                     else None
                 ),
             }
