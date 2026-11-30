@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
@@ -65,8 +66,17 @@ def test_a_binding_is_kept_once_held_by_its_workspace_and_read_back_as_its_folde
     first = _binding(tmp_path / "a", files)
     second = _binding(tmp_path / "b", {"market-data.duckdb": shared, "binding.json": b"[]"})
     bindings = ((fixture_digest("a"), first), (fixture_digest("b"), second))
-    for binding_hash, folder in bindings:
-        inputs.keep_binding(root, log, binding_hash, _laid_out(binding_hash, folder), workspace="w")
+    readonly = first / "artifacts/panel.parquet"
+    mode = readonly.stat().st_mode
+    readonly.chmod(0o444)
+    try:
+        for binding_hash, folder in bindings:
+            inputs.keep_binding(
+                root, log, binding_hash, _laid_out(binding_hash, folder), workspace="w"
+            )
+        assert readonly.stat().st_mode & 0o222 == 0
+    finally:
+        readonly.chmod(mode)
     events = log.read("SELECT count(*) FROM event")[0][0]
     inputs.keep_binding(
         root, log, fixture_digest("a"), _laid_out(fixture_digest("a"), first), workspace="w"
@@ -315,9 +325,24 @@ def test_a_copy_carries_its_workspace_bindings_onto_its_own_root(
     def no_links(_source: Path, _target: Path) -> None:
         raise OSError(errno.ENOTSUP, "hard links are unavailable")
 
+    copied = (
+        tampered / inputs.CARRIED / blake3_hex(inputs.file_digest(folder / "market-data.duckdb"))
+    )
+    copied.parent.mkdir(parents=True)
+    copied.write_bytes(b"d")  # a direct copy left under its final digest by an older writer
+    synced = []
+    fsync = os.fsync
+
+    def record_sync(descriptor):
+        fsync(descriptor)
+        synced.append(os.fstat(descriptor))
+
     with monkeypatch.context() as linkless:
         linkless.setattr(inputs.os, "link", no_links)
+        linkless.setattr(os, "fsync", record_sync)
         assert inputs.carry(log.read, root, "w", tampered) == 1
+    assert copied.read_bytes() == b"db"
+    assert any(os.path.samestat(copied.stat(), found) for found in synced)
     manifest = copy / inputs.CARRIED / f"{blake3_filename(held)}.json"
     original = manifest.stat()
     manifest.chmod(0o444)

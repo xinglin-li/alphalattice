@@ -24,7 +24,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     holding,
     own_root,
 )
-from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.foundation.data_layer.root import data_root, make_body_directory, publish_body
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 CARRIED_RESULTS: Final = Path("runtime") / "carried-results"
@@ -87,10 +87,10 @@ def _carry_results(workspace: Path, copy: Path) -> int:
             profile, table = read_portfolio_result(kind, digest, result_table=result_table)
         metadata = {_CARRIED_PROFILE: json.dumps(profile, sort_keys=True).encode()}
         target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
-        target.parent.mkdir(parents=True, exist_ok=True)
+        make_body_directory(target.parent)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         pq.write_table(table.replace_schema_metadata(metadata), staged, compression="zstd")
-        os.replace(staged, target)
+        publish_body(staged, target)
     return len(rows)
 
 

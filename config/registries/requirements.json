@@ -1047,6 +1047,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.durable_publication_keeps_referenced_bodies": {
+      "description": "Before publishing a referenced body, the writer syncs the staged bytes and every new directory entry on POSIX, and recovery also proves the staged body's seal.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.each_note_renders_a_versioned_experience": {
       "description": "If the Host's rendering of a note did not make an experience of its own, versioned by renderer and kept when a later note replaces it, a later note or renderer would overwrite the experience an earlier read cited.",
       "lower_layer": "It runs the Host's render over a real log and its stored bodies across a re-render and a replacement.",

@@ -1,6 +1,7 @@
 """SQLite online snapshots and the real DuckLake/Host readers at restore."""
 
 import json
+import os
 import shutil
 import sqlite3
 import struct
@@ -461,6 +462,58 @@ def test_a_write_burst_finishes_between_log_and_catalog_backup_and_restore_repai
                 finished.set()
 
         monkeypatch.setattr(sqlite3, "connect", partial(sqlite3.connect, factory=ObservedBackup))
+        synced = []
+        fsync, rename = os.fsync, os.rename
+        generations = tmp_path / "backups" / "generations"
+        pool = generations.parent / "files"
+        refuse_pool_sync = os.name != "nt"
+
+        def record_sync(descriptor):
+            nonlocal refuse_pool_sync
+            held = os.fstat(descriptor)
+            if refuse_pool_sync and pool.is_dir() and os.path.samestat(pool.stat(), held):
+                refuse_pool_sync = False
+                raise PermissionError("pool directory sync refused")
+            fsync(descriptor)
+            synced.append(held)
+
+        def publish_generation(source, target):
+            source = Path(source)
+            if source.parent == generations:
+                manifest = (source / "manifest.json").stat()
+                assert any(os.path.samestat(manifest, found) for found in synced)
+                entries = json.loads((source / "manifest.json").read_bytes())["files"]
+                assert all(
+                    any(os.path.samestat((pool / entry["path"]).stat(), found) for found in synced)
+                    for entry in entries
+                )
+                if os.name != "nt":
+                    assert any(os.path.samestat(source.stat(), found) for found in synced)
+                    folders = {
+                        folder
+                        for entry in entries
+                        for folder in (pool / entry["path"]).parents
+                        if folder.is_relative_to(generations.parent)
+                    }
+                    assert any(folder.parent.parent == pool / "data" for folder in folders)
+                    for folder in sorted(folders, key=lambda path: (-len(path.parts), path)):
+                        held = folder.stat()
+                        assert any(os.path.samestat(held, found) for found in synced), (
+                            f"unsynced backup pool directory: {folder}"
+                        )
+                    for database in backup.DATABASES:
+                        saved = (source / "machine" / database).stat()
+                        assert any(os.path.samestat(saved, found) for found in synced)
+            rename(source, target)
+
+        monkeypatch.setattr(os, "fsync", record_sync)
+        monkeypatch.setattr(os, "rename", publish_generation)
+        if refuse_pool_sync:
+            with pytest.raises(DataError, match="pool directory sync refused") as refused:
+                backup.backup_data_root(root, generations.parent)
+            assert refused.value.failure.code == "data_layer.backup_unreadable"
+            assert not pool.exists(), "unsynced pool entries survived the refused backup"
+            assert not list(generations.iterdir())
         thread = threading.Thread(target=writer)
         thread.start()
         try:

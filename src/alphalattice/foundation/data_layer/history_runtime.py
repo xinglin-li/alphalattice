@@ -62,6 +62,8 @@ from alphalattice.foundation.data_layer.root import (
     DATA_ROOT_ENV,
     create_data_root,
     data_root,
+    make_body_directory,
+    publish_body,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
@@ -896,11 +898,11 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
             keys.add((row[0], row[1]))
-        target.parent.mkdir(parents=True, exist_ok=True)
+        make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(payload)
-        os.replace(staged, target)
+        publish_body(staged, target)
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
     return count
 
@@ -915,12 +917,12 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
     target = carried / kept_files.CARRIED
     if not files and not target.exists():
         return
-    carried.mkdir(parents=True, exist_ok=True)
+    make_body_directory(carried)
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     staged.write_bytes(
         json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
     )
-    os.replace(staged, target)
+    publish_body(staged, target)
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:

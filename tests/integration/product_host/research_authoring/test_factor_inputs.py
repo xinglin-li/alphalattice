@@ -240,6 +240,8 @@ def test_a_removal_stopped_part_way_resumes_to_the_same_end(
     real, calls = getattr(module, name), []
 
     def stopped(*args, **kwargs):
+        if stop == "moving" and Path(args[1]).parent.name != upgrade.RETIRED_DIRECTORY:
+            return real(*args, **kwargs)
         calls.append(args)
         if len(calls) == (3 if stop == "moving" else 1):
             raise OSError("stopped")

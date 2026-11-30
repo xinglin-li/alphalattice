@@ -133,8 +133,20 @@ def _rolled_back(log: Any, root: Path, lanes: list[dict[str, Any]], monkeypatch:
 def _first_rename_refused(
     log: Any, root: Path, lanes: list[dict[str, Any]], monkeypatch: Any
 ) -> None:
-    for lane in lanes:
-        arrays.keep(root, log, lane, workspace=None, durable=False)
+    synced = []
+    fsync = os.fsync
+
+    def record_sync(descriptor):
+        fsync(descriptor)
+        synced.append(os.fstat(descriptor))
+
+    with monkeypatch.context() as observed:
+        observed.setattr(os, "fsync", record_sync)
+        for lane in lanes:
+            arrays.keep(root, log, lane, workspace=None, durable=False)
+        staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
+        assert len(staged) == len(lanes)
+        assert all(any(os.path.samestat(path.stat(), found) for found in synced) for path in staged)
     first, rename = arrays.describe(lanes[0]).artifact_id, os.replace
 
     def refuse_first(source: Any, target: Any) -> None:
@@ -150,14 +162,17 @@ def _first_rename_refused(
 
 @pytest.mark.proves("data_layer.array_bodies_settle_after_a_refused_placement_or_rollback")
 @pytest.mark.parametrize(
-    ("happen", "placed", "kept"),
+    ("happen", "placed", "kept", "torn"),
     [
-        pytest.param(_rolled_back, False, [], id="a unit rolled back"),
-        pytest.param(_first_rename_refused, True, [0, 1], id="a commit's first rename refused"),
+        pytest.param(_rolled_back, False, [], False, id="a unit rolled back"),
+        pytest.param(
+            _first_rename_refused, True, [0, 1], False, id="a commit's first rename refused"
+        ),
+        pytest.param(_first_rename_refused, False, [1], True, id="a staged body is torn"),
     ],
 )
 def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
-    monkeypatch: Any, happen: Any, placed: bool, kept: list[int]
+    monkeypatch: Any, happen: Any, placed: bool, kept: list[int], torn: bool
 ) -> None:
     """A body whose event rolled back, or whose rename after its commit was refused, is left to the
     next start in this very process: collected without its profile, placed with it, and every later
@@ -165,9 +180,16 @@ def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
     log, root = history.held(), history.data_root()
     lanes = [{"value": np.array([1.0, -0.0])}, {"value": np.array([2.0])}]
     happen(log, root, lanes, monkeypatch)
+    first = arrays.describe(lanes[0]).artifact_id
+    if torn:
+        staged = next((root / "blobs").glob(f".{first}.*{arrays.STAGED}"))
+        staged.write_bytes(b"torn")
+        with pytest.raises(DataError, match="does not prove its digest"):
+            arrays.settle(root, log.read, lambda _: False)
+        assert not (staged.parent / first).exists() and staged.is_file()
+        return
     port = StorePort.open(root, log)
     port.close()
-    first = arrays.describe(lanes[0]).artifact_id
     assert port.started["placed"] == ([f"blobs/{first}"] if placed else [])
     assert len(port.started["collected"]) == int(not placed)
     held = sorted(path.name for path in (root / "blobs").iterdir())

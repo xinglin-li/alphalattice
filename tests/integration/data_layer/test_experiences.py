@@ -5,6 +5,7 @@ note replaces, the old one kept; a grown log replays its experiences equal."""
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -213,6 +214,7 @@ def test_an_ended_trial_with_no_note_awaits_review(world):
     ("path", "notes", "renderers", "versions"),
     [
         pytest.param("render-and-version", 1, (1, 2), {1: [1, 2]}, id="render-and-version"),
+        pytest.param("repair-torn-body", 1, (1,), {1: [1]}, id="repair-torn-body"),
         pytest.param(
             "replace-with-the-old-kept", 2, (1,), {1: [1], 2: [1]}, id="replace-with-the-old-kept"
         ),
@@ -272,6 +274,22 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
         _note(log, "trial", "t1", text=experiences.note_text("H", "M", f"conclusion {n}", []))
         for n in range(notes)
     ]
+    synced: list[os.stat_result] = []
+    if path == "repair-torn-body":
+        render, fsync = experiences.render, os.fsync
+
+        def render_with_torn_body(note, text):
+            body = render(note, text)
+            name = digest(body).removeprefix("blake3:")
+            (root / "blobs" / name).write_bytes(body[:-1] + b"\0")
+            return body
+
+        def record_sync(descriptor):
+            fsync(descriptor)
+            synced.append(os.fstat(descriptor))
+
+        monkeypatch.setattr(experiences, "render", render_with_torn_body)
+        monkeypatch.setattr(os, "fsync", record_sync)
     made = []
     for renderer in renderers:
         monkeypatch.setattr(experiences, "RENDERER_VERSION", renderer)
@@ -295,8 +313,11 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
     )
     assert [(r[0], r[1], r[2] is not None) for r in rows] == [(i, "k1", i != current) for i in ids]
     for body, size in log.read("SELECT body, size FROM experience_version"):
-        kept = (root / "blobs" / body.removeprefix("blake3:")).read_bytes()
+        file = root / "blobs" / body.removeprefix("blake3:")
+        kept = file.read_bytes()
         assert (digest(kept), len(kept)) == (body, size)
+        if path == "repair-torn-body":
+            assert any(os.path.samestat(file.stat(), found) for found in synced)
     if path == "render-and-version":
         from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 

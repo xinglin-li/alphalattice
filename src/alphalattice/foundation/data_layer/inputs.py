@@ -13,7 +13,7 @@ takes a body once no workspace binds it, past the age rule (data_layer.governanc
 views' links to it (`drop_views`).
 
 Write order is the array door's: a body is linked or copied beside its place
-(blobs/.<artifact_id>.<pid>.staging), its profile recorded, and on commit renamed into place; a
+(blobs/.<artifact_id>.<pid>.staging) and synced, its profile recorded, and on commit renamed; a
 crash's staged body is settled by StorePort's start (`arrays.settle`), as an array's is.
 
 A binding is read as a folder (`view`): each member hard-linked at its relative path under
@@ -37,11 +37,19 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.workspace_runtime.verified_facts import sealed_file_holds
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
 from alphalattice.foundation.data_layer.project import UNIVERSE_TEXT, uuid7
+from alphalattice.foundation.data_layer.root import (
+    copy_body,
+    make_body_directory,
+    publish_body,
+    stage_body_copy,
+    sync_body,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     blake3_digest,
@@ -151,9 +159,9 @@ def carry(read: Any, root: Path, workspace: str, copy: Path) -> int:
     folder = copy / CARRIED
     for (binding_hash,) in rows:
         listed = _listed(root, read, binding_hash)
-        folder.mkdir(parents=True, exist_ok=True)
+        make_body_directory(folder)
         for _relative, digest, body in listed:
-            _place(body, folder / digest.partition(":")[2])
+            _place(body, folder / digest.partition(":")[2], digest)
         manifest = canonical([[relative, digest] for relative, digest, _ in listed])
         _carry_manifest(folder / f"{blake3_filename(binding_hash)}.json", manifest, binding_hash)
     return len(rows)
@@ -244,7 +252,7 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
             )
             try:
                 if not target.exists(follow_symlinks=False):
-                    os.replace(staged, target)
+                    publish_body(staged, target)
                     return
             finally:
                 drop_lock(held, lock)
@@ -527,9 +535,17 @@ def _keep(root: Path, log: HostLog, kind: str, size: int, digest: str, source: P
         target = root / "blobs" / artifact
         staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
         try:
-            os.link(source, staged)
-        except OSError:  # another volume, or a file system without links: a copy
-            shutil.copyfile(source, staged)
+            try:
+                # A hard link shares the source's access. A flush needs a writable handle.
+                source.open("r+b", buffering=0).close()
+                os.link(source, staged)
+            except OSError:  # A read-only source or unavailable link gets a writable copy.
+                stage_body_copy(source, staged)
+            else:
+                sync_body(staged)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
         _unplaced[target] = staged
         attrs = {
             "type": kind,
@@ -578,14 +594,14 @@ def _relate(log: HostLog, binding_hash: str, manifest: str) -> None:
     )
 
 
-def _place(source: Path, target: Path) -> None:
-    """A body at `target`, linked where the volume allows; one already there is kept."""
-    if target.is_file():
+def _place(source: Path, target: Path, digest: str) -> None:
+    """Link a retained member, or publish a durable staged copy. Keep an equal member."""
+    if sealed_file_holds(target, digest):
         return
     try:
         os.link(source, target)
-    except OSError:  # another volume, or no links: a copy
-        shutil.copyfile(source, target)
+    except OSError:  # Cross-volume links and old incomplete targets need a staged copy.
+        copy_body(source, target)
 
 
 def hold(root: Path, log: HostLog, binding_hash: str, workspace: str) -> None:

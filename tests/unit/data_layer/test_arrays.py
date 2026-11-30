@@ -21,7 +21,7 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays
-from alphalattice.kernel.identity import blake3_filename, file_facts
+from alphalattice.kernel.identity import blake3_digest, blake3_filename, file_facts
 from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
@@ -230,21 +230,29 @@ def test_start_places_a_staged_body_only_when_its_profile_committed(
     monkeypatch.setattr(
         arrays, "record_sealed", lambda path, digest: sealed.append((path.name, digest))
     )
-    artifact = "1" * 64 if kind == arrays.TYPE else str(uuid4())
+    array = arrays.describe_packed(b"staged body") if kind == arrays.TYPE else None
+    artifact = array.artifact_id if array is not None else str(uuid4())
     staged = tmp_path / "blobs" / f".{artifact}.4242{arrays.STAGED}"
     staged.parent.mkdir()
-    payload = b"staged body"
+    payload = array.body() if array is not None else b"staged body"
     staged.write_bytes(payload)
-    digest = "blake3:" + "2" * 64
-    rows = [("present", digest, kind)] if committed else []
+    digest = array.content_digest if array is not None else blake3_digest(payload)
     collected: list[str] = []
+
+    def read(_sql, args):
+        if not committed:
+            return []
+        if args == (artifact,):
+            return [("present", digest, kind)]
+        assert array is not None
+        return [(artifact, "present", json.dumps(array.profile))]
 
     def collect(handle: str) -> bool:
         collected.append(handle)
         (tmp_path / handle).unlink()
         return True
 
-    report = arrays.settle(tmp_path, lambda _sql, _args: rows, collect)
+    report = arrays.settle(tmp_path, read, collect)
     handle = f"blobs/{artifact}" if committed else f"blobs/{staged.name}"
     assert report == {
         "placed": [handle] if committed else [],
@@ -385,7 +393,7 @@ FORMS = {
         2,
         None,
     ),
-    "a staged body a start placed, other values of its shape: refused after a restart": (
+    "a recovered body rewritten with other values: refused after a restart": (
         "placed",
         1,
         "data_layer.array_tampered",
@@ -410,14 +418,20 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     columns = KINDS["three columns of one 2-D shape"]
     array = arrays.describe(columns)
     path, read = _kept(tmp_path, array)
-    if form in ("placed", "legacy"):
+    if form == "legacy":
         _changed(path, center)  # other values of its shape, which no proof sealed
-    elif form != "unsealed":
+    elif form not in ("unsealed", "placed"):
         file_facts.record_sealed(path, arrays._artifact_seal(array.artifact_id))
     if form == "placed":
         path.replace(path.with_name(f".{array.artifact_id}.4242{arrays.STAGED}"))
-        rows = [("present", array.content_digest, arrays.TYPE)]
-        arrays.settle(tmp_path, lambda _sql, _args: rows, lambda _handle: False)
+
+        def recovery_read(sql, args):
+            if args == (array.artifact_id,):
+                return [("present", array.content_digest, arrays.TYPE)]
+            return read(sql, args)
+
+        arrays.settle(tmp_path, recovery_read, lambda _handle: False)
+        _changed(path, center)
     if form == "legacy":
         file_facts.record_sealed(path, f"blake3:{array.artifact_id}")  # its seal's old form
     if form not in ("fresh", "unsealed"):

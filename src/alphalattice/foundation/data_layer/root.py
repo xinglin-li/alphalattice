@@ -19,16 +19,19 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Final
+from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
+from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
@@ -163,6 +166,82 @@ def require_log_schema(path: Path) -> None:
         )
 
 
+def make_body_directory(path: Path) -> None:
+    """Create a body folder and sync its new entries on POSIX, or remove them on refusal."""
+    if os.name == "nt":
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    if path.is_dir():
+        return
+    missing = [path]
+    for parent in path.parents:
+        if parent.is_dir():
+            break
+        missing.append(parent)
+    created = []
+    try:
+        for directory in reversed(missing):
+            try:
+                directory.mkdir()
+            except FileExistsError:
+                if not directory.is_dir():
+                    raise
+            else:
+                created.append(directory)
+        for directory in missing:
+            fsync_directory(directory.parent)
+    except BaseException:
+        for directory in reversed(created):
+            directory.rmdir()
+        raise
+
+
+def sync_body(body: Path) -> None:
+    """Make a closed staged body and its directory entry durable before it is named."""
+    with body.open("r+b", buffering=0) as handle:
+        os.fsync(handle.fileno())
+    fsync_directory(body.parent)
+
+
+def publish_body(
+    staged: Path, target: Path, *, manifest: str | None = None, synced: bool = False
+) -> None:
+    """Publish a staged body or generation. A log writer syncs before it records the body."""
+    if not synced:
+        sync_body(staged if manifest is None else staged / manifest)
+    if manifest is None:
+        os.replace(staged, target)
+    else:
+        os.rename(staged, target)
+    fsync_directory(target.parent)
+
+
+def stage_body_copy(
+    source: Path, staged: Path, *, verify: Callable[[Path], None] | None = None
+) -> None:
+    """Copy to a durable stage, verifying the copied bytes when the body owner supplies a seal."""
+    try:
+        shutil.copyfile(source, staged)
+        if verify is not None:
+            verify(staged)
+        sync_body(staged)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
+    """Copy through a durable sibling and publish it under the final name."""
+    make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+    stage_body_copy(source, staged, verify=verify)
+    try:
+        publish_body(staged, target, synced=True)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
 def _database(path: Path, build) -> bool:
     """Whether the log was made now, built whole before it moves into place."""
     if path.exists():
@@ -173,7 +252,7 @@ def _database(path: Path, build) -> bool:
     with closing(sqlite3.connect(partial, isolation_level=None)) as connection:
         build(connection)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-    os.replace(partial, path)
+    publish_body(partial, path)
     return True
 
 
@@ -368,12 +447,13 @@ def create_data_root(path: Path) -> DataRoot:
     created = []
     machine = path / "machine"
     if not machine.is_dir():
-        machine.mkdir(parents=True, exist_ok=True)
+        make_body_directory(machine)
         created.append("machine")
     made_log = _database(machine / "log.sqlite", build_log)
     for folder in FOLDERS[1:]:
-        if not (path / folder).is_dir():
-            (path / folder).mkdir(parents=True, exist_ok=True)
+        directory = path / folder
+        if not directory.is_dir():
+            make_body_directory(directory)
             created.append(folder)
     if made_log:
         created.append("machine/log.sqlite")

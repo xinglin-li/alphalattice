@@ -56,8 +56,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.root import make_body_directory, publish_body, sync_body
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -258,10 +260,11 @@ def _proved_buffers(
     *,
     packed_only: bool = False,
     trusted: bool = True,
+    body: Path | None = None,
 ) -> list[memoryview]:
     """The body's bytes, checked against its profile and proved by its artifact_id, unless
     `trusted` and the trust record holds its writer's seal for the file it was read from."""
-    with _body(root, read, content_digest) as (known, table, prove):
+    with _body(root, read, content_digest, body=body) as (known, table, prove):
         if known["kind"] == PACKED:
             if table.num_rows != 1 or table.column_names != [PACKED]:
                 raise _mismatch(content_digest, "its packed form")
@@ -278,12 +281,15 @@ def _proved_buffers(
     return buffers
 
 
-def verify(root: Path, read: Read, content_digest: str, artifact_id: str) -> None:
+def verify(
+    root: Path, read: Read, content_digest: str, artifact_id: str, *, body: Path | None = None
+) -> None:
     """Verify a retained body against its own profile, name, and cited column-bytes identity."""
     known = profile(read, content_digest)
     if known is None or known["artifact_id"] != artifact_id:
         raise _tampered(content_digest)
-    if _cited(_proved_buffers(root, read, content_digest, trusted=False)) != content_digest:
+    buffers = _proved_buffers(root, read, content_digest, trusted=False, body=body)
+    if _cited(buffers) != content_digest:
         raise _tampered(content_digest)
 
 
@@ -309,8 +315,16 @@ def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, 
             )
             if rows and rows[0][0] == "present" and not target.is_file():
                 _, content_digest, kind = rows[0]
-                os.replace(staged, target)
-                if kind != TYPE:  # an array is sealed by its first read's proof
+                if kind == TYPE:
+                    verify(root, read, content_digest, name, body=staged)
+                elif verified_file_digest(staged) != content_digest:
+                    raise DataError(
+                        f"staged research input {staged} differs from {content_digest}; "
+                        "restore the data root",
+                        code="data_layer.input_invalid",
+                    )
+                publish_body(staged, target)
+                if kind != TYPE:  # an array is sealed by its first settled read
                     record_sealed(target, content_digest)
                 report["placed"].append(f"blobs/{name}")
             else:
@@ -387,7 +401,7 @@ def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
         if target.is_file():
             continue
         payload = read_packed(root, read, content_digest) if packed else _read(root, artifact)
-        folder.mkdir(parents=True, exist_ok=True)
+        make_body_directory(folder)
         _place(target, payload)
     return len(rows)
 
@@ -440,7 +454,7 @@ def _keep(
                 )
             if target not in _unplaced and not target.is_file():
                 staged, _size = _write_staged(target, array, capacity)
-                os.replace(staged, target)  # its committed profile's body a crash left staged
+                publish_body(staged, target, synced=True)
                 record_sealed(target, _artifact_seal(artifact))
             _hold(log, artifact, workspace)
         else:
@@ -496,7 +510,7 @@ def _staged(target: Path) -> Path:
 def _write_staged(
     target: Path, array: Described, capacity: Callable[[int], None] | None
 ) -> tuple[Path, int]:
-    """Write a body beside its place as it is encoded. `capacity` admits its exact size before a
+    """Write and sync a body beside its place. `capacity` admits its exact size before a
     byte is written, so a refusal stages nothing and charges no disk; a write that fails leaves
     nothing staged."""
     if capacity is not None:
@@ -504,6 +518,7 @@ def _write_staged(
     staged = _staged(target)
     try:
         size = array.write(staged)
+        sync_body(staged)
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
@@ -516,7 +531,7 @@ def _settled(target: Path, staged: Path, *, seal: str, committed: bool) -> None:
     collects it without a profile and places it with one, and a later keep places it too."""
     try:
         if committed:
-            os.replace(staged, target)
+            publish_body(staged, target, synced=True)
             record_sealed(target, seal)
     finally:
         del _unplaced[target]
@@ -545,7 +560,7 @@ def _read(root: Path, artifact: str) -> bytes:
 def _place(target: Path, payload: bytes | memoryview) -> None:
     staged = _staged(target)
     staged.write_bytes(payload)
-    os.replace(staged, target)
+    publish_body(staged, target)
 
 
 def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> Any:
@@ -568,14 +583,14 @@ type _Prove = Callable[[list[memoryview], bool], None]
 
 @contextmanager
 def _body(
-    root: Path, read: Read, content_digest: str
+    root: Path, read: Read, content_digest: str, *, body: Path | None = None
 ) -> Iterator[tuple[dict[str, Any], Any, _Prove]]:
     """The profile the digest names, the body's table, and its proof, taken while the file the
     table was read from is still open: `prove(buffers, trusted)` proves the bytes unless
     `trusted` and the trust record holds the array's seal for that file under the settled stamp
     observed before the read, outside full proof (`seal_read`), and the stamp is unchanged after
     it. A proof of bytes read under such an unchanged stamp records the seal, so the next read
-    trusts it. A body still staged in this process is always proved and records nothing."""
+    trusts it. A staged body is always proved and records nothing."""
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
@@ -588,14 +603,15 @@ def _body(
     source = None
     held, opened = False, None
     try:
-        if target in _unplaced:
+        if body is None and target in _unplaced:
             with closing(
                 pq.ParquetFile(pa.BufferReader(_read(root, known["artifact_id"])))
             ) as reader:
                 table = reader.read()
         else:
-            source = target.open("rb")
-            held, opened = seal_read(target, seal, source)
+            source = (body or target).open("rb")
+            if body is None:
+                held, opened = seal_read(target, seal, source)
             with closing(pq.ParquetFile(source)) as reader:
                 table = reader.read()
     except FileNotFoundError as error:

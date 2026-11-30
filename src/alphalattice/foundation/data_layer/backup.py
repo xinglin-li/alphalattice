@@ -15,6 +15,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
@@ -28,9 +29,13 @@ from alphalattice.foundation.data_layer.root import (
     FOLDERS,
     bound_reads,
     catalog,
+    copy_body,
     load_extensions,
+    make_body_directory,
+    publish_body,
     sql_path,
     sqlite_read_only_uri,
+    sync_body,
 )
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel import storage
@@ -137,7 +142,9 @@ def _verify_file(path: Path, entry: dict[str, Any], read: Any = None) -> None:
             )
         import alphalattice.foundation.data_layer.arrays as arrays  # lazy: array bodies only
 
-        arrays.verify(path.parent.parent, read, entry["digest"], path.name)
+        arrays.verify(
+            path.parent.parent, read, entry["digest"], Path(entry["path"]).name, body=path
+        )
     elif _file_digest(path) != entry["digest"]:
         raise _refuse(
             "backup_file_changed", f"{path} differs from its sealed bytes; use an intact generation"
@@ -161,11 +168,11 @@ def copy_files(
                 "backup_manifest_invalid", f"machine backup manifest handle {handle!r} is invalid"
             )
         source, target = _real(root / handle), _real(pool / handle)
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            copied.append(handle)
-        _verify_file(target, entry, read)
+        if target.exists():
+            _verify_file(target, entry, read)
+            continue
+        copy_body(source, target, verify=partial(_verify_file, entry=entry, read=read))
+        copied.append(handle)
     return tuple(copied)
 
 
@@ -447,12 +454,15 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         name = uuid.uuid4().hex
         partial, generation = generations / ("." + name + ".partial"), generations / name
         try:
-            _real(generations).mkdir(parents=True, exist_ok=True)
+            make_body_directory(_real(generations))
             for folder in ("data", "blobs"):
-                _real(pool / folder).mkdir(parents=True, exist_ok=True)
-            (partial / "machine").mkdir(parents=True)
+                make_body_directory(_real(pool / folder))
+            make_body_directory(partial / "machine")
             for database in DATABASES:
-                _snapshot(root / "machine" / database, partial / "machine" / database)
+                saved = partial / "machine" / database
+                _snapshot(root / "machine" / database, saved)
+                if os.name != "nt":
+                    sync_body(saved)
             head = _head(partial / "machine/log.sqlite")
             _consistent(partial / "machine")
             files = _files(root, partial / "machine", owner)
@@ -476,7 +486,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             (partial / "manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
             )
-            os.rename(partial, generation)
+            publish_body(partial, generation, manifest="manifest.json")
             return generation
         except (OSError, sqlite3.Error) as error:
             raise _refuse(
