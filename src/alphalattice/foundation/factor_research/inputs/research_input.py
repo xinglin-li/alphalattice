@@ -16,6 +16,15 @@ from alphalattice.foundation.factor_research.evaluation.redundancy import Factor
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
+_CORE_EVIDENCE = frozenset(
+    {
+        FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE,
+        FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED,
+    }
+)
+"""The classes a CORE choice may take: a positive direction out of sample, confirmed by BY or
+not. Curation chooses among them; the class says which the evidence confirms."""
+
 
 class FactorResearchInputBoundaryError(ValueError):
     """Stable failure raised when an Agent proposal exceeds evidence authority."""
@@ -25,7 +34,7 @@ class FactorResearchCandidateRole(StrEnum):
     """Declare the evidence-qualified role proposed for a Factor candidate.
 
     Attributes:
-        CORE: Choice requiring positive out-of-sample evidence.
+        CORE: Choice requiring a positive out-of-sample direction, confirmed or not.
         CONDITIONAL: Choice requiring mixed out-of-sample evidence and a rationale.
     """
 
@@ -273,11 +282,7 @@ def compile_factor_horizon_research_input(
     eligible = {
         item.factor_id
         for item in evidence.items
-        if item.classification
-        in {
-            FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE,
-            FactorEvidenceClassification.MIXED_OOS_EVIDENCE,
-        }
+        if item.classification in {*_CORE_EVIDENCE, FactorEvidenceClassification.MIXED_OOS_EVIDENCE}
     }
     if eligible and not proposal.choices:
         raise FactorResearchInputBoundaryError(
@@ -293,7 +298,7 @@ def compile_factor_horizon_research_input(
             raise FactorResearchInputBoundaryError("factor_research.proposal_reference_invalid")
         selected_clusters.add(cluster.cluster_id)
         if choice.role is FactorResearchCandidateRole.CORE:
-            if item.classification is not FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE:
+            if item.classification not in _CORE_EVIDENCE:
                 raise FactorResearchInputBoundaryError(
                     "factor_research.proposal_core_evidence_not_positive"
                 )

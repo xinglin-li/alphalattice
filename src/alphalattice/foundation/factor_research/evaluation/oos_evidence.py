@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -46,10 +47,32 @@ class FactorEvidenceClassification(StrEnum):
     """Classification of a factor's validation-only evidence."""
 
     POSITIVE_OOS_EVIDENCE = "POSITIVE_OOS_EVIDENCE"
+    """Positive mean rank IC and spread, confirmed: its BY q-value at or under `fdr_alpha`."""
+    DIRECTIONAL_NOT_CONFIRMED = "DIRECTIONAL_NOT_CONFIRMED"
+    """Positive mean rank IC and spread that BY does not confirm: q-value over `fdr_alpha`."""
     MIXED_OOS_EVIDENCE = "MIXED_OOS_EVIDENCE"
     NO_DETECTABLE_EFFECT = "NO_DETECTABLE_EFFECT"
     NEGATIVE_OOS_EVIDENCE = "NEGATIVE_OOS_EVIDENCE"
     INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+
+
+def _class_counts(
+    items: Sequence[FactorOosEvidenceItem],
+) -> dict[FactorEvidenceClassification, int]:
+    """Each class's item count, as a report seals it.
+
+    DIRECTIONAL_NOT_CONFIRMED came after reports were first sealed, so it is counted only
+    when an item holds it: a report with none seals the counts, and so the hash, it sealed
+    before the class existed, and a report stored then still validates.
+    """
+
+    counts = {
+        classification: sum(item.classification is classification for item in items)
+        for classification in FactorEvidenceClassification
+    }
+    if not counts[FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED]:
+        del counts[FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED]
+    return counts
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -208,11 +231,7 @@ class FactorOosEvidenceReport(_Contract):
             raise ValueError("Factor OOS item axis is inconsistent")
         if self.hypothesis_count != len(self.factor_ids):
             raise ValueError("Factor OOS hypothesis family is incomplete")
-        expected_counts = {
-            classification: sum(item.classification is classification for item in self.items)
-            for classification in FactorEvidenceClassification
-        }
-        if self.classification_counts != expected_counts:
+        if self.classification_counts != _class_counts(self.items):
             raise ValueError("Factor OOS classification counts are invalid")
         expected = canonical_hash(self.model_dump(mode="json", exclude={"report_hash"}))
         if self.report_hash != expected:
@@ -644,12 +663,13 @@ def _classification(
         return FactorEvidenceClassification.INSUFFICIENT_EVIDENCE, tuple(reasons)
     assert mean_ic is not None and mean_spread is not None
     if mean_ic > 0.0 and mean_spread > 0.0:
-        reason = (
-            "DIRECTIONALLY_POSITIVE_BY_CONFIRMED"
-            if q_value <= policy.fdr_alpha
-            else "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED"
+        if q_value <= policy.fdr_alpha:
+            return FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE, (
+                "DIRECTIONALLY_POSITIVE_BY_CONFIRMED",
+            )
+        return FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED, (
+            "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED",
         )
-        return FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE, (reason,)
     if mean_ic <= 0.0 and mean_spread <= 0.0:
         if mean_ic < 0.0 and mean_spread < 0.0 and q_value <= policy.fdr_alpha:
             return FactorEvidenceClassification.NEGATIVE_OOS_EVIDENCE, (
@@ -744,10 +764,7 @@ def compute_factor_oos_evidence(
                 reason_codes=reason_codes,
             )
         )
-    counts = {
-        classification: sum(item.classification is classification for item in items)
-        for classification in FactorEvidenceClassification
-    }
+    counts = _class_counts(items)
     return seal_contract(
         FactorOosEvidenceReport,
         "report_hash",

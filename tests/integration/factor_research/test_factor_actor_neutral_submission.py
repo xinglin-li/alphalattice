@@ -31,6 +31,8 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorEvidenceClassification,
+    FactorOosEvidenceItem,
+    FactorOosEvidenceReport,
 )
 from alphalattice.foundation.factor_research.inputs.research_input import (
     FactorHorizonResearchInput,
@@ -46,6 +48,9 @@ from alphalattice.foundation.factor_research.programs.sealed import seal_contrac
 from alphalattice.foundation.factor_research.research_loop.contracts import (
     FactorResearchReviewDecisionReceipt,
     FactorResearchReviewSubmission,
+)
+from alphalattice.foundation.factor_research.research_loop.decision_dossier import (
+    build_factor_research_decision_dossier,
 )
 from alphalattice.foundation.factor_research.research_loop.decisions import (
     FACTOR_REQUIRED_RESEARCH_LIMITATIONS,
@@ -90,6 +95,7 @@ def _proposal(
     }
     roles = {
         FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE: FactorResearchCandidateRole.CORE,
+        FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED: FactorResearchCandidateRole.CORE,
         FactorEvidenceClassification.MIXED_OOS_EVIDENCE: FactorResearchCandidateRole.CONDITIONAL,
     }
     return build_factor_research_proposal(
@@ -107,6 +113,66 @@ def _proposal(
             if item.classification in roles
         ),
         limitations_acknowledged=limitations,
+    )
+
+
+# The policy and the evidence paragraph the release before DIRECTIONAL_NOT_CONFIRMED sealed.
+_EARLIER_POLICY = "blake3:00bc681ab10ae7c1d957b54aa61b15b5a637c1a21f061f8eb1e96cd5556c91b1"
+_EARLIER_PARAGRAPH = (
+    "All registered factors are shown. BY correction covers this complete family. "
+    "Your research task is relative curation for downstream Alpha modeling, not a second "
+    "significance gate. POSITIVE_OOS_EVIDENCE means favorable directional research "
+    "evidence; its reason code states whether BY confirms it. CORE requires "
+    "POSITIVE_OOS_EVIDENCE. CONDITIONAL requires "
+    "MIXED_OOS_EVIDENCE and a concrete rationale. Multiple factors from one redundancy "
+    "cluster are allowed. When eligible alternatives span multiple clusters, a "
+    "multi-factor slate must not be concentrated entirely in one cluster. "
+    "NO_DETECTABLE_EFFECT, NEGATIVE_OOS_EVIDENCE, and "
+    "INSUFFICIENT_EVIDENCE cannot be selected."
+)
+
+
+def _as_sealed_before_the_unconfirmed_class(
+    checkpoint: FactorResearchDeterministicEvidence,
+) -> FactorResearchDeterministicEvidence:
+    """The checkpoint as the earlier release sealed it: unconfirmed directions POSITIVE."""
+
+    def values(model, hash_field):
+        return {
+            name: getattr(model, name) for name in type(model).model_fields if name != hash_field
+        }
+
+    earlier = FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE
+    later = FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+    items = tuple(
+        seal_contract(
+            FactorOosEvidenceItem,
+            "evidence_hash",
+            **{
+                **values(item, "evidence_hash"),
+                "classification": earlier if item.classification is later else item.classification,
+            },
+        )
+        for item in checkpoint.evidence_report.items
+    )
+    counts = {
+        kind: sum(item.classification is kind for item in items)
+        for kind in FactorEvidenceClassification
+        if kind is not later
+    }
+    report = seal_contract(
+        FactorOosEvidenceReport,
+        "report_hash",
+        **{
+            **values(checkpoint.evidence_report, "report_hash"),
+            "items": items,
+            "classification_counts": counts,
+        },
+    )
+    return seal_contract(
+        FactorResearchDeterministicEvidence,
+        "checkpoint_hash",
+        **{**values(checkpoint, "checkpoint_hash"), "evidence_report": report},
     )
 
 
@@ -303,6 +369,40 @@ def test_a_recorded_curation_reads_without_recompiling_or_current_admission(monk
     )
     from alphalattice.foundation.factor_research.research_loop import decisions
 
+    # A curation the release before DIRECTIONAL_NOT_CONFIRMED sealed still verifies as current.
+    sealed_checkpoint = _as_sealed_before_the_unconfirmed_class(_checkpoint())
+    admitted = admit_factor_research_curation(
+        checkpoint=sealed_checkpoint,
+        review_binding_hash=CASE_REVIEW_BINDING_HASH,
+        proposal=_proposal(sealed_checkpoint),
+        actor_kind=ActorKind.HUMAN,
+        actor_id="researcher@example.test",
+    )
+    sealed_decision = seal_contract(
+        FactorResearchReviewDecisionReceipt,
+        "receipt_hash",
+        submission=admitted.submission,
+        actor_submission=admitted.actor_submission,
+        decision_policy_hash=_EARLIER_POLICY,
+    )
+    earlier_dossier = build_factor_research_decision_dossier(
+        sealed_checkpoint, review_binding_hash=CASE_REVIEW_BINDING_HASH
+    )
+    assert f"\n{_EARLIER_PARAGRAPH}\n" in earlier_dossier.projection.content
+    # The same case classified today names the later class, and its dossier says what it means.
+    current = _checkpoint()
+    assert {item.classification for item in current.evidence_report.items} == {
+        FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+    }
+    dossier = build_factor_research_decision_dossier(
+        current, review_binding_hash=CASE_REVIEW_BINDING_HASH
+    )
+    assert "DIRECTIONAL_NOT_CONFIRMED means" in dossier.projection.content
+    verify_factor_research_curation(
+        decision=sealed_decision,
+        checkpoint=sealed_checkpoint,
+        review_binding_hash=CASE_REVIEW_BINDING_HASH,
+    )
     checkpoint = _checkpoint()
     honest = admit_factor_research_curation(
         checkpoint=checkpoint,

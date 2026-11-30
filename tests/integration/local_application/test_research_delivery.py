@@ -285,6 +285,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
     portfolio["result"].update(sharpe=0.0000012345, sortino=0.123456789)
     factor_classes = {
         "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
+        "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
         "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
         "NO_DETECTABLE_EFFECT": "No detectable effect",
         "NEGATIVE_OOS_EVIDENCE": "Negative out-of-sample evidence",
@@ -311,7 +312,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
                     zip(
                         (
                             "POSITIVE_OOS_EVIDENCE",
-                            "POSITIVE_OOS_EVIDENCE",
+                            "DIRECTIONAL_NOT_CONFIRMED",
                             "NEGATIVE_OOS_EVIDENCE",
                             "NO_DETECTABLE_EFFECT",
                             "MIXED_OOS_EVIDENCE",

@@ -1381,6 +1381,15 @@
         "en": "The Host stopped this Task at a safe point. Verified work is kept; serve the Host again to resume the same Task.",
         "zh-CN": "Host 已在安全位置停止此任务。已验证的工作会保留；再次启动 Host 即可继续同一任务。"
       }
+    },
+    "factor_research.directional_not_confirmed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Positive direction out of sample, not confirmed",
+        "zh-CN": "样本外方向为正，未经确认"
+      }
     }
   }
 }

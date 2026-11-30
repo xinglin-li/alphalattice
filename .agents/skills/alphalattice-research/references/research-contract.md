@@ -9,10 +9,12 @@ For a requested window, universe, model or clock change, the [request index](int
 - Factor findings plus explicit curation can produce a non-current Foundation. Alpha and Risk are upstream peers; Portfolio consumes what its recipe declares.
 - Factor measures evidence one trading session ahead. Tell the person this before
   using a one-day screen for a monthly prediction question. In the study readback,
-  report the class with its `reason_codes`. The `POSITIVE_OOS_EVIDENCE` class records
-  positive mean IC and spread after the support checks. The reason says whether the
-  adjusted q-value met the study's false-discovery threshold. Describe
-  `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` as directionally positive and unconfirmed.
+  report the class with its `reason_codes`. The reason says whether the adjusted
+  q-value met the study's false-discovery threshold. Newly classified evidence with
+  positive mean IC and spread after the support checks is `POSITIVE_OOS_EVIDENCE` when
+  it did and `DIRECTIONAL_NOT_CONFIRMED` when it did not; a study saved before that
+  class keeps `POSITIVE_OOS_EVIDENCE` with `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED`.
+  Describe either unconfirmed form as directionally positive and unconfirmed.
 - A Risk report linked to an equal-weight book is report-only. A Portfolio declaration naming a completed Risk study on the same input sizes by it: `iv1` and `iv2` use per-name volatility; a catalog `portfolio.policy` uses its declared covariance construction (equal weight, minimum variance, score/risk/cost or sector deviation).
 - A model author implements the scaffold's `fit` and `predict` contract, runs `alphalattice model check <model>`, then uses `alphalattice model sandbox <model>` on a copy at rest with the Host stopped (`host stop`). Activating it is the person's decision: the lead asks them in one line and relays their yes.
 - Portfolio construction, Alternative Evidence, CRO review and report form a book's review path. A development report is not an installed strategy, prospective validation, protected permit, current recommendation or trading instruction.

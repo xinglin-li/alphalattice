@@ -7,6 +7,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
+    FactorEvidenceClassification,
+)
 from alphalattice.foundation.factor_research.programs.program import (
     FactorResearchDeterministicEvidence,
 )
@@ -105,7 +108,17 @@ def build_factor_research_decision_dossier(
         "cluster are allowed. When eligible alternatives span multiple clusters, a "
         "multi-factor slate must not be concentrated entirely in one cluster. "
         "NO_DETECTABLE_EFFECT, NEGATIVE_OOS_EVIDENCE, and "
-        "INSUFFICIENT_EVIDENCE cannot be selected.",
+        "INSUFFICIENT_EVIDENCE cannot be selected."
+        # Evidence without the later class keeps the paragraph its curations were sealed on.
+        + (
+            " DIRECTIONAL_NOT_CONFIRMED means a favorable direction BY does not confirm; "
+            "CORE also admits it."
+            if any(
+                item.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+                for item in result.evidence_report.items
+            )
+            else ""
+        ),
         "",
         "|Factor|Classification|Mean rank IC|BY q-value|Raw simple spread|"
         "Coverage|Cluster|Reasons|",

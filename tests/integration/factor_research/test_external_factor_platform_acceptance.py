@@ -463,6 +463,7 @@ def _proposal(child: Any) -> FactorResearchProposal:
     }
     roles = {
         FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE: FactorResearchCandidateRole.CORE,
+        FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED: FactorResearchCandidateRole.CORE,
         FactorEvidenceClassification.MIXED_OOS_EVIDENCE: FactorResearchCandidateRole.CONDITIONAL,
     }
     return build_factor_research_proposal(

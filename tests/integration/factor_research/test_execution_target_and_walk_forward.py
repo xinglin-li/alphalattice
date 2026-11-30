@@ -542,8 +542,10 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
     }
     stable = by_factor["factor_stable"]
     stable_peer = by_factor["factor_stable_peer"]
-    assert stable.classification is FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE
-    assert stable_peer.classification is FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE
+    # A favorable direction BY does not confirm has its own class, and curation may still
+    # choose it as CORE.
+    assert stable.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+    assert stable_peer.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
     assert stable.reason_codes == ("DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED",)
     assert (
         cluster_by_factor["factor_stable"].cluster_id
@@ -636,6 +638,7 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
             "MIXED_OOS_DIRECTION",
         ),
     ),
+    ids=("confirmed-positive", "confirmed-negative", "undetected", "mixed"),
 )
 def test_evidence_classification_distinguishes_direction_from_by_strength(
     mean_ic: float,
