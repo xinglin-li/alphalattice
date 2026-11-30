@@ -285,6 +285,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 from alphalattice.kernel.door import DoorPort, DoorRefusal, question_key
 from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers
 from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.resources import open_file_limit
 from alphalattice.protocols.actor_execution.answers import (
     AgentAnswerRecord,
     AgentRun,
@@ -5252,7 +5253,7 @@ class PortfolioResearchOperations:
                 "running_places": running,
                 "running_reason": running_reason,
             },
-            "machine": machine.model_dump(mode="json"),
+            "machine": {**machine.model_dump(mode="json"), "open_file_limit": open_file_limit()},
             "a_book_now": {
                 "cores": now.cores,
                 "units_at_once_at_most": now.units_at_once,

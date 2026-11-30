@@ -34,8 +34,11 @@ from alphalattice.capabilities.domain_contracts.environment import (
     recorded_environment,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
     command_prefix,
+    recorded_data_root,
     resolve_playpen_root,
+    resolve_workspace_data_root,
     runtime_json,
     tool_command,
 )
@@ -94,8 +97,9 @@ from alphalattice.interface.local_application.retrieval_environment import (
     setup_environment,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import logical_cpu_count
+from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
 
 PRODUCT_HOOK_MATCHER = "^alphalattice_.*$"
 """The matcher of the product's retired lifecycle hooks; configure removes groups with it."""
@@ -143,8 +147,11 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
 
     if binding is None:
         return {"scope": "LOCAL_PROCESS", "reason": "SESSION_NOT_BOUND"}
+    workspace = Path(binding.workspace)
     try:
-        client = LocalResearchClient(Path(binding.workspace), timeout=5)
+        root, _ = resolve_workspace_data_root(recorded_data_root(workspace))
+        with override(Change("doctor-host-root", {DATA_ROOT_ENV: str(root)})):
+            client = LocalResearchClient(workspace, timeout=5)
         storage = client.request({"operation": "STORAGE_CAP_SHOW"})
         return {
             "scope": "WORKSPACE_HOST",
@@ -154,7 +161,7 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
             "network": client.request({"operation": "NETWORK_ACCESS"}),
             "queue": client.activity(limit=1).get("observer", {}).get("codex_queue"),
         }
-    except LocalResearchClientError as error:
+    except (LocalResearchClientError, WorkspaceDataRootRefusal) as error:
         return {"scope": "LOCAL_PROCESS", "reason": str(error).partition(":")[0]}
 
 
@@ -613,6 +620,11 @@ def host_readiness(
                 "logical_cores": logical_cpu_count(),
                 "host": facts.get("cpu"),
                 "host_scope": facts["scope"],
+                "open_file_limit": (
+                    open_file_limit()
+                    if facts["scope"] == "LOCAL_PROCESS"
+                    else ((facts.get("cpu") or {}).get("machine") or {}).get("open_file_limit")
+                ),
             },
         ),
         (

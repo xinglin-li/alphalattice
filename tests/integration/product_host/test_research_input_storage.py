@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,7 +114,7 @@ def test_an_automatic_cap_admits_a_first_preparation_the_disk_holds(
 
 def _counting_reads(monkeypatch: pytest.MonkeyPatch, inject=None) -> list[int]:
     """Count every whole-object read of `file_digests`; `inject` runs once, at the
-    first read -- after every path is open and grouped, before any byte is read."""
+    first read -- after every path has been identified and grouped."""
 
     import alphalattice.control.product_host.research_authoring.factor_inputs as inputs
 
@@ -167,6 +168,39 @@ def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     assert reads[0] == 4
     assert digests[a] == digests[b] == file_digest(a) and digests[c] == file_digest(c)
     assert digests[c] != digests[a]
+
+    other_paths = tuple(tmp_path / str(index) for index in range(32))
+    for index, path in enumerate(other_paths):
+        path.write_bytes(f"panel chunk {index}".encode())
+    paths = (a, *other_paths, b, c)
+    tracked = set(paths)
+    original_open = Path.open
+    lock = threading.Lock()
+    active = peak = 0
+
+    @contextmanager
+    def watched(path, *args, **kwargs):
+        nonlocal active, peak
+        with original_open(path, *args, **kwargs) as handle:
+            with lock:
+                active += 1
+                peak = max(active, peak)
+            try:
+                yield handle
+            finally:
+                with lock:
+                    active -= 1
+
+    def open_file(path, *args, **kwargs):
+        return (watched if path in tracked else original_open)(path, *args, **kwargs)
+
+    before = reads[0]
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_file)
+        larger = file_digests(paths)
+    assert larger[a] == larger[b] == digests[a] and larger[c] == digests[c]
+    assert reads[0] - before == 2 + len(other_paths)
+    assert 0 < peak <= 4 and active == 0
 
 
 def test_an_alias_replaced_after_grouping_never_answers_another_objects_digest(

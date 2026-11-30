@@ -3163,7 +3163,7 @@
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
     },
     "product_host.a_hosts_own_process_hands_its_heap_to_its_exit": {
-      "description": "A Host serving in its own process freezes its heap once its session has stopped, so the exit's collections skip it; a caller that goes on keeps its heap.",
+      "description": "An owned Host raises its POSIX soft open-file limit within its hard limit and OS cap before serving and freezes its heap at exit, while an embedded caller keeps both.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 1,

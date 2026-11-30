@@ -23,8 +23,12 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     absolute_recorded_data_root,
+    read_research_workspace_document,
     resolve_workspace_data_root,
 )
 from alphalattice.capabilities.domain_contracts.retired_spellings import (
@@ -34,13 +38,7 @@ from alphalattice.capabilities.domain_contracts.retired_spellings import (
 from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
 from alphalattice.control.product_host.composition.committee_materials import AGENDA_LIMIT
-from alphalattice.control.product_host.composition.workspace_folder import (
-    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
-)
-from alphalattice.control.product_host.composition.workspace_folder import (
-    holds_foreign_files,
-    read_research_workspace_document,
-)
+from alphalattice.control.product_host.composition.workspace_folder import holds_foreign_files
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (

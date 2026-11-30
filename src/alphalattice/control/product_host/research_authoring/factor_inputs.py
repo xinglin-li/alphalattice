@@ -14,7 +14,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Self, cast
 from uuid import UUID
 
 import pyarrow.parquet as pq
@@ -88,6 +88,7 @@ from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     is_blake3,
@@ -182,69 +183,67 @@ _DIGEST_WORKERS = 4
 
 
 def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
-    """Digest several files at once; every file object by the same digest, through the trust
-    record, so an object whose stamp holds is not read again.
+    """Digest each file version once, with at most one descriptor per hashing worker.
 
-    Every path is opened first and held open until the call returns; the
-    grouping, the reads and the check below all concern those open objects,
-    and nothing outlives the call. Two handles that report one file object --
-    the pooled DuckDB object and the bundle's link to it -- are read once
-    and answer the same digest, because one object holds one set of bytes
-    while it is held open; a platform that reports no object identity reads
-    every path itself. The paths are read outside the engine (`storage.outside`), so
-    a workspace database instance of this process that would deny the reads is let
-    go first.
-    Hashing releases the interpreter lock, so the objects
-    of one verification are read in parallel.
-
-    The boundary of what a returned digest states: at the end of the call
-    every path still names the object whose bytes were read. A path that
-    then names another object (replaced beneath the call) or no object
-    (removed) is refused by name rather than answered with another object's
-    digest; a caller wanting the new object verifies again.
+    Stamp every path before grouping hard links. Verify each representative's
+    version on both sides of its read, then recheck every path before accepting
+    the set. Read outside the engine so it can release any conflicting handles.
     """
     ordered = tuple(dict.fromkeys(paths))
-    with ExitStack() as stack:
-        streams: dict[Path, BinaryIO] = {}
-        stack.enter_context(storage.outside(*ordered))
-        for path in ordered:
+    with storage.outside(*ordered):
+        try:
+            stamps = {path: FileDigestTrust.stamp(path) for path in ordered}
+        except FileNotFoundError as error:
+            raise AuthoringError("research_experiment.input_file_unavailable") from error
+        representative: dict[Stamp, Path] = {}
+        first_of = {
+            path: representative.setdefault(stamp, path) if stamp[1] else path
+            for path, stamp in stamps.items()
+        }
+
+        def digest(path: Path) -> str | None:
             try:
-                streams[path] = stack.enter_context(path.open("rb"))
+                stream = path.open("rb")
             except FileNotFoundError as error:
-                raise AuthoringError("research_experiment.input_file_unavailable") from error
-        objects = {path: FileDigestTrust.file_object(stream) for path, stream in streams.items()}
-        representative: dict[tuple[int, int], Path] = {}
-        first_of: dict[Path, Path] = {}
-        for path in ordered:
-            identity = objects[path]
-            first_of[path] = path if identity is None else representative.setdefault(identity, path)
+                raise AuthoringError(
+                    "research_experiment.input_file_removed_during_verification"
+                ) from error
+            with stream as handle:
+                expected = stamps[path]
+                if FileDigestTrust.stamp(path, handle=handle) != expected:
+                    return None
+                answer = verified_file_digest(path, handle=handle)
+                return answer if FileDigestTrust.stamp(path, handle=handle) == expected else None
+
         distinct = tuple(dict.fromkeys(first_of.values()))
         if len(distinct) <= 1:
-            digests = {path: verified_file_digest(path, handle=streams[path]) for path in distinct}
+            digests = {path: digest(path) for path in distinct}
         else:
             with execution_port().register_pool(
                 ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
                 name="factor-inputs",
             ) as pool:
-                digests = dict(
-                    zip(
-                        distinct,
-                        pool.map(
-                            lambda path: verified_file_digest(path, handle=streams[path]), distinct
-                        ),
-                        strict=True,
-                    )
-                )
-        for path in ordered:
+                digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
+        # Losing a hard-link name also changes its surviving file's change time.
+        # Give a removed path its own refusal before judging changed versions.
+        changed = None in digests.values()
+        for path, expected in stamps.items():
             try:
                 current = path.stat()
+                observed = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+                same = observed == expected[:4] and (
+                    FileDigestTrust.stamp(path) == expected
+                    if os.name == "nt"
+                    else current.st_ctime_ns == expected[4]
+                )
             except FileNotFoundError as error:
                 raise AuthoringError(
                     "research_experiment.input_file_removed_during_verification"
                 ) from error
-            if objects[path] is not None and (current.st_dev, current.st_ino) != objects[path]:
-                raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return {path: digests[first_of[path]] for path in ordered}
+            changed |= not same
+        if changed:
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+    return {path: cast(str, digests[first_of[path]]) for path in ordered}
 
 
 def _closed_files(root: Path) -> set[str]:

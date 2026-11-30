@@ -1,7 +1,9 @@
 """Admission and lifetime of the resources an execution holds, and the register of the caches
 that hold memory."""
 
+import logging
 import os
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -30,6 +32,8 @@ __all__ = [
     "current_resource_lease",
     "logical_cpu_count",
     "native_thread_settings",
+    "open_file_limit",
+    "raise_open_file_limit",
     "use_resource_lease",
     "worker_resource_lease",
     "worker_width",
@@ -39,6 +43,60 @@ __all__ = [
 def logical_cpu_count() -> int | None:
     """Read a machine fact for the policy resolver and diagnostic surfaces."""
     return os.cpu_count()
+
+
+def open_file_limit() -> dict[str, int | None] | None:
+    """Read the process's effective file descriptor limits, where POSIX supplies them."""
+    if sys.platform == "win32":
+        return None
+    import resource  # lazy: Windows has no POSIX resource module
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    return {
+        "soft": None if soft == resource.RLIM_INFINITY else soft,
+        "hard": None if hard == resource.RLIM_INFINITY else hard,
+    }
+
+
+def _darwin_file_limit() -> int:
+    """Read Darwin's kernel limit per process without starting another process."""
+    import ctypes  # lazy: only Darwin needs the separate kernel cap
+
+    query = ctypes.CDLL(None, use_errno=True).sysctlbyname
+    query.argtypes = (
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+    )
+    query.restype = ctypes.c_int
+    limit = ctypes.c_int()
+    size = ctypes.c_size_t(ctypes.sizeof(limit))
+    if query(b"kern.maxfilesperproc", ctypes.byref(limit), ctypes.byref(size), None, 0):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    return limit.value
+
+
+def raise_open_file_limit() -> None:
+    """Raise only this Host's soft limit, within its inherited hard limit and the OS cap."""
+    if sys.platform == "win32":
+        return
+    import resource  # lazy: Windows has no POSIX resource module
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft in (hard, resource.RLIM_INFINITY):
+        return
+    try:
+        target = hard
+        if sys.platform == "darwin":
+            maximum = _darwin_file_limit()
+            target = maximum if hard == resource.RLIM_INFINITY else min(hard, maximum)
+        if target == resource.RLIM_INFINITY or target > soft:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("Could not raise the Host's open-file limit: %s", error)
 
 
 _CURRENT: ContextVar[ResourceLease | None] = ContextVar("task_resource_lease", default=None)

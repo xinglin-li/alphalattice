@@ -802,7 +802,13 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
 
 @pytest.mark.parametrize(
     "missing",
-    (None, "installed-workbench", "installed-missing-workbench", *READINESS_KEYS),
+    (
+        None,
+        "recorded-data-root",
+        "installed-workbench",
+        "installed-missing-workbench",
+        *READINESS_KEYS,
+    ),
     ids=lambda value: value or "none",
 )
 def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeypatch, missing):
@@ -904,7 +910,11 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     capacity = {"measured_data_bytes": 1, "cap_bytes": 2, "free_disk_bytes": free}
     replies = {
         "STORAGE_CAP_SHOW": {"capacity": capacity, "recovery_headroom_bytes": 2 * 1024**3},
-        "CPU_BUDGET_SHOW": {"status": "CPU_BUDGET", "cores": 4},
+        "CPU_BUDGET_SHOW": {
+            "status": "CPU_BUDGET",
+            "cores": 4,
+            "machine": {"open_file_limit": {"soft": 8192, "hard": 32_768}},
+        },
         "NETWORK_ACCESS": None if missing == "network" else {"network_allowed": False},
         "GOAL_LIST": {"goals": [{"goal_id": opened, "state": "OPEN"}]},
         "TASKS": {"tasks": []},
@@ -915,18 +925,33 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     queue = {"present": missing != "background_notices", "reason": None}
     monkeypatch.setattr(client, "activity", lambda _self, **_: {"observer": {"codex_queue": queue}})
     workspace = tmp_path / "workspace"
+    recorded = None
+    if missing == "recorded-data-root":
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-appdata"))
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+        monkeypatch.delenv("ALPHALATTICE_DATA_ROOT", raising=False)
+        recorded = tmp_path / "recorded-data"
+        recorded.mkdir()
+        workspace.mkdir()
+        (workspace / "research-workspace.json").write_text(
+            json.dumps({"data_root": str(recorded)}), encoding="utf-8"
+        )
     connection = LocalResearchConnection(
         str(workspace), "qa-readiness", "http://127.0.0.1:1", "i" * 16, "t" * 32
     )
-    descriptor = LocalResearchConnection.path(workspace)
+    descriptor = LocalResearchConnection.path(workspace, root=recorded)
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(connection.to_json(), encoding="utf-8")
     binding = NativeResearchBinding("parent", workspace, ("alphalattice_cro",))
     items = {item["key"]: item for item in setup.host_readiness(tmp_path, "codex", binding)}
+    assert items["cpu"]["facts"]["open_file_limit"] == {"soft": 8192, "hard": 32_768}
+    if recorded is not None:
+        assert items["cpu"]["facts"]["host_scope"] == "WORKSPACE_HOST"
+        assert "ALPHALATTICE_DATA_ROOT" not in setup.process_config().public
     gate = session_setup(tmp_path, None)  # a first use reads what the doctor reads
     fillable = ("installed_leg", "retrieval_runtime")
     assert [key in gate for key in fillable] == [items[key]["present"] is False for key in fillable]
-    if missing in {None, "installed-workbench"}:
+    if missing in {None, "recorded-data-root", "installed-workbench"}:
         assert all(item["present"] is True for item in items.values())
     elif not installed:
         assert items[missing]["present"] is (None if missing == "network" else False)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import http.client
 import http.cookiejar
 import json
@@ -2934,18 +2935,56 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
 
 
 @pytest.mark.proves("product_host.a_hosts_own_process_hands_its_heap_to_its_exit")
-@pytest.mark.parametrize("own_process", [True, False])
-def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(tmp_path, monkeypatch, own_process):
-    """The Host that owns its process freezes its heap once its session has stopped, so the exit's
-    collections skip it; a caller that goes on keeps its heap."""
+@pytest.mark.parametrize(
+    ("own_process", "platform", "hard", "soft_at_start"),
+    [
+        pytest.param(True, "darwin", 32_768, 8192, id="raises-to-os-cap"),
+        pytest.param(True, "darwin", 256, 256, id="hard-limit"),
+        pytest.param(True, "win32", None, None, id="windows"),
+        pytest.param(False, "darwin", 32_768, 256, id="embedded"),
+    ],
+)
+def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
+    tmp_path, monkeypatch, own_process, platform, hard, soft_at_start
+):
+    """Serving raises the owned Host's soft limit before startup and freezes its heap at exit."""
     from alphalattice.control.product_host.composition import local_web_session, web_launcher
+    from alphalattice.kernel import resources
 
     order: list[str] = []
+    limits = (256, hard) if hard is not None else None
+    queried = []
+
+    def get_limit(kind):
+        assert limits is not None
+        queried.append(kind)
+        return limits
+
+    def set_limit(kind, requested):
+        nonlocal limits
+        assert kind == 8 and requested == (8192, hard)
+        limits = requested
+
+    def sysctl(name, value, *_args):
+        assert name == b"kern.maxfilesperproc"
+        ctypes.cast(value, ctypes.POINTER(ctypes.c_int))[0] = 8192
+        return 0
+
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform=platform), raising=False)
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace(sysctlbyname=sysctl))
+    monkeypatch.setitem(
+        sys.modules,
+        "resource",
+        SimpleNamespace(
+            RLIMIT_NOFILE=8, RLIM_INFINITY=-1, getrlimit=get_limit, setrlimit=set_limit
+        ),
+    )
 
     class Session(SimpleNamespace):
         operations = dispatcher = None
 
         def start(self):  # stopped while starting: the launcher's own stop, then its finally
+            assert limits == ((soft_at_start, hard) if hard is not None else None)
             self.stop_host()
             return "http://127.0.0.1:12345/"
 
@@ -2964,4 +3003,5 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(tmp_path, monkeypat
         arguments, own_process_tree=own_process, native_threads_prepared=True
     )
     assert launched == 0
+    assert queried == ([8] if own_process and hard is not None else [])
     assert order == (["stopped", "frozen"] if own_process else ["stopped"])

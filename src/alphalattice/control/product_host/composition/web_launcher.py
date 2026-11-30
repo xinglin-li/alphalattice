@@ -42,7 +42,11 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix, runtime_json
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    command_prefix,
+    runtime_json,
+)
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE as ANSWER_LANGUAGE,
@@ -70,10 +74,10 @@ from alphalattice.interface.local_application.web import (
 )
 from alphalattice.kernel.config import consume_secret
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import bound_native_threads
+from alphalattice.kernel.resources import bound_native_threads, raise_open_file_limit
 
 from .process_job import ChildJob
-from .workspace_folder import RESEARCH_WORKSPACE_MANIFEST_NAME, holds_foreign_files
+from .workspace_folder import holds_foreign_files
 
 # The Host's session (and the numerical libraries it brings) is imported in `main`, never here:
 # a Host run as `-m` this module has each spawned worker re-import it first, before the worker
@@ -617,6 +621,7 @@ def served_process() -> Iterator[None]:
     still frees each one, and the atexit callbacks still close the storage sessions. Only the
     process that ends next serves in it: a frozen heap is never collected again.
     """
+    raise_open_file_limit()
     with spawn.current_tree("host"):
         yield
     gc.freeze()

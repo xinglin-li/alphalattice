@@ -57,7 +57,8 @@ Run the [pinned wheel doctor](../../AGENTS.md#open-the-workspace) from the
 launch folder. Use its `host_readiness` report to decide any repairs before
 research. Run the same doctor again when a required dependency is missing.
 The wheel includes a built Workbench. Its doctor reports readiness for the
-packaged assets.
+packaged assets. The CPU entry also shows the effective open-file limit on
+POSIX, from the workspace Host when a Session is bound.
 
 In a fresh plugin folder the doctor reports `native_bridge.project_declaration_missing`
 until you configure a project for Session binding. It still reports readiness.
@@ -68,6 +69,7 @@ For workspace commands, keep the explicit `--workspace` from the launch guide.
 请在启动目录运行[固定版本的 doctor 命令](../../AGENTS.md#open-the-workspace)。
 研究前请根据 `host_readiness` 的报告处理缺失项，后续遇到缺少依赖时也可运行同一条检查命令。
 wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪。
+在 POSIX 上，CPU 条目也会显示实际生效的打开文件数限制。Session 绑定后，该值来自工作区 Host。
 
 首次使用插件时，在为会话绑定配置项目之前，doctor 会报告
 `native_bridge.project_declaration_missing`，同时提供环境就绪报告。执行工作区命令时，

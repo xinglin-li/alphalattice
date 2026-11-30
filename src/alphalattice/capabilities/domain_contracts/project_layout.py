@@ -11,7 +11,7 @@ import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Final
+from typing import Any, Final
 from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
@@ -45,6 +45,7 @@ INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
 DATA_ROOT_OPTION: Final = "--data-root"
 """The global option an offered command names its data root with, one argv form on every
 system and shell; the console entry applies it before anything reads the data root."""
+RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
 _UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
 _PRODUCT_COMMAND: Final = re.compile(r"alphalattice(?:[@=<>~!].*)?")
 """The product's command as a uvx line names it: bare, or with its version."""
@@ -208,6 +209,27 @@ class WorkspaceDataRootRefusal(DataRootInvalid):
         self.detail = detail
         self.next_action = next_action
         super().__init__(code)
+
+
+def read_research_workspace_document(workspace: Path) -> Any:
+    """Read the manifest bytes at the workspace boundary without loading Host libraries."""
+    return json.loads((workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME).read_text("utf-8"))
+
+
+def recorded_data_root(workspace: Path) -> str | None:
+    """Read the launch location from an existing manifest."""
+    try:
+        document = read_research_workspace_document(workspace)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
+    if not isinstance(document, dict):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    root = document.get("data_root")
+    if root is not None and not isinstance(root, str):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    return root
 
 
 def absolute_recorded_data_root(value: str) -> str:

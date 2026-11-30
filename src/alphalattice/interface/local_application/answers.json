@@ -11042,7 +11042,7 @@
     "name": "machine",
     "kind": "object",
     "required": true,
-    "meaning": "The machine as found: processors and their load, memory in bytes, and the book preparations running."
+    "meaning": "The machine as found: processors and load, memory in bytes, the effective open-file limit on POSIX, and running book preparations."
    },
    {
     "name": "a_book_now",
@@ -11118,7 +11118,7 @@
     "name": "machine",
     "kind": "object",
     "required": true,
-    "meaning": "The machine as found: processors and their load, memory in bytes, and the book preparations running."
+    "meaning": "The machine as found: processors and load, memory in bytes, the effective open-file limit on POSIX, and running book preparations."
    },
    {
     "name": "a_book_now",

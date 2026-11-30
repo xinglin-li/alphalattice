@@ -570,13 +570,13 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
     up the copied workspace. The recorded review shares that root, so its nested Evidence
     locators need their exact original bodies there too. Rebind the copy's own manifest to the
     root that carries these outcomes. An in-process Host names its data root explicitly."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (
+        recorded_data_root,  # lazy: only a copied workspace reads its manifest
+    )
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
         publish_research_workspace_manifest,
         read_research_workspace_manifest,
-    )
-    from alphalattice.control.product_host.composition.workspace_folder import (
-        recorded_data_root,
     )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         committed_outcome_chunks,

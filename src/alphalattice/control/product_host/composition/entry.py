@@ -16,6 +16,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
+    recorded_data_root,
     resolve_playpen_root,
     resolve_workspace_data_root,
 )
@@ -266,9 +267,6 @@ def _require_data_root_log_schema(root: Path) -> None:
 
 def _bind_workspace_data_root(workspace: Path) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
-    from .workspace_folder import recorded_data_root  # lazy: only a workspace command
-
-    _bound_module(recorded_data_root.__module__)
     recorded = recorded_data_root(workspace)
     if recorded is None:
         return
