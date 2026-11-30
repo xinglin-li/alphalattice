@@ -3763,6 +3763,24 @@
       "layer": "integration",
       "seconds": 5
     },
+    "testing.host_census_host_exit_is_its_launchers_observation": {
+      "description": "Where the census's launcher process is the Host itself, the Host's exit is observed by the launcher's own poll, so an exited but unreaped Host never reads as alive.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "testing.host_census_never_collects": {
+      "description": "The Host lifecycle census never forces a garbage collection, so every reading, inside and outside the Host, is taken as found and no reading changes the next.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "testing.host_census_unproved_kill_leaves_the_run_incomplete": {
+      "description": "A fault before the killed Host's pre-teardown reading leaves the census run incomplete by name, never complete.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
     "testing.integration_share_only_falls": {
       "description": "A change that raises an area's integration share of test functions is refused by name, and a row added above unit says why a lower layer cannot prove it.",
       "owner": "devtools.testing",
