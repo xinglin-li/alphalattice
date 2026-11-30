@@ -289,6 +289,7 @@ def _assert_pool_retains_escaped_child(ready):
         (None, "cancel", (), False, True, ""),
         (None, "cancel-pool-admission", (), False, True, ""),
         (100, "darwin-aggregate", (70, 60), False, True, ""),
+        (100, "linux-aggregate", (70, 60), False, True, ""),
         pytest.param(
             100,
             "host-observer-observe",
@@ -320,6 +321,7 @@ def _assert_pool_retains_escaped_child(ready):
         "cancel",
         "cancel-pool-admission",
         "darwin-aggregate",
+        "linux-aggregate",
         "host-observer-observe",
         "cancel-retired-pool",
     ),
@@ -350,26 +352,35 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
                 spawn.stop_pool(pool)
                 pool.shutdown(wait=True, cancel_futures=True)
         return
-    if mode == "darwin-aggregate":
+    if mode in {"darwin-aggregate", "linux-aggregate"}:
+        members_by_pid = dict(enumerate(members, start=1))
+        processes = [
+            SimpleNamespace(
+                pid=pid,
+                is_running=lambda: True,
+                status=lambda: psutil.STATUS_RUNNING,
+                children=lambda *, recursive: (),
+                memory_info=lambda amount=amount: SimpleNamespace(rss=amount + 200),
+                memory_full_info=lambda amount=amount: SimpleNamespace(uss=amount),
+            )
+            for pid, amount in members_by_pid.items()
+        ]
         ancestry = SimpleNamespace(
             remember=lambda _members: None,
-            members=lambda _candidates: (
-                False,
-                [
-                    SimpleNamespace(memory_info=lambda amount=amount: SimpleNamespace(rss=amount))
-                    for amount in members
-                ],
-            ),
+            members=lambda _candidates: (False, processes),
+            physical_footprint=members_by_pid.__getitem__,
         )
         watch = object.__new__(execution_spawn._PosixMemoryWatch)
         watch._lock = threading.RLock()
-        watch._members = []
-        watch.lineage = ancestry
-        watch.processes = SimpleNamespace(
-            process_iter=lambda: (), NoSuchProcess=psutil.NoSuchProcess
-        )
+        watch._members = [] if mode == "darwin-aggregate" else processes
+        watch.lineage = ancestry if mode == "darwin-aggregate" else None
+        watch.processes = psutil
         watch.memory = execution_spawn.TreeMemory("host", budget, "enforce")
-        assert watch._sample() == sum(members)
+        if mode == "linux-aggregate":
+            processes[0].children = lambda *, recursive: processes[1:]
+            processes[1].children = lambda **_: pytest.fail("repeated the recursive tree scan")
+        observed = watch._sample()
+        assert observed == sum(members), f"{observed} == {sum(members)}"
         return
     if mode == "cancel-retired-pool":
         if sys.platform == "linux":

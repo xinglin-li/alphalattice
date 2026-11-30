@@ -562,9 +562,13 @@ class _PosixMemoryWatch:
             for member in self._members
             if member.is_running() and _running(member, self.processes)
         ]
+        scanned = []
         for ancestor in live.copy():
+            if ancestor in scanned:
+                continue  # An earlier recursive scan already covered this subtree.
             with suppress(self.processes.NoSuchProcess):
                 for member in ancestor.children(recursive=True):
+                    scanned.append(member)
                     if member not in live:
                         live.append(member)
         self._members = live
@@ -576,8 +580,12 @@ class _PosixMemoryWatch:
         used = 0
         if self.memory is not None:
             for member in live:
-                with suppress(self.processes.NoSuchProcess):
-                    used += int(member.memory_info().rss)
+                with suppress(self.processes.NoSuchProcess, ProcessLookupError):
+                    used += (
+                        self.lineage.physical_footprint(member.pid)
+                        if self.lineage is not None
+                        else int(member.memory_full_info().uss)
+                    )
         return used
 
     def _watch(self) -> None:

@@ -91,23 +91,43 @@ class LinuxScope:
     """Hold accounting and termination for one new, verified cgroup."""
 
     def __init__(self, directory: Path, *, subgroup: bool = False) -> None:
-        """Hold the kernel memory event descriptor while this scope exists."""
+        """Hold this scope's event and anonymous-memory readers."""
         self.directory = directory
         self.subgroup = subgroup
         self.events = None if subgroup else (directory / "memory.events").open("rb", buffering=0)
+        self._statistics = None
+        if self.events is not None:
+            try:
+                self._statistics = (directory / "memory.stat").open("rb", buffering=0)
+            except OSError:
+                self.events.close()
+                raise
+        self._peak = 0
+        self._limit_event = False
 
     def sample(self) -> tuple[int, bool]:
-        """Read the cgroup peak and whether an allocation reached its hard limit."""
-        assert self.events is not None
+        """Keep the observed anonymous peak and any OOM, including after removal."""
+        assert self.events is not None and self._statistics is not None
         try:
             self.events.seek(0)
-            events = dict(line.split() for line in self.events.read().splitlines())
-            peak = int((self.directory / "memory.peak").read_bytes())
+            events = self.events.read()
+            if not self._limit_event:
+                for line in events.splitlines():
+                    name, count = line.split()
+                    if name in {b"oom", b"oom_kill"} and int(count):
+                        self._limit_event = True
+                        break
+            self._statistics.seek(0)
+            for line in self._statistics.read().splitlines():
+                if line.startswith(b"anon "):
+                    self._peak = max(self._peak, int(line[5:]))
+                    break
+            else:
+                raise OSError(errno.EIO, "memory.stat is missing the anon counter")
         except OSError as error:
             if error.errno not in {errno.ENOENT, errno.ENODEV}:
                 raise
-            return 0, False  # A zero-member transient scope was removed by its manager.
-        return peak, int(events.get(b"max", b"0")) != 0
+        return self._peak, self._limit_event
 
     def wait(self, *stops: int) -> None:
         """Wait on native memory changes or the explicit watcher teardown."""
@@ -117,7 +137,7 @@ class LinuxScope:
         watcher.register(self.events, native["POLLPRI"])
         for stop in stops:
             watcher.register(stop, native["POLLIN"])
-        watcher.poll(1000)  # Observe has no kernel threshold and samples cumulative peak.
+        watcher.poll(1000)  # Anonymous memory can change without an event.
 
     def stop(self, *, deadline: float | None = None) -> None:
         """Kill the whole cgroup, including descendants in other sessions. A cgroup that has gone
@@ -141,7 +161,9 @@ class LinuxScope:
         raise RuntimeError("spawn.tree_not_stopped: Linux cgroup still populated")
 
     def close(self) -> None:
-        """Release the held memory event descriptor."""
+        """Release the held accounting descriptors."""
+        if self._statistics is not None:
+            self._statistics.close()
         if self.events is not None:
             self.events.close()
         if self.subgroup:
