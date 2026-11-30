@@ -2399,7 +2399,11 @@ def request_problem(request: Mapping[str, object]) -> str | None:
 
 
 def entry(
-    workspace: str | Path, options: tuple[str, ...] = (), *, full: bool = False
+    workspace: str | Path,
+    options: tuple[str, ...] = (),
+    *,
+    full: bool = False,
+    action: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The client's own root command for one workspace, as a printed command starts.
 
@@ -2412,16 +2416,18 @@ def entry(
         workspace: The workspace the command acts on.
         options: The global options the caller gave besides the workspace.
         full: Keep the explicit as-given workspace for another workspace's initial phase.
+        action: A bundle's command with the role's tool and the Host's data root and workspace.
 
     Returns:
         The command, the workspace flag with its value unless bound, and the options.
     """
+    prefix = command_prefix(action=action)
     if full:
-        return (*command_prefix(), "--workspace", str(workspace), *options)
+        return (*prefix, "--workspace", str(workspace), *options)
     resolved = Path(workspace).resolve()
-    if BOUND_WORKSPACE.get() == resolved:
-        return (*command_prefix(), *options)
-    return (*command_prefix(), "--workspace", str(resolved), *options)
+    if not action and BOUND_WORKSPACE.get() == resolved:
+        return (*prefix, *options)
+    return (*prefix, "--workspace", str(resolved), *options)
 
 
 def command(

@@ -291,14 +291,18 @@ def command_prefix(
     portable: bool = False,
     environment: Mapping[str, str] | None = None,
     cwd: Path | None = None,
+    action: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Return the tool-installed command, available in every host's fresh shell, as this
     process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
-    carries."""
-    values = process_config().public if environment is None else environment
-    search = None if environment is None else environment.get("PATH")
+    carries. A bundled action uses the same installed tool as its role's permission and names
+    the serving Host's data root explicitly."""
     if portable:
         return ("alphalattice",)
+    if action:
+        return (*tool_command(), *action, DATA_ROOT_OPTION, str(data_root().absolute()))
+    values = process_config().public if environment is None else environment
+    search = None if environment is None else environment.get("PATH")
     forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
     launch = own_launch() if environment is None else forwarded
     kind = installation() if environment is None else values.get(INSTALLATION_SETTING)
@@ -309,8 +313,7 @@ def command_prefix(
 
 
 def tool_command() -> tuple[str, ...]:
-    """The tool-installed command alone, with no launch or data root: what a committee member's
-    shipped allowlist names, since a member runs in the Host's own environment and data root."""
+    """The tool-installed command alone, with no launch or data root, for shipped allowlists."""
     return _tool(process_config().public, None, None)
 
 

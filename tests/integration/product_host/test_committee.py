@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +23,7 @@ from uuid import UUID, uuid4
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.data_decision_rule import ADJUSTED_PRECISION
 from alphalattice.control.product_host.composition import (
@@ -36,6 +41,7 @@ from alphalattice.control.product_host.composition.evidence_review_delivery impo
     EvidenceReviewDelivery,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -68,6 +74,7 @@ from alphalattice.interface.local_application.portfolio_research import Committe
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -81,6 +88,7 @@ from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
 from tests._support.identity_fixtures import fixture_digest
+from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 from tests.portfolio_strategy_lab.synthetic_numerical import (
     HASH,
@@ -691,7 +699,9 @@ def test_a_small_floor_and_its_report_stay_exact_under_the_agenda_rule(
     store, now = _floor(tmp_path, readback)
     unchanged = committee.floor_of(store, TASK)
     assert "agenda" not in unchanged.opened
-    assert "each tension point" in committee.route("ALPHA", unchanged, now[0])[0]
+    assert (
+        "each tension point" in committee.route("ALPHA", unchanged, now[0], workspace=tmp_path)[0]
+    )
     other, _ = _floor(tmp_path / "other", readback)
     task = str(UUID(int=13))
     arguments = {"session": ("claude-code", "s-1"), "now": now[0]}
@@ -915,10 +925,11 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
 
 
 def test_a_review_member_answers_its_own_bundle_on_its_thread(
-    tmp_path: Path, readback: dict[str, Any]
+    tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keyed review corrections and acceptance preserve the author and keyless receipt reread."""
     store, now = _floor(tmp_path, readback)
+    _assert_readme_routes(tmp_path, readback, monkeypatch, store, now[0])
     directory = str(tmp_path / "analyst-u01")
     lead = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
     token = REQUEST_PROVENANCE.set(lead)
@@ -928,7 +939,10 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
         filed.append(thread)
 
     try:
-        route = committee.bundle_parts("ANALYST", None, store, now[0], directory)[1] or ()
+        route = (
+            committee.bundle_parts("ANALYST", None, store, now[0], directory, workspace=tmp_path)[1]
+            or ()
+        )
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1006,6 +1020,136 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
     assert rows[-1]["subject"]["recipient_id"] == rows[1]["subject"]["native_agent_id"]
     assert rows[0]["subject"]["recipient_id"] == rows[1]["subject"]["native_agent_id"]  # issue
     assert rows[-1]["subject"]["answer_reference"] == "a" * 64 and len(filed) == 3
+
+
+def _assert_readme_routes(
+    tmp_path: Path,
+    readback: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    store: GoalStore,
+    now: datetime,
+) -> None:
+    """The copied line names the Host, its workspace and the applicable goal on its own."""
+    monkeypatch.setattr(
+        project_layout,
+        "own_launch",
+        lambda: ("uvx", "--isolated", "--python", "3.14", "--from", "alphalattice", "alphalattice"),
+    )
+    role_cards = Path(__file__).resolve().parents[3] / ".claude" / "agents"
+    data_root, workspace = tmp_path / "machine data", tmp_path / "served-workspace"
+    elsewhere = tmp_path / "fresh shell"
+    workspace.mkdir()
+    elsewhere.mkdir()
+    default_root = tmp_path / "unused default"
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith("ALPHALATTICE_")
+        and name not in {"PYTHONPATH", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
+    }
+    environment.update(
+        PATH=str(Path(sys.executable).parent) + os.pathsep + environment.get("PATH", ""),
+        XDG_DATA_HOME=str(default_root),
+        LOCALAPPDATA=str(default_root),
+        CODEX_THREAD_ID=str(uuid4()),
+    )
+    received: list[tuple[str, str | None, str | None]] = []
+    execute = PortfolioResearchOperations.execute
+
+    def record(operations, request, **kwargs):
+        if request.operation in {"AGENT_ANSWER_SUBMIT", "COMMITTEE_SUBMIT"}:
+            caller = REQUEST_PROVENANCE.get()
+            received.append(
+                (request.operation, getattr(caller, "goal_id", None), request.committee_key)
+            )
+            return {"status": "ACCEPTED"}
+        return execute(operations, request, **kwargs)
+
+    monkeypatch.setattr(PortfolioResearchOperations, "execute", record)
+
+    def prepare_bundle(_bundles, *, directory, route, **_fields):
+        assert route is not None, directory
+        (Path(directory) / "README.md").write_text("\n\n".join(route), encoding="utf-8")
+        return {"status": "AGENT_BUNDLE_READY"}
+
+    monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
+    preparation = SimpleNamespace(
+        review=object(),
+        dispatcher=SimpleNamespace(clock=lambda: now),
+        goals=SimpleNamespace(store=store),
+        workspace_session=SimpleNamespace(workspace=workspace),
+        _dated=lambda _: (readback, EVIDENCE),
+        _file_floor=lambda *_: None,
+    )
+    host = LocalPortfolioWebSession(
+        workspace=workspace,
+        workspace_manifest=_manifest(f"qa-bundle-route-{uuid4().hex[:12]}"),
+        resolver=_Resolver(_resolved()),
+    )
+    goal = str(UUID(int=7))
+    cases = (
+        ("ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
+        ("CRO", None, None, "AGENT_ANSWER_SUBMIT"),
+        ("CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+    )
+    with data_history.own_root(data_root), host:
+        for role, task_id, goal_id, operation in cases:
+            directory = tmp_path / f"{role} {'floor' if task_id else 'review'} bundle"
+            directory.mkdir()
+            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
+            try:
+                review_operations.execute(
+                    preparation,
+                    Request(
+                        operation="AGENT_BUNDLE_PREPARE",
+                        agent_role=role,
+                        bundle_directory=str(directory),
+                        task_id=task_id,
+                    ),
+                    caller="EXTERNAL_AUTOMATION",
+                    read_files=None,
+                    agent_run=None,
+                    accepted_bundle=None,
+                )
+            finally:
+                REQUEST_PROVENANCE.reset(scope)
+            readme = (directory / "README.md").read_text(encoding="utf-8")
+            offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
+            assert offered is not None, role
+            line = offered[1]
+            card = role_cards / f"{committee.REVIEWERS[role]}.md"
+            allowed = re.findall(r"Bash\(([^()]+):\*\)", card.read_text(encoding="utf-8"))
+            assert any(line.startswith(prefix + " ") for prefix in allowed), (role, line)
+            if task_id:
+                wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
+                assert wait is not None and any(wait[1].startswith(p + " ") for p in allowed)
+            if shell() == "powershell":
+                command = [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    line + "\nexit $LASTEXITCODE",
+                ]
+            else:
+                command = ["sh", "-c", line]
+            result = spawn.run(
+                command,
+                cwd=elsewhere,
+                env=environment,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            assert result.returncode == 0, (role, result.stdout, result.stderr)
+            key = re.search(r"--key ([0-9a-f]{32})", line)
+            assert received[-1] == (operation, goal_id, key[1] if key else None)
+            assert (key is not None) == (goal_id is not None)
+    assert len(received) == len(cases)
 
 
 ACCEPTED_BODY = {"status": "ACCEPTED", "answer_reference": "a" * 64, "task_id": "T-2"}
@@ -1711,14 +1855,16 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     )
     said = next(line for line in reviewed or [] if "now: reviewed" in line)
     assert at in said and f"CRO route {committee.status_word(route)}" in said
-    way = committee.route("CRO", floor, NOW) or ()
+    way = committee.route("CRO", floor, NOW, workspace=tmp_path) or ()
     assert f"--role CRO --key {floor.key('CRO')}" in way[1] and "only final action" in way[-1]
     assert "general subagent" not in way[-1].lower()
-    assert committee.route("CRO", None, NOW) is None  # no floor: the answer file stands
+    assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
     for role in committee.ROLES[1:]:
-        offered = committee.bundle_parts(role, (readback, EVIDENCE), store, NOW, str(directory))[1]
-        assert f'--file "{(directory / "message.yaml").as_posix()}"' in offered[1]
+        offered = committee.bundle_parts(
+            role, (readback, EVIDENCE), store, NOW, str(directory), workspace=tmp_path
+        )[1]
+        assert join(["--file", (directory / "message.yaml").as_posix()], shell()) in offered[1]
         assert "<message.yaml>" not in offered[1]
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
@@ -1759,6 +1905,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         _date_risk=lambda *_: {},
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(
+            workspace=tmp_path,
             task_control_registry=SimpleNamespace(
                 task=lambda task_id: SimpleNamespace(
                     task_kind=ADVANCEMENT_TASK_KIND,

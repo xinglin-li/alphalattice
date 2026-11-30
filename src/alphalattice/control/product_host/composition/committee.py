@@ -84,7 +84,10 @@ from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CH
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    entry,
+    join,
     schema_request,
+    shell,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
@@ -1956,23 +1959,41 @@ def bundle_parts(
     store: GoalStore,
     now: datetime,
     directory: str | None = None,
+    *,
+    workspace: Path,
 ) -> tuple[list[str] | None, tuple[str, ...] | None]:
     """A role's view of a date's positions and its route: the open floor's, or its review's."""
     if dated is None:
-        return None, review_route(store, role, directory)
+        return None, review_route(store, role, directory, workspace=workspace)
     floor = floor_of(store, str(dated[0]["task_id"]))
-    return role_lines(role, *dated, floor, now), route(role, floor, now, directory)
+    return role_lines(role, *dated, floor, now), route(
+        role, floor, now, directory, workspace=workspace
+    )
 
 
 def route(
-    role: str, floor: Floor | None, now: datetime, directory: str | None = None
+    role: str,
+    floor: Floor | None,
+    now: datetime,
+    directory: str | None = None,
+    *,
+    workspace: Path,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
         return None
     task, key = floor.opened["update_task_id"], floor.key(role)
-    message = (
-        f'"{(Path(directory) / "message.yaml").as_posix()}"' if directory else "<message.yaml>"
+    args = ("--update", task, "--role", role, "--key", key)
+    options = ("--goal", str(floor.goal_id))
+    quoting = shell()
+    submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
+    if directory:
+        send = join([*submit, (Path(directory) / "message.yaml").as_posix()], quoting)
+    else:
+        send = f"{join(submit, quoting)} <message.yaml>"
+    wait = join(
+        [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
+        quoting,
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -1985,11 +2006,8 @@ def route(
         f"The PM's verdict is the committee's discussion record: {VERDICT_RULE} "
         "Write each message as a YAML file in this bundle directory "
         "(kind, text, positions, targets, reply_to), send it "
-        f"with `{COMMAND} {MEMBER_COMMANDS[0]} "
-        f"--update {task} --role {role} --key {key} --file {message}` and follow what is "
-        f"addressed to you with `{COMMAND} {MEMBER_COMMANDS[1]} --update {task} "
-        f"--role {role} --key {key} "
-        "--seen <seen>`. Run these from your own session; the key is yours alone. "
+        f"with `{send}` and follow what is addressed to you with "
+        f"`{wait} <seen>`. Run these from your own session; the key is yours alone. "
         "A refused message names its rule; where only "
         "its shape is wrong, send the corrected message the refusal offers.",
         ROUTE_END,
@@ -2023,20 +2041,34 @@ def thread_id(reference: str) -> str:
     return str(UUID(bytes=identity_blake3(reference.encode()).digest()[:16]))
 
 
-def review_route(store: GoalStore, role: str, directory: str | None) -> tuple[str, ...] | None:
-    """A review bundle's final action, its member's own submit with its key; none outside a goal."""
+def review_route(
+    store: GoalStore, role: str, directory: str | None, *, workspace: Path
+) -> tuple[str, ...] | None:
+    """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
-    if role not in REVIEWERS or goal is None or directory is None:
+    if role not in REVIEWERS or directory is None:
         return None
-    thread = thread_id(bundle_slot(directory))
-    with store.lock:
-        held = store.committee(thread, UUID(goal)) or {}
-    answer = (Path(directory) / "answer.json").as_posix()
-    submit = f'{COMMAND} bundle submit --dir "{Path(directory).as_posix()}" --file "{answer}"'
+    options = ("--goal", goal) if goal is not None else ()
+    folder = Path(directory)
+    submit = [
+        *entry(workspace, options, action=("bundle", "submit")),
+        "--dir",
+        folder.as_posix(),
+        "--file",
+        (folder / "answer.json").as_posix(),
+    ]
+    reminder = ""
+    if goal is not None:
+        thread = thread_id(bundle_slot(directory))
+        with store.lock:
+            held = store.committee(thread, UUID(goal)) or {}
+        submit += ["--key", member_key(held["seed"], thread, role)]
+        reminder = (
+            " The key is yours alone and admits only this bundle's answer; run no other command."
+        )
     return (
         "## Your route",
-        f"You submit your own answer: `{submit} --key {member_key(held['seed'], thread, role)}`. "
-        "The key is yours alone and admits only this bundle's answer; run no other command.",
+        f"You submit your own answer: `{join(submit, shell())}`.{reminder}",
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "
