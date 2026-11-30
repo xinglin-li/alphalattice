@@ -790,7 +790,7 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/feature_engine/test_formula_language.py*",
+      "pattern": "tests/unit/feature_engine/test_formula_language.py*",
       "owner": "tests.feature_engine",
       "size": "medium"
     },

@@ -23,6 +23,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.foundation.data_layer import create_data_root, governance
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import store as storeport
@@ -1525,11 +1526,10 @@ def _check_maintenance_keeps_owed_snapshots(root, log, port):
 
 
 def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
-    from types import SimpleNamespace
-
-    limit = 64 * 1024 * 1024
-    monkeypatch.setattr(spawn, "tree_memory", lambda kind: SimpleNamespace(budget_bytes=4 * limit))
+    limit = 64 * 1024 * 1024  # the opener's limit: compaction never moves it
+    monkeypatch.setattr(reader_threads, "MEMORY_LIMIT_BYTES", limit)
     run = port.lake.execute
+    run("SET memory_limit = ?", (f"{limit}B",)).complete()
     run("SET temp_directory = ?", (str(root / "machine" / "test-spill"),)).complete()
     run("SET threads = 1").complete()
     run("CREATE TABLE lake.derived.maintenance_probe (payload VARCHAR)").complete()

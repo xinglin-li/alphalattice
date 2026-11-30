@@ -3640,13 +3640,11 @@ class PanelStateRepository(WorkspaceRepository):
         self._market_data = market_data or MarketDataRepository(self.database)
 
     @contextmanager
-    def panel_write_connection(self, *, memory_limit_bytes: int = 1_000_000_000):
-        """Reuse one trusted connection while retaining per-chunk transactions."""
-        if memory_limit_bytes < 256_000_000:
-            raise ValueError("panel DuckDB memory limit must be at least 256 MB")
+    def panel_write_connection(self):
+        """Reuse one trusted connection while retaining per-chunk transactions. The panel writes
+        work under their instance's memory limit, which its opener sets (`reader_threads`)."""
         connection = self._connect()
         try:
-            connection.execute(f"SET memory_limit = '{int(memory_limit_bytes)}B'")
             yield connection
             checkpoint_workspace_database(connection)
         finally:

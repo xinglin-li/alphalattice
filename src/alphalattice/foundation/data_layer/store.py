@@ -1295,8 +1295,12 @@ class StorePort:
         return {"expired": len(expiring), "deleted": len(deleted)}
 
     def _compact(self) -> None:
-        """Compact one table at a time within the lake's share of the Host memory budget."""
-        from alphalattice.capabilities.domain_contracts.spawn import tree_memory  # lazy: idle only
+        """Compact one table at a time under the instance's memory limit, which its opener set
+        (`reader_threads.MEMORY_LIMIT`) and no compaction moves: the limit is the instance's,
+        shared by every connection to it."""
+        from alphalattice.control.workspace_runtime.reader_threads import (  # lazy: idle only
+            MEMORY_LIMIT_BYTES,
+        )
 
         run = self.lake.execute
         tables = run(
@@ -1312,20 +1316,13 @@ class StorePort:
         ).fetchall()
         if not tables:
             return
-        budget = tree_memory("host").budget_bytes
-        assert budget is not None
-        limit = budget // 4  # leave the rest of the Host's budget to the other owners
-        previous_limit, previous_target = storage.first(
-            run(
-                "SELECT current_setting('memory_limit'), value FROM duckdb_settings()"
-                " WHERE name = 'ducklake_target_file_size'"
-            )
+        (previous_target,) = storage.first(
+            run("SELECT value FROM duckdb_settings() WHERE name = 'ducklake_target_file_size'")
         )
-        run("SET memory_limit = ?", (f"{limit}B",)).complete()
         try:
             # During compaction the merge target is measured in Parquet bytes. Decoding
             # and encoding need room for several times that amount in the working set.
-            run("SET ducklake_target_file_size = ?", (f"{limit // 8}B",)).complete()
+            run("SET ducklake_target_file_size = ?", (f"{MEMORY_LIMIT_BYTES // 8}B",)).complete()
             for schema, table, files, deletes, inlined in tables:
                 if inlined:
                     run(
@@ -1344,13 +1341,10 @@ class StorePort:
                         (table, schema, MERGE_BELOW),
                     ).complete()
         finally:
-            try:
-                if previous_target is None:
-                    run("RESET ducklake_target_file_size").complete()
-                else:
-                    run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
-            finally:
-                run("SET memory_limit = ?", (previous_limit,)).complete()
+            if previous_target is None:
+                run("RESET ducklake_target_file_size").complete()
+            else:
+                run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
 
     def close(self) -> None:
         """Close the Host's DuckDB session once no call holds it; the log is the caller's. A call

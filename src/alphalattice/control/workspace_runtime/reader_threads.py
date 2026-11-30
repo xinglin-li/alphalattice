@@ -14,6 +14,8 @@ process's entry. Importing it loads neither engine: DuckDB loads at the first op
 first grant, so a CLI command that opens nothing pays for neither.
 The product's queries order their rows and sum no floating-point values, so no result depends on
 the count (a fixed query set gave the same bytes at 1 and 8 threads, 2026-09-26).
+Every instance is created holding `MEMORY_LIMIT`: DuckDB keeps its memory limit per instance too, so
+its opener alone sets it, and no connection's `SET` changes it for the others.
 """
 
 from __future__ import annotations
@@ -101,16 +103,24 @@ def install_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
             _register_blake3_sql(connection)
 
 
+MEMORY_LIMIT_BYTES = 2_000_000_000
+MEMORY_LIMIT = f"{MEMORY_LIMIT_BYTES}B"
+"""The memory each DuckDB instance holds, set by its opener at creation. DuckDB's own default is
+80% of the machine's memory; a connection's `SET memory_limit` would move it for every connection
+to the instance for the rest of its life."""
+
+
 class _DuckDB:
     """The DuckDB driver the storage port opens every instance through (kernel.storage)."""
 
     def connect(
         self, target: str, *, read_only: bool, config: Mapping[str, object]
     ) -> duckdb.DuckDBPyConnection:
-        """Open `target` with `config`; a file takes the applied threads."""
+        """Open `target` with `config` and `MEMORY_LIMIT`; a file takes the applied threads."""
         import duckdb  # lazy: DuckDB loads at the first open, not at the driver's install
 
-        connection = duckdb.connect(target, read_only=read_only, config=dict(config))
+        held = {"memory_limit": MEMORY_LIMIT}
+        connection = duckdb.connect(target, read_only=read_only, config={**held, **config})
         try:
             if target == storage.MEMORY:
                 # The process's shared in-memory instance installs once, before opening cursors.

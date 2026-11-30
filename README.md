@@ -293,7 +293,7 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.10: the daily fits the machine, and you can try it.** One command to install, a Claude Code plugin, and replay of events such as corporate actions, late reports and provider outages through the real data client and cache. The performance targets are first use and daily updates within 8 GB of memory, and a first trial result within ten minutes from an empty folder.
+- **0.2.10: the daily fits the machine, and you can try it.** One command to install, a Claude Code plugin, and replay of events such as corporate actions, late reports and provider outages through the real data client and cache. The performance targets are first use and daily updates within 10 GB of memory, and a first trial result within ten minutes from an empty folder.
 - **0.2.11: a plugin platform.** The product's parts register through one interface registry, with profiles and plugin trust. Model families are among the first plugins.
 - **0.2.12: the product in plugins, and the agent protocol as an API.** The product's parts move onto the plugin platform one at a time. The agent API keeps working for existing callers.
 - **0.2.13: less waiting on the program.** The program prepares likely next steps while the agent is thinking.

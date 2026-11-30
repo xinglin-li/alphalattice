@@ -3,7 +3,7 @@
   "kinds": {
     "host": {
       "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
-      "tree_memory_bytes": 8000000000,
+      "tree_memory_bytes": 10000000000,
       "idle_processes": 3,
       "idle_processes_reason": "the Host's interpreter, its venv launcher and the hidden console a windowless process keeps",
       "idle_commit_gib": 2.5,

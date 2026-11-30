@@ -2046,6 +2046,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.panel_writes_keep_the_instance_memory_limit": {
+      "description": "If the panel writes set DuckDB's instance-wide memory limit, every later connection to the workspace database would work under it, and a first use's selection index would fail to seal.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The limit belongs to a real DuckDB instance the storage port opens on a workspace file and every connection shares, which no fake connection holds."
+    },
     "feature_engine.retired_tables_mark_a_workspace_before_0_2_7": {
       "description": "Only a base table 0.2.7 retired marks a workspace before 0.2.7 and is refused by name; the view and runs 0.2.7 left pass.",
       "owner": "alphalattice.foundation.feature_engine",
