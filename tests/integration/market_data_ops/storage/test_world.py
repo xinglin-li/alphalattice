@@ -1502,8 +1502,13 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     world.publish_pending(store.path, "w1")
     sealed = MarketDataRepository(tmp_path / "sealed", universe_reader="workspace")
     with store.database.connect(read_only=False) as connection:
+        with pytest.raises(ValueError, match="content_hash_scratch_unowned"):
+            market_snapshots.write_selection_index(
+                connection, store.path, sealed.path, omit=frozenset(), scratch=None
+            )
+        assert not sealed.path.exists()  # refused before anything is attached or written
         market_snapshots.write_selection_index(
-            connection, store.path, sealed.path, omit=frozenset()
+            connection, store.path, sealed.path, omit=frozenset(), scratch=tmp_path
         )
 
     def reads(market: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
@@ -1928,6 +1933,75 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     }
 
 
+_FORMS = {  # each form's columns over range(rows), and the digest today's encoder gave them
+    "text": (
+        "SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE repeat('é', i % 5) || i::VARCHAR END AS v",
+        300,
+        "128d0511c75595b9263e74ffc7de63c369c36f9a7367325bb5fa37c893ffbcf5",
+    ),
+    "boolean": (
+        "SELECT CASE WHEN i % 5 = 0 THEN NULL ELSE i % 2 = 0 END AS v",
+        300,
+        "45f7ffaadfcad01a503d4169427ad6493e70fb7aedbcc8006a2f4d058b104537",
+    ),
+    "float": (
+        "SELECT CASE WHEN i % 4 = 0 THEN NULL WHEN i % 11 = 0 THEN 'nan'::DOUBLE ELSE i / 7 END"
+        " AS v, (i / 3)::FLOAT AS w",
+        300,
+        "6fbdb3a397334dc4373e9d9000e0e5815df6ea17c343c1592819e99d9941ed29",
+    ),
+    "integer": (
+        "SELECT CASE WHEN i % 6 = 0 THEN NULL ELSE i - 150 END::INTEGER AS v,"
+        " i::BIGINT * 1000003 AS w, (i % 100)::TINYINT AS x",
+        300,
+        "2a6540658c8cbd209ceb30fb5bf258a9a1aeb622c86ef741f1f1c34dbb0cab9f",
+    ),
+    "temporal": (
+        "SELECT CASE WHEN i % 8 = 0 THEN NULL ELSE DATE '2026-01-01' + i::INTEGER END AS v,"
+        " TIMESTAMP '2026-01-01' + to_seconds(i * 3601) AS w",
+        300,
+        "11ce34db034e604166d52bfeea96479a645e036702ba02e8314602732a642fe1",
+    ),
+    "empty": (
+        "SELECT 1::BIGINT AS v, 'a' AS w",
+        0,
+        "65aa89c67360d82c998bd5d366c6ef0688e1e9e81a03c3afbb1010c1ff010bb6",
+    ),
+    "smaller-than-a-batch": (
+        "SELECT i::BIGINT AS v, i::VARCHAR AS w",
+        3,
+        "547af62aaa0ae88eced7ea2c454e68c4c7b62857d602dac5b749abfc9b56ba7b",
+    ),
+    "many-batches": (
+        "SELECT (i * 7919) % 70001 AS v, CASE WHEN i % 13 = 0 THEN NULL ELSE 'r' || i::VARCHAR END"
+        " AS w, i / 9 AS x",
+        140003,  # past two batches
+        "387595f8d72ccd3690cc9443550abc54de4488257c0fe4198c40eaac8a09d015",
+    ),
+    "refused": ("SELECT 1.5::DECIMAL(4, 2) AS v", 1, None),
+}
+
+
+@pytest.mark.proves("market_data_ops.a_sealed_index_streams_to_its_digest")
+@pytest.mark.parametrize("form", list(_FORMS), ids=list(_FORMS))
+def test_a_sealed_index_streams_to_todays_digest(tmp_path: Path, form: str) -> None:
+    """Each column kind streams in batches to the digest the whole-table encoder gave, and the
+    scratch holds nothing afterwards; a type the index does not hold is refused by name."""
+    sql, rows, expected = _FORMS[form]
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    with duckdb.connect() as connection:
+        connection.execute("ATTACH ':memory:' AS sealed")
+        connection.execute(f"CREATE TABLE sealed.main.t AS {sql} FROM range({rows}) t(i)")
+        if expected is None:
+            with pytest.raises(ValueError, match="content_hash_type_unsupported: v decimal"):
+                market_snapshots.content_hash(connection, "sealed", scratch=scratch)
+        else:
+            hashed = market_snapshots.content_hash(connection, "sealed", scratch=scratch)
+            assert hashed == f"blake3:{expected}"
+    assert not any(scratch.iterdir())
+
+
 @pytest.mark.proves("market_data_ops.a_sealed_index_hashes_its_values_never_its_file")
 def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path) -> None:
     """A sealed index's content hash reads one table, nulls and NaN among its values, to one hash
@@ -1968,7 +2042,7 @@ def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path
     def hashed(path: Path) -> str:
         with duckdb.connect() as reader:
             reader.execute(f"ATTACH '{path.as_posix()}' AS sealed (READ_ONLY)")
-            return market_snapshots.content_hash(reader, "sealed")
+            return market_snapshots.content_hash(reader, "sealed", scratch=tmp_path)
 
     one = written("one", "", None, [rows])
     two = written(

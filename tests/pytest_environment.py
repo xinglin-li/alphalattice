@@ -725,12 +725,12 @@ def admitted(workspace: Path) -> Path:
         named_workspace_id,
     )
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
-        carried_binding_check,
+        carried_binding_checker,
     )
     from alphalattice.foundation.data_layer import history
 
-    named = str(named_workspace_id(workspace))
-    history.move_carried(workspace.resolve(), named, input_check=carried_binding_check)
+    named, root = str(named_workspace_id(workspace)), workspace.resolve()
+    history.move_carried(root, named, input_check=carried_binding_checker(root))
     return workspace
 
 

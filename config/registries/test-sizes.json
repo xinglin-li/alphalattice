@@ -1502,7 +1502,7 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/market_data_ops/test_data_remediation_receipt.py*",
+      "pattern": "tests/unit/market_data_ops/test_data_remediation_receipt.py*",
       "owner": "tests.workspace_maintenance",
       "size": "medium"
     },

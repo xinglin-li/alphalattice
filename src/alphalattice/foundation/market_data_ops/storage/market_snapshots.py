@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Final
 
 import pyarrow as pa
@@ -17,7 +18,7 @@ from alphalattice.control.workspace_runtime.database import bind_each_connection
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
 
 VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
@@ -117,10 +118,18 @@ def closed_selection(connection: Any, database: Path) -> tuple[int, int] | None:
 
 
 def write_selection_index(
-    connection: Any, database: Path, destination: Path, *, omit: frozenset[str]
+    connection: Any,
+    database: Path,
+    destination: Path,
+    *,
+    omit: frozenset[str],
+    scratch: Path | None,
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
-    selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`)."""
+    selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
+    spill in `scratch`), refused by name with no scratch before anything is written."""
+    if scratch is None:
+        raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     (source,) = storage.first(connection.execute("SELECT current_database()"))
@@ -146,7 +155,7 @@ def write_selection_index(
                     f"INSERT INTO frozen_selection.main.{table} FROM {quoted}.main.{table}"
                 )
             connection.execute("COMMIT")
-            return (*selected, content_hash(connection, "frozen_selection"))
+            return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
         except BaseException:
             connection.execute("ROLLBACK")
             raise
@@ -157,69 +166,145 @@ def write_selection_index(
 _CONTENT_VERSION: Final = 1
 """The version of `content_hash`'s encoding: a change to it moves every sealed index's identity."""
 
+CONTENT_FACT: Final = f"market-index-content-v{_CONTENT_VERSION}"
+"""The verification center's kind for a frozen index's `content_hash`, bound to the file's
+digest: its writer records it at the freeze, and a later check reads it while the digest holds."""
 
-def content_hash(connection: Any, catalog: str) -> str:
+_BATCH_ROWS: Final = 1 << 16
+"""The sorted rows `content_hash` holds at once: one record batch of one table."""
+
+
+def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
     """The logical content of the database `catalog` names: each main table's rows sorted by
     every column; per column, BLAKE3 (tagged `blake3:`) over its name, its Arrow type, its
     validity mask and its values with each null slot set to the type's zero and every NaN to one
     canonical NaN; then BLAKE3 (tagged) over the canonical JSON of the encoding's version and each
     table's name and column digests. Never a file's bytes or a writer's version, so neither
-    DuckDB's padding nor a library upgrade moves it."""
-    ((tables,),) = connection.execute(  # one row: the list of names
-        "SELECT coalesce(list(table_name ORDER BY table_name), []) FROM duckdb_tables()"
-        " WHERE database_name = ? AND schema_name = 'main'",
-        [catalog],
-    ).fetchall()
+    DuckDB's padding nor a library upgrade moves it.
+
+    The sorted rows stream in record batches, so no table, column or column's bytes is held
+    whole. Each column's validity feeds its hasher as it arrives, its length the table's row
+    count. Its values follow the whole validity in the encoding, so each batch's are written in
+    their final form to `scratch`, the caller's owned scratch, and hashed after the stream, their
+    length the file's. Refused by name with none: a spill outside its owner outlives a stopped
+    process."""
+
+    (tables,) = storage.first(  # one row: the list of names
+        connection.execute(
+            "SELECT coalesce(list(table_name ORDER BY table_name), []) FROM duckdb_tables()"
+            " WHERE database_name = ? AND schema_name = 'main'",
+            [catalog],
+        )
+    )
+    if scratch is None:
+        raise ValueError("market_data_ops.content_hash_scratch_unowned")
     contents = {}
-    for name in tables:
-        quoted = '"' + name.replace('"', '""') + '"'
-        rows = connection.sql(f"SELECT * FROM {catalog}.main.{quoted} ORDER BY ALL")
-        table = rows.to_arrow_table()
-        contents[name] = {
-            column: _column_digest(column, table.column(column).combine_chunks())
-            for column in table.column_names
-        }
+    with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
+        for name in tables:
+            quoted = '"' + name.replace('"', '""') + '"'
+            relation = f"{catalog}.main.{quoted}"
+            # the count and the sorted rows read one transaction's snapshot, or a read-only file
+            (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
+            sorted_rows = connection.sql(f"SELECT * FROM {relation} ORDER BY ALL")
+            batches = sorted_rows.fetch_record_batch(_BATCH_ROWS)
+            contents[name] = _streamed_digests(batches, int(rows), Path(spill))
     encoded = canonical_json({"version": _CONTENT_VERSION, "tables": contents}).encode("utf-8")
     return tagged_blake3(identity_blake3(encoded))
 
 
-def _column_digest(name: str, column: pa.Array) -> str:
-    """One column's digest (`content_hash`), each part length-prefixed so no two columns share a
-    byte stream; a type the index does not hold is refused by name."""
-    kind = column.type
-    if not len(column):
-        values = b""
-    elif (
-        pa.types.is_string(kind) or pa.types.is_large_string(kind) or pa.types.is_string_view(kind)
-    ):
-        values = _text_bytes(pc.fill_null(column.cast(pa.large_string()), ""))
-    elif pa.types.is_boolean(kind):
-        values = _fixed_bytes(pc.fill_null(column, False).cast(pa.uint8()))
-    elif pa.types.is_floating(kind):
-        filled = pc.fill_null(column.cast(pa.float64()), 0.0)
-        # one NaN for every NaN, built here: a scalar's conversion loads pandas, which a worker
-        # that only imports this module never needs
-        canonical = pa.scalar(float("nan"), pa.float64())
-        values = _fixed_bytes(pc.if_else(pc.is_nan(filled), canonical, filled))
-    elif pa.types.is_integer(kind) or pa.types.is_temporal(kind):
-        signed = column.view(getattr(pa, f"int{kind.bit_width}")())
-        values = _fixed_bytes(pc.fill_null(signed, 0))
-    else:
-        raise ValueError(f"market_data_ops.content_hash_type_unsupported: {name} {kind}")
-    valid = _fixed_bytes(pc.is_valid(column).cast(pa.uint8()))
-    digest = identity_blake3()
-    for part in (name.encode("utf-8"), str(kind).encode("utf-8"), valid, values):
-        digest.update(struct.pack("<Q", len(part)) + part)
-    return tagged_blake3(digest)
+def _streamed_digests(batches: pa.RecordBatchReader, rows: int, spill: Path) -> dict[str, str]:
+    """Each column's digest over one pass of the table's batches (`content_hash`)."""
+    columns: list[_Column] = []
+    try:
+        for index, field in enumerate(batches.schema):
+            columns.append(_Column(field, rows, spill / str(index)))
+        for batch in batches:
+            for column, array in zip(columns, batch.columns, strict=True):
+                column.take(array)
+        return {column.name: column.digest() for column in columns}
+    finally:
+        for column in columns:
+            column.close()
 
 
-def _text_bytes(text: pa.LargeStringArray) -> bytes:
-    """A text array's lengths, then its characters, from its offset (`_column_digest`)."""
+class _Column:
+    """One column's digest as its batches arrive: its name, its Arrow type, its validity, then
+    its values, each part length-prefixed so no two columns share a byte stream. A type the index
+    does not hold is refused by name once the column holds a value."""
+
+    def __init__(self, field: pa.Field, rows: int, spill: Path) -> None:
+        self.name, kind = field.name, field.type
+        self.values = _values_encoder(self.name, kind) if rows else None
+        self.hasher = identity_blake3()
+        for part in (self.name.encode("utf-8"), str(kind).encode("utf-8")):
+            self.hasher.update(struct.pack("<Q", len(part)) + part)
+        self.hasher.update(struct.pack("<Q", rows))  # one validity byte a row
+        text = self.values is _text_values
+        self.paths = [spill.with_name(f"{spill.name}-{part}") for part in range(1 + text)]
+        self.files = [path.open("wb") for path in self.paths]
+
+    def take(self, array: pa.Array) -> None:
+        """Hash this batch's validity and write its values parts."""
+        self.hasher.update(_fixed_bytes(pc.is_valid(array).cast(pa.uint8())))
+        if self.values is not None:
+            for file, part in zip(self.files, self.values(array), strict=True):
+                file.write(part)
+
+    def digest(self) -> str:
+        """The column's digest, its values read back in order after the whole validity."""
+        for file in self.files:
+            file.close()
+        sizes = [path.stat().st_size for path in self.paths]
+        self.hasher.update(struct.pack("<Q", sum(sizes)))
+        for path, size in zip(self.paths, sizes, strict=True):
+            if size:
+                fold_file(self.hasher, path)
+        return tagged_blake3(self.hasher)
+
+    def close(self) -> None:
+        """Release the column's files; the scratch folder's owner removes what is left."""
+        for file in self.files:
+            file.close()
+        for path in self.paths:
+            path.unlink(missing_ok=True)
+
+
+def _values_encoder(name: str, kind: pa.DataType) -> Callable[[pa.Array], tuple[bytes, ...]]:
+    """The encoder of one batch's values for a column of `kind`: each null slot the type's zero,
+    every NaN one canonical NaN."""
+    if pa.types.is_string(kind) or pa.types.is_large_string(kind) or pa.types.is_string_view(kind):
+        return _text_values
+    if pa.types.is_boolean(kind):
+        return lambda array: (_fixed_bytes(pc.fill_null(array, False).cast(pa.uint8())),)
+    if pa.types.is_floating(kind):
+        return _float_values
+    if pa.types.is_integer(kind) or pa.types.is_temporal(kind):
+        return partial(_integer_values, getattr(pa, f"int{kind.bit_width}")())
+    raise ValueError(f"market_data_ops.content_hash_type_unsupported: {name} {kind}")
+
+
+def _text_values(array: pa.Array) -> tuple[bytes, bytes]:
+    """A text batch's lengths, then its characters, from its offset."""
+    text = pc.fill_null(array.cast(pa.large_string()), "")
     _validity, offsets, data = text.buffers()
     bounds = pa.Array.from_buffers(pa.int64(), len(text) + 1, [None, offsets], offset=text.offset)
     start, end = bounds[0].as_py(), bounds[-1].as_py()
-    characters = b"" if data is None else data.to_pybytes()[start:end]
-    return _fixed_bytes(pc.binary_length(text)) + characters
+    characters = b"" if data is None else data.slice(start, end - start).to_pybytes()
+    return _fixed_bytes(pc.binary_length(text)), characters
+
+
+def _float_values(array: pa.Array) -> tuple[bytes]:
+    """A float batch's values as float64, nulls zero and every NaN one canonical NaN."""
+    filled = pc.fill_null(array.cast(pa.float64()), 0.0)
+    # one NaN for every NaN, built here: a scalar's conversion loads pandas, which a worker
+    # that only imports this module never needs
+    canonical = pa.scalar(float("nan"), pa.float64())
+    return (_fixed_bytes(pc.if_else(pc.is_nan(filled), canonical, filled)),)
+
+
+def _integer_values(signed: pa.DataType, array: pa.Array) -> tuple[bytes]:
+    """An integer or temporal batch's values as signed integers of its width, nulls zero."""
+    return (_fixed_bytes(pc.fill_null(array.view(signed), 0)),)
 
 
 def _fixed_bytes(array: pa.Array) -> bytes:

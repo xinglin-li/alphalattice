@@ -1151,7 +1151,7 @@
       ]
     },
     "task-scratch": {
-      "summary": "temporary child calls and their directory ownership record for one workspace Task",
+      "summary": "temporary child calls, a sealed index's streamed column values, and the directory ownership record for one workspace Task",
       "class": "cache-scratch",
       "tier": 4,
       "home": "staging/task-scratch/<task-id>",
@@ -1162,9 +1162,11 @@
         "task_control.scratch.own_task_scratch"
       ],
       "writers": [
+        "market_data_ops.storage.market_snapshots:_Column",
         "task_control.scratch:own_task_scratch"
       ],
       "readers": [
+        "market_data_ops.storage.market_snapshots",
         "product_host.composition.application_session",
         "task_control.child"
       ]

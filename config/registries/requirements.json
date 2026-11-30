@@ -2542,6 +2542,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "market_data_ops.a_sealed_index_streams_to_its_digest": {
+      "description": "If a sealed index's hash held its tables whole, first use would run out of memory while sealing its inputs, and a streamed hash differing in any byte would unseal every index.",
+      "lower_layer": "The proof sorts real DuckDB tables of each column kind and streams them through DuckDB's record batch reader, which no in-memory array reproduces.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5
+    },
     "market_data_ops.a_standard_names_its_history_floor": {
       "description": "If onboarding floored history at a fixed ten years, or a manifest named the original standard whatever floor was applied, a shorter standard would be refused or admitted under a false identity.",
       "owner": "alphalattice.foundation.market_data_ops",

@@ -581,7 +581,9 @@ def _content_kind(kind: str, digest: str) -> str:
 
 
 def _content_shared(kind: str) -> bool:
-    return kind == "columns" or kind.startswith("columns-v2:")
+    """A kind whose value follows from the file's bytes alone, so any path holding them shares it:
+    the columns' digests, and a sealed market index's logical content."""
+    return kind in {"columns", "market-index-content-v1"} or kind.startswith("columns-v2:")
 
 
 @contextmanager

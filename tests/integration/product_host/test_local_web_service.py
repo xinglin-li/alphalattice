@@ -2476,7 +2476,17 @@ def test_small_input_reports_the_production_requirement_before_any_task(
     workspace = tmp_path / "research"
     publish_research_workspace_manifest(workspace, _manifest("small-factor"))
     outcome, _ref = publish_causal_outcomes(source, at=datetime(2026, 8, 2, tzinfo=UTC))
+    seen, closed = [], factor_inputs.market_snapshots.closed_selection
+
+    def observed(*args: object) -> object:  # the standalone bind's scratch, as its index sees it
+        seen.append(factor_inputs.task_scratch_directory())
+        return closed(*args)
+
+    monkeypatch.setattr(factor_inputs.market_snapshots, "closed_selection", observed)
     bind_factor_inputs(workspace=workspace, source=source.workspace, outcome_snapshot_hash=outcome)
+    owner = workspace.resolve() / "staging" / "task-scratch"
+    assert seen and all(scratch is not None and scratch.parent == owner for scratch in seen)
+    assert not any(owner.iterdir())  # its lease's scratch is gone with the bind
     with _session(workspace) as session:
         controls = _json(session, "/api/experiments/controls")
         result = _json(

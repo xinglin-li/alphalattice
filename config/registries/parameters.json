@@ -135,6 +135,11 @@
 "count": 1,
 "description": "A full session's minutes past its hours; a shorter session is a half day."
 },
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_BATCH_ROWS::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "The sorted rows a sealed index's content hash holds at once: one record batch of one table, as a power of two."
+},
 "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::capacity::4": {
 "class": "LIMIT",
 "count": 1,

@@ -16,6 +16,7 @@ from threading import Lock
 from typing import BinaryIO, Protocol
 
 from ._digests import (
+    Blake3Digest,
     blake3_hex,
     integrity_blake3,
     integrity_blake3_stream,
@@ -47,6 +48,12 @@ def integrity_blake3_path(path: Path) -> str:
     """Verify the raw bytes read from an open file."""
     with path.open("rb") as handle:
         return tagged_blake3(integrity_blake3_stream(handle))
+
+
+def fold_file(hasher: Blake3Digest, path: Path) -> None:
+    """Add a file's whole bytes to a running digest, read once through its memory map: a part
+    of a larger digest the caller finishes, never the file's own verification."""
+    hasher.update_mmap(path)
 
 
 def whole_digest(handle: BinaryIO, kept: list[bytes] | None = None) -> str:

@@ -191,7 +191,7 @@ def _sealed_binding(
     digests = file_digests(named.values())
     with duckdb.connect() as reader:
         reader.execute(f"ATTACH '{sealed.as_posix()}' AS sealed (READ_ONLY)")
-        index_hash = market_snapshots.content_hash(reader, "sealed")
+        index_hash = market_snapshots.content_hash(reader, "sealed", scratch=folder.parent)
     bundle = FactorInputBundle.create(
         panel_snapshot_hash=panel,
         outcome_snapshot_hash=outcome,
@@ -208,14 +208,24 @@ def _sealed_binding(
 
 
 @pytest.mark.proves("data_layer.research_inputs_carried_into_a_copy")
-def test_a_carried_binding_brings_the_market_selection_it_names(tmp_path: Path) -> None:
-    """A version 3 binding's copy records its named selection only after its owner verifies each
-    member against the document's seals, refusing an unsealed member or another snapshot's index."""
+def test_a_carried_binding_brings_the_market_selection_it_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A version 3 binding's copy records its selection only once its owner verifies each member's
+    seal and its index's content, from its freeze's fact or its bytes in an owned scratch, and
+    refuses an unsealed member or another snapshot's index."""
+    from alphalattice.control.product_host.research_authoring import factor_inputs
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
         carried_binding_check,
     )
+    from alphalattice.control.workspace_runtime import verified_facts
+    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.market_data_ops.storage import market_snapshots
     from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
+    owned, unowned = tmp_path / "scratch", factor_inputs.task_scratch_directory  # None outside
+    owned.mkdir()
+    monkeypatch.setattr(factor_inputs, "task_scratch_directory", lambda: owned)
     log, root = history.held(), history.data_root()
     source = history.workspace_on_log(tmp_path / "source", "source")
     window = inputs.market_selection_window(
@@ -231,6 +241,7 @@ def test_a_carried_binding_brings_the_market_selection_it_names(tmp_path: Path) 
     held, files = _sealed_binding(tmp_path / "a", selection, snapshot=7, anchored=7)
     inputs.keep_binding(root, log, held, files, workspace=source)
     copy = tmp_path / "copy"
+    (index,) = (path for _relative, path in files if path.name == "market-data.duckdb")
     assert inputs.carry(log.read, root, source, copy) == 1
     bodies = {blake3_hex(inputs.file_digest(path)) for _relative, path in files}
     carried = {p.name for p in (copy / inputs.CARRIED).iterdir() if not p.name.startswith(".")}
@@ -277,6 +288,54 @@ def test_a_carried_binding_brings_the_market_selection_it_names(tmp_path: Path) 
         with pytest.raises(DataError, match="names a market selection nothing verifies"):
             inputs.import_carried(other, copied, copy, workspace=target)
         assert not copied.read(picked, (selection,))
+        with duckdb.connect() as reader:
+            reader.execute(f"ATTACH '{index.as_posix()}' AS sealed (READ_ONLY)")
+            content = market_snapshots.content_hash(reader, "sealed", scratch=owned)
+        body = copy / inputs.CARRIED / blake3_hex(inputs.file_digest(index))
+        kept, record = body.read_bytes(), factor_inputs.record_file_fact
+        listed = json.loads((copy / inputs.CARRIED / f"{blake3_filename(held)}.json").read_bytes())
+        members = {
+            relative.partition("/")[2]: copy / inputs.CARRIED / blake3_hex(digest)
+            for relative, digest in listed
+        }
+        replacement = tmp_path / "replacement"
+
+        def replaced_before_record(path: Path, *args: object, **kwargs: object) -> None:
+            replacement.write_bytes(kept + b"replaced")
+            os.utime(replacement, (1.0e9, 1.0e9))  # settled, so only its observation refuses it
+            os.replace(replacement, path)
+            record(path, *args, **kwargs)
+
+        with monkeypatch.context() as during:  # a miss whose index is replaced after its read
+            during.setattr(factor_inputs, "record_file_fact", replaced_before_record)
+            carried_binding_check(held, members)
+        assert verified_facts.file_fact(body, market_snapshots.CONTENT_FACT) is None
+        body.write_bytes(kept)
+        assert not any(owned.iterdir())  # each read's spill left the owned scratch
+        with monkeypatch.context() as startup:  # a miss outside any owned scratch
+            startup.setattr(factor_inputs, "task_scratch_directory", unowned)
+            with pytest.raises(ValueError, match="content_hash_scratch_unowned"):
+                carried_binding_check(held, members)
+            started = tmp_path / "started"  # a Host's admission of the copy, before any Task
+            writer = WorkspaceWriterLease.acquire(started)  # another start holds the workspace
+            try:
+                with pytest.raises(RuntimeError, match="writer_already_owned"):
+                    factor_inputs.carried_binding_checker(started)(held, members)
+            finally:
+                writer.close()
+            assert not (started / "staging").exists()  # refused before any spill
+            factor_inputs.carried_binding_checker(started)(held, members)
+            assert not any((started / "staging" / "task-scratch").iterdir())
+        verified_facts.record_file_fact(body, market_snapshots.CONTENT_FACT, content, written=True)
+
+        def hashed_again(*_args: object, **_kwargs: object) -> str:
+            raise RuntimeError("the index was hashed again")
+
+        monkeypatch.setattr(market_snapshots, "content_hash", hashed_again)
+        with verified_facts.full_content_proof(), pytest.raises(RuntimeError, match="again"):
+            inputs.import_carried(
+                other, copied, copy, workspace=target, check=carried_binding_check
+            )
         imported = inputs.import_carried(
             other, copied, copy, workspace=target, check=carried_binding_check
         )

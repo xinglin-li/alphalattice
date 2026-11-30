@@ -37,11 +37,17 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.retention import require_available_input
+from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_fact,
+    full_proof,
+    record_file_fact,
+    verified_file_digest,
+)
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.causal_outcomes.execution.methods import ONE_SESSION_RECIPE_ID
 from alphalattice.foundation.causal_outcomes.execution.publication import (
@@ -503,17 +509,41 @@ def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> Non
         raise AuthoringError("research_experiment.input_file_set_changed")
     _verify_sealed_files(bundle, source, None)
     if bundle.market_index_hash is not None:
-        alias = f"carried_{uuid.uuid4().hex}"
-        with storage.memory() as cursor:
-            cursor.execute(
-                f"ATTACH '{sql_path(source['market-data.duckdb'])}' AS {alias} (READ_ONLY)"
-            )
-            try:
-                held = market_snapshots.content_hash(cursor, alias)
-            finally:
-                cursor.execute(f"DETACH {alias}")
+        index = source["market-data.duckdb"]
+        # its freeze recorded the index's content; a full proof, or a copy no fact names, reads it
+        held = None if full_proof() else file_fact(index, market_snapshots.CONTENT_FACT)
+        if held is None:
+            observed = os.stat(index)  # the version the read proves; a replaced file keeps nothing
+            alias = f"carried_{uuid.uuid4().hex}"
+            with storage.memory() as cursor:
+                cursor.execute(f"ATTACH '{sql_path(index)}' AS {alias} (READ_ONLY)")
+                try:
+                    held = market_snapshots.content_hash(
+                        cursor, alias, scratch=task_scratch_directory()
+                    )
+                finally:
+                    cursor.execute(f"DETACH {alias}")
+            if held == bundle.market_index_hash:
+                record_file_fact(index, market_snapshots.CONTENT_FACT, held, stat=observed)
         if held != bundle.market_index_hash:
             raise AuthoringError("research_experiment.input_file_tampered")
+
+
+def carried_binding_checker(workspace: Path) -> Callable[[str, Mapping[str, Path]], None]:
+    """`carried_binding_check` for a Host's admission of the copy at `workspace`, before its
+    session holds the writer lease: each check takes the lease, nonblocking, and spills in a
+    scratch it covers, since only the lease's holder reclaims a scratch. A workspace another
+    process writes is refused by name (`workspace_runtime.writer_already_owned`)."""
+
+    def check(binding_hash: str, members: Mapping[str, Path]) -> None:
+        lease = WorkspaceWriterLease.acquire(workspace)
+        try:
+            with own_task_scratch(workspace, uuid.uuid4(), str(uuid.uuid4())):
+                carried_binding_check(binding_hash, members)
+        finally:
+            lease.close()
+
+    return check
 
 
 def factor_input_paths(workspace: Path, binding_hash: str) -> tuple[Path, Path]:
@@ -714,12 +744,14 @@ def bind_factor_inputs(
     outcome_snapshot_hash: str | None = None,
     include_alpha_handoff: bool = False,
 ) -> ResearchWorkspaceExperimentInput:
-    """Copy only the selected public-development input graph while both writers are stopped."""
+    """Copy only the selected public-development input graph while both writers are stopped,
+    its sealed index's spill in a scratch the workspace's lease covers."""
     workspace, source = workspace.resolve(), source.resolve()
     with ExitStack() as stack:
         for root in sorted({workspace, source}):
             lease = WorkspaceWriterLease.acquire(root, keep_facts=root == workspace)
             stack.callback(lease.close)
+        stack.enter_context(own_task_scratch(workspace, uuid.uuid4(), str(uuid.uuid4())))
         return _bind_factor_inputs(
             workspace=_windows_long_path(workspace),
             source=_windows_long_path(source),
@@ -908,8 +940,13 @@ def _bind_factor_inputs(
             require_storage_capacity(workspace, additional_bytes=0)
             with market.database.connect(read_only=False) as connection:
                 *selected, index_hash = market_snapshots.write_selection_index(
-                    connection, market.path, index, omit=_NON_SELECTION_TABLES
+                    connection,
+                    market.path,
+                    index,
+                    omit=_NON_SELECTION_TABLES,
+                    scratch=task_scratch_directory(),
                 )
+            record_file_fact(index, market_snapshots.CONTENT_FACT, index_hash, written=True)
             snapshot = (selected[0], selected[1])
             sources["market-data.duckdb"] = index
         return _seal_factor_inputs(
