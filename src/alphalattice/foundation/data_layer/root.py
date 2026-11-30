@@ -242,6 +242,39 @@ def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
         raise
 
 
+def link_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
+    """Name a published body again: a link verified and synced before it is named, where the
+    volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
+    published body in place, so a link holds its bytes. A link shares its body's permissions, so
+    the write-open is the body's own, taken before any link: any refusal of it (a read-only
+    attribute, an ACL that withholds writes, a read-only mount) leaves no link, which Windows could
+    not remove from a read-only body without changing the body, and the body is copied with its
+    permissions kept. Only that open falls back: a verification, sync or publication error
+    raises."""
+    make_body_directory(target.parent)
+    try:
+        written = source.open("r+b", buffering=0)  # the durable write-open the link would need
+    except OSError:  # any refusal of the write-open: a permission, an ACL, a read-only mount
+        copy_body(source, target, verify=verify)
+        return
+    with written:
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+        try:
+            os.link(source, staged)
+        except OSError:  # another volume, or a file system without links
+            copy_body(source, target, verify=verify)
+            return
+        try:
+            if verify is not None:
+                verify(staged)
+            os.fsync(written.fileno())  # the link's body: one file under two names
+            fsync_directory(staged.parent)
+            publish_body(staged, target, synced=True)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+
+
 def _database(path: Path, build) -> bool:
     """Whether the log was made now, built whole before it moves into place."""
     if path.exists():

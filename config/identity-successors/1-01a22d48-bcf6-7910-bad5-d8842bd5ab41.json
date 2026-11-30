@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:cf1d6a80a7267bb9e3e46b00ff2b9310af7a9cde6f000772f5b7db3cc6e047d2",
+   "successor": "blake3:63580f4d09e88ab2e4197da52be12c6ee424a8f1ed14b354047d593e15f8f86a",
+   "change": "Faster feature preparation and upgrade backups that link, not copy",
+   "reason": "Sector revisions are written once per table instead of once per listing, and an upgrade's backups link instead of copying. A replay of the same product source gave every record family equal; this head adds only the identity record and one documentation line."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:d2aa9d6fe4be427129a3891b329842ed9e6dec5b5979997cd79add4a26fc64f6",
+   "successor": "blake3:282376c288a05a8d52be87a3be90908e3c93b0b4b5c323bcab2a228dda1a838d",
+   "change": "Faster feature preparation and upgrade backups that link, not copy",
+   "reason": "Sector revisions are written once per table instead of once per listing, and an upgrade's backups link instead of copying. A replay of the same product source gave every record family equal; this head adds only the identity record and one documentation line."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:08227ba5af1914e54891b77cc168f475642a33bfd4386274d3e2caf736062eea",
+   "successor": "blake3:da0ae0586e5662f07db4878238d97d8a1084a024a25a91350043fa440ef6845f",
+   "change": "Faster feature preparation and upgrade backups that link, not copy",
+   "reason": "Sector revisions are written once per table instead of once per listing, and an upgrade's backups link instead of copying. A replay of the same product source gave every record family equal; this head adds only the identity record and one documentation line."
+  }
+ ]
+}

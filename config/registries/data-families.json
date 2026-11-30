@@ -3845,6 +3845,7 @@
         "data_layer.log:replay",
         "data_layer.root:_database",
         "data_layer.root:enable_catalog_wal",
+        "data_layer.root:link_body",
         "data_layer.root:publish_body",
         "data_layer.root:stage_body_copy",
         "data_layer.root:sync_body",

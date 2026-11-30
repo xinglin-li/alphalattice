@@ -222,6 +222,20 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
         assert history.at(published) == first
     assert history.at(THURSDAY) == moved
     assert history.identity != later
+    connection = feature_state._connect()
+    try:  # every column of both tables, as the statement-per-listing writer wrote them
+        written = [
+            [
+                [str(value) for value in row]
+                for row in connection.execute(f"FROM {table} ORDER BY ALL").fetchall()
+            ]
+            for table in ("sector_classification_current", "sector_classification_revision")
+        ]
+    finally:
+        connection.close()
+    assert canonical_hash(written) == (
+        "blake3:e18ea0141a75c5efad6f1cd99fcaca711234bdfa6d5f5ed29fc695a8b273c0b6"
+    )
 
 
 def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(

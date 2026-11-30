@@ -1,6 +1,9 @@
 """The backup's manifest, file pool and SQLite URI construction, without databases."""
 
+import errno
 import json
+import os
+import stat
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -71,32 +74,80 @@ def test_an_unsafe_or_incomplete_manifest_is_refused_before_restore(tmp_path, ch
 
 
 @pytest.mark.proves("data_layer.backup_copies_only_new_files")
-def test_the_file_pool_reuses_a_sealed_name_and_copies_only_its_new_file(tmp_path):
-    """Reuse an old file, copy a new one, and refuse a resized sealed name."""
+def test_the_file_pool_reuses_a_sealed_name_and_copies_only_its_new_file(tmp_path, monkeypatch):
+    """Link a new file, restore it as a copy, reuse it, copy what cannot link, refuse a change."""
     source, pool = tmp_path / "source", tmp_path / "pool"
     (source / "data").mkdir(parents=True)
     (source / "blobs").mkdir()
     (source / "data/bar.parquet").write_bytes(b"PAR1")
-    assert backup.copy_files(source, pool, [FILE]) == ("data/bar.parquet",)
+    assert backup.copy_files(source, pool, [FILE], link=True) == ("data/bar.parquet",)
+    assert (pool / "data/bar.parquet").samefile(source / "data/bar.parquet")
+    restored = tmp_path / "restored"
+    assert backup.copy_files(pool, restored, [FILE]) == ("data/bar.parquet",)
+    assert not (restored / "data/bar.parquet").samefile(pool / "data/bar.parquet")
     held_at = (pool / "data/bar.parquet").stat().st_mtime_ns
+
+    def another_volume(*_paths):
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+    monkeypatch.setattr(os, "link", another_volume)
     (source / "blobs/result").write_bytes(b"kept result")
     blob = {
         "path": "blobs/result",
         "size": 11,
         "digest": blake3_digest(b"kept result"),
     }
-    assert backup.copy_files(source, pool, [FILE, blob]) == ("blobs/result",)
+    assert backup.copy_files(source, pool, [FILE, blob], link=True) == ("blobs/result",)
     assert (pool / "data/bar.parquet").stat().st_mtime_ns == held_at
     assert (pool / "blobs/result").read_bytes() == b"kept result"
+    assert not (pool / "blobs/result").samefile(source / "blobs/result")
     (pool / "data/bar.parquet").write_bytes(b"BAD1")
     with pytest.raises(DataError) as same_size:
-        backup.copy_files(source, pool, [FILE])
+        backup.copy_files(source, pool, [FILE], link=True)
     assert same_size.value.failure.code == "data_layer.backup_file_changed"
     (pool / "data/bar.parquet").write_bytes(b"PAR1")
     (source / "data/bar.parquet").write_bytes(b"changed sealed name")
     with pytest.raises(DataError, match="sealed") as refused:
-        backup.copy_files(source, pool, [FILE | {"size": len(b"changed sealed name")}])
+        backup.copy_files(source, pool, [FILE | {"size": len(b"changed sealed name")}], link=True)
     assert refused.value.failure.code == "data_layer.backup_file_changed"
+    monkeypatch.undo()  # a linked body is verified before the pool names it
+    (source / "blobs/other").write_bytes(b"other bytes")
+    other = {"path": "blobs/other", "size": 11, "digest": blake3_digest(b"other BYTES")}
+    with pytest.raises(DataError, match="sealed"):
+        backup.copy_files(source, pool, [other], link=True)
+    assert not any(path.name.startswith((".other", "other")) for path in (pool / "blobs").iterdir())
+    sealed = source / "blobs/sealed"  # a read-only body is copied: its link could not be synced
+    sealed.write_bytes(b"sealed body")
+    writable = sealed.stat().st_mode
+    sealed.chmod(stat.S_IREAD)
+    try:
+        entry = {"path": "blobs/sealed", "size": 11, "digest": blake3_digest(b"sealed body")}
+        assert backup.copy_files(source, pool, [entry], link=True) == ("blobs/sealed",)
+        assert not (pool / "blobs/sealed").samefile(sealed)
+        assert not sealed.stat().st_mode & stat.S_IWRITE
+    finally:
+        sealed.chmod(writable)
+    open_path = Path.open
+    refusals = {  # each refuses the write-open: an ACL that withholds writes, a read-only mount
+        "acl": PermissionError(errno.EACCES, "the ACL withholds writes"),
+        "mount": OSError(errno.EROFS, "a read-only file system"),
+    }
+    for name, refusal in refusals.items():
+        withheld = source / "blobs" / name
+        withheld.write_bytes(b"withheld body")
+
+        def refused(path, mode="r", *args, withheld=withheld, refusal=refusal, **kwargs):
+            if mode == "r+b" and path.exists() and path.samefile(withheld):  # any name of the file
+                raise refusal
+            return open_path(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", refused)
+        entry = {"path": f"blobs/{name}", "size": 13, "digest": blake3_digest(b"withheld body")}
+        assert backup.copy_files(source, pool, [entry], link=True) == (f"blobs/{name}",)
+        assert not (pool / "blobs" / name).samefile(withheld)
+        assert (pool / "blobs" / name).read_bytes() == b"withheld body"
+        assert withheld.stat().st_nlink == 1
+        assert not [path for path in (pool / "blobs").iterdir() if path.name.startswith(".")]
 
 
 @pytest.mark.proves("data_layer.backup_opens_read_only_sqlite_paths")

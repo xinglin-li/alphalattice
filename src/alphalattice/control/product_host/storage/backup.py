@@ -347,12 +347,17 @@ class _Objects:
             return None
         return digest, size
 
-    def put_file(self, source: Path) -> tuple[str, int]:
-        """Store a file's bytes under their digest, once."""
+    def put_file(self, source: Path, *, exported: bool = False) -> tuple[str, int]:
+        """Store a file's bytes under their digest, once. A file the backup `exported` into its
+        own staging folder, under no other name, is moved in: nothing else writes it, so the
+        bytes hashed are the bytes kept, with no copy and no second read."""
         digest = _digest_file(source)
         target = self.path(digest)
         if not target.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
+            if exported and source.stat().st_nlink == 1:
+                os.replace(source, target)
+                return digest, target.stat().st_size
             staged = target.with_suffix(".partial")
             _copy_file(source, staged)
             if _digest_file(staged, kind="object") != digest:
@@ -483,7 +488,10 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.generations_kept_invalid")
         self._writable_root()
         entries, absent = self._capture(
-            lambda path: self.objects.held(path) or self.objects.put_file(path), stop
+            lambda path, exported: (
+                self.objects.held(path) or self.objects.put_file(path, exported=exported)
+            ),
+            stop,
         )
         generation = BackupGeneration.seal(
             workspace_id=self.workspace_id,
@@ -506,10 +514,11 @@ class WorkspaceBackups:
 
     def _capture(
         self,
-        read_file: Callable[[Path], tuple[str, int]],
+        read_file: Callable[[Path, bool], tuple[str, int]],
         stop: Callable[[], bool],
     ) -> tuple[list[BackupEntry], list[str]]:
-        """Enumerate the same held set for publication and first-upgrade verification."""
+        """Enumerate the same held set for publication and first-upgrade verification;
+        `read_file` is told whether a file is one this capture exported into its staging."""
         entries: list[BackupEntry] = []
         absent: list[str] = []
         with staging_directory(self.root, ".export-") as staging_name:
@@ -539,7 +548,7 @@ class WorkspaceBackups:
                             if database is None
                             else _export_table(database, table, staging)
                         )
-                        digest, size = read_file(exported)
+                        digest, size = read_file(exported, True)
                         entries.append(
                             BackupEntry(
                                 kind="TABLE",
@@ -556,7 +565,7 @@ class WorkspaceBackups:
             for path in sorted(carried.iterdir()) if carried.is_dir() else ():
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = (arrays.CARRIED / path.name).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
             # Carry the results and Evidence the machine alone keeps.
@@ -568,7 +577,7 @@ class WorkspaceBackups:
             ):
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
             for path in carry_risk_covariance(
@@ -576,7 +585,7 @@ class WorkspaceBackups:
             ):
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
         decisions = self.workspace / DECISIONS_DATABASE
@@ -593,7 +602,7 @@ class WorkspaceBackups:
                     reader.execute("SELECT id FROM decision LIMIT 1").fetchone()
                     if reader.execute("PRAGMA journal_mode").fetchone() != ("delete",):
                         raise _unreadable("source")
-                    digest, size = read_file(decisions)
+                    digest, size = read_file(decisions, False)
             except sqlite3.Error as error:
                 raise _unreadable("source") from error
             entries.append(
@@ -609,7 +618,7 @@ class WorkspaceBackups:
                 absent.append(relative)
                 continue
             for path in _files(source):
-                digest, size = read_file(path)
+                digest, size = read_file(path, False)
                 entries.append(
                     BackupEntry(
                         kind="FILE",
@@ -868,7 +877,7 @@ class WorkspaceBackups:
                 self._verified_object(entry)
         if current:
             entries, absent = self._capture(
-                lambda path: (_digest_file(path), path.stat().st_size), lambda: False
+                lambda path, _exported: (_digest_file(path), path.stat().st_size), lambda: False
             )
             if chosen.entries != tuple(entries) or chosen.absent != tuple(absent):
                 raise WorkspaceBackupError("workspace_backup.generation_invalid")

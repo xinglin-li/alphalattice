@@ -2,8 +2,9 @@
 
 Generations hold index, log and catalog snapshots in that order. A catalog can be newer than
 its log: restore verifies the saved log head, then uses StorePort's ordinary startup repair.
-The repository's shared files/ pool keeps admitted immutable data and blobs once. Transport,
-staging, process locks, keychains and installed extensions are not backup inputs.
+The repository's shared files/ pool keeps admitted immutable data and blobs once, linked where
+its volume allows: nothing rewrites a body in place, so a link holds the bytes a copy would.
+Transport, staging, process locks, keychains and installed extensions are not backup inputs.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from alphalattice.foundation.data_layer.root import (
     bound_reads,
     catalog,
     copy_body,
+    link_body,
     load_extensions,
     make_body_directory,
     publish_body,
@@ -152,9 +154,11 @@ def _verify_file(path: Path, entry: dict[str, Any], read: Any = None) -> None:
 
 
 def copy_files(
-    root: Path, pool: Path, files: list[dict[str, Any]], *, read: Any = None
+    root: Path, pool: Path, files: list[dict[str, Any]], *, read: Any = None, link: bool = False
 ) -> tuple[str, ...]:
-    """Copy only new immutable files and verify every reused or copied body against its owner."""
+    """Hold only new immutable files and verify every reused or new body against its owner. A
+    backup's pool `link`s each where it can (`link_body`); a restore writes independent copies, so
+    nothing done to a restored root reaches the generation that recovers it."""
     copied = []
     for entry in files:
         handle, kind = entry["path"], entry.get("kind")
@@ -171,7 +175,8 @@ def copy_files(
         if target.exists():
             _verify_file(target, entry, read)
             continue
-        copy_body(source, target, verify=partial(_verify_file, entry=entry, read=read))
+        place = link_body if link else copy_body
+        place(source, target, verify=partial(_verify_file, entry=entry, read=read))
         copied.append(handle)
     return tuple(copied)
 
@@ -474,6 +479,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     pool,
                     files,
                     read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
+                    link=True,
                 )
             manifest = dict(
                 version=MANIFEST_VERSION,

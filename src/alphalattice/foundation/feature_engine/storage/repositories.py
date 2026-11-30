@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, runtime_checkable
 
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
@@ -167,6 +167,34 @@ _INELIGIBILITY_FACT_COLUMNS = (
     "updated_at",
 )
 """One diagnostic fact per session and factor, as ``_compress_ineligibility_rows`` takes them."""
+
+
+_SECTOR_CURRENT: Final = (
+    "listing_id",
+    "provider",
+    "provider_symbol",
+    "sector_name",
+    "sector_key",
+    "payload_hash",
+    "evidence_hash",
+    "sector_revision",
+    "retrieved_at",
+)
+"""`sector_classification_current`'s columns, in its table order (`_activate_sector_revision`)."""
+_SECTOR_REVISION: Final = (
+    "revision_id",
+    "listing_id",
+    "provider",
+    "prior_payload_hash",
+    "next_payload_hash",
+    "sector_revision",
+    "revision_kind",
+    "retrieved_at",
+    "prior_sector_name",
+    "sector_name",
+    "effective_session",
+)
+"""The columns `_activate_sector_revision` writes to `sector_classification_revision`."""
 
 
 def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa.Table:
@@ -3100,34 +3128,24 @@ class FeatureStateRepository(WorkspaceRepository):
                         _utc_aware(observed_at),
                         first_unpublished=published[0] + timedelta(days=1),
                     )
-            for item in safe_records:
-                prior = prior_by_listing.get(item["listing_id"])
-                connection.execute(
-                    """
-                    INSERT INTO sector_classification_current VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (listing_id, provider) DO UPDATE SET
-                        provider_symbol = excluded.provider_symbol,
-                        sector_name = excluded.sector_name,
-                        sector_key = excluded.sector_key,
-                        payload_hash = excluded.payload_hash,
-                        evidence_hash = excluded.evidence_hash,
-                        sector_revision = excluded.sector_revision,
-                        retrieved_at = excluded.retrieved_at
-                    """,
-                    [
-                        item["listing_id"],
-                        item["provider"],
-                        item["provider_symbol"],
-                        item["sector_name"],
-                        item["sector_key"],
-                        item["payload_hash"],
-                        item["evidence_hash"],
-                        revision,
-                        observed,
-                    ],
+            # one statement per table: a statement per listing cost ~50 ms each, ~1,000 a first use
+            current = [
+                (
+                    item["listing_id"],
+                    item["provider"],
+                    item["provider_symbol"],
+                    item["sector_name"],
+                    item["sector_key"],
+                    item["payload_hash"],
+                    item["evidence_hash"],
+                    revision,
+                    observed,
                 )
-                if prior is None or prior[0] != item["payload_hash"]:
-                    revision_id = _canonical_hash(
+                for item in safe_records
+            ]
+            revised = [
+                (
+                    _canonical_hash(
                         [
                             item["listing_id"],
                             item["provider"],
@@ -3135,30 +3153,54 @@ class FeatureStateRepository(WorkspaceRepository):
                             item["payload_hash"],
                             revision,
                         ]
-                    )
+                    ),
+                    item["listing_id"],
+                    item["provider"],
+                    prior[0] if prior else None,
+                    item["payload_hash"],
+                    revision,
+                    "INSERTED" if prior is None else "CORRECTED",
+                    observed,
+                    prior[2] if prior else None,
+                    item["sector_name"],
+                    effective_session if item["listing_id"] in reclassified else None,
+                )
+                for item in safe_records
+                if (prior := prior_by_listing.get(item["listing_id"])) is None
+                or prior[0] != item["payload_hash"]
+            ]
+            if current:
+                connection.register("sector_current_stage", _staged_rows(_SECTOR_CURRENT, current))
+                try:
                     connection.execute(
+                        f"""
+                        INSERT INTO sector_classification_current
+                        SELECT {", ".join(_SECTOR_CURRENT)} FROM sector_current_stage
+                        ON CONFLICT (listing_id, provider) DO UPDATE SET
+                            provider_symbol = excluded.provider_symbol,
+                            sector_name = excluded.sector_name,
+                            sector_key = excluded.sector_key,
+                            payload_hash = excluded.payload_hash,
+                            evidence_hash = excluded.evidence_hash,
+                            sector_revision = excluded.sector_revision,
+                            retrieved_at = excluded.retrieved_at
                         """
-                        INSERT INTO sector_classification_revision (
-                            revision_id, listing_id, provider, prior_payload_hash,
-                            next_payload_hash, sector_revision, revision_kind, retrieved_at,
-                            prior_sector_name, sector_name, effective_session
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT DO NOTHING
-                        """,
-                        [
-                            revision_id,
-                            item["listing_id"],
-                            item["provider"],
-                            prior[0] if prior else None,
-                            item["payload_hash"],
-                            revision,
-                            "INSERTED" if prior is None else "CORRECTED",
-                            observed,
-                            prior[2] if prior else None,
-                            item["sector_name"],
-                            effective_session if item["listing_id"] in reclassified else None,
-                        ],
                     )
+                finally:
+                    connection.unregister("sector_current_stage")
+            if revised:
+                stage = _staged_rows(_SECTOR_REVISION, revised)
+                connection.register("sector_revision_stage", stage)
+                try:
+                    connection.execute(
+                        f"""
+                        INSERT INTO sector_classification_revision ({", ".join(_SECTOR_REVISION)})
+                        SELECT {", ".join(_SECTOR_REVISION)} FROM sector_revision_stage
+                        ON CONFLICT DO NOTHING
+                        """
+                    )
+                finally:
+                    connection.unregister("sector_revision_stage")
             connection.execute(
                 """
                 INSERT INTO sector_reference_receipt VALUES (?, ?, ?, ?, 'COMPLETED', NULL, ?)
