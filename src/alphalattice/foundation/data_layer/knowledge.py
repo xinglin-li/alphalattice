@@ -159,6 +159,13 @@ class Chunk:
 
 
 @dataclass(frozen=True)
+class _ChunkWrite:
+    version_id: str
+    expected: list[tuple[int, int, str]]
+    tokens: list[str]
+
+
+@dataclass(frozen=True)
 class SearchHit:
     """A match with the source authority and original slice."""
 
@@ -864,6 +871,11 @@ class KnowledgeStore:
 
     def index_chunks(self, *, version_id: str, recipe_id: str, content: str) -> tuple[Chunk, ...]:
         """Index a verified source version once, with the recipe's original character offsets."""
+        plan = self._chunk_write(version_id, recipe_id, content)
+        with self.log.unit() as con:
+            return self._index_chunks(con, recipe_id, plan)
+
+    def _chunk_write(self, version_id: str, recipe_id: str, content: str) -> _ChunkWrite:
         with self.log.reading() as con:
             source = con.execute(
                 "SELECT body_digest FROM knowledge_source_version WHERE version_id = ?",
@@ -898,44 +910,49 @@ class KnowledgeStore:
             _chunk_slices(content, spec.get("capacity"), spec.get("overlap"), trim=spec.get("trim"))
         )
         expected = [(start, start + len(text), digest(text.encode())) for start, text in slices]
-        tokens = [_spaced(text) for _, text in slices]
-        with self.log.unit() as con:
-            rows = con.execute(
-                "SELECT chunk_id, char_start, char_end, chunk_digest FROM knowledge_chunk"
-                " WHERE version_id = ? AND recipe_id = ? ORDER BY ordinal",
+        return _ChunkWrite(version_id, expected, [_spaced(text) for _, text in slices])
+
+    @staticmethod
+    def _index_chunks(
+        con: sqlite3.Connection, recipe_id: str, plan: _ChunkWrite
+    ) -> tuple[Chunk, ...]:
+        version_id, expected, tokens = plan.version_id, plan.expected, plan.tokens
+        rows = con.execute(
+            "SELECT chunk_id, char_start, char_end, chunk_digest FROM knowledge_chunk"
+            " WHERE version_id = ? AND recipe_id = ? ORDER BY ordinal",
+            (version_id, recipe_id),
+        ).fetchall()
+        if rows and [tuple(row[1:]) for row in rows] != expected:
+            raise DataError(
+                "the indexed source chunks differ", code="data_layer.knowledge_source_conflict"
+            )
+        if not rows:
+            rows = [(uuid7(), *item) for item in expected]
+            con.executemany(
+                "INSERT INTO knowledge_chunk VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        row[0],
+                        version_id,
+                        recipe_id,
+                        ordinal,
+                        row[1],
+                        row[2],
+                        row[3],
+                    )
+                    for ordinal, row in enumerate(rows)
+                ],
+            )
+            rowids = con.execute(
+                "SELECT rowid FROM knowledge_chunk WHERE version_id = ? AND recipe_id = ?"
+                " ORDER BY ordinal",
                 (version_id, recipe_id),
             ).fetchall()
-            if rows and [tuple(row[1:]) for row in rows] != expected:
-                raise DataError(
-                    "the indexed source chunks differ", code="data_layer.knowledge_source_conflict"
-                )
-            if not rows:
-                rows = [(uuid7(), *item) for item in expected]
-                con.executemany(
-                    "INSERT INTO knowledge_chunk VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        (
-                            row[0],
-                            version_id,
-                            recipe_id,
-                            ordinal,
-                            row[1],
-                            row[2],
-                            row[3],
-                        )
-                        for ordinal, row in enumerate(rows)
-                    ],
-                )
-                rowids = con.execute(
-                    "SELECT rowid FROM knowledge_chunk WHERE version_id = ? AND recipe_id = ?"
-                    " ORDER BY ordinal",
-                    (version_id, recipe_id),
-                ).fetchall()
-                con.executemany(
-                    "INSERT INTO knowledge_fts(rowid, fts_text) VALUES (?, ?)",
-                    [(rowid[0], text) for rowid, text in zip(rowids, tokens, strict=True)],
-                )
-            return tuple(Chunk(*row) for row in rows)
+            con.executemany(
+                "INSERT INTO knowledge_fts(rowid, fts_text) VALUES (?, ?)",
+                [(rowid[0], text) for rowid, text in zip(rowids, tokens, strict=True)],
+            )
+        return tuple(Chunk(*row) for row in rows)
 
     def optimize(self) -> None:
         """Finish a bulk indexing build by publishing its committed lexical view."""
@@ -1091,6 +1108,61 @@ class KnowledgeStore:
                 ).fetchone()[0]
             )
 
+    def index_passages(
+        self,
+        sources: Mapping[str, tuple[str, str]],
+        *,
+        recipe_id: str,
+        model_id: str,
+        encode: Callable[[list[str]], Matrix],
+    ) -> tuple[dict[str, tuple[Chunk, ...]], EmbeddingRead]:
+        """Prepare immutable sources under one recipe and model and publish chunks with vectors."""
+        plans = {
+            name: self._chunk_write(version, recipe_id, body)
+            for name, (version, body) in sources.items()
+        }
+        passages: dict[str, tuple[str, int, int]] = {}
+        keys: list[str] = []
+        for name, plan in plans.items():
+            body = sources[name][1]
+            for start, end, key in plan.expected:
+                keys.append(key)
+                passages[key] = (body, start, end)
+
+        def encode_missing(missing: tuple[str, ...]) -> Matrix:
+            return encode(
+                [body[start:end] for body, start, end in (passages[key] for key in missing)]
+            )
+
+        return self._embeddings(tuple(keys), recipe_id, model_id, encode_missing, plans)
+
+    def repair_reference_embeddings(
+        self, *, recipe_id: str, model_id: str, encode: Callable[[list[str]], Matrix]
+    ) -> None:
+        """Complete earlier reference writes using the admitted bodies and the held encoder."""
+        versions = self.log.read(
+            "SELECT v.version_id, v.body_seq FROM knowledge_source_version v"
+            " JOIN knowledge_source s USING (source_id) WHERE s.kind = 'reference' AND EXISTS ("
+            " SELECT 1 FROM knowledge_chunk c LEFT JOIN knowledge_embedding e"
+            " ON e.chunk_digest = c.chunk_digest AND e.recipe_id = c.recipe_id AND e.model_id = ?"
+            " WHERE c.version_id = v.version_id AND c.recipe_id = ? AND e.embedding_id IS NULL)"
+            " ORDER BY v.registered_seq, v.version_id",
+            (model_id, recipe_id),
+        )
+        for version, body_seq in versions:
+            found = self.log.read("SELECT text FROM event_text WHERE seq = ?", (body_seq,))
+            if not found:
+                raise DataError(
+                    f"knowledge reference {version} has no admitted body",
+                    code="data_layer.knowledge_source_missing",
+                )
+            self.index_passages(
+                {version: (version, json.loads(found[0][0])["content"])},
+                recipe_id=recipe_id,
+                model_id=model_id,
+                encode=encode,
+            )
+
     def embeddings(
         self,
         digests: Sequence[str],
@@ -1104,7 +1176,17 @@ class KnowledgeStore:
         Inference holds the Host's cache claim, never the SQLite writer. A failed encoder
         writes nothing. Duplicate inputs share one cache entry, including within a build.
         """
-        keys = tuple(digests)
+        _, read = self._embeddings(tuple(digests), recipe_id, model_id, encode, {})
+        return read
+
+    def _embeddings(
+        self,
+        keys: tuple[str, ...],
+        recipe_id: str,
+        model_id: str,
+        encode: Callable[[tuple[str, ...]], Matrix],
+        plans: Mapping[str, _ChunkWrite],
+    ) -> tuple[dict[str, tuple[Chunk, ...]], EmbeddingRead]:
         wanted = json.dumps(keys, ensure_ascii=False)
         with self.log.knowledge_cache_lock:
             with self.log.reading() as con:
@@ -1137,6 +1219,7 @@ class KnowledgeStore:
                 ).fetchone()[0]
             missing = tuple(json.loads(raw))
             dimension, precision = int(model[0]), str(model[1])
+            vectors = None
             if missing:
                 vectors = np.asarray(encode(missing), dtype=np.float32)
                 if vectors.shape != (len(missing), dimension) or not np.isfinite(vectors).all():
@@ -1151,36 +1234,51 @@ class KnowledgeStore:
                         code="data_layer.knowledge_embedding_invalid",
                     )
                 vectors = vectors / norms
-                self._keep(missing, vectors, recipe_id, model_id, precision)
-            return EmbeddingRead(
+            chunks = (
+                self._keep(missing, vectors, recipe_id, model_id, precision, plans)
+                if missing or plans
+                else {}
+            )
+            return chunks, EmbeddingRead(
                 self._read(wanted, len(keys), dimension, recipe_id, model_id, precision),
                 len(missing),
                 len(keys) - len(missing),
             )
 
     def _keep(
-        self, digests: tuple[str, ...], vectors: Matrix, recipe: str, model: str, precision: str
-    ) -> None:
-        """Commit a whole numeric batch and its key-to-position mapping in one writer unit."""
+        self,
+        digests: tuple[str, ...],
+        vectors: Matrix | None,
+        recipe: str,
+        model: str,
+        precision: str,
+        plans: Mapping[str, _ChunkWrite],
+    ) -> dict[str, tuple[Chunk, ...]]:
+        """Write chunks, lexical rows and all missing vector keys in one SQLite transaction."""
         scales = None
-        if precision == "int8":
+        if vectors is None:
+            encoded = None
+        elif precision == "int8":
             scale = np.max(np.abs(vectors), axis=0).astype("<f4") / 127
             scale[scale == 0] = 1
-            encoded = np.clip(np.rint(vectors / scale), -127, 127).astype("i1")
+            encoded = np.clip(np.rint(vectors / scale), -127, 127).astype("i1").tobytes()
             scales = scale.tobytes()
         else:
-            encoded = vectors.astype("<f2")
-        batch = uuid7()
+            encoded = vectors.astype("<f2").tobytes()
         with self.log.unit() as con:
-            con.execute(
-                "INSERT INTO knowledge_embedding_batch VALUES (?, ?, ?, ?, ?)",
-                (batch, model, encoded.tobytes(), scales, len(digests)),
-            )
-            con.execute(
-                "INSERT INTO knowledge_embedding"
-                " SELECT uuid7(), value, ?, ?, ?, CAST(key AS INTEGER) FROM json_each(?)",
-                (recipe, model, batch, json.dumps(digests)),
-            )
+            chunks = {name: self._index_chunks(con, recipe, plan) for name, plan in plans.items()}
+            if encoded is not None:
+                batch = uuid7()
+                con.execute(
+                    "INSERT INTO knowledge_embedding_batch VALUES (?, ?, ?, ?, ?)",
+                    (batch, model, encoded, scales, len(digests)),
+                )
+                con.execute(
+                    "INSERT INTO knowledge_embedding"
+                    " SELECT uuid7(), value, ?, ?, ?, CAST(key AS INTEGER) FROM json_each(?)",
+                    (recipe, model, batch, json.dumps(digests)),
+                )
+            return chunks
 
     def _read(
         self, wanted: str, count: int, dimension: int, recipe: str, model: str, precision: str
@@ -1422,9 +1520,12 @@ class NumpyVectorIndex:
         writable._mmap.close()
         del writable
         self._close_matrix()
-        self._take(rows)
         self._stem.with_suffix(".npz").unlink(missing_ok=True)
         os.replace(staged, matrix)
+        self.matrix = np.memmap(
+            matrix, mode="r", dtype=np.float32, shape=(held + len(rows), self._dimension)
+        )
+        self._take(rows)
         names = self._stem.with_suffix(".npz.staging")
         with names.open("wb") as handle:
             np.savez(
@@ -1444,9 +1545,6 @@ class NumpyVectorIndex:
                 ordinals=np.array([ordinal for _, ordinal in self._places], dtype=np.int64),
             )
         os.replace(names, self._stem.with_suffix(".npz"))
-        self.matrix = np.memmap(
-            matrix, mode="r", dtype=np.float32, shape=(len(self._ids), self._dimension)
-        )
 
     def refresh_scopes(self) -> None:
         """Project workspace, kind and validity into arrays off the query path, as of the log's

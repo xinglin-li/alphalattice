@@ -36,14 +36,14 @@ against float16's 60/96 and 89/100); search runs in float32."""
 CAPACITY: Final = 512
 """Characters a chunk holds at most, the splitter's own measure; chunks do not overlap."""
 _HAN: Final = re.compile(r"[一-鿿]")
-_DUE: Final = (  # ?1 the active recipe, ?2 the active model
+_DUE: Final = (  # ?1 recipe, ?2 model, ?3 resume only rows an old writer already chunked
     "SELECT v.experience_id, v.version, e.workspace_id, e.recorded_us FROM experience_version v"
     " JOIN event e ON e.seq = v.recorded_seq"
     " LEFT JOIN knowledge_source_version k"
     " ON k.source_id = v.experience_id AND k.version = CAST(v.version AS TEXT)"
-    " WHERE k.version_id IS NULL"
+    " WHERE (?3 = 0 AND (k.version_id IS NULL"
     " OR NOT EXISTS (SELECT 1 FROM knowledge_chunk c"
-    " WHERE c.version_id = k.version_id AND c.recipe_id = ?1)"
+    " WHERE c.version_id = k.version_id AND c.recipe_id = ?1)))"
     " OR EXISTS (SELECT 1 FROM knowledge_chunk c LEFT JOIN knowledge_embedding m"
     " ON m.chunk_digest = c.chunk_digest AND m.recipe_id = c.recipe_id AND m.model_id = ?2"
     " WHERE c.version_id = k.version_id AND c.recipe_id = ?1 AND m.embedding_id IS NULL)"
@@ -130,12 +130,19 @@ def _packs() -> tuple[Path, Path, dict[str, Any]]:
 
 
 def _catch_up(
-    store: KnowledgeStore, recipe_id: str, model_id: str, encoder: Any, blobs: Path
+    store: KnowledgeStore,
+    recipe_id: str,
+    model_id: str,
+    encoder: Any,
+    blobs: Path,
+    *,
+    legacy_only: bool = False,
 ) -> None:
     """Publish, chunk and embed every experience version not yet searchable under the active recipe
-    and model (`_DUE`); a vector the cache holds is never encoded again."""
+    and model (`_DUE`). Reference search resumes only an old writer's already-chunked rows.
+    A vector the cache holds is never encoded again."""
     for experience_id, number, workspace, recorded_us in store.log.read(
-        _DUE, (recipe_id, model_id)
+        _DUE, (recipe_id, model_id, legacy_only)
     ):
         version_id = store.publish_experience(
             workspace_id=workspace, experience_id=experience_id, version=number, blobs=blobs
@@ -147,13 +154,11 @@ def _catch_up(
             blobs=blobs,
             cutoff_us=recorded_us,
         )
-        chunks = store.index_chunks(version_id=version_id, recipe_id=recipe_id, content=content)
-        texts = {chunk.digest: content[chunk.start : chunk.end] for chunk in chunks}
-        store.embeddings(
-            tuple(texts),
+        store.index_passages(
+            {version_id: (version_id, content)},
             recipe_id=recipe_id,
             model_id=model_id,
-            encode=lambda missing, texts=texts: encoder.embed_passages([texts[d] for d in missing]),
+            encode=encoder.embed_passages,
         )
 
 
@@ -225,6 +230,7 @@ def _search(log: HostLog, root: Path) -> HybridSearch:
     held = _hold(log)
     store = held["store"]
     _catch_up(store, held["recipe_id"], held["model_id"], held["encoder"], root / "blobs")
+    held["legacy_experiences_checked"] = True
     return HybridSearch(
         store, _index(store, root), held["encoder"], held["reranker"], _body(store, root / "blobs")
     )
@@ -239,8 +245,7 @@ def index_references(
     with _guard:
         held = _hold(log)
         store, recipe_id, model_id = held["store"], held["recipe_id"], held["model_id"]
-        chunks: dict[str, tuple[Chunk, ...]] = {}
-        texts: dict[str, str] = {}
+        sources: dict[str, tuple[str, str]] = {}
         for document, revision in revisions:
             rows = log.read(_REFERENCE, (workspace, document, revision))
             if not rows or rows[0][1] is None:
@@ -249,17 +254,15 @@ def index_references(
                     code="data_layer.knowledge_revision_missing",
                 )
             version_id, text = rows[0]
-            content = json.loads(text)["content"]
-            found = store.index_chunks(version_id=version_id, recipe_id=recipe_id, content=content)
-            chunks[document] = found
-            texts.update({chunk.digest: content[chunk.start : chunk.end] for chunk in found})
-        ordered = tuple(chunk.digest for found in chunks.values() for chunk in found)
-        read = store.embeddings(
-            ordered,
-            recipe_id=recipe_id,
-            model_id=model_id,
-            encode=lambda missing: held["encoder"].embed_passages([texts[d] for d in missing]),
+            sources[document] = (version_id, json.loads(text)["content"])
+        document = None  # The batch below has no single current document.
+        encode = held["encoder"].embed_passages
+        chunks, read = store.index_passages(
+            sources, recipe_id=recipe_id, model_id=model_id, encode=encode
         )
+        if not held.get("reference_cache_checked"):
+            store.repair_reference_embeddings(recipe_id=recipe_id, model_id=model_id, encode=encode)
+            held["reference_cache_checked"] = True
         return ReferenceIndex(
             _recipe(),
             dict(held["model"]),
@@ -268,6 +271,33 @@ def index_references(
             read.embedded,
             read.reused,
         )
+
+
+def failed_reference(error: Exception) -> tuple[str, int] | None:
+    """Name the requested reference that reached a source-specific failure."""
+    frame = error.__traceback__
+    request: dict[str, Any] = {}
+    version_id = None
+    source_steps = {KnowledgeStore._chunk_write.__code__, KnowledgeStore._index_chunks.__code__}
+    while frame is not None:
+        call = frame.tb_frame
+        if call.f_code is index_references.__code__:
+            request = call.f_locals
+        elif call.f_code in source_steps:
+            version_id = call.f_locals["version_id"]
+        frame = frame.tb_next
+    if isinstance(document := request.get("document"), str):
+        return document, int(request["revision"])
+    if version_id is not None:
+        matching = [
+            name
+            for name, (version, _) in request.get("sources", {}).items()
+            if version == version_id
+        ]
+        if len(matching) == 1:
+            document = matching[0]
+            return document, dict(request["revisions"])[document]
+    return None
 
 
 def search_references(
@@ -287,6 +317,16 @@ def search_references(
     with _guard:
         held = _hold(log)
         store = held["store"]
+        if not held.get("legacy_experiences_checked"):
+            _catch_up(
+                store,
+                held["recipe_id"],
+                held["model_id"],
+                held["encoder"],
+                root / "blobs",
+                legacy_only=True,
+            )
+            held["legacy_experiences_checked"] = True
 
         def body(hit: SearchHit, _cutoff_us: int) -> str:
             (text,) = log.read(_BODY, (hit.source_id, hit.version))[0]

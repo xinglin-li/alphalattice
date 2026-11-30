@@ -637,21 +637,20 @@ def test_a_stage_failure_names_the_owners_own_code(
         )
         monkeypatch.setattr(authority.evidence_runtime, "whole_delivery", lambda *_: False)
         if untyped == "citation":
-            from alphalattice.capabilities.data.errors import DataError
             from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 
-            index_chunks = KnowledgeStore.index_chunks
+            index_passages = KnowledgeStore.index_passages
 
-            def refused_chunks(store: object, *, version_id: str, recipe_id: str, content: str):
-                if content == bad.text:
-                    raise DataError(
-                        "the source chunks differ", code="data_layer.knowledge_source_conflict"
-                    )
-                return index_chunks(
-                    store, version_id=version_id, recipe_id=recipe_id, content=content
-                )
+            def refused_passages(
+                store: KnowledgeStore, sources: dict[str, tuple[str, str]], **kwargs: Any
+            ):
+                changed = {
+                    document: (version, content + " Corrupt." if content == bad.text else content)
+                    for document, (version, content) in sources.items()
+                }
+                return index_passages(store, changed, **kwargs)
 
-            monkeypatch.setattr(KnowledgeStore, "index_chunks", refused_chunks)
+            monkeypatch.setattr(KnowledgeStore, "index_passages", refused_passages)
         if untyped == "need":
             from alphalattice.evidence.alternative_evidence.analysis.contracts import (
                 EvidenceNeedRecord,
