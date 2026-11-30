@@ -89,3 +89,36 @@ def replace_with_retry(
     untouched.
     """
     retry_held(lambda: os.replace(source, target), target, delays=delays, settled=settled)
+
+
+def replace_durably(source: Path, target: Path) -> None:
+    """Sync a staged file and publish its name before returning."""
+    with source.open("r+b") as handle:
+        os.fsync(handle.fileno())
+    if os.name != "nt":
+        replace_with_retry(source, target)
+        fsync_directory(target.parent)
+        return
+
+    from ctypes import WinDLL, WinError, wintypes  # lazy: the Windows branch alone binds Win32
+
+    move_file = WinDLL("kernel32", use_last_error=True).MoveFileExW
+    move_file.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+    move_file.restype = wintypes.BOOL
+
+    def windows_path(path: Path) -> str:
+        value = str(path.absolute())
+        if value.startswith("\\\\?\\"):
+            return value
+        if value.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + value[2:]
+        return "\\\\?\\" + value
+
+    def replace() -> None:
+        replace_existing, write_through = 0x1, 0x8
+        if not move_file(
+            windows_path(source), windows_path(target), replace_existing | write_through
+        ):
+            raise WinError()
+
+    retry_held(replace, target)

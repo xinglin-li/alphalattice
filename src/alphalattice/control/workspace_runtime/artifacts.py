@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import latest
+from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, replace_durably
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.paths import (
     resolve_confined,
@@ -367,7 +368,7 @@ class ArtifactResolver:
     def publish_feature_panel_manifest(
         self, *, payload: Mapping[str, object], snapshot_hash: str
     ) -> ArtifactDescriptor:
-        """Publish a path-free JSON manifest after validating its self identity."""
+        """Publish and sync a path-free JSON manifest before retiring its staging."""
         self._require_hash(snapshot_hash)
         if payload.get("snapshot_hash") != snapshot_hash:
             raise ValueError("feature panel manifest hash does not match its payload")
@@ -381,15 +382,22 @@ class ArtifactResolver:
             existing = self._load_feature_panel_manifest(target, snapshot_hash)
             if existing != json.loads(serialized):
                 raise ValueError("feature panel manifest identity was reused with new content")
-        else:
+        try:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
-            self._load_feature_panel_manifest(target, snapshot_hash)
-        staged.unlink(missing_ok=True)
+            replace_durably(staged, target)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+        fsync_directory(target.parent.parent)
+        fsync_directory(self._root)
+        fsync_directory(self._root.parent)
+        self._load_feature_panel_manifest(target, snapshot_hash)
+        metadata_hash = tagged_blake3(integrity_blake3(serialized))
+        record_sealed_file(target, metadata_hash)
         return ArtifactDescriptor(
             kind="feature-panel-manifest",
             content_hash=snapshot_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.feature_panel_manifest_uri(snapshot_hash),
         )
 

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -94,20 +95,41 @@ def test_return_surface_reads_back_through_the_production_reader(
     assert float(returns.std()) > 0.0
 
 
-def test_panel_manifest_resolves_through_the_same_resolver_production_uses(tmp_path: Path) -> None:
-    """Resolve the content-addressed URI written by the Panel publisher."""
+def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the prepared composition until the published manifest is durable."""
 
     manifest, provider = development_panel_inputs()
     as_of, spy = SESSIONS[275], fixture_digest("panel resolver SPY")
     workspace = panel_workspace(tmp_path, manifest, end=as_of, spy=spy, provider=provider)
-    build_and_publish(
-        workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
+    panel_root = workspace.resolver.root / "feature-panel"
+    staging = panel_root / "composition-staging"
+    manifests = panel_root / "manifests"
+
+    def interrupted(directory: Path) -> None:
+        assert directory == panel_root
+        assert len(list(manifests.glob("*.json"))) == 1
+        raise OSError("simulated manifest directory sync failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(artifacts, "fsync_directory", interrupted, raising=False)
+        with pytest.raises(OSError, match="simulated manifest directory sync failure"):
+            build_and_publish(
+                workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
+            )
+    assert len(list(staging.rglob("*.json"))) == 1
+    assert not list(manifests.glob("*.tmp"))
+
+    workspace.publisher.publish(
+        manifest=manifest, history_start=SESSIONS[0], as_of_session=as_of, observed_at=NOW
     )
     active = workspace.panel_state.feature_panel_snapshot_for_active(
         manifest.profile.market_profile_id
     )
     assert active is not None
     payload = workspace.resolver.load_feature_panel_manifest(str(active["manifest_uri"]))
+    assert not list(staging.rglob("*.json")), "the published manifest consumed its composition"
     assert payload["snapshot_hash"] == active["snapshot_hash"]
     assert payload["as_of_session"] == as_of.isoformat()
     assert payload["active_listing_count"] == len(manifest.listings)

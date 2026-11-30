@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import struct
-from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -23,7 +22,9 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.feature_engine.contracts import listing_set_digest
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
+    length_prefixed_listings,
     ordered_key_hash,
+    panel_session_blocks,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     PanelDerivationRecipe,
@@ -61,6 +62,8 @@ from alphalattice.kernel.identity import (
 )
 
 _Model = TypeVar("_Model", bound=BaseModel)
+_LOGICAL_ROW_HASH_BATCH_ROWS = 16_384
+_ROW_DIGEST_BYTES = 32
 _RESERVED_COLUMNS = frozenset(
     {
         "manifest_revision",
@@ -668,40 +671,39 @@ def _build_annual_logical_content(
     tuple[str, ...],
     tuple[FeaturePanelLogicalSessionSemantic, ...],
 ]:
-    session_values = tuple(table["session_date"].to_pylist())
-    listing_values = tuple(str(value) for value in table["listing_id"].to_pylist())
-    if not session_values or any(value.year != year for value in session_values):
+    dates = table["session_date"]
+    listings = table["listing_id"].cast(pa.string()).combine_chunks()
+    if dates.null_count or listings.null_count:
         raise ValueError("feature_panel.logical_content_mismatch")
-    sessions = tuple(dict.fromkeys(session_values))
+    blocks = panel_session_blocks(dates)
+    sessions = tuple(session for session, _start, _stop in blocks)
+    if not sessions or any(session.year != year for session in sessions):
+        raise ValueError("feature_panel.logical_content_mismatch")
     if sessions != tuple(sorted(set(sessions))):
         raise ValueError("feature_panel.logical_content_mismatch")
     # Each session's rows, in physical order. A dense Panel holds the same
     # listing block on every session; one with per-session membership holds
     # each session's members, as many as its epoch records, sorted.
-    blocks: list[tuple[int, int]] = []
-    start = 0
-    counts = Counter(session_values)
-    for session in sessions:
-        stop = start + counts[session]
-        blocks.append((start, stop))
-        start = stop
     if membership_epochs is None:
-        listing_ids = listing_values[blocks[0][0] : blocks[0][1]]
+        first = listings.slice(0, blocks[0][2])
+        listing_ids = tuple(first.to_pylist())
         if expected_listing_ids is not None and listing_ids != expected_listing_ids:
             raise ValueError("feature_panel.logical_content_mismatch")
-        for block_start, block_stop in blocks:
-            if listing_values[block_start:block_stop] != listing_ids:
-                raise ValueError("feature_panel.logical_content_mismatch")
-        if len(session_values) != len(sessions) * len(listing_ids):
+        if any(
+            not listings.slice(start, stop - start).equals(first) for _day, start, stop in blocks
+        ):
             raise ValueError("feature_panel.logical_content_mismatch")
     else:
-        for session, (block_start, block_stop) in zip(sessions, blocks, strict=True):
-            block = listing_values[block_start:block_stop]
+        for session, start, stop in blocks:
+            block = listings.slice(start, stop - start)
             expected = _member_count(membership_epochs, session)
-            if expected is None or len(block) != expected or block != tuple(sorted(set(block))):
+            if expected != len(block) or (
+                len(block) > 1
+                and not pc.all(pc.less(block.slice(0, len(block) - 1), block.slice(1))).as_py()
+            ):
                 raise ValueError("feature_panel.logical_content_mismatch")
-        listing_ids = tuple(sorted(set(listing_values)))
-    key_hash = ordered_key_hash(session_values, listing_values)
+        listing_ids = tuple(sorted(pc.unique(listings).to_pylist()))
+    key_hash = ordered_key_hash(table)
     masks: list[np.ndarray] = []
     bits: list[np.ndarray] = []
     factor_digests: list[PanelLogicalFactorDigest] = []
@@ -722,20 +724,23 @@ def _build_annual_logical_content(
         )
     mask_matrix = np.column_stack(masks).astype(np.uint8, copy=False)
     bits_matrix = np.column_stack(bits).astype("<u8", copy=False)
-    factor_axis_hash = canonical_hash(factor_ids)
+    row_digests = memoryview(
+        _logical_row_digests(
+            dates.combine_chunks(),
+            listings,
+            canonical_hash(factor_ids).encode("ascii"),
+            mask_matrix,
+            bits_matrix,
+        )
+    )
     session_semantics: list[FeaturePanelLogicalSessionSemantic] = []
-    for session, (block_start, block_stop) in zip(sessions, blocks, strict=True):
+    for session, start, stop in blocks:
         session_semantics.append(
             FeaturePanelLogicalSessionSemantic(
                 session_date=session,
-                row_count=block_stop - block_start,
-                ordered_logical_row_digest=logical_session_digest(
-                    session=session,
-                    listing_ids=listing_values[block_start:block_stop],
-                    factor_ids=factor_ids,
-                    valid_matrix=mask_matrix[block_start:block_stop],
-                    bits_matrix=bits_matrix[block_start:block_stop],
-                    factor_axis_hash=factor_axis_hash,
+                row_count=stop - start,
+                ordered_logical_row_digest=_session_digest(
+                    session, row_digests[start * _ROW_DIGEST_BYTES : stop * _ROW_DIGEST_BYTES]
                 ),
             )
         )
@@ -790,33 +795,56 @@ def logical_session_digest(
     expected_shape = (len(listing_ids), len(factor_ids))
     if valid.shape != expected_shape or bits.shape != expected_shape:
         raise ValueError("logical Panel session matrix differs from its axes")
-    axis = (factor_axis_hash or canonical_hash(factor_ids)).encode("ascii")
-    session_text = session.isoformat().encode("ascii")
+    rows = _logical_row_digests(
+        pa.repeat(pa.scalar(session, type=pa.date32()), len(listing_ids)),
+        pa.array(listing_ids, type=pa.string()),
+        (factor_axis_hash or canonical_hash(factor_ids)).encode("ascii"),
+        valid,
+        bits,
+    )
+    return _session_digest(session, memoryview(rows))
+
+
+def _session_digest(session: date, row_digests: memoryview) -> str:
     digest = identity_blake3(b"FeaturePanelLogicalSession\0")
-    digest.update(session_text)
-    digest.update(struct.pack(">I", len(listing_ids)))
-    # Each row's hash is the same bytes in the same order as one update per field: its
-    # session's prefix hashed once and copied, and its validity and bits sliced from the
-    # session's matrices, row by row as they lie.
-    prefix = identity_blake3(b"FeaturePanelLogicalRow\0" + session_text)
-    valid_cells = np.ascontiguousarray(valid)
-    bits_cells = np.ascontiguousarray(bits)
-    valid_width = valid_cells.itemsize * len(factor_ids)
-    bits_width = bits_cells.itemsize * len(factor_ids)
-    valid_rows = valid_cells.tobytes()
-    bits_rows = bits_cells.tobytes()
-    for row_index, listing_id in enumerate(listing_ids):
-        listing = listing_id.encode("utf-8")
-        row = prefix.copy()
-        row.update(
-            struct.pack(">I", len(listing))
-            + listing
-            + axis
-            + valid_rows[row_index * valid_width : (row_index + 1) * valid_width]
-            + bits_rows[row_index * bits_width : (row_index + 1) * bits_width]
-        )
-        digest.update(row.digest())
+    digest.update(session.isoformat().encode("ascii"))
+    digest.update(struct.pack(">I", len(row_digests) // _ROW_DIGEST_BYTES))
+    digest.update(row_digests)
     return tagged_blake3(digest)
+
+
+def _matrix_rows(matrix: np.ndarray) -> pa.Array:
+    width = matrix.shape[1] * matrix.itemsize
+    return pa.Array.from_buffers(
+        pa.binary(width), len(matrix), [None, pa.py_buffer(np.ascontiguousarray(matrix))]
+    ).cast(pa.binary())
+
+
+def _logical_row_digests(
+    sessions: pa.Array, listings: pa.Array, axis: bytes, valid: np.ndarray, bits: np.ndarray
+) -> bytearray:
+    """Pack the original row messages in Arrow, then hash their byte ranges with BLAKE3."""
+    result = bytearray()
+    copy_prefix = identity_blake3(b"FeaturePanelLogicalRow\0").copy
+    for start in range(0, len(sessions), _LOGICAL_ROW_HASH_BATCH_ROWS):
+        count = min(_LOGICAL_ROW_HASH_BATCH_ROWS, len(sessions) - start)
+        stop = start + count
+        packed = pc.binary_join_element_wise(
+            sessions.slice(start, count).cast(pa.string()).cast(pa.binary()),
+            length_prefixed_listings(listings.slice(start, count)),
+            pa.scalar(axis),
+            _matrix_rows(valid[start:stop]),
+            _matrix_rows(bits[start:stop]),
+            pa.scalar(b""),
+        )
+        _, offsets, content = packed.buffers()
+        boundaries = memoryview(offsets).cast("i")
+        data = memoryview(content)
+        for index in range(count):
+            row = copy_prefix()
+            row.update(data[boundaries[index] : boundaries[index + 1]])
+            result.extend(row.digest())
+    return result
 
 
 def _physical_chunk(

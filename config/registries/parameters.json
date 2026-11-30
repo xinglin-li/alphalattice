@@ -1,5 +1,20 @@
 {
 "entries": {
+"src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::_KEY_HASH_BATCH_ROWS::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap the Arrow batch packing the ordered panel key stream without changing its digest."
+},
+"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_LOGICAL_ROW_HASH_BATCH_ROWS::16384": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap the Arrow batch packing logical panel rows for independent BLAKE3 hashes."
+},
+"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_ROW_DIGEST_BYTES::32": {
+"class": "METHOD",
+"count": 1,
+"description": "The ordered session hash uses the existing 32-byte BLAKE3 digest for each logical row."
+},
 "src/alphalattice/capabilities/domain_contracts/identity_successors.py::maxsize::4096": {
 "class": "LIMIT",
 "count": 1,
@@ -11548,6 +11563,11 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The last wait, 0.1 seconds, in the catalog swap's retry schedule before the swap is refused."
+},
+"src/alphalattice/capabilities/domain_contracts/persistence.py::replace::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The Windows MoveFileExW write-through flag waits for the replacement to reach disk."
 },
 "src/alphalattice/capabilities/domain_contracts/runtime_resources.py::_RESOURCES_HELD::64": {
 "class": "LIMIT",

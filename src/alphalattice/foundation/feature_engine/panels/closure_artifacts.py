@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
+from datetime import date
 from pathlib import Path
 from typing import TypeVar, cast
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 from pydantic import BaseModel
@@ -35,36 +37,48 @@ from alphalattice.kernel.identity import (
 )
 
 _Model = TypeVar("_Model", bound=BaseModel)
+_KEY_HASH_BATCH_ROWS = 65_536
 
 
-def ordered_key_hash(session_dates: Iterable[object], listing_ids: Iterable[str]) -> str:
-    """Hash an exact ordered Panel key axis without JSON expansion.
-
-    Each key is its session's text, a zero byte, its listing's length and its listing; each
-    session's and listing's bytes are encoded once and every key's hashed in one update, the
-    same bytes in the same order as one update per field.
-    """
-    sessions: dict[tuple[type, object], bytes] = {}
-    listings: dict[tuple[type, object], bytes] = {}
-    parts: list[bytes] = []
-    count = 0
-    for session, listing_id in zip(session_dates, listing_ids, strict=True):
-        session_key = (type(session), session)
-        session_bytes = sessions.get(session_key)
-        if session_bytes is None:
-            session_bytes = sessions[session_key] = str(session).encode("ascii") + b"\0"
-        listing_key = (type(listing_id), listing_id)
-        listing_bytes = listings.get(listing_key)
-        if listing_bytes is None:
-            listing = str(listing_id).encode("utf-8")
-            listing_bytes = listings[listing_key] = struct.pack(">I", len(listing)) + listing
-        parts.append(session_bytes)
-        parts.append(listing_bytes)
-        count += 1
+def ordered_key_hash(table: pa.Table) -> str:
+    """Hash the original ordered key bytes a bounded Arrow batch at a time."""
     digest = identity_blake3(b"PanelBaseKeyAxis\0")
-    digest.update(b"".join(parts))
-    digest.update(struct.pack(">Q", count))
+    keys = table.select(["session_date", "listing_id"])
+    for batch in keys.to_batches(max_chunksize=_KEY_HASH_BATCH_ROWS):
+        sessions, listings = batch.columns
+        if sessions.null_count or listings.null_count:
+            raise ValueError("feature_panel.base_closure_incomplete")
+        session_bytes = sessions.cast(pa.string()).cast(pa.binary())
+        packed = pc.binary_join_element_wise(
+            session_bytes,
+            length_prefixed_listings(listings),
+            pa.scalar(b"\0"),
+        )
+        digest.update(packed.buffers()[2])
+    digest.update(struct.pack(">Q", keys.num_rows))
     return tagged_blake3(digest)
+
+
+def length_prefixed_listings(listings: pa.Array) -> pa.Array:
+    """Encode listings in the Panel hashes' wire format, UTF-8 with a big-endian length."""
+    content = listings.cast(pa.binary())
+    sizes = pc.binary_length(content).to_numpy().astype(">u4")
+    lengths = pa.Array.from_buffers(
+        pa.binary(sizes.itemsize), len(sizes), [None, pa.py_buffer(sizes)]
+    )
+    return pc.binary_join_element_wise(lengths.cast(pa.binary()), content, pa.scalar(b""))
+
+
+def panel_session_blocks(column: pa.ChunkedArray) -> tuple[tuple[date, int, int], ...]:
+    """Return each consecutive session and its half-open bounds in the table."""
+    dates = column.combine_chunks()
+    if not len(dates):
+        return ()
+    values = dates.to_numpy(zero_copy_only=False)
+    cuts: list[int] = (np.flatnonzero(values[:-1] != values[1:]) + 1).tolist()
+    starts, stops = [0, *cuts], [*cuts, len(dates)]
+    sessions = (dates[start].as_py() for start in starts)
+    return tuple(zip(sessions, starts, stops, strict=True))
 
 
 def ordered_value_hash(

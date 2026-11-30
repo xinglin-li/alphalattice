@@ -685,6 +685,11 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
         materialization_receipt_hash=_ORIGINAL_RECEIPT,
     )
     composition = retry.finalize(availability=_availability(sessions))
+    staged = PanelArtifactCompositionOwner(resolver).load(
+        panel_binding_hash=composition.binding.panel_binding_hash,
+        panel_content_hash=composition.content.panel_content_hash,
+    )
+    assert staged.composition_hash == composition.composition_hash
     assert [chunk.year for chunk in composition.chunks] == [2025, 2026]
     assert composition.chunks[0].chunk_hash == blake3_from_filename(written[0].stem)
     assert written[0].read_bytes() == first_bytes

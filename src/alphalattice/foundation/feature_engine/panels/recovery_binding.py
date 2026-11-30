@@ -61,7 +61,7 @@ class PanelRecoveryBindingPublisher:
                 metadata_hash=str(chunk["metadata_hash"]),
             )
             session_column = pq.read_table(path, columns=["session_date"])["session_date"]
-            sessions.update(session_column.to_pylist())
+            sessions.update(session_column.unique().to_pylist())
         binding = identified(
             PanelRecoveryClosureBinding,
             {

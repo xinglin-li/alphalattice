@@ -27,7 +27,8 @@ row.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from itertools import accumulate
 from json.encoder import encode_basestring_ascii
 
 import pyarrow as pa
@@ -273,9 +274,21 @@ def canonical_row_hashes(table: pa.Table) -> list[str]:
     return [tagged_blake3(identity_blake3(text.encode("ascii"))) for text in rows.to_pylist()]
 
 
+def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int]) -> pa.Array:
+    """Encode the comma-separated canonical JSON items of each consecutive group."""
+    offsets = tuple(accumulate(lengths, initial=0))
+    if offsets[-1] != len(column):
+        raise ValueError("Arrow group lengths do not cover the column")
+    cells = _cell_json(column)
+    if cells is None:
+        raise ValueError("Arrow group column has no canonical value encoder")
+    return pc.binary_join(pa.ListArray.from_arrays(pa.array(offsets, type=pa.int32()), cells), ",")
+
+
 __all__ = [
     "canonical_hash_with_row_lists",
     "canonical_hash_with_rows",
     "canonical_hash_with_values",
     "canonical_row_hashes",
+    "canonical_value_group_items",
 ]

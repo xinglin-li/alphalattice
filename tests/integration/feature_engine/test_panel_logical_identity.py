@@ -19,6 +19,7 @@ from alphalattice.foundation.feature_engine.panels.logical_contracts import Pane
 from alphalattice.foundation.feature_engine.panels.logical_identity import (
     PanelLogicalArtifactStore,
     PanelLogicalIdentityPublisher,
+    logical_session_digest,
 )
 
 
@@ -85,9 +86,9 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
 @pytest.mark.parametrize(
     ("changed_values", "changed_valid"),
     [
-        ((-0.0, -0.0, 1.0, np.nan), (True, True, True, True)),
-        ((0.0, -0.0, 1.0, np.nan), (True, True, True, False)),
-        ((0.0, -0.0, 2.0, np.nan), (True, True, True, True)),
+        pytest.param((-0.0, -0.0, 1.0, np.nan), (True, True, True, True), id="signed-zero"),
+        pytest.param((0.0, -0.0, 1.0, np.nan), (True, True, True, False), id="null-mask"),
+        pytest.param((0.0, -0.0, 2.0, np.nan), (True, True, True, True), id="value"),
     ],
 )
 def test_signed_zero_null_mask_and_values_rotate_logical_identity(
@@ -95,6 +96,16 @@ def test_signed_zero_null_mask_and_values_rotate_logical_identity(
     changed_values: tuple[float, ...],
     changed_valid: tuple[bool, ...],
 ) -> None:
+    assert (
+        logical_session_digest(
+            session=date(2026, 1, 2),
+            listing_ids=("A", "\u5236"),
+            factor_ids=("first", "second"),
+            valid_matrix=np.array([[1, 1], [0, 1]], dtype=np.uint8),
+            bits_matrix=np.array([[-0.0, 7.0], [0.0, -8.0]], dtype="<f8").view("<u8"),
+        )
+        == "blake3:84dc7aa09f3cdec246620d599e5e4c1392a3660f2e937ae3a558c8daa3ef557b"
+    )
     resolver = ArtifactResolver(tmp_path / "artifacts")
     baseline = _publish_fixture(
         resolver,

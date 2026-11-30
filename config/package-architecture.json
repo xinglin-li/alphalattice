@@ -1369,10 +1369,6 @@
       "count": 1,
       "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_manifest::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::canonical-json": {
       "count": 1,
       "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"

@@ -26,6 +26,7 @@ from alphalattice.foundation.feature_engine.contracts import (
 )
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
+    PanelYearKeyAxis,
     PreparedPanelChunk,
     panel_content_identity,
 )
@@ -257,15 +258,16 @@ class ArtifactOnlyPanelRematerializer:
                     # partition records as its origin binding's revisions.
                     origin = expected.origin_binding_hash or recipe.panel_binding_hash
                     manifest_revision, sector_revision, _spy = recipe.origin_revisions(origin)
+                    dates = raw["session_date"].combine_chunks().dictionary_encode()
+                    identities = pa.array(
+                        [
+                            recipe.cross_section_identity(session)
+                            for session in dates.dictionary.to_pylist()
+                        ],
+                        type=pa.string(),
+                    )
                     raw = raw.append_column(
-                        CROSS_SECTION_IDENTITY_COLUMN,
-                        pa.array(
-                            [
-                                recipe.cross_section_identity(cast(date, session))
-                                for session in raw.column("session_date").to_pylist()
-                            ],
-                            pa.string(),
-                        ),
+                        CROSS_SECTION_IDENTITY_COLUMN, pc.take(identities, dates.indices)
                     )
                 else:
                     manifest_revision = recipe.manifest_revision
@@ -362,7 +364,7 @@ class ArtifactOnlyPanelRematerializer:
                 load_table=lambda chunk: pq.read_table(
                     temporary_paths[chunk.chunk_hash]
                 ).replace_schema_metadata(None),
-                availability=availability_rows(availability_table),
+                availability=availability_table,
             )
             if content.panel_content_hash != recipe.panel_content_hash:
                 raise PanelRematerializationMismatch(
@@ -404,36 +406,23 @@ class ArtifactOnlyPanelRematerializer:
         )
         if base.catalog_hash != recipe.base_value_catalog_hash:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
-        frozen_rows = availability_rows(
-            self._store.load_parquet(
-                category="availability", reference=availability.artifact
-            ).replace_schema_metadata(None)
-        )
-        by_receipt: dict[str, list[dict[str, object]]] = {}
-        for item in frozen_rows:
-            by_receipt.setdefault(str(item["materialization_receipt_hash"]), []).append(item)
-        ordered = sorted(
-            by_receipt.items(),
-            key=lambda item: (
-                min(str(row["session_date"]) for row in item[1]),
-                item[0],
-            ),
-        )
+        frozen = self._store.load_parquet(
+            category="availability", reference=availability.artifact
+        ).replace_schema_metadata(None)
+        ordered = sorted(_receipt_groups(frozen).items(), key=lambda item: (item[1][0][0], item[0]))
         # The earliest group, plus every group holding a cell of the latest
         # session: a correction's lookback lands there, so the batch that
         # wrote the newest cells is checked whether or not it also owns the
         # latest first session, and a partially superseded batch does not
         # stand in for the batch that superseded it.
-        latest_session = max(str(row["session_date"]) for row in frozen_rows)
+        latest_session = pc.max(frozen["session_date"]).as_py()
         selected = [ordered[0]] + [
-            group
-            for group in ordered[1:]
-            if any(str(row["session_date"]) == latest_session for row in group[1])
+            group for group in ordered[1:] if group[1][0][-1] == latest_session
         ]
         sector_history = recipe_sector_history(recipe, sector_map)
         cache: OrderedDict[int, pd.DataFrame] = OrderedDict()
         try:
-            for receipt_hash, receipt_rows in selected:
+            for receipt_hash, (_, receipt_rows) in selected:
                 materialization = self._materialize_receipt(
                     recipe=recipe,
                     base=base,
@@ -452,7 +441,7 @@ class ArtifactOnlyPanelRematerializer:
             return False
         return True
 
-    def _group_is_whole(self, receipt_hash: str, receipt_rows: list[dict[str, object]]) -> bool:
+    def _group_is_whole(self, receipt_hash: str, receipt_rows: pa.Table) -> bool:
         """Whether the closure attributes to a receipt every cell its batch measured.
 
         A batch receipt hashes the availability of the whole batch, so it
@@ -473,10 +462,10 @@ class ArtifactOnlyPanelRematerializer:
         record = self._receipt_observation(receipt_hash, receipt_rows)
         if record is None:
             return True
-        return len(receipt_rows) == len(record.sessions) * len(record.factor_ids)
+        return cast(int, receipt_rows.num_rows) == len(record.sessions) * len(record.factor_ids)
 
     def _receipt_observation(
-        self, receipt_hash: str, receipt_rows: list[dict[str, object]]
+        self, receipt_hash: str, receipt_rows: pa.Table
     ) -> PanelClipObservationRecord | None:
         """One reader verifies that every attributed cell belongs to its batch."""
         payload = self._resolver.load_panel_clip_observation(receipt_hash)
@@ -485,18 +474,27 @@ class ArtifactOnlyPanelRematerializer:
         record = PanelClipObservationRecord.model_validate(payload)
         if record.receipt_hash != receipt_hash:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
-        scope = {
-            (session, factor_id) for session in record.sessions for factor_id in record.factor_ids
-        }
-        retained = {(str(item["session_date"]), str(item["factor_id"])) for item in receipt_rows}
-        if len(retained) != len(receipt_rows) or not retained <= scope:
+        dates = pc.cast(receipt_rows["session_date"], pa.string())
+        in_scope = pc.and_(
+            pc.is_in(dates, value_set=pa.array(record.sessions, type=pa.string())),
+            pc.is_in(
+                receipt_rows["factor_id"], value_set=pa.array(record.factor_ids, type=pa.string())
+            ),
+        )
+        if (
+            not pc.all(in_scope).as_py()
+            or receipt_rows.group_by(["session_date", "factor_id"], use_threads=False)
+            .aggregate([])
+            .num_rows
+            != receipt_rows.num_rows
+        ):
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
         return record
 
     def _verify_receipt_group(
         self,
         receipt_hash: str,
-        receipt_rows: list[dict[str, object]],
+        receipt_rows: pa.Table,
         *,
         materialization: PanelMaterialization,
         whole: bool,
@@ -508,11 +506,13 @@ class ArtifactOnlyPanelRematerializer:
                     "feature_panel.rematerialization_content_mismatch"
                 )
             return
-        self._verifyavailability_rows(expected=receipt_rows, actual=materialization.availability)
+        self._verifyavailability_rows(
+            expected=availability_rows(receipt_rows), actual=materialization.availability
+        )
 
     @staticmethod
     def _receipt_binding(
-        recipe: PanelDerivationRecipe, receipt_rows: list[dict[str, object]]
+        recipe: PanelDerivationRecipe, receipt_rows: pa.Table
     ) -> FeaturePanelBinding:
         """The exact binding one materialization batch ran under.
 
@@ -524,10 +524,10 @@ class ArtifactOnlyPanelRematerializer:
         a group whose rows disagree, or whose binding no origin
         explains, cannot be replayed.
         """
-        binding_hashes = {str(item["panel_binding_hash"]) for item in receipt_rows}
-        if len(binding_hashes) != 1:
+        binding_hashes = pc.unique(receipt_rows["panel_binding_hash"])
+        if len(binding_hashes) != 1 or binding_hashes.null_count:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
-        binding_hash = binding_hashes.pop()
+        binding_hash = str(binding_hashes[0].as_py())
         try:
             manifest_revision, sector_revision, spy_revision = recipe.origin_revisions(binding_hash)
             catalog_hash = recipe.origin_catalog_hash(binding_hash)
@@ -556,33 +556,28 @@ class ArtifactOnlyPanelRematerializer:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         year_sessions = tuple(s for s in recipe.sessions if chunk.holds(s))
-        # One row per member of each session, in physical order; a Panel under
-        # the binding rule holds the whole axis on every session.
-        keys = [
-            (session, listing_id)
-            for session in year_sessions
-            for listing_id in sorted(recipe.members(session))
-        ]
-        positions = {key: index for index, key in enumerate(keys)}
+        axis = PanelYearKeyAxis.from_members(
+            year_sessions,
+            tuple(sorted(recipe.listing_ids)),
+            (lambda session: tuple(sorted(recipe.members(session)))) if recipe.membership else None,
+        )
         factor_values: dict[str, np.ndarray] = {
-            factor_id: np.full(len(keys), np.nan, dtype=float) for factor_id in recipe.factor_ids
+            factor_id: np.full(len(axis.keys), np.nan, dtype=float)
+            for factor_id in recipe.factor_ids
         }
         actual_availability: list[dict[str, object]] = []
         for receipt_hash, (receipt_sessions, receipt_rows) in replays.groups.items():
             selected = tuple(s for s in receipt_sessions if chunk.holds(s))
             if not selected:
                 continue
-            receipt_factors = tuple(sorted({str(item["factor_id"]) for item in receipt_rows}))
             # The cells the closure attributes to this receipt. A group
             # another batch partially superseded is replayed over its own
             # sessions and factors, and only the cells it still owns are
             # taken from that replay; the rest belong to the later batch.
-            owned = {
-                (date.fromisoformat(str(item["session_date"])), str(item["factor_id"]))
-                for item in receipt_rows
-            }
-            materialization = replays.done.get(receipt_hash)
-            if materialization is None:
+            covered = receipt_rows.filter(_within(receipt_rows["session_date"], chunk.bounds))
+            factor_ids = tuple(str(factor.as_py()) for factor in pc.unique(covered["factor_id"]))
+            replay = replays.done.get(receipt_hash)
+            if replay is None:
                 materialization = self._materialize_receipt(
                     recipe=recipe,
                     base=base,
@@ -597,43 +592,45 @@ class ArtifactOnlyPanelRematerializer:
                     materialization=materialization,
                     whole=self._group_is_whole(receipt_hash, receipt_rows),
                 )
-                replays.done[receipt_hash] = materialization
-            row_sessions = [
-                date.fromisoformat(str(value)) for value in materialization.rows["session_date"]
-            ]
-            row_listings = [str(value) for value in materialization.rows["listing_id"]]
-            targets = np.array(
-                [
-                    positions.get((session, listing_id), -1)
-                    for session, listing_id in zip(row_sessions, row_listings, strict=True)
-                ],
-                dtype=int,
-            )
-            in_year = np.array([session in selected for session in row_sessions], dtype=bool)
-            for factor_id in receipt_factors:
-                owned_sessions = {session for session in selected if (session, factor_id) in owned}
-                if not owned_sessions:
-                    continue
-                take = in_year & np.array(
-                    [session in owned_sessions for session in row_sessions], dtype=bool
+                replay_keys = pa.table(
+                    {
+                        "session_date": pc.cast(
+                            pa.array(materialization.rows["session_date"]), pa.date32()
+                        ),
+                        "listing_id": pa.array(
+                            materialization.rows["listing_id"], type=pa.string()
+                        ),
+                    }
+                )
+                replay = replays.done[receipt_hash] = (materialization, replay_keys)
+            materialization, replay_keys = replay
+            row_sessions = replay_keys["session_date"]
+            targets = axis.positions(replay_keys)
+            owned: dict[str, set[str]] = {}
+            for factor_id in factor_ids:
+                owned_sessions = (
+                    covered["session_date"]
+                    .filter(pc.equal(covered["factor_id"], factor_id))
+                    .combine_chunks()
+                )
+                owned[factor_id] = {str(day.as_py()) for day in owned_sessions}
+                take = pc.is_in(row_sessions, value_set=owned_sessions).to_numpy(
+                    zero_copy_only=False
                 )
                 if (targets[take] < 0).any():
                     raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
                 factor_values[factor_id][targets[take]] = materialization.rows[
                     factor_id
                 ].to_numpy()[take]
-            actual_availability.extend(
-                item
-                for item in materialization.availability
-                if chunk.holds(date.fromisoformat(str(item["session_date"])))
-                and (date.fromisoformat(str(item["session_date"])), str(item["factor_id"])) in owned
-            )
+            for item in materialization.availability:
+                sessions = owned.get(str(item["factor_id"]))
+                if sessions is not None and str(item["session_date"]) in sessions:
+                    actual_availability.append(item)
+        days, listings = axis.columns()
         rows = pd.DataFrame(
             {
-                "listing_id": np.asarray([listing_id for _s, listing_id in keys], dtype=object),
-                "session_date": np.asarray(
-                    [session.isoformat() for session, _l in keys], dtype=object
-                ),
+                "listing_id": listings.to_numpy(zero_copy_only=False),
+                "session_date": pc.cast(days, pa.string()).to_numpy(zero_copy_only=False),
                 **factor_values,
             }
         )
@@ -647,7 +644,7 @@ class ArtifactOnlyPanelRematerializer:
         *,
         recipe: PanelDerivationRecipe,
         base: PanelBaseValueClosureManifest,
-        receipt_rows: list[dict[str, object]],
+        receipt_rows: pa.Table,
         sector_history: SectorHistory,
         binding: FeaturePanelBinding,
         base_cache: OrderedDict[int, pd.DataFrame],
@@ -655,7 +652,7 @@ class ArtifactOnlyPanelRematerializer:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         receipt_sessions = tuple(
-            sorted({date.fromisoformat(str(item["session_date"])) for item in receipt_rows})
+            sorted(day.as_py() for day in pc.unique(receipt_rows["session_date"]))
         )
         # A build materializes one run of one Sector map at a time, so each receipt's
         # sessions read one map; a receipt across a reclassification is not one this build made.
@@ -663,7 +660,9 @@ class ArtifactOnlyPanelRematerializer:
         if len(runs) != 1:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
         sector_by_listing_id = runs[0][1]
-        receipt_factors = tuple(sorted({str(item["factor_id"]) for item in receipt_rows}))
+        receipt_factors = tuple(
+            sorted(str(factor.as_py()) for factor in pc.unique(receipt_rows["factor_id"]))
+        )
         legacy_layout = self._legacy_replay_layout(recipe, receipt_rows, binding)
         frame_parts: list[pd.DataFrame] = []
         for batch_year in sorted({session.year for session in receipt_sessions}):
@@ -711,16 +710,16 @@ class ArtifactOnlyPanelRematerializer:
     def _legacy_replay_layout(
         self,
         recipe: PanelDerivationRecipe,
-        rows: list[dict[str, object]],
+        rows: pa.Table,
         binding: FeaturePanelBinding,
     ) -> dict[date, int] | None:
         """Recover numerical row layout from a bound batch, not the retained slice."""
         if allows_missing_source_rows(binding.policy_hash):
             return None
-        receipts = {str(row["materialization_receipt_hash"]) for row in rows}
-        if len(receipts) != 1:
+        receipts = pc.unique(rows["materialization_receipt_hash"])
+        if len(receipts) != 1 or receipts.null_count:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
-        receipt = receipts.pop()
+        receipt = str(receipts[0].as_py())
         record = self._receipt_observation(receipt, rows)
         if record is None:
             return None  # Historical whole-receipt verification still must pass.
@@ -732,7 +731,7 @@ class ArtifactOnlyPanelRematerializer:
             raise PanelRematerializationMismatch(
                 "feature_panel.legacy_replay_layout_unproven"
             ) from exc
-        retained = {date.fromisoformat(str(row["session_date"])) for row in rows}
+        retained = {day.as_py() for day in pc.unique(rows["session_date"])}
         try:
             members = [recipe.members(day) for day in dates]
         except KeyError as exc:
@@ -828,13 +827,7 @@ class ArtifactOnlyPanelRematerializer:
         keys = self._store.load_parquet(
             category="base-keys", reference=key_descriptor.artifact
         ).replace_schema_metadata(None)
-        if (
-            ordered_key_hash(
-                keys.column("session_date").to_pylist(),
-                (str(value) for value in keys.column("listing_id").to_pylist()),
-            )
-            != key_descriptor.key_hash
-        ):
+        if ordered_key_hash(keys) != key_descriptor.key_hash:
             raise PanelRematerializationMismatch("feature_panel.base_closure_incomplete")
         mask = pc.and_(
             pc.is_in(keys.column("session_date"), value_set=pa.array(sessions, type=pa.date32())),
@@ -854,16 +847,12 @@ class ArtifactOnlyPanelRematerializer:
             ).replace_schema_metadata(None)
             if absent.column_names != ["session_date", "listing_id"]:
                 raise PanelRematerializationMismatch("feature_panel.base_absence_axis_invalid")
-            absent_keys = tuple(
-                zip(
-                    absent["session_date"].to_pylist(),
-                    absent["listing_id"].to_pylist(),
-                    strict=True,
-                )
-            )
-            if absent_keys != tuple(sorted(set(absent_keys))) or any(
-                session.year not in {item.year for item in base.key_chunks}
-                for session, _listing in absent_keys
+            days, listings = (column.combine_chunks() for column in absent.columns)
+            years = pc.year(days)
+            known_years = pa.array([item.year for item in base.key_chunks], type=years.type)
+            if (
+                not _ordered_keys(days, listings)
+                or pc.any(pc.invert(pc.is_in(years, value_set=known_years))).as_py()
             ):
                 raise PanelRematerializationMismatch("feature_panel.base_absence_axis_invalid")
             year_absences = absent.filter(pc.equal(pc.year(absent["session_date"]), year))
@@ -871,15 +860,15 @@ class ArtifactOnlyPanelRematerializer:
                 keys, keys=["session_date", "listing_id"], join_type="left anti"
             ).num_rows:
                 raise PanelRematerializationMismatch("feature_panel.base_absence_axis_invalid")
-            if (
-                ordered_key_hash(
-                    absent["session_date"].to_pylist(), absent["listing_id"].to_pylist()
-                )
-                != base.absent_source_keys.content_hash
-            ):
+            if ordered_key_hash(absent) != base.absent_source_keys.content_hash:
                 raise PanelRematerializationMismatch("feature_panel.base_absence_identity_mismatch")
-            absent_index = pd.MultiIndex.from_frame(absent.to_pandas())
-            absent_positions = np.asarray(pd.MultiIndex.from_frame(frame).isin(absent_index))
+            present_positions = filtered_keys.append_column(
+                "_position", pa.array(np.arange(len(frame)))
+            )
+            matching = present_positions.join(
+                year_absences, keys=["session_date", "listing_id"], join_type="left semi"
+            )
+            absent_positions[matching["_position"].to_numpy(zero_copy_only=False)] = True
             if absent_positions.any() and not allows_missing_source_rows(recipe.policy_hash):
                 raise PanelRematerializationMismatch("feature_panel.legacy_base_source_missing")
         for factor_id in factor_ids:
@@ -1026,9 +1015,7 @@ class ArtifactOnlyPanelRematerializer:
 
 
 def availability_rows(table: pa.Table) -> list[dict[str, object]]:
-    names = table.column_names
-    columns = [table.column(name).to_pylist() for name in names]
-    return [dict(zip(names, row, strict=True)) for row in zip(*columns, strict=True)]
+    return cast(list[dict[str, object]], table.to_pylist())
 
 
 def _metadata_hash(path: Path) -> str:
@@ -1076,6 +1063,23 @@ __all__ = [
 ]
 
 
+def _ordered_keys(days: pa.Array, listings: pa.Array) -> bool:
+    """Check strict ascending key order, including duplicates, with Arrow comparisons."""
+    if days.null_count or listings.null_count:
+        return False
+    if len(days) <= 1:
+        return True
+    earlier, later = days.slice(0, len(days) - 1), days.slice(1)
+    in_order = pc.or_(
+        pc.less(earlier, later),
+        pc.and_(
+            pc.equal(earlier, later),
+            pc.less(listings.slice(0, len(listings) - 1), listings.slice(1)),
+        ),
+    )
+    return bool(pc.all(in_order).as_py())
+
+
 def _within(column: pa.ChunkedArray, bounds: tuple[date, date]) -> pa.ChunkedArray:
     """The rows of a session column inside a chunk's own session range."""
     as_dates = pc.cast(column, pa.date32())
@@ -1100,7 +1104,7 @@ def _chunk_identity(hashed: pa.Table, origin_binding: str, chunk: ExpectedPanelC
     )
 
 
-_ReceiptGroup = tuple[tuple[date, ...], list[dict[str, object]]]
+_ReceiptGroup = tuple[tuple[date, ...], pa.Table]
 """A receipt's frozen availability rows and the sessions they hold, in order."""
 
 
@@ -1110,7 +1114,7 @@ class _Replays:
 
     groups: dict[str, _ReceiptGroup]
     base_cache: OrderedDict[int, pd.DataFrame] = field(default_factory=OrderedDict)
-    done: dict[str, PanelMaterialization] = field(default_factory=dict)
+    done: dict[str, tuple[PanelMaterialization, pa.Table]] = field(default_factory=dict)
 
     def release(self, *, through: date) -> None:
         """Drop the replays no chunk after ``through`` reaches."""
@@ -1120,13 +1124,14 @@ class _Replays:
 
 def _receipt_groups(availability_table: pa.Table) -> dict[str, _ReceiptGroup]:
     """The frozen availability grouped by the receipt that wrote it, in receipt order."""
-    by_receipt: dict[str, list[dict[str, object]]] = {}
-    for item in availability_rows(availability_table):
-        by_receipt.setdefault(str(item["materialization_receipt_hash"]), []).append(item)
-    return {
-        receipt_hash: (
-            tuple(sorted({date.fromisoformat(str(item["session_date"])) for item in rows})),
-            rows,
-        )
-        for receipt_hash, rows in sorted(by_receipt.items())
-    }
+    field = "materialization_receipt_hash"
+    ordered = availability_table.sort_by([(field, "ascending")])
+    runs = pc.run_end_encode(ordered[field].combine_chunks())
+    groups: dict[str, _ReceiptGroup] = {}
+    start = 0
+    for receipt_hash, stop in zip(runs.values.to_pylist(), runs.run_ends.to_pylist(), strict=True):
+        rows = ordered.slice(start, stop - start)
+        days = pc.unique(rows["session_date"])
+        groups[str(receipt_hash)] = (tuple(sorted(days.to_pylist())), rows)
+        start = stop
+    return groups

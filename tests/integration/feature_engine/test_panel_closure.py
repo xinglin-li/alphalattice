@@ -56,9 +56,11 @@ from tests._support.identity_fixtures import fixture_digest
 
 def test_key_and_value_identity_preserve_order_bits_and_validity() -> None:
     sessions = (date(2026, 1, 2), date(2026, 1, 2))
-    listings = ("A", "B")
-    key_hash = ordered_key_hash(sessions, listings)
-    assert key_hash != ordered_key_hash(sessions, reversed(listings))
+    keys = pa.table({"session_date": sessions, "listing_id": ["A", "\u5236"]})
+    key_hash = ordered_key_hash(keys)
+    assert key_hash == "blake3:e3429c3e58c5e76eac2e8d9ed4e45cebeb8593e4601082630fc551d714101ee0"
+    assert ordered_key_hash(pa.concat_tables([keys.slice(0, 1), keys.slice(1)])) == key_hash
+    assert key_hash != ordered_key_hash(keys.take([1, 0]))
     values = np.array([0.0, -0.0, np.nan], dtype="<f8")
     valid = np.array([True, True, False])
     original = ordered_value_hash(
@@ -585,7 +587,7 @@ def _fixture_workspace(
         ),
         chunks=(prepared,),
         load_table=lambda _chunk: panel,
-        availability=availability,
+        availability=pa.Table.from_pylist(availability),
     )
     manifest_identity = {
         "kind": "FeaturePanelSnapshotManifest",

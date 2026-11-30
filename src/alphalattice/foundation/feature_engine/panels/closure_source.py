@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
@@ -24,6 +25,7 @@ from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
 )
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_row_identity_basis
+from alphalattice.foundation.feature_engine.panels.closure_artifacts import panel_session_blocks
 from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
@@ -140,6 +142,7 @@ class PanelClosureSourceRepository:
             sessions: set[date] = set()
             members_by_session: dict[date, tuple[str, ...]] = {}
             previous_members: tuple[str, ...] = ()
+            previous_listings = pa.array([], type=pa.string())
             for raw_chunk in sorted(
                 (item for item in chunks if isinstance(item, dict)),
                 key=panel_chunk_order,
@@ -150,19 +153,24 @@ class PanelClosureSourceRepository:
                     metadata_hash=str(raw_chunk["metadata_hash"]),
                 )
                 axes = pq.read_table(chunk_path, columns=["session_date", "listing_id"])
-                listing_ids.update(str(value) for value in axes.column("listing_id").to_pylist())
-                sessions.update(axes.column("session_date").to_pylist())
+                listing_ids.update(
+                    str(value) for value in pc.unique(axes["listing_id"]).to_pylist()
+                )
+                sessions.update(pc.unique(axes["session_date"]).to_pylist())
                 if basis == PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
                     # Each session's members are its rows. Consecutive sessions
                     # with the same members share one tuple, so a decade of
                     # membership costs the memory of its epochs, not its rows.
-                    frame = axes.to_pandas()
-                    for session, group in frame.groupby("session_date", sort=True):
-                        members = tuple(sorted(str(value) for value in group["listing_id"]))
-                        if members == previous_members:
-                            members = previous_members
-                        previous_members = members
-                        members_by_session[session] = members
+                    ordered = axes.sort_by(
+                        [("session_date", "ascending"), ("listing_id", "ascending")]
+                    )
+                    listing_column = ordered["listing_id"].cast(pa.string()).combine_chunks()
+                    for session, start, stop in panel_session_blocks(ordered["session_date"]):
+                        members = listing_column.slice(start, stop - start)
+                        if not members.equals(previous_listings):
+                            previous_listings = members
+                            previous_members = tuple(members.to_pylist())
+                        members_by_session[session] = previous_members
             if len(chunks) != len([item for item in chunks if isinstance(item, dict)]):
                 raise ValueError("Panel closure source chunk descriptor is invalid")
             physical_listing_ids = frozenset(listing_ids)
@@ -294,21 +302,19 @@ class PanelClosureSourceRepository:
                 """,
                 params=[catalog_hash],
             ).to_arrow_table()
-            present = table.column("source_row_present").to_pylist()
+            present = table.column("source_row_present")
             if table.num_rows != required_keys.num_rows:
                 raise ValueError("base closure source has an invalid key count")
-            if not all(present):
+            if pc.any(pc.invert(present)).as_py():
                 if not permit_observed_absences:
                     raise ValueError(
                         "base closure source is incomplete: "
                         f"expected {required_keys.num_rows}, "
-                        f"got {sum(bool(item) for item in present)}"
+                        f"got {pc.sum(present.cast(pa.int64())).as_py()}"
                     )
-                missing = table.filter(pa.array([not item for item in present])).select(
-                    ["session_date", "listing_id"]
-                )
+                missing = table.filter(pc.invert(present)).select(["session_date", "listing_id"])
                 market = MarketDataRepository(self._database_path.parent)
-                with market.market_reads(listings=missing.column("listing_id").to_pylist()) as (
+                with market.market_reads(listings=pc.unique(missing["listing_id"]).to_pylist()) as (
                     reading,
                     tables,
                 ):
@@ -443,7 +449,7 @@ class PanelClosureSourceRepository:
         if not isinstance(factor_summary, dict):
             raise ValueError("availability closure source has no factor summary")
         expected_factors = {str(value) for value in factor_summary}
-        observed_factors = {str(value) for value in table.column("factor_id").to_pylist()}
+        observed_factors = {str(value) for value in pc.unique(table["factor_id"]).to_pylist()}
         if table.num_rows != expected:
             raise ValueError(
                 "availability closure source is incomplete: "

@@ -54,7 +54,10 @@ from alphalattice.foundation.feature_engine.producers.preprocessing.contracts im
     PanelPreprocessingBinding,
     PanelPreprocessingSealMarker,
 )
-from alphalattice.foundation.feature_engine.storage.contracts import PanelContentIdentity
+from alphalattice.foundation.feature_engine.storage.contracts import (
+    PanelContentIdentity,
+    SectorReferenceState,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -152,6 +155,7 @@ class PublishedFeaturePanelSnapshot:
 @dataclass(frozen=True)
 class _FeaturePanelSnapshotSource:
     active: dict[str, object]
+    sector: SectorReferenceState
     temporal_risk: PanelTemporalRisk
     temporal_boundary: TemporalKnowledgeBoundary
     content: PanelContentIdentity
@@ -365,9 +369,7 @@ class FeaturePanelSnapshotPublisher:
         schema_hash = source.schema_hash
         availability = source.availability
         cutoff = temporal_boundary.knowledge_cutoff_at
-        sector = self.feature_state.current_sector_state(manifest)
-        if sector is None:
-            raise ValueError("sector state disappeared after snapshot publication read")
+        sector = source.sector
         # Under the binding rule the listing axis is the manifest's. Under the
         # cross-section rule it is the calculation axis: every listing some
         # session holds, as the composition recorded it. The latest manifest
@@ -593,6 +595,10 @@ class FeaturePanelSnapshotPublisher:
         )
         self.resolver.publish_feature_panel_lifecycle_projection(
             snapshots=self.panel_state.feature_panel_snapshot_lifecycles()
+        )
+        self.panel_artifacts.retire(
+            panel_binding_hash=snapshot_manifest.panel_binding_hash,
+            panel_content_hash=snapshot_manifest.panel_content_hash,
         )
         # Terminal publication ends here, not at the manifest. The research
         # authority resolver needs a semantic index to name a session axis, and
@@ -825,6 +831,7 @@ class FeaturePanelSnapshotPublisher:
             raise ValueError("feature panel temporal risk contract changed")
         return _FeaturePanelSnapshotSource(
             active=active,
+            sector=sector_after,
             temporal_risk=temporal_risk,
             temporal_boundary=temporal_boundary,
             content=content,

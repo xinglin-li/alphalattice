@@ -4,19 +4,20 @@ from __future__ import annotations
 
 from datetime import date
 
-import numpy as np
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_value_group_items
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import panel_member_counts
+from alphalattice.foundation.feature_engine.panels.closure_artifacts import panel_session_blocks
 from alphalattice.foundation.feature_engine.panels.logical_semantic_index import (
     logical_calendar_hash,
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 SLICE_ALGORITHM_IDENTITY = "ordered-session-row-hash-digest"
 
@@ -95,21 +96,24 @@ class FeaturePanelSemanticIndexService:
             table = pa.Table.from_batches(batches).sort_by(
                 [(name, "ascending") for name in ("session_date", "listing_id", "row_hash")]
             )
-            days = table["session_date"].combine_chunks()
-            hashes = [str(value) for value in table["row_hash"].to_pylist()]
-            ordinals = np.asarray(days.to_numpy(zero_copy_only=False))
-            cuts = (np.flatnonzero(ordinals[1:] != ordinals[:-1]) + 1).tolist()
-            starts, stops = [0, *cuts], [*cuts, len(hashes)]
-            sessions = tuple(
-                FeaturePanelSessionSemantic(
-                    session_date=session,
-                    row_count=stop - start,
-                    ordered_row_hash_digest=canonical_hash(hashes[start:stop]),
-                )
-                for session, start, stop in zip(
-                    days.take(starts).to_pylist(), starts, stops, strict=True
-                )
+            blocks = panel_session_blocks(table["session_date"])
+            groups = canonical_value_group_items(
+                table["row_hash"], [stop - start for _session, start, stop in blocks]
             )
+            records = []
+            copy_array_start = identity_blake3(b"[").copy
+            for (session, start, stop), group in zip(blocks, groups, strict=True):
+                digest = copy_array_start()
+                digest.update(group.as_buffer())
+                digest.update(b"]")
+                records.append(
+                    FeaturePanelSessionSemantic(
+                        session_date=session,
+                        row_count=stop - start,
+                        ordered_row_hash_digest=tagged_blake3(digest),
+                    )
+                )
+            sessions = tuple(records)
         summary = manifest.get("safe_summary")
         lineage = summary.get("lineage") if isinstance(summary, dict) else None
         if not isinstance(lineage, dict):

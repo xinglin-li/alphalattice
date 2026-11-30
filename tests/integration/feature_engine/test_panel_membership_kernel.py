@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -146,11 +147,17 @@ def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_th
         ),
         members=current_members.__getitem__,
     )
-    attributed = [
-        {**row, "materialization_receipt_hash": original.receipt_hash}
-        for row in original.availability
-        if date.fromisoformat(row["session_date"]) in retained
-    ]
+    attributed = pa.Table.from_pylist(
+        [
+            {
+                **row,
+                "session_date": date.fromisoformat(row["session_date"]),
+                "materialization_receipt_hash": original.receipt_hash,
+            }
+            for row in original.availability
+            if date.fromisoformat(row["session_date"]) in retained
+        ]
+    )
     reader = ArtifactOnlyPanelRematerializer(
         resolver=resolver, store=PanelClosureArtifactStore(resolver)
     )

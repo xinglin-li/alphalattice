@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -62,7 +62,6 @@ from alphalattice.foundation.feature_engine.panels.closure_source import (
 from alphalattice.foundation.feature_engine.panels.identity import panel_chunk_order
 from alphalattice.foundation.feature_engine.panels.rematerialization import (
     ArtifactOnlyPanelRematerializer,
-    availability_rows,
 )
 from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross_section import (
     PANEL_SESSION_BATCH_SIZE,
@@ -249,57 +248,39 @@ class PanelClosurePublisher:
         for catalog_hash, sources in sorted(groups.items()):
             factors = factors_by_catalog[catalog_hash]
             sessions = tuple(sorted({value for source in sources for value in source.sessions}))
+            strict_sources = tuple(
+                source
+                for source in sources
+                if not allows_missing_source_rows(source.lineage["policy_hash"])
+            )
             key_chunks: list[PanelBaseKeyChunk] = []
             value_chunks: list[PanelBaseValueChunk] = []
             absent_tables: list[pa.Table] = []
             for year in sorted({session.year for session in sessions}):
-                consumed_keys = sorted(
-                    {
-                        (session, listing_id)
-                        for source in sources
-                        for session in source.sessions
-                        if session.year == year
-                        for listing_id in source.members(session)
-                    }
-                )
-                year_sessions = tuple(sorted({session for session, _listing in consumed_keys}))
-                year_listings = tuple(sorted({listing for _session, listing in consumed_keys}))
-                key_table = pa.table(
-                    {
-                        "session_date": pa.array(
-                            (session for session, _listing in consumed_keys), type=pa.date32()
-                        ),
-                        "listing_id": pa.array(
-                            (listing for _session, listing in consumed_keys), type=pa.string()
-                        ),
-                    }
-                )
+                key_table = _closure_keys(sources, year)
+                year_sessions = pc.unique(key_table["session_date"])
+                listing_count = len(pc.unique(key_table["listing_id"]))
                 table = self._source.read_base_values(
                     catalog_hash=catalog_hash,
                     factor_ids=factors,
                     required_keys=key_table,
-                    permit_observed_absences=any(
-                        allows_missing_source_rows(source.lineage["policy_hash"])
-                        for source in sources
-                    ),
+                    permit_observed_absences=len(strict_sources) != len(sources),
                 )
                 absent = table.filter(pc.invert(table["source_row_present"])).select(
                     ["session_date", "listing_id"]
                 )
-                for row in absent.to_pylist():
-                    if any(
-                        not allows_missing_source_rows(source.lineage["policy_hash"])
-                        and row["session_date"] in source.sessions
-                        and row["listing_id"] in source.members(row["session_date"])
-                        for source in sources
+                if absent.num_rows:
+                    if (
+                        strict_sources
+                        and absent.join(
+                            _closure_keys(strict_sources, year),
+                            keys=["session_date", "listing_id"],
+                            join_type="left semi",
+                        ).num_rows
                     ):
                         raise ValueError("feature_panel.legacy_base_source_missing")
-                if absent.num_rows:
                     absent_tables.append(absent)
-                key_hash = ordered_key_hash(
-                    key_table.column("session_date").to_pylist(),
-                    (str(value) for value in key_table.column("listing_id").to_pylist()),
-                )
+                key_hash = ordered_key_hash(key_table)
                 key_ref = self._publish_table(
                     category="base-keys",
                     content_hash=key_hash,
@@ -310,9 +291,9 @@ class PanelClosurePublisher:
                     PanelBaseKeyChunk(
                         year=year,
                         key_hash=key_hash,
-                        first_session=year_sessions[0],
-                        last_session=year_sessions[-1],
-                        listing_count=len(year_listings),
+                        first_session=year_sessions[0].as_py(),
+                        last_session=year_sessions[-1].as_py(),
+                        listing_count=listing_count,
                         session_count=len(year_sessions),
                         artifact=key_ref,
                     )
@@ -377,9 +358,7 @@ class PanelClosurePublisher:
                 manifest_values["absent_source_keys"] = self._publish_table(
                     category="base-keys",
                     kind="PanelBaseKeyChunk",
-                    content_hash=ordered_key_hash(
-                        absent["session_date"].to_pylist(), absent["listing_id"].to_pylist()
-                    ),
+                    content_hash=ordered_key_hash(absent),
                     table=absent,
                 )
             manifest = _identified(
@@ -414,7 +393,7 @@ class PanelClosurePublisher:
         for snapshot in snapshots:
             binding = str(snapshot.manifest["panel_binding_hash"])
             table = self._source.read_availability(snapshot=snapshot)
-            stamped = {str(value) for value in table.column("panel_binding_hash").to_pylist()}
+            stamped = {str(value) for value in pc.unique(table["panel_binding_hash"]).to_pylist()}
             if not stamped <= set(
                 manifest_partition_origins(snapshot.manifest)
             ) or not self._availability_describes(snapshot, table):
@@ -482,7 +461,7 @@ class PanelClosurePublisher:
                 ),
                 chunks=tuple(prepared),
                 load_table=load_identity_columns,
-                availability=availability_rows(table),
+                availability=table,
             )
         except ValueError:
             return False
@@ -765,6 +744,50 @@ class PanelClosurePublisher:
     def _report(self, stage: str, completed: int, total: int, item: str | None) -> None:
         if self._progress is not None:
             self._progress(stage, completed, total, item)
+
+
+def _closure_keys(sources: Sequence[PanelSnapshotSource], year: int) -> pa.Table:
+    """Expand compact membership axes and form their ordered union in Arrow."""
+    groups: dict[tuple[str, ...], set[date]] = defaultdict(set)
+    for source in sources:
+        sessions = [session for session in source.sessions if session.year == year]
+        if source.members_by_session is None:
+            groups[tuple(sorted(source.listing_ids))].update(sessions)
+        else:
+            for session in sessions:
+                groups[source.members(session)].add(session)
+    tables = []
+    for members, covered_sessions in groups.items():
+        days = pa.array(sorted(covered_sessions), type=pa.date32())
+        listings = pa.array(members, type=pa.string())
+        tables.append(
+            pa.table(
+                {
+                    "session_date": pc.take(
+                        days, pa.array(np.repeat(np.arange(len(days)), len(listings)))
+                    ),
+                    "listing_id": pc.take(
+                        listings, pa.array(np.tile(np.arange(len(listings)), len(days)))
+                    ),
+                }
+            )
+        )
+    if not tables:
+        return pa.table(
+            {
+                "session_date": pa.array([], type=pa.date32()),
+                "listing_id": pa.array([], type=pa.string()),
+            }
+        )
+    if len(tables) == 1:
+        return tables[0]
+    columns = ["session_date", "listing_id"]
+    return (
+        pa.concat_tables(tables)
+        .group_by(columns)
+        .aggregate([])
+        .sort_by([(column, "ascending") for column in columns])
+    )
 
 
 def _membership_record(
