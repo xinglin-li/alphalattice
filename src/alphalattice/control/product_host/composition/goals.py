@@ -397,6 +397,34 @@ def session_usage(entries: Sequence[Mapping[str, object]]) -> list[dict[str, Any
     ]
 
 
+def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list[GoalTaskFact]:
+    """A BLOCKED Task a later SUCCEEDED Task of the same work in the same goal finished is
+    continued by it, so it accounts for itself (goals.md): the newest such successor. The same
+    work is the same sealed input (``work``, by Task); a success for another request never
+    continues a stop. A Task with no update clock (a legacy seal) or no known input is never
+    continued this way."""
+    marked = []
+    for fact in tasks:
+        stopped_at = fact.updated_at
+        later = [
+            (finished_at, other.task_id)
+            for other in tasks
+            if fact.state == "BLOCKED"
+            and fact.continued_by is None
+            and stopped_at is not None
+            and other.kind == fact.kind
+            and work.get(fact.task_id) is not None
+            and work.get(other.task_id) == work.get(fact.task_id)
+            and other.state == "SUCCEEDED"
+            and (finished_at := other.updated_at) is not None
+            and finished_at > stopped_at
+        ]
+        successor = max(later, default=None)
+        continued = None if successor is None else {"continued_by": successor[1]}
+        marked.append(fact if continued is None else fact.model_copy(update=continued))
+    return marked
+
+
 @dataclass(slots=True)
 class GoalReferenceReadScope:
     """One goal request's verified owner reads, never a cross-request cache.
@@ -1280,9 +1308,12 @@ class GoalApplication:
         messages = conversation_entries(entries)
         assignments = assignment_records(entries, head or goal)
         tasks: list[GoalTaskFact] = []
+        work: dict[UUID, str] = {}
         for task_id in dict.fromkeys(str(e["task_id"]) for e in requests if e.get("task_id")):
             facts = self.task_facts(UUID(task_id))
             if facts is not None:
+                if isinstance(sealed := (*facts, None, None, None)[5], str):
+                    work[UUID(task_id)] = sealed
                 if versions is not None:
                     versions.append((*facts, None, 0)[4] + ((*facts, None)[3] is not None))
                 tasks.append(
@@ -1294,6 +1325,7 @@ class GoalApplication:
                         continued_by=(*facts, None)[3],
                     )
                 )
+        tasks = superseded_in_goal(tasks, work)
         delegated = [
             {
                 key: e[key]

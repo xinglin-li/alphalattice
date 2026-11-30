@@ -105,7 +105,7 @@ def refusal_codes():
     )
     open_family = {
         "TASK_STAGE_RAISED:MemoryError",
-        "TASK_RECOVERY_EVIDENCE_INVALID:recovery_prefix_invalid:stage-1",
+        "TASK_RECOVERY_EVIDENCE_INVALID:stage-1:an_owner.evidence_moved",
         "AUTHORITY_FAILURE:an_owner.unknown_case",
         "OPERATIONAL_FAILURE:an_owner.unknown_case",
         "an_owner." + "x" * (120 - len("an_owner.")),

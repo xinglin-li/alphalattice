@@ -962,6 +962,9 @@ def _actions(
             if lifecycle is TaskLifecycle.QUEUED
             else "Cancelled at once: this Task's execution cannot be recovered."
             if task_is_unrecoverable(task)
+            else "Closed at once: the stopped Task ends as cancelled, what it verified stays as "
+            "recorded, and a goal it served no longer waits on it."
+            if lifecycle is TaskLifecycle.BLOCKED
             else CANCELLATION_PENDING
         ),
         reason=cancel_reason,
@@ -1361,8 +1364,8 @@ __all__ = [
 
 
 def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
-    """A Task's kind, lifecycle, update clock, the successor that continued its stop and its
-    record's version.
+    """A Task's kind, lifecycle, update clock, the successor that continued its stop, its
+    record's version and its sealed input.
 
     Args:
         registry: Task Control's registry.
@@ -1371,7 +1374,8 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
     Returns:
         The facts a goal reads: the fourth the successor that succeeded (read as
         `task_attention` reads it) or none, the fifth the version Task Control advances with
-        each write of the Task's record; nothing when the Task is absent.
+        each write of the Task's record, the sixth its input's hash, the work it was admitted
+        to do; nothing when the Task is absent.
     """
     try:
         task = registry.task(task_id)
@@ -1379,7 +1383,7 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
         return None
     facts = task.task_kind, task.lifecycle.value, task.updated_at
     if task.lifecycle is not TaskLifecycle.BLOCKED:
-        return (*facts, None, task.version)
+        return (*facts, None, task.version, task.input.input_hash)
     links = registry.recovery_links(task.task_id)
     successors = {}
     for link in links:
@@ -1387,4 +1391,9 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
             successors[link.successor_task_id] = registry.task(link.successor_task_id)
     fact = task_attention(task, successors=successors, links=links)
     ended = fact.resolution == "SUCCESSOR_SUCCEEDED" and fact.successor_task_id
-    return (*facts, UUID(fact.successor_task_id) if ended else None, task.version)
+    return (
+        *facts,
+        UUID(fact.successor_task_id) if ended else None,
+        task.version,
+        task.input.input_hash,
+    )

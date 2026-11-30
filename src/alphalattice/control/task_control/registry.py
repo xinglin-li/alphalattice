@@ -128,7 +128,9 @@ def task_is_unrecoverable(task: TaskRecord) -> bool:
 
 
 def _cancel_available(task: TaskRecord) -> bool:
-    return task.lifecycle not in _TERMINAL_TASKS or task_is_unrecoverable(task)
+    """Whether a cancel may be requested: a live Task, or a BLOCKED one, which the person
+    closes on their confirmation so every goal it served can complete."""
+    return task.lifecycle not in _TERMINAL_TASKS or task.lifecycle is TaskLifecycle.BLOCKED
 
 
 class TaskQueueFull(RuntimeError):
@@ -700,6 +702,7 @@ class DuckDbTaskControlRegistry:
         plan: ResearchPlan,
         observed_at: datetime,
         same_work: Callable[[TaskRecord], bool] | None = None,
+        supersede_owed: bool = False,
     ) -> TaskAdmission:
         """Admit sealed work or reuse a matching nonterminal task before consuming a place.
 
@@ -711,6 +714,10 @@ class DuckDbTaskControlRegistry:
             same_work: The owner's rule for other input that is the same work, asked of each
                 unfinished Task of this kind inside this transaction, so two admissions in two
                 processes can't both pass it.
+            supersede_owed: The matching Task, when it is owed its recovery, is cancelled in
+                this same transaction and this input admitted in its place, instead of joined.
+                A full queue refuses before either, so the owed Task stays owed; a Task a
+                recovery claimed is running, and is joined.
 
         Returns:
             The task record and duplicate-admission disposition.
@@ -720,6 +727,7 @@ class DuckDbTaskControlRegistry:
             ValueError: Clock or request-derived record validation fails.
         """
         self._db_time(observed_at)
+        superseded: list[UUID] = []
 
         def operation(connection):
             active = active_same_work(
@@ -730,7 +738,14 @@ class DuckDbTaskControlRegistry:
                 plan,
                 same_work,
             )
-            if active is not None:
+            owed = (
+                active
+                if supersede_owed
+                and active is not None
+                and active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                else None
+            )
+            if active is not None and owed is None:
                 return TaskAdmission(record=active, duplicate_active=True)
             queued_count = connection.execute(
                 "SELECT COUNT(*) FROM workspace_task"
@@ -741,6 +756,21 @@ class DuckDbTaskControlRegistry:
             if queued_count >= places:
                 raise _queue_full(queued_count, places, reason)
             task_id = UUID(uuid7())  # Host-minted, time-ordered
+            if owed is not None:
+                # Read in this transaction at RECOVERY_REQUIRED, no writer holds it: a recovery's
+                # claim moves it to RUNNING first.
+                self._cancel_task(
+                    connection, owed, observed_at=observed_at, boundary="WRITER_STOPPED"
+                )
+                self._event(
+                    connection,
+                    task_id=owed.task_id,
+                    execution_id=owed.latest_execution_id,
+                    kind="task.superseded",
+                    details={"by": str(task_id)},
+                    observed_at=observed_at,
+                )
+                superseded.append(owed.task_id)
             identity = {
                 "task_id": task_id,
                 "task_kind": input_envelope.task_kind,
@@ -810,7 +840,10 @@ class DuckDbTaskControlRegistry:
             )
             return TaskAdmission(record=record, duplicate_active=False)
 
-        return self._write(operation)
+        admission = self._write(operation)
+        for stopped in superseded:
+            self.safe_projection(stopped)
+        return admission
 
     def check_capacity(self) -> None:
         """Refuse as admission would when every waiting place is taken.

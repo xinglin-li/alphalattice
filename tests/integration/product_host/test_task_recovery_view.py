@@ -546,7 +546,8 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     live, monkeypatch: pytest.MonkeyPatch, code: str
 ) -> None:
     """A stage the domain owner refuses to complete blocks the Task: the view says so with
-    the owner's code, offers no recovery, and RECOVER answers without touching it."""
+    the owner's code, offers no recovery, and RECOVER answers without touching it. Its close
+    is offered, on the person's confirmation, so a goal it served can complete."""
 
     def refuse(self: Any, **kwargs: Any) -> StageExecutionResult:
         return StageExecutionResult(
@@ -570,16 +571,16 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     assert [i["incident_code"] for i in view["incidents"]] == [code]
     actions = _actions(view)
     assert actions["RECOVER"]["available"] is False
-    assert actions["CANCEL"]["available"] is False
+    assert actions["CANCEL"]["available"] is True and actions["CANCEL"]["requires_confirmation"]
+    assert actions["CANCEL"]["expected_effect"].startswith("Closed at once")
     if newer_book:
         assert actions["REPLAN"]["available"] is False
         assert view["next_action"] == "ASK_A_PERSON_TO_ACTIVATE_A_NEWER_BOOK"
-        assert view["next_requests"] == {
-            "controls": {
-                "operation": "CONTROLS",
-                "strategy_package_id": TEST_PACKAGE.strategy_id,
-            }
+        assert view["next_requests"]["controls"] == {
+            "operation": "CONTROLS",
+            "strategy_package_id": TEST_PACKAGE.strategy_id,
         }
+        assert set(view["next_requests"]) == {"controls", "cancel"}  # the close, confirmed
     else:
         assert actions["REPLAN"]["available"] is True
     from alphalattice.interface.local_application.cli_contract import outcome_of
@@ -593,7 +594,9 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     (entry,) = [item for item in guardian["tasks"] if item["task_id"] == task_id]
     assert entry["health"]["status"] == "TERMINAL_BLOCKED" and entry["lifecycle"] == "BLOCKED"
     assert [i["incident_code"] for i in entry["incidents"]] == [code]
-    assert [action["action"] for action in entry["actions"]] == ([] if newer_book else ["REPLAN"])
+    assert [action["action"] for action in entry["actions"]] == (
+        ["CANCEL"] if newer_book else ["CANCEL", "REPLAN"]
+    )
     assert entry["progress"]["total_stage_count"] == view["total_stage_count"]
     assert entry["next_requests"]["recovery"] == {
         "operation": "TASK_RECOVERY",

@@ -284,11 +284,12 @@ def _frozen(task_id: UUID) -> TaskAdmissionRequest:
 
 @pytest.mark.proves("task_control.a_lost_ledger_rebuilds_only_admitted_work")
 @pytest.mark.parametrize("failure_code", ["task_control.ledger_rebuilt", "fixture.blocked"])
-def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
+def test_a_blocked_task_closes_on_its_confirmed_version_without_discarding_its_history(
     tmp_path: Path, failure_code: str
 ) -> None:
     """BADGE regression: version-confirmed closing keeps the blocked reason and all
-    stored work, evidence and events; an ordinary block still requires its recovery."""
+    stored work, evidence and events. A ledger-rebuilt block and an ordinary one both
+    close on the person's confirmation, so a goal they served can complete."""
     now = datetime(2026, 10, 8, 5, tzinfo=UTC)
     database = resolve_task_control_database(tmp_path)
     registry = DuckDbTaskControlRegistry(database, gate=WorkspaceMutationGate())
@@ -330,8 +331,7 @@ def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
             "SELECT * FROM workspace_task_event WHERE task_id = ? ORDER BY sequence",
             [str(blocked.task_id)],
         ).fetchall()
-    can_close = failure_code == "task_control.ledger_rebuilt"
-    assert board.projection.cancel_available is can_close
+    assert board.projection.cancel_available is True
     assert board.projection.verified_stage_count == 1
     with pytest.raises(TaskVersionStale, match="stale task version"):
         registry.request_cancel(
@@ -340,16 +340,6 @@ def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
             observed_at=now + timedelta(seconds=7),
         )
     assert registry.task(blocked.task_id) == blocked
-    if not can_close:
-        with pytest.raises(TaskTransitionRejected, match="terminal task cannot be cancelled"):
-            registry.request_cancel(
-                task_id=blocked.task_id,
-                expected_task_hash=blocked.record_hash,
-                observed_at=now + timedelta(seconds=8),
-            )
-        assert registry.board(blocked.task_id) == board
-        return
-
     closed_at = now + timedelta(seconds=8)
     cancelled, command = registry.request_cancel(
         task_id=blocked.task_id,

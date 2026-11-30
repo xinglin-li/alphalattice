@@ -139,14 +139,17 @@ def preparation_in_flight(
 
     A book has one preparation in flight, whatever cutoff a later request names: a second run
     beside it re-reads the same filing indices and packs the same positions into other units, so a
-    repeated review loses the coverage the first was gathering. The caller joins the Task queued,
-    running or owed its recovery, at that Task's cutoff. Another package, another purpose, or a
-    single preparation queued before every book was a run is another question, and the existing
-    queue admits it or refuses it as busy. A completed preparation for the exact run stays
-    `REUSED_EXACT`: each caller asks this after that reuse.
+    repeated review loses the coverage the first was gathering. The caller joins the Task queued
+    or running, at that Task's cutoff. A preparation owed its recovery is not in flight: nothing
+    drives it while this Host serves (a Host resumes such a Task at its start, and one left owed
+    after that stopped there), so a fresh request supersedes it at its admission
+    (`supersede_owed`, matched by `same_preparation`) instead of joining it. Another package,
+    another purpose, or a single preparation queued before every book was a run is another
+    question, and the existing queue admits it or refuses it as busy. A completed preparation
+    for the exact run stays `REUSED_EXACT`: each caller asks this after that reuse.
     """
     active, adapter = app._active_refresh_task(scope=scope), app.evidence_task_adapter
-    if active is None or adapter is None:
+    if active is None or adapter is None or active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
         return None
     run = adapter.run_of(active)
     if (

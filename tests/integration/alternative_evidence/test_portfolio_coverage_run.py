@@ -32,7 +32,8 @@ from alphalattice.control.product_host.composition.evidence_review_application i
     EvidenceReviewApplication,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import PACKAGE_RULE
-from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
+from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.evidence.alternative_evidence.analysis.contracts import EvidenceTopic
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
@@ -78,7 +79,6 @@ from tests.alternative_evidence_desk.review_dossiers import (
     answer_from_issues,
 )
 from tests.alternative_evidence_desk.review_http_support import (
-    _raise_interruption,
     _service,
     build_workspace,
 )
@@ -1129,12 +1129,148 @@ def _one_core(service: Any) -> None:
     assert body["machine"]["processors"] >= 1 and body["a_book_now"]["units_at_once_at_most"] == 1
 
 
-def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_units(
-    book: Any, tmp_path: Path
+class _Killed(BaseException):
+    """The worker's death: raised where a kill lands, it unwinds past every handler."""
+
+
+def _interrupted_preparation(
+    service: Any, monkeypatch: pytest.MonkeyPatch, killed_stage: str
+) -> tuple[dict[str, Any], UUID]:
+    """Preview and prepare the book with the writer killed at the fourth unit's `killed_stage`,
+    after the stage ran and before its receipt: the kill unwinds past every handler and the
+    runner's failure record never lands, as when the process dies, so the ledger keeps the
+    running Task with that stage unverified. The kill is lifted after the drain."""
+
+    original = AlternativeEvidenceDocumentTaskAdapter.verify_stage
+    record = DuckDbTaskControlRegistry.mark_recovery_required
+    # The fourth unit: three units have receipts before its first stage, four after it.
+    started = 3 if killed_stage == "admit_evidence_request" else 4
+    dead: list[str] = []
+
+    def kill_at_fourth_unit(
+        self: Any, *, task: Any, execution: Any, work_item: Any, evidence: Any
+    ) -> Any:
+        if work_item.stage_id.endswith(f"_{killed_stage}") and (
+            len({r.stage_id[:3] for r in self.registry.stage_receipts(task.task_id)}) == started
+        ):
+            dead.append(work_item.stage_id)
+            raise _Killed(work_item.stage_id)
+        return original(
+            self, task=task, execution=execution, work_item=work_item, evidence=evidence
+        )
+
+    def nothing_after_the_kill(self: Any, **kwargs: Any) -> Any:
+        if dead:
+            raise _Killed(dead[0])
+        return record(self, **kwargs)
+
+    monkeypatch.setattr(AlternativeEvidenceDocumentTaskAdapter, "verify_stage", kill_at_fourth_unit)
+    monkeypatch.setattr(DuckDbTaskControlRegistry, "mark_recovery_required", nothing_after_the_kill)
+    try:
+        preview = run_one(service, {"operation": "EVIDENCE_PREVIEW"})
+        prepared = run_one(service, preview["next_requests"]["prepare"])
+        service.drain()
+    finally:
+        monkeypatch.undo()
+    task_id = UUID(prepared["task_id"])
+    left = service.registry.task(task_id)
+    assert dead and left.lifecycle is TaskLifecycle.RUNNING, "the runner recorded nothing"
+    items = {item.stage_id: item for item in service.registry.work_items(task_id)}
+    # The stage ran and holds its evidence; it was never verified.
+    assert items[dead[0]].lifecycle is WorkItemLifecycle.READY_FOR_VERIFICATION
+    return preview, task_id
+
+
+def _recovers(
+    second: Any, task_id: UUID, preview: dict[str, Any], passes_before_restart: int
 ) -> None:
-    """requirement: committed units survive an interruption and a real restart;
-    recovery prepares only what was not committed, and the reweighted book
-    reads the same units."""
+    """The restarted Host resumes the run and prepares only the units not committed."""
+    assert second.session.resumed_task_ids == (task_id,)
+    second.drain()
+    assert second.registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
+    states = second.review.evidence_task_adapter.unit_states(second.registry.task(task_id))
+    assert passes_before_restart + _embedding_passes(second) == UNIT_COUNT, (
+        "the three committed units were not redone"
+    )
+    assert {value["state"] for value in states.values()} == {"PREPARED"}
+    section = second.evidence_cro()
+    assert section["state"] == "ANALYST_PACKET_PREPARED"
+    assert section["coverage_progress"]["complete"] is True
+    again = run_one(second, preview["next_requests"]["prepare"])
+    assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(task_id)
+    evidence_tasks = [
+        task
+        for task in second.registry.tasks()
+        if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind
+    ]
+    assert len(evidence_tasks) == 1, "resumed once, never admitted twice"
+    # What the resumed preparation ran with, and why, is its receipt.
+    ran = second.session.operations.cpu_budget()["last_preparation"]
+    assert ran["task_id"] == str(task_id) and ran["units"] == UNIT_COUNT
+    assert (ran["cpu_budget"], ran["units_at_once"], ran["threads_per_session"]) == (1, 1, 1)
+    assert ran["reason"].startswith("set to 1 cores")
+
+
+def _starts_fresh(second: Any, task_id: UUID) -> None:
+    """Past its acquisition window the run's recovery stops at its first unit's admission with
+    the verifier's refusal named; it is offered a fresh start, never RECOVER again, and a fresh
+    request supersedes it instead of joining it."""
+    assert second.session.resumed_task_ids == (task_id,)
+    second.drain()
+    stopped = second.registry.task(task_id)
+    assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert stopped.failure_code == (
+        "TASK_RECOVERY_EVIDENCE_INVALID:u01_admit_evidence_request:"
+        "alternative_evidence.acquisition_deadline_exceeded"
+    )
+    assert second.session.resume_refusal(stopped) == "task_control.recovery_prefix_unverifiable"
+    view = second.get(f"/api/tasks/recovery?task_id={task_id}")
+    actions = {item["action"]: item for item in view["actions"]}
+    assert not actions["RECOVER"]["available"] and actions["CANCEL"]["available"]
+    _, resumed = second.request(
+        "/api/recover",
+        method="POST",
+        payload={
+            "operation": "RECOVER",
+            "task_id": str(task_id),
+            "expected_task_hash": stopped.record_hash,
+        },
+    )
+    assert resumed["failure_code"] == "task_control.recovery_prefix_unverifiable"
+    assert "Start fresh" in resumed["detail"] and "cancel" in resumed["next_requests"]
+
+    fresh_preview = run_one(second, {"operation": "EVIDENCE_PREVIEW"})
+    fresh = run_one(second, fresh_preview["next_requests"]["prepare"])
+    assert fresh["disposition"] != "REUSED_IN_FLIGHT" and fresh["task_id"] != str(task_id)
+    second.drain()
+    assert second.registry.task(UUID(fresh["task_id"])).lifecycle is TaskLifecycle.SUCCEEDED
+    assert second.registry.task(task_id).lifecycle is TaskLifecycle.CANCELLED
+
+
+@pytest.mark.parametrize(
+    ("killed_stage", "restarted_after"),
+    [
+        pytest.param("admit_evidence_request", timedelta(0), id="killed-in-the-first-stage"),
+        pytest.param("canonicalize_documents", timedelta(0), id="killed-in-a-middle-stage"),
+        pytest.param("select_evidence_spans", timedelta(0), id="killed-in-the-last-stage"),
+        pytest.param(
+            "admit_evidence_request",
+            timedelta(hours=2),
+            id="restarted-past-the-acquisition-window",
+            marks=pytest.mark.proves("alternative_evidence.a_stopped_preparation_starts_fresh"),
+        ),
+    ],
+)
+def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_units(
+    book: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    killed_stage: str,
+    restarted_after: timedelta,
+) -> None:
+    """requirement: committed units survive an interruption and a real restart; within the
+    acquisition window recovery prepares only what was not committed, whichever stage was hit,
+    and past it the run starts fresh."""
 
     workspace, report = book
     authority = coverage_authority(workspace, report)
@@ -1142,31 +1278,11 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
     # The interruption is placed by the order the units run in: one at a time,
     # on a CPU budget of one core.
     _one_core(first)
-    original = AlternativeEvidenceDocumentTaskAdapter.verify_stage
-
-    def interrupt_fourth_unit(
-        self: Any, *, task: Any, execution: Any, work_item: Any, evidence: Any
-    ) -> Any:
-        if work_item.stage_id.endswith("_admit_evidence_request") and (
-            len({r.stage_id[:3] for r in self.registry.stage_receipts(task.task_id)}) == 3
-        ):
-            _raise_interruption()
-        return original(
-            self, task=task, execution=execution, work_item=work_item, evidence=evidence
-        )
-
-    AlternativeEvidenceDocumentTaskAdapter.verify_stage = interrupt_fourth_unit  # type: ignore[method-assign]
+    preview, task_id = _interrupted_preparation(first, monkeypatch, killed_stage)
     try:
-        preview = run_one(first, {"operation": "EVIDENCE_PREVIEW"})
-        prepared = run_one(first, preview["next_requests"]["prepare"])
-        first.drain()
-    finally:
-        AlternativeEvidenceDocumentTaskAdapter.verify_stage = original  # type: ignore[method-assign]
-    task_id = UUID(prepared["task_id"])
-    try:
-        assert first.registry.task(task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
         passes_before_restart = _embedding_passes(first)
-        assert passes_before_restart == 3
+        # The fourth unit's retrieval is built before its last stage, never before the others.
+        assert passes_before_restart == (4 if killed_stage == "select_evidence_spans" else 3)
         section = first.evidence_cro()
         assert section["state"] == "EVIDENCE_REFRESH_IN_PROGRESS"
         progress = section["coverage_progress"]
@@ -1175,33 +1291,18 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
     finally:
         first.session.stop()
 
-    second = start_coverage_service(workspace, coverage_authority(workspace, report), tmp_path)
+    second = start_coverage_service(
+        workspace,
+        coverage_authority(workspace, report),
+        tmp_path,
+        clock=lambda: _NOW + restarted_after,
+    )
     _one_core(second)
     try:
-        assert second.session.resumed_task_ids == (task_id,)
-        second.drain()
-        assert second.registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
-        states = second.review.evidence_task_adapter.unit_states(second.registry.task(task_id))
-        assert passes_before_restart + _embedding_passes(second) == UNIT_COUNT, (
-            "the three committed units were not redone"
-        )
-        assert {value["state"] for value in states.values()} == {"PREPARED"}
-        section = second.evidence_cro()
-        assert section["state"] == "ANALYST_PACKET_PREPARED"
-        assert section["coverage_progress"]["complete"] is True
-        again = run_one(second, preview["next_requests"]["prepare"])
-        assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(task_id)
-        evidence_tasks = [
-            task
-            for task in second.registry.tasks()
-            if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind
-        ]
-        assert len(evidence_tasks) == 1, "resumed once, never admitted twice"
-        # What the resumed preparation ran with, and why, is its receipt.
-        ran = second.session.operations.cpu_budget()["last_preparation"]
-        assert ran["task_id"] == str(task_id) and ran["units"] == UNIT_COUNT
-        assert (ran["cpu_budget"], ran["units_at_once"], ran["threads_per_session"]) == (1, 1, 1)
-        assert ran["reason"].startswith("set to 1 cores")
+        if restarted_after:
+            _starts_fresh(second, task_id)
+        else:
+            _recovers(second, task_id, preview, passes_before_restart)
     finally:
         second.session.stop()
 

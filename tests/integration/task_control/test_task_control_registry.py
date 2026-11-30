@@ -47,6 +47,7 @@ from alphalattice.control.task_control.queue import (
 )
 from alphalattice.control.task_control.registry import (
     DuckDbTaskControlRegistry,
+    TaskAdmission,
     TaskBoardSnapshot,
     TaskQueueFull,
     TaskQueueHeadAuthorityError,
@@ -709,6 +710,56 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     )
     assert repeated.lifecycle is TaskLifecycle.CANCELLED
     assert repeated_command.command_hash == command.command_hash
+    # A request supersedes the same work owed its recovery in its own admission: a full queue
+    # refuses first and leaves it owed, a Task a recovery claimed is joined, else it ends.
+    owed = registry.mark_recovery_required(
+        task_id=started[0].task_id,
+        failure_code="TASK_WRITER_INTERRUPTED",
+        observed_at=now + timedelta(seconds=7),
+    )
+    again = task_contract(salt="first-again")
+
+    def replace(at: int) -> TaskAdmission:
+        return registry.admit(
+            input_envelope=again[0],
+            goal=again[1],
+            plan=again[2],
+            observed_at=now + timedelta(seconds=at),
+            same_work=lambda task: task.task_id == owed.task_id,
+            supersede_owed=True,
+        )
+
+    waiting = registry.admit(
+        input_envelope=third[0],
+        goal=third[1],
+        plan=third[2],
+        observed_at=now + timedelta(seconds=8),
+    ).record
+    with pytest.raises(TaskQueueFull):
+        replace(9)
+    assert registry.task(owed.task_id).record_hash == owed.record_hash
+    registry.request_cancel(
+        task_id=waiting.task_id,
+        expected_task_hash=waiting.record_hash,
+        observed_at=now + timedelta(seconds=10),
+    )
+    claimed, _ = registry.restart_recovery(
+        task_id=owed.task_id,
+        compatibility=compatibility(first[2]),
+        worker_instance_id=uuid4(),
+        observed_at=now + timedelta(seconds=11),
+    )
+    joined = replace(12)
+    assert joined.duplicate_active and joined.record.task_id == owed.task_id
+    assert registry.task(owed.task_id).lifecycle is claimed.lifecycle is TaskLifecycle.RUNNING
+    registry.mark_recovery_required(
+        task_id=owed.task_id,
+        failure_code="TASK_WRITER_INTERRUPTED",
+        observed_at=now + timedelta(seconds=13),
+    )
+    admitted = replace(14)
+    assert not admitted.duplicate_active and admitted.record.task_id != owed.task_id
+    assert registry.task(owed.task_id).lifecycle is TaskLifecycle.CANCELLED
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):

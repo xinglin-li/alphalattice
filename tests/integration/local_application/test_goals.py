@@ -1444,15 +1444,21 @@ def test_a_submission_is_checked_against_the_record_and_names_what_is_missing(go
     attached = _attach(app, opened)
     goal = app.store.load(attached["goal_hash"])
     done, running, stuck, resent = UUID(int=11), UUID(int=12), UUID(int=13), UUID(int=14)
+    # A stopped install the same request finished later, and an install for another request
+    # that the later success does not continue.
+    installed, superseded, alone = UUID(int=15), UUID(int=16), UUID(int=17)
     tasks.update(
         {
             done: ("alpha_research.development", "SUCCEEDED", None),
             running: ("alpha_research.development", "RUNNING", None),
             stuck: ("alpha_research.development", "RECOVERY_REQUIRED", None),
             resent: ("alpha_research.development", "BLOCKED", None, done),  # done continued it
+            installed: ("evidence_install", "SUCCEEDED", NOW + timedelta(minutes=2), None, 1, "a"),
+            superseded: ("evidence_install", "BLOCKED", NOW + timedelta(minutes=1), None, 1, "a"),
+            alone: ("evidence_install", "BLOCKED", NOW + timedelta(minutes=1), None, 1, "b"),
         }
     )
-    for task in (done, running, stuck, resent):
+    for task in (done, running, stuck, resent, installed, superseded, alone):
         app.attribute(
             goal,
             Request(operation="EXPERIMENT_RUN", experiment_plan_hash=fixture_digest("p")),
@@ -1460,7 +1466,7 @@ def test_a_submission_is_checked_against_the_record_and_names_what_is_missing(go
             SESSION,
         )
     shown = app.operate(Request(operation="GOAL_SHOW", goal_id=UUID(int=1)), "HUMAN")
-    assert shown["record"]["request_count"] == 4
+    assert shown["record"]["request_count"] == 7
     assert shown["record"]["sessions"] == [{"vendor": "claude-code", "session_id": SESSION.session}]
     listed = app.operate(Request(operation="GOAL_LIST"), "HUMAN")["goals"]
     assert listed[0]["sessions"] == shown["record"]["sessions"], "U23: a row names its sessions"
@@ -1500,10 +1506,12 @@ def test_a_submission_is_checked_against_the_record_and_names_what_is_missing(go
         ("goal.reference_absent", "nowhere"),
         ("goal.task_running", str(running)),
         ("goal.task_unaccounted", str(stuck)),
+        ("goal.task_unaccounted", str(alone)),
     }
     assert app.store.head(UUID(int=1)).state == "OPEN"  # nothing was sealed
 
     tasks[running] = ("alpha_research.development", "SUCCEEDED", None)
+    tasks[alone] = ("evidence_install", "CANCELLED", NOW + timedelta(minutes=3))  # closed by them
     sealed = app.operate(
         Request(
             operation="GOAL_SUBMIT",
@@ -1532,6 +1540,9 @@ def test_a_submission_is_checked_against_the_record_and_names_what_is_missing(go
         (running, None),
         (stuck, None),
         (resent, done),
+        (installed, None),
+        (superseded, installed),
+        (alone, None),
     }
     assert closed.completion.sessions[0].session_id == SESSION.session
     # a complete goal's row names its deliverables and when the Host checked it.

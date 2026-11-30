@@ -18509,6 +18509,10 @@
 "owner": "task_control",
 "category": "INVALID_ARGUMENT"
 },
+"task_control.recovery_prefix_unverifiable": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION"
+},
 "task_control.recovery_version_stale": {
 "owner": "task_control",
 "category": "ABORTED"

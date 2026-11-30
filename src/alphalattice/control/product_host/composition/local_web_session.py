@@ -85,7 +85,11 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     TaskVersionStale,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReader
+from alphalattice.control.task_control.runner import (
+    RECOVERY_EVIDENCE_INVALID,
+    RECOVERY_PREFIX_UNVERIFIABLE,
+    TaskHeartbeatReader,
+)
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
@@ -1257,6 +1261,12 @@ class LocalPortfolioWebSession:
             TaskLifecycle.QUEUED,
         }:
             return None
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
+            task.failure_code or ""
+        ).startswith(RECOVERY_EVIDENCE_INVALID):
+            # A recovery already found a verified stage its verifier refuses: every resume
+            # stops at that stage again, so the Task starts fresh instead.
+            return str(RECOVERY_PREFIX_UNVERIFIABLE)
         command = self._recovery_commands(owed_only=False).get(task.task_kind)
         # The Host's own commands hold the owner's application, which is its Task
         # adapter; the Portfolio run and the review applications are not adapters.

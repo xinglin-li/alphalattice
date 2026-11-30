@@ -147,7 +147,11 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     TaskVersionStale,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReader, TaskHeartbeatReadout
+from alphalattice.control.task_control.runner import (
+    RECOVERY_PREFIX_UNVERIFIABLE,
+    TaskHeartbeatReader,
+    TaskHeartbeatReadout,
+)
 from alphalattice.control.task_control.timing import read_stage_spans, task_timing
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
@@ -3903,7 +3907,13 @@ class PortfolioResearchOperations:
             "failure_code": before["resume_refusal"],
             "disposition": "REFUSED_CHANGED_SINCE_ADMISSION",
             "detail": (
-                "This Task cannot resume: what it was admitted under has changed since (the "
+                "This Task cannot resume: a recovery found a stage it had verified that no "
+                f"longer verifies ({before.get('latest_failure_code')}), so every resume would "
+                "stop there again. Its verified stages and artifacts stay as recorded. Start "
+                "fresh: cancel it and send the same request again; the new run reuses what "
+                "still verifies."
+                if before["resume_refusal"] == RECOVERY_PREFIX_UNVERIFIABLE
+                else "This Task cannot resume: what it was admitted under has changed since (the "
                 "installed code, or the binding it was planned against), and its owner refuses "
                 "it as recorded. Its verified stages and artifacts stay as recorded. Cancel it "
                 "and plan the same work again; the new plan is made under what is installed now."

@@ -8,6 +8,7 @@ second store (a graph checkpoint) holds a Task's progress.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -350,7 +351,36 @@ class _RunnerContext:
     pool: _WorkPool
 
 
+_OWNER_CODE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
+"""An owner's typed refusal code (`alternative_evidence.acquisition_deadline_exceeded`)."""
+
+
+RECOVERY_EVIDENCE_INVALID: Final = "TASK_RECOVERY_EVIDENCE_INVALID:"
+"""The stop code's prefix when a recovery's verifier refuses a verified stage."""
+RECOVERY_PREFIX_UNVERIFIABLE: Final = "task_control.recovery_prefix_unverifiable"
+"""Why such a Task is not resumed again: it would stop at the same stage; it starts fresh."""
+
+
+def recovery_prefix_refusal(stage_id: str, verifier: Exception) -> str:
+    """What a recovery's stop names when its verifier refuses a verified stage: the stage
+    and the verifier's own refusal. That is its explicit typed code (``failure_code``,
+    ``failure.code`` as an `AlphaLatticeError` carries it, or ``code``), else the owner code its
+    message leads with, else its type; the message's prose never."""
+    failure = getattr(verifier, "failure", None)
+    for said in (
+        getattr(verifier, "failure_code", None),
+        getattr(failure, "code", None),
+        getattr(verifier, "code", None),
+        str(verifier).split(":", 1)[0].strip(),
+    ):
+        if isinstance(said, str) and _OWNER_CODE.fullmatch(said):
+            return f"{stage_id}:{said}"
+    return f"{stage_id}:{type(verifier).__name__}"
+
+
 class _RecoveryEvidenceError(ValueError):
+    """A verified stage its verifier refuses on recovery (`recovery_prefix_refusal`)."""
+
     failure_class = "TASK_RECOVERY_EVIDENCE_INVALID"
 
 
@@ -632,7 +662,7 @@ class TaskControlRunner:
                         raise
                     except Exception as error:
                         raise _RecoveryEvidenceError(
-                            f"recovery_prefix_invalid:{item.stage_id}"
+                            recovery_prefix_refusal(item.stage_id, error)
                         ) from error
                 final_receipt = self._keep_stored_evidence(task, execution, adapter, definitions)
                 if final_receipt is not None:

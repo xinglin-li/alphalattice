@@ -707,6 +707,9 @@ class AlternativeEvidenceRefreshCommand:
                 if self.run is None
                 else same_preparation(self.run, prepare_only=self.prepare_only)
             ),
+            # A fresh request supersedes the same preparation owed its recovery: Task Control
+            # cancels it as it admits this one, and the new run carries what still reads.
+            supersede_owed=self.run is not None,
         )
         record = admission.record
         if self.subject is not None:
