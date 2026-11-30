@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import errno
 import warnings
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.execution import spawn as execution_spawn
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
+_close_session_input = execution_spawn.InteractiveSession.close_input
 
 
 @pytest.mark.proves("domain_contracts.host_warnings_go_to_its_log")
@@ -43,3 +47,61 @@ def test_a_routed_warning_reaches_the_hosts_log_and_not_its_terminal(
     assert f"library.py:7: {category.__name__}: {text}" in log.read_text(encoding="utf-8")
     assert capsys.readouterr().err == ""
     assert warnings.showwarning is shown and spawn._warnings_log is None
+
+
+@pytest.mark.proves("execution.session_input_closes_after_child_exit")
+@pytest.mark.parametrize(
+    ("platform", "phase", "close_error", "refused"),
+    [
+        pytest.param("linux", "live", None, False, id="live"),
+        pytest.param("linux", "exited", "broken-pipe", False, id="already-exited"),
+        pytest.param("linux", "exits-on-close", "broken-pipe", False, id="exits-during-close"),
+        pytest.param("linux", "twice", None, False, id="second-close"),
+        pytest.param("linux", "absent", None, False, id="stdin-none"),
+        pytest.param("win32", "exited", errno.EINVAL, False, id="windows-einval"),
+        pytest.param("win32", "exited", errno.EPIPE, False, id="windows-epipe"),
+        pytest.param("win32", "exited", errno.EIO, True, id="unrelated-error"),
+        pytest.param("linux", "exited", errno.EINVAL, True, id="posix-einval"),
+        pytest.param("linux", "live", "broken-pipe", True, id="live-broken-pipe"),
+    ],
+)
+def test_session_input_close_confirms_the_stopped_child(
+    monkeypatch, platform, phase, close_error, refused
+):
+    """Exercise EOF through each close result without opening a process or a pipe."""
+    error = None
+    if close_error == "broken-pipe":
+        error = BrokenPipeError("child closed its end")
+    elif close_error is not None:
+        error = OSError("close failed")
+        error.errno = (
+            close_error  # Model raw CRT errors without the OSError constructor's remapping.
+        )
+    returncode = 0 if phase == "exited" else None
+    calls = []
+
+    def close():
+        nonlocal returncode
+        calls.append("close")
+        pipe.closed = True
+        if phase == "exits-on-close":
+            returncode = 0
+        if error is not None:
+            raise error
+
+    pipe = SimpleNamespace(closed=False, close=close)
+    child = SimpleNamespace(stdin=None if phase == "absent" else pipe, poll=lambda: returncode)
+    monkeypatch.setattr(
+        "alphalattice.kernel.execution.spawn.sys", SimpleNamespace(platform=platform)
+    )
+    session = SimpleNamespace(child=child)
+    caught = None
+    try:
+        _close_session_input(session)
+        if phase == "twice":
+            _close_session_input(session)
+    except OSError as failure:
+        caught = failure
+
+    assert caught is (error if refused else None)
+    assert calls == ([] if phase == "absent" else ["close"])

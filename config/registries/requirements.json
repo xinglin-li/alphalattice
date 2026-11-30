@@ -1915,6 +1915,12 @@
       "seconds": 1,
       "lower_layer": "The installed owner admits both thread and native process pools. This check exercises its real registration binding."
     },
+    "execution.session_input_closes_after_child_exit": {
+      "description": "Closing session input sends EOF once, accepts a broken pipe after child exit and preserves the original close error otherwise.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "factor_research.curation_and_handoff_are_durable_without_execution": {
       "description": "If Factor curation or Alpha handoff trained a model or depended on its actor, a recorded decision would not reopen safely.",
       "owner": "alphalattice.foundation.factor_research",

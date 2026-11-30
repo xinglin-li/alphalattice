@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import ctypes
+import errno
 import logging
 import math
 import multiprocessing
@@ -1413,9 +1414,18 @@ class InteractiveSession:
         self._arm()
 
     def close_input(self) -> None:
-        """Send EOF when no further turns will be supplied."""
-        if self.child is not None and self.child.stdin is not None:
-            self.child.stdin.close()
+        """Send EOF, accepting a pipe already broken by an exited child."""
+        child = self.child
+        if child is None or (pipe := child.stdin) is None or pipe.closed:
+            return
+        try:
+            pipe.close()
+        except OSError as error:
+            broken_pipe = isinstance(error, BrokenPipeError) or (
+                sys.platform == "win32" and error.errno in {errno.EINVAL, errno.EPIPE}
+            )
+            if not broken_pipe or child.poll() is None:
+                raise
 
     def stop(self) -> None:
         """Stop the owned scope and wait for its bounded termination barrier."""
