@@ -33,8 +33,8 @@ _CONTEXT_STATE = {
     "src/alphalattice/interface/local_application/call_span.py::_REPLACED",  # span names
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::_UPDATES",  # callbacks
     "src/alphalattice/foundation/data_layer/history_alpha_arrays.py::_ALPHA_PARTS",  # parts
-    # a read-only view of the registered _VERIFIED_ARRAY_SCOPE's decodes, handed to its checks
-    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_CHECK_NPZ",
+    # the registered _VERIFIED_ARRAY_SCOPE a source check runs for, handed to its checks
+    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_CHECK_OWNER",
 }
 _MODULE_STATE = {
     # Module maps a function writes that hold live state, not a derived value: each entry is the
@@ -53,6 +53,9 @@ _MODULE_STATE = {
     "src/alphalattice/control/workspace_runtime/database.py::_WRITES": "declared writers",
     "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_BUILDS": (
         "builds in flight, each removed when it completes"
+    ),
+    "src/alphalattice/control/workspace_runtime/content_store.py::_REQUEST_BUILDS": (
+        "a request scope's builds in flight, each removed when it completes"
     ),
     "src/alphalattice/control/workspace_runtime/verified_facts.py::_TRUST_LINES": (
         "each kept workspace's trust journal line count"

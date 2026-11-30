@@ -501,17 +501,20 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         held there only, outside the process array cache, which would otherwise hold a second
         copy of the joined values. The block's content hash names the bytes the array door proved
         or trusted, so every join and check in the request reads one decode. Its arrays are backed
-        by immutable bytes, as the cached decode's are. The Work Census counts each decode
-        (CALL_INPUTS)."""
+        by immutable bytes, as the cached decode's are."""
         kept = verified_request_value(
             ("alpha-observation-part", str(self.root), content_hash),
-            lambda: immutable_npz_arrays(
-                self._frozen_payload("frozen-observation-arrays", content_hash)
-            ),
+            partial(self._decoded_observation_part, content_hash),
             nbytes=lambda values: sum(array.nbytes for _, array in values),
             _request_only=True,
         )
         return dict(kept)
+
+    def _decoded_observation_part(
+        self, content_hash: str
+    ) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+        """One decode of a block's proved payload; the Work Census counts each (CALL_INPUTS)."""
+        return immutable_npz_arrays(self._frozen_payload("frozen-observation-arrays", content_hash))
 
     @staticmethod
     def _frozen_blocks(

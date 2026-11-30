@@ -23,6 +23,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.foundation.feature_engine.catalog.contracts import desktop_core_feature_bundle
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     SPARSE_SESSION_AMPLITUDE_REQUIRED_FORMULA_IDS,
@@ -204,37 +205,39 @@ def prepare_component_training_inputs(
     ).environment_hash
     result = []
     rejected_vintages: list[tuple[str, str, str]] = []
-    for component in components:
-        if cancelled():
-            raise ValueError("model_training.cancelled_at_safe_checkpoint")
-        with span("features", "component_lifecycle"):
-            admission, rejected = prepare_component_lifecycle(
-                store,
-                component=component,
-                source=source,
-                training=training,
-                environment_hash=environment,
-                cancelled=cancelled,
-                progress=progress,
-                lifecycle=lifecycle,
+    # Every component reads the same frozen observations: one decode of each block serves all.
+    with verified_array_read_scope():
+        for component in components:
+            if cancelled():
+                raise ValueError("model_training.cancelled_at_safe_checkpoint")
+            with span("features", "component_lifecycle"):
+                admission, rejected = prepare_component_lifecycle(
+                    store,
+                    component=component,
+                    source=source,
+                    training=training,
+                    environment_hash=environment,
+                    cancelled=cancelled,
+                    progress=progress,
+                    lifecycle=lifecycle,
+                )
+            rejected_vintages.extend(
+                (component.component_id, vintage, code) for vintage, code in rejected
             )
-        rejected_vintages.extend(
-            (component.component_id, vintage, code) for vintage, code in rejected
-        )
-        relative = (
-            store._path("current/lifecycle-admissions", admission.content_hash, "json")
-            .relative_to(workspace.resolve())
-            .as_posix()
-        )
-        result.append(
-            ResearchWorkspaceModelTrainingInput(
-                component_id=component.component_id,
-                input_binding_hash=input_binding_hash,
-                source_identity_hash=source_identity,
-                authority_relative_path=relative,
-                authority_hash=admission.content_hash,
+            relative = (
+                store._path("current/lifecycle-admissions", admission.content_hash, "json")
+                .relative_to(workspace.resolve())
+                .as_posix()
             )
-        )
+            result.append(
+                ResearchWorkspaceModelTrainingInput(
+                    component_id=component.component_id,
+                    input_binding_hash=input_binding_hash,
+                    source_identity_hash=source_identity,
+                    authority_relative_path=relative,
+                    authority_hash=admission.content_hash,
+                )
+            )
     receipt = ComponentTrainingPreparationReceipt.create(
         input_binding_hash=input_binding_hash,
         source_identity_hash=source_identity,

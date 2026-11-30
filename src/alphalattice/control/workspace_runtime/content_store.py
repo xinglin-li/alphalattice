@@ -34,7 +34,7 @@ from enum import Enum
 from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
-from types import CodeType, MappingProxyType
+from types import CodeType
 from typing import Any, Final, cast
 from uuid import UUID, uuid4
 
@@ -55,7 +55,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.capabilities.domain_contracts.waits import pause
+from alphalattice.capabilities.domain_contracts.waits import CEILING, pause
 from alphalattice.control.workspace_runtime.verified_facts import (
     _FULL_PROOF,
     file_fact,
@@ -107,9 +107,14 @@ _VERIFIED_SOURCE_CHECK_RUNNING: ContextVar[bool] = ContextVar(
     "content_store_verified_source_check_running", default=False
 )
 _REQUEST_ONLY_NPZ = object()
-_VERIFIED_SOURCE_CHECK_NPZ: ContextVar[Mapping[_VERIFIED_ARRAY_KEY, object] | None] = ContextVar(
-    "content_store_verified_source_check_npz", default=None
-)
+_REQUEST_BUILDS: dict[tuple[int, _VERIFIED_ARRAY_KEY], Future[None]] = {}
+"""A request scope's builds under way, by the scope's id and key: another thread of the request
+waits for the one build of a key instead of building it again."""
+_VERIFIED_SOURCE_CHECK_OWNER: ContextVar[
+    OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] | None
+] = ContextVar("content_store_verified_source_check_owner", default=None)
+"""The request scope a source check runs for: its request-only values are read from, built once
+into and kept in that scope, under its lock and one build per key."""
 _VERIFIED_ARRAY_PROCESS_CACHE_HITS = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_EVICTIONS = 0
@@ -297,8 +302,9 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
 
     Cross-record bindings, dependencies and control checks remain in the caller. Each
     callback performs its owner's checks. Callbacks run in fresh Contexts and independent
-    model/array/proof scopes. They inherit the caller's proof and source-build policy and
-    can read NPZ decodes already made in that ordinary request. At most two callbacks are
+    model/array/proof scopes. They inherit the caller's proof and source-build policy; their
+    request-only values belong to the caller's request scope, so a value either side builds is
+    built once and read by both. At most two callbacks are
     submitted process-wide; nested calls run serially to avoid waiting on their own pool. Every
     submitted check completes before return or refusal, with errors in input order.
     """
@@ -306,17 +312,13 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
     digests = open_stage_digests()  # each check joins the stage's digests and source reads
     acquired = open_source_role_acquisition()
     source_build = _VERIFIED_SOURCE_BUILD.get()
-    npz_read_view = _VERIFIED_SOURCE_CHECK_NPZ.get()
-    scope = _VERIFIED_ARRAY_SCOPE.get()
-    if full is None and npz_read_view is None and scope:
-        # Share only immutable decodes. Workers cannot mutate or keep the caller's LRU alive.
-        npz_read_view = MappingProxyType(
-            {key: value for key, (value, _) in scope.items() if key and key[0] is _REQUEST_ONLY_NPZ}
-        )
+    owner = _VERIFIED_SOURCE_CHECK_OWNER.get()
+    if full is None and owner is None:
+        owner = _VERIFIED_ARRAY_SCOPE.get()  # every check returns before this call does
 
     def run(check: Callable[[], None]) -> None:
         _VERIFIED_SOURCE_CHECK_RUNNING.set(True)
-        _VERIFIED_SOURCE_CHECK_NPZ.set(npz_read_view)
+        _VERIFIED_SOURCE_CHECK_OWNER.set(owner)
         _VERIFIED_SOURCE_BUILD.set(source_build)
         _FULL_PROOF.set(full)
         with (
@@ -408,7 +410,8 @@ def verified_array_read_scope() -> Iterator[None]:
     try:
         yield
     finally:
-        scope.clear()
+        with _VERIFIED_ARRAY_CACHE_LOCK:
+            scope.clear()
         _VERIFIED_PROOF_SCOPE.reset(proof_token)
         _VERIFIED_ARRAY_SCOPE.reset(token)
 
@@ -494,49 +497,54 @@ def verified_request_value[T](
     scope = _VERIFIED_ARRAY_SCOPE.get()
     if _VERIFIED_SOURCE_BUILD.get() and file_snapshot is None and not _request_only:
         scope = None
-    if scope is not None and key in scope:
-        value, _ = scope[key]
-        scope.move_to_end(key)
-        return cast(T, _handed(value))
+    elif _request_only and (owner := _VERIFIED_SOURCE_CHECK_OWNER.get()) is not None:
+        scope = owner  # a source check's request-only value is its request's (verify_source_checks)
+    mine: Future[None] | None = None  # this request's one build of the key
+    if scope is not None:
+        while mine is None:
+            # The request's threads share its scope: each compound step holds the cache lock,
+            # which no build or wait holds.
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                held, pending = _request_hit(scope, key, process=not _request_only), None
+                if held is _ABSENT:
+                    pending = _REQUEST_BUILDS.get((id(scope), key))
+                    if pending is None:
+                        mine = _REQUEST_BUILDS[id(scope), key] = Future()
+            if held is not _ABSENT:
+                return cast(T, _handed(held))
+            if pending is not None:
+                # another thread of the request builds it: read what it keeps
+                pending.result(timeout=CEILING)
 
-    if _request_only:
-        read_view = _VERIFIED_SOURCE_CHECK_NPZ.get()
-        value = read_view.get(key, _ABSENT) if read_view is not None else _ABSENT
-        if value is not _ABSENT:
-            return cast(T, value)
-
-    if scope is not None and not _request_only:
-        global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
-        with _VERIFIED_ARRAY_CACHE_LOCK:
-            cached = _VERIFIED_ARRAY_CACHE.get(key)
-            if cached is not None:
-                _VERIFIED_ARRAY_CACHE.move_to_end(key)
-                _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
-            else:
-                _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
-        if cached is not None:
-            value, size = cached
-            if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
-                _remember_request_value(scope, key, value, size)
-            return cast(T, _handed(value))
-
-    value = builder()
-    size = nbytes(value) if callable(nbytes) else nbytes
-    if size < 0:
-        raise ValueError("content_store.verified_value_size_invalid")
-    if scope is None:
-        return value
-    if _immutable_request_value(value):
-        kept: object = value
-    elif copy_mutable:
-        kept = _Copied(value)
-    else:
-        return value
-    if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
-        _remember_request_value(scope, key, kept, size)
-    if not _request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
-        _remember_process_value(key, kept, size)
-    return cast(T, _handed(kept))
+    try:
+        value = builder()
+        size = nbytes(value) if callable(nbytes) else nbytes
+        if size < 0:
+            raise ValueError("content_store.verified_value_size_invalid")
+        if scope is None:
+            return value
+        if _immutable_request_value(value):
+            kept: object = value
+        elif copy_mutable:
+            kept = _Copied(value)
+        else:
+            return value
+        if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                _remember_request_value(scope, key, kept, size)
+        if not _request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
+            _remember_process_value(key, kept, size)
+        return cast(T, _handed(kept))
+    except BaseException as error:
+        if mine is not None:
+            mine.set_exception(error)
+        raise
+    finally:
+        if mine is not None:
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                _REQUEST_BUILDS.pop((id(scope), key))
+            if not mine.done():
+                mine.set_result(None)
 
 
 _ABSENT = object()
@@ -572,12 +580,40 @@ def _proved_request_value[T](
     return cast(T, _handed(kept))
 
 
+def _request_hit(
+    scope: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]],
+    key: _VERIFIED_ARRAY_KEY,
+    *,
+    process: bool,
+) -> object:
+    """The value the request holds for ``key``, else, for a ``process`` key, the process memo's,
+    then held by the request too; `_ABSENT` when neither holds it. The caller holds the lock."""
+    global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
+    held = scope.get(key)
+    if held is not None:
+        scope.move_to_end(key)
+        return held[0]
+    if not process:
+        return _ABSENT
+    cached = _VERIFIED_ARRAY_CACHE.get(key)
+    if cached is None:
+        _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
+        return _ABSENT
+    _VERIFIED_ARRAY_CACHE.move_to_end(key)
+    _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
+    if cached[1] <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
+        _remember_request_value(scope, key, *cached)
+    return cached[0]
+
+
 def _remember_request_value(
     scope: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]],
     key: _VERIFIED_ARRAY_KEY,
     value: object,
     size: int,
 ) -> None:
+    """Keep ``value`` in the request, evicting its oldest past the bound; the caller holds the
+    cache lock, so two threads of the request never both count the same bytes."""
     retained = sum(entry_size for _, entry_size in scope.values())
     while scope and retained + size > _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
         _, (_, evicted_size) = scope.popitem(last=False)

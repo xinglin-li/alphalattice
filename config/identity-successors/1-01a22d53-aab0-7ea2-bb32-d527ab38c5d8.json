@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:a6ff772051a2a0e7fbeae8dcd8b2e53e578b8b4f3e5520d9cde0351b3c6df871",
+   "successor": "blake3:f790d6067d92d9fbb3c3dd8bd99d34dcebff2b88478f43117b47389bb83f2328",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:63580f4d09e88ab2e4197da52be12c6ee424a8f1ed14b354047d593e15f8f86a",
+   "successor": "blake3:ad7333584102b6109e9d7770d7f5ba834736f242aa9e426cb2b652e8578b163a",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:04d558662be51a0aad52b5ef3be4a5dd91da4f7eb4e300c20c779a669770f452",
+   "successor": "blake3:6920a869c48f7cd52462af54ccd95aa0e129f37664091785401c715c1b725f33",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e9e261602f0f21db4097a0f16e09f43f9f3d503451ab2111f73ebf13047b2f33",
+   "successor": "blake3:c2f7a8979cde4a2d5afa11c91e3cf61270c78af005ea0e7daeb7a7e3648f034f",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f0a67b8677c961be7f0ba1336e79fb3a02c3802fe99253e519ac91b3c40c4cf5",
+   "successor": "blake3:9e4af85e98ed0c43d95e99aecfb45287936ef5d5f056b210fefb5a11382af4f0",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a5aabc96bbc3cec17dc5fd8883bbba23c5eb7b026179b6dd5118baec9b1cca31",
+   "successor": "blake3:4a3c9dbe468c1c1eb7ea55f9f95508bbb0b135d0034aa0cddf0bd75a3b02b72a",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:06386c5e185d41e47bbb2802ad3b29b5185019888e3bf8c66422ee89e174315c",
+   "successor": "blake3:67ba205dc2d85135d432bfebf12801f013e25ae11a25d7d42390a0e92260e13a",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:da0ae0586e5662f07db4878238d97d8a1084a024a25a91350043fa440ef6845f",
+   "successor": "blake3:579b95807433917e8c44aaa39b552b22c363994f4c58b401f3d534e88ee18ded",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1f59d33eae1877e49ba2fe7ecc5c06a1af33bdf58527fd6ff87679af2ade2b0d",
+   "successor": "blake3:b200fcdcfbe8c550d955f12d62964b394b02fc5fc2d7891e310a8ec99b0bc1b4",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1f59d33eae1877e49ba2fe7ecc5c06a1af33bdf58527fd6ff87679af2ade2b0d",
+   "successor": "blake3:b200fcdcfbe8c550d955f12d62964b394b02fc5fc2d7891e310a8ec99b0bc1b4",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c1cb18a18345e75f3692e8e6101b3b5348a1951cccca282c6ee884c73f6eb641",
+   "successor": "blake3:5e3d86b0b1bfd7d08956b7f98bcbe01a81e8c60b272b9a68c7f9c2f1b7a5e2ea",
+   "change": "One request now reads each stored observation block only once",
+   "reason": "One request now decodes each frozen observation block once. The replay at this head gave every record family equal, and the next-day test passed on pc1 through training at this head. (carried across composition on 9c7105e0b13549190368d2398d838cb9cb056e48)"
+  }
+ ]
+}

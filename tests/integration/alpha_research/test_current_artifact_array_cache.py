@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import threading
@@ -14,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime import content_store
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
     verified_model_read_scope,
@@ -22,6 +24,7 @@ from alphalattice.investment.alpha_research.experiments import development_artif
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
 )
+from alphalattice.investment.alpha_research.publication import artifacts as published
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
     AlphaCurrentArtifactStore,
@@ -185,6 +188,59 @@ def test_frozen_observations_and_feature_preparation_reuse_npz_with_fresh_shells
         )
 
 
+def _decoded_once_per_request(store, joined, twin, monkeypatch) -> None:
+    """One request decodes each joined block once: its source check, in a context of its own,
+    shares the request's decodes whichever reads a block first, and a second thread of the
+    request reading a block at once waits for the first thread's decode of it."""
+    decodes: Counter[bytes] = Counter()
+    decode = published.immutable_npz_arrays
+    racing, waiting, arrived = threading.Event(), threading.Event(), threading.Event()
+
+    def counted(payload):
+        decodes[bytes(payload)] += 1
+        if racing.is_set() and len(decodes) == 1:  # the first block both threads read
+            if waiting.is_set():
+                arrived.set()  # the second thread reached a decode of its own
+            else:
+                waiting.set()
+                assert arrived.wait(30)  # the first decode, until the second thread arrives
+        return decode(payload)
+
+    class Pending(content_store.Future):
+        def result(self, timeout=None):
+            arrived.set()  # the second thread waits for the first's decode
+            return super().result(timeout)
+
+    monkeypatch.setattr(published, "immutable_npz_arrays", counted)
+    for read_first in (True, False):  # a cold renewing read checks before it loads
+        with verified_model_read_scope(), verified_lifecycle_admissions():
+            check = store.frozen_observation_check(joined.snapshot_hash, twin.snapshot_hash)
+            if read_first:
+                store.load_frozen_observation(joined.snapshot_hash)
+            content_store.verify_source_checks((check,))
+            store.load_frozen_observation(joined.snapshot_hash)
+        assert sorted(decodes.values()) == [1, 1, 1], read_first
+        decodes.clear()
+    monkeypatch.setattr(content_store, "Future", Pending)
+    racing.set()
+    with verified_model_read_scope(), verified_lifecycle_admissions():
+        shared, read_by = contextvars.copy_context(), []
+
+        def read() -> None:
+            snapshot, _ = shared.copy().run(store.load_frozen_observation, joined.snapshot_hash)
+            read_by.append(snapshot.snapshot_hash)  # a reader that raised appends nothing
+
+        reader = threading.Thread(target=read)
+        reader.start()
+        assert waiting.wait(30)
+        second = threading.Thread(target=read)
+        second.start()
+        reader.join()
+        second.join()
+    assert read_by == [joined.snapshot_hash] * 2
+    assert sorted(decodes.values()) == [1, 1, 1]
+
+
 @pytest.mark.proves("alpha_research.current_artifacts_read_once_per_process")
 def test_immutable_artifacts_are_read_once_across_request_scopes(
     current_artifacts, monkeypatch, kept_here
@@ -272,6 +328,7 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
 
     twin = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
     assert twin.array_files == joined.array_files
+    _decoded_once_per_request(store, joined, twin, monkeypatch)
     # Inside a request its blocks are decoded once, whatever reads and checks them (the
     # cohort's blocks shared by both snapshots too); a request at the same time decodes them in
     # its own scope.
