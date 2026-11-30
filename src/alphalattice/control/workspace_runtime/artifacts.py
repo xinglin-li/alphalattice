@@ -16,10 +16,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.identity_successors import latest
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, replace_durably
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
+from alphalattice.control.workspace_runtime.content_store import verified_request_value
 from alphalattice.control.workspace_runtime.paths import (
     resolve_confined,
     resolve_workspace_root,
@@ -29,6 +30,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
 )
 from alphalattice.kernel.identity import (
+    blake3_digest,
     blake3_filename,
     blake3_from_filename,
     identity_blake3,
@@ -36,6 +38,16 @@ from alphalattice.kernel.identity import (
     is_blake3,
     tagged_blake3,
 )
+
+_PANEL_MANIFEST_SEAL = "feature-panel-manifest-seal-v1"
+
+
+def feature_panel_manifest_identity(
+    payload: Mapping[str, object], *, ensure_ascii: bool = True
+) -> str:
+    """Prove a Panel manifest's exact canonical bytes through the current verification scope."""
+    wire = canonical_json(payload, ensure_ascii=ensure_ascii).encode("utf-8")
+    return stage_digest((_PANEL_MANIFEST_SEAL, wire), wire, blake3_digest)
 
 
 def _metadata_hash(source: Path | Mapping[bytes, bytes]) -> str:
@@ -1124,17 +1136,31 @@ class ArtifactResolver:
         instead.  This method exposes chunk references, never physical paths.
         """
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
-        payload = self._load_feature_panel_manifest(
-            self._feature_panel_manifest_path(snapshot_hash), snapshot_hash
+        path = self._feature_panel_manifest_path(snapshot_hash)
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(
+                "content-addressed feature panel manifest is missing"
+            ) from error
+
+        def verify() -> dict[str, object]:
+            payload = json.loads(content.decode("utf-8"))
+            if not isinstance(payload, dict) or payload.get("snapshot_hash") != snapshot_hash:
+                raise ValueError("feature panel manifest content does not match requested URI")
+            identity = dict(payload)
+            identity.pop("snapshot_hash", None)
+            if feature_panel_manifest_identity(identity, ensure_ascii=False) != snapshot_hash:
+                raise ValueError("feature panel manifest payload hash is invalid")
+            return payload
+
+        return verified_request_value(
+            (_PANEL_MANIFEST_SEAL, path, snapshot_hash, content),
+            verify,
+            nbytes=len(content),
+            copy_mutable=True,
+            _request_only=True,
         )
-        identity = dict(payload)
-        identity.pop("snapshot_hash", None)
-        encoded = json.dumps(
-            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
-        if tagged_blake3(identity_blake3(encoded)) != snapshot_hash:
-            raise ValueError("feature panel manifest payload hash is invalid")
-        return payload
 
     def resolve_feature_panel_chunk_ref(
         self, *, uri: str, content_hash: str, metadata_hash: str

@@ -200,7 +200,7 @@ def _admission_summary_cases(log):
 
 
 @pytest.mark.proves("data_layer.host_append_is_all_or_nothing")
-def test_an_inline_artifact_writes_its_profile_and_body_together(root):
+def test_an_inline_artifact_writes_its_profile_and_body_together(root, monkeypatch):
     """The log projects both profile forms in the event unit, independently of the inline body."""
     report = {
         "type": "report",
@@ -219,6 +219,7 @@ def test_an_inline_artifact_writes_its_profile_and_body_together(root):
         for name, version, attrs, shape, profile in (
             ("legacy", 1, report | {"shape": small}, small, None),
             ("text", 2, report, large, text),
+            ("text-repeat", 2, report, large, text),
             ("attrs", None, report | {"shape": small}, small, None),
         ):
             try:
@@ -248,6 +249,15 @@ def test_an_inline_artifact_writes_its_profile_and_body_together(root):
         "SELECT a.artifact_id, a.produced_seq, a.body_state, a.shape, b.body"
         " FROM artifact a JOIN artifact_body b USING (artifact_id)"
     )
+    digest = host.digest
+    profile_reads = []
+    profile = text.encode()
+
+    def counted(payload):
+        if payload == profile:
+            profile_reads.append(True)
+        return digest(payload)
+
     with (
         closing(attach(root)) as con,
         closing(host.replay(con, root.parent / "profiles-replay.sqlite")) as rebuilt,
@@ -264,7 +274,12 @@ def test_an_inline_artifact_writes_its_profile_and_body_together(root):
                     " WHERE e.type = 'admission'"
                 )
             } == summaries
-            assert verify_whole(ledger) and verify_from_checkpoint(ledger)
+            with monkeypatch.context() as observed:
+                observed.setattr(host, "digest", counted)
+                for verify in (verify_whole, verify_from_checkpoint):
+                    profile_reads.clear()
+                    assert verify(ledger)
+                    assert len(profile_reads) == 1
 
     with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
         con.row_factory = sqlite3.Row

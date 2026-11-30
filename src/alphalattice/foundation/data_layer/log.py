@@ -42,6 +42,11 @@ from threading import RLock
 from typing import IO, Any, Final, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    open_stage_digests,
+    stage_digest,
+    stage_digests,
+)
 from alphalattice.foundation.data_layer.admit import admit
 from alphalattice.foundation.data_layer.chain import (
     CHAIN_VERSION,
@@ -659,7 +664,12 @@ def _verify_profile_text(con: sqlite3.Connection, after: int) -> bool:
         " AND e.text_digest IS NOT NULL",
         (after, *keys),
     )
-    return all(text is not None and digest(text.encode()) == expected for expected, text in rows)
+    with stage_digests(open_stage_digests()):
+        return all(
+            text is not None
+            and stage_digest(("profile-text", expected), text.encode(), digest) == expected
+            for expected, text in rows
+        )
 
 
 def hold(path: Path) -> IO[bytes] | None:

@@ -64,6 +64,10 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     held_digest,
     named_digest,
     record_file_fact,
+    record_model_file_seal,
+    record_written_model_file_seal,
+    verified_bytes,
+    verified_model_file_seal,
 )
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import (
@@ -1032,13 +1036,16 @@ class ContentAddressedStore:
         self.require_hash(content_hash)
         return f"{self.uri_prefix}/{category}/{content_hash}.{extension}"
 
-    def publish_model(self, *, category: str, value: BaseModel, identity_field: str) -> str:
+    def publish_model(
+        self, *, category: str, value: BaseModel, identity_field: str, record_seal: bool = False
+    ) -> str:
         """Publish deterministic model JSON without reusing an identity for different bytes.
 
         Args:
             category: Caller-owned artifact category below the store root.
             value: Pydantic contract containing the declared identity field.
             identity_field: Contract field containing the content identity.
+            record_seal: Prove and record the model seal for the serialized file.
 
         Returns:
             Public URI of the stored JSON contract.
@@ -1056,8 +1063,14 @@ class ContentAddressedStore:
         target = self.artifact_path(category=category, content_hash=content_hash)
         if target.is_file() and target.read_bytes() != content:
             raise ContentAddressedStoreError("content_store.identity_reused")
+        if record_seal:
+            type(value).model_validate_json(content)
         if not target.is_file():
             self.atomic_write(target, content)
+        if record_seal:
+            record_written_model_file_seal(
+                target, type(value), identity_field, content_hash, content
+            )
         return self.uri(category, content_hash)
 
     def load_model[ContractT: BaseModel](
@@ -1067,6 +1080,7 @@ class ContentAddressedStore:
         content_hash: str,
         model: type[ContractT],
         identity_field: str,
+        record_seal: bool = False,
     ) -> ContractT:
         """Load and validate a JSON contract at its exact content identity.
 
@@ -1075,6 +1089,7 @@ class ContentAddressedStore:
             content_hash: Exact content identity used in the artifact address.
             model: Pydantic contract used to validate the stored JSON.
             identity_field: Contract field containing the content identity.
+            record_seal: Use the typed seal fact only for these exact file bytes.
 
         Returns:
             Validated instance of the supplied contract.
@@ -1085,7 +1100,7 @@ class ContentAddressedStore:
         """
         self.require_hash(content_hash)
         target = self.artifact_path(category=category, content_hash=content_hash)
-        nested = _VERIFIED_SOURCE_BUILD.get()
+        nested = not record_seal and _VERIFIED_SOURCE_BUILD.get()
         payload_size = 0
 
         def verify() -> ContractT:
@@ -1102,7 +1117,10 @@ class ContentAddressedStore:
                     return cast(ContractT, kept)
             try:
                 with span("read", "model"):
-                    payload = target.read_bytes()
+                    if not record_seal:
+                        payload, content = target.read_bytes(), None
+                    else:
+                        payload, content = verified_bytes(target)
                 payload_size = len(payload)
             except FileNotFoundError as error:
                 raise ContentAddressedStoreError(
@@ -1111,17 +1129,28 @@ class ContentAddressedStore:
             except Exception as error:
                 raise ContentAddressedStoreError("content_store.artifact_tampered") from error
             try:
+                held_seal = False
                 with span("serialize", "model_validate"):
-                    value = model.model_validate_json(payload)
+                    if content is None:
+                        value = model.model_validate_json(payload)
+                    else:
+                        with verified_model_file_seal(
+                            target, model, identity_field, content_hash, content
+                        ) as held_seal:
+                            value = model.model_validate_json(payload)
             except Exception as error:
                 raise ContentAddressedStoreError("content_store.artifact_tampered") from error
             if getattr(value, identity_field) != content_hash:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
+            if content is not None and not held_seal:
+                record_model_file_seal(target, model, identity_field, content_hash, content)
             if cacheable and _deeply_immutable_model(value):
                 assert scope is not None
                 _verified_model_put(scope, key, value)
             return cast(ContractT, value)
 
+        if record_seal:
+            return verify()
         return cast(
             ContractT,
             verified_source_value(

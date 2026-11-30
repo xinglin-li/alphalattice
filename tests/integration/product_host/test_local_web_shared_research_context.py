@@ -169,6 +169,34 @@ def test_competing_previews_expiry_and_restart_keep_every_plan_addressable(
     assert plan_a["preview"] == {"retention": "ON_DISK_UNTIL_EXPIRY", "expires_after_minutes": 60}
     # Sealed by its hash: a restart or an eviction finds it, a changed file does not.
     sealed_root = host.workspace / "runtime" / PREVIEWS_DIRECTORY
+
+    from alphalattice.control.product_host.composition import research_experiment_plan
+    from alphalattice.control.workspace_runtime.verified_facts import (
+        full_content_proof,
+        verified_file_scope,
+    )
+
+    proved = []
+    scoped_digest = research_experiment_plan.scoped_model_digest
+
+    def observed_digest(record, field, *, digest):
+        def count(payload):
+            proved.append(record.plan_hash)
+            return digest(payload)
+
+        return scoped_digest(record, field, digest=count)
+
+    monkeypatch.setattr(research_experiment_plan, "scoped_model_digest", observed_digest)
+    for _ in range(2):
+        with verified_file_scope():
+            assert {entry.plan.plan_hash for entry in experiments._previews.waiting()} == {
+                hash_a,
+                hash_b,
+            }
+    assert proved == []
+    with full_content_proof():
+        assert len(experiments._previews.waiting()) == 2
+    assert sorted(proved) == sorted((hash_a, hash_b))
     restarted = PreviewRegistry(
         model=ExperimentPlan, clock=lambda: datetime.now(UTC), root=sealed_root
     )

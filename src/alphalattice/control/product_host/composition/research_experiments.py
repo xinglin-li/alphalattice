@@ -456,6 +456,7 @@ class ResearchExperimentApplication:
             model=ExperimentPlan,
             clock=clock,
             root=session.workspace / "runtime" / PREVIEWS_DIRECTORY,
+            record_seal=True,
         )
         self._curation_lock = Lock()
         # A Foundation's preview is kept by its admission hash until it expires, sealed on

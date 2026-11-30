@@ -30,18 +30,24 @@ import json
 import os
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import BinaryIO, TextIO, cast
 
 import duckdb
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.domain.errors import (
+    WorkspaceConflictError,
+    WorkspaceSecurityError,
+)
 from alphalattice.capabilities.domain_contracts.environment import file_trust
+from alphalattice.capabilities.domain_contracts.persistence import replace_durably
+from alphalattice.capabilities.domain_contracts.sealing import proved_file_model_seal
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import table_columns
 from alphalattice.control.workspace_runtime.paths import resolve_confined
@@ -56,8 +62,10 @@ from alphalattice.kernel.identity import (
     TrustEntry,
     bind_sealed,
     change_xxh3_128_hex,
+    integrity_blake3,
     integrity_blake3_path,
     is_blake3,
+    tagged_blake3,
     whole_digest,
 )
 
@@ -72,6 +80,9 @@ _FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = Contex
     "content_store_full_proof", default=None
 )
 """Open inside ``full_content_proof()``: what a proof has shown, shared by its reads."""
+_FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
+    "verified_file_observations", default=None
+)
 
 _Key = tuple[str, str]
 _Entry = tuple[tuple[int, int, int], str]
@@ -90,6 +101,9 @@ _TRUST_LINES: dict[Path, int] = {}
 _TRUST_STALE: set[Path] = set()
 """Kept workspaces whose trust journal may name a file the workspace no longer holds: each one
 loaded, and each whose scrub skipped a file. The idle job decides which files remain."""
+_PACK_TRUST: ContextVar[tuple[Path, frozenset[str], dict[str, TrustEntry]] | None] = ContextVar(
+    "pinned_pack_trust", default=None
+)
 
 
 class _TrustJournal:
@@ -102,6 +116,12 @@ class _TrustJournal:
 
     def place(self, path: Path) -> tuple[MutableMapping[str, TrustEntry], str]:
         absolute = Path(os.path.abspath(path))
+        pack = _PACK_TRUST.get()
+        if pack is not None and absolute.is_relative_to(pack[0]):
+            directory, names, entries = pack
+            key = absolute.relative_to(directory).as_posix()
+            if key in names:
+                return entries, key
         _keep_data_root(absolute)
         with _LOCK:
             for root, entries in _TRUSTED.items():
@@ -111,6 +131,9 @@ class _TrustJournal:
 
     def kept(self, path: Path, key: str, entry: TrustEntry) -> None:
         absolute = Path(os.path.abspath(path))
+        pack = _PACK_TRUST.get()
+        if pack is not None and absolute.is_relative_to(pack[0]):
+            return
         with _LOCK:
             root = next((root for root in _TRUSTED if absolute.is_relative_to(root)), None)
             if root is None or _TRUSTED[root].get(key) != entry:
@@ -256,6 +279,7 @@ _DIGEST_TRUST = FileDigestTrust(
     span=span,
     time_ns=lambda: wall_time_ns(),
     trusting=file_trust,
+    observations=_FILE_OBSERVATIONS.get,
 )
 
 
@@ -263,13 +287,59 @@ def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
     """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
     and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
     EV2), nor for a stamp not settled."""
-    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle)) is None:
+    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle, path=path)) is None:
         return False, None
     return _DIGEST_TRUST.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
 
 
 # The data layer's writers record their parts' digests here, and its readers ask it.
-bind_sealed(_DIGEST_TRUST.sealed, _seal_read)
+@contextmanager
+def _keep_pack_proofs(directory: Path, names: frozenset[str]) -> Iterator[None]:
+    """Keep one bound file-trust snapshot beside, and outside, the installed pack."""
+    if full_proof() or not file_trust():
+        yield
+        return
+    journal = directory.with_name(f".{directory.name}.file-trust.jsonl")
+    limit = sum(len(json.dumps(name)) + 256 for name in names)
+    retained: dict[str, TrustEntry] = {}
+    with suppress(OSError, UnicodeError), journal.open("rb") as handle:
+        wire = handle.read(limit + 1)
+        if len(wire) <= limit:
+            decoded = _entries(wire.decode("utf-8").splitlines(), _trust_entry, trust_journal=True)
+            retained = {
+                key: entry
+                for key, entry in decoded.items()
+                if isinstance(key, str) and isinstance(entry, TrustEntry) and key in names
+            }
+    entries = dict(retained)
+    token = _PACK_TRUST.set((directory, names, entries))
+    try:
+        yield
+    finally:
+        _PACK_TRUST.reset(token)
+    if entries != retained:
+        _publish_pack_proofs(journal, entries)
+
+
+def _publish_pack_proofs(journal: Path, entries: dict[str, TrustEntry]) -> None:
+    """Atomically replace a rebuildable, bounded pack proof snapshot."""
+    staged = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=journal.parent, delete=False
+        ) as handle:
+            staged = Path(handle.name)
+            handle.writelines(map(_trust_line, sorted(entries.items())))
+        replace_durably(staged, journal)
+    except (OSError, WorkspaceConflictError):
+        pass  # A later reader can prove the pinned bytes again.
+    finally:
+        if staged is not None:
+            with suppress(OSError):
+                staged.unlink(missing_ok=True)
+
+
+bind_sealed(_DIGEST_TRUST.sealed, _seal_read, _keep_pack_proofs)
 _DATA_ROOTS: set[Path] = set()
 
 
@@ -539,11 +609,22 @@ def _fact_entry(row: list[object]) -> tuple[_Key, _Entry]:
 
 
 def _trust_entry(row: list[object]) -> tuple[str, TrustEntry]:
-    path, dev, ino, size, mtime, changed, digest, whole_file = row
+    path, dev, ino, size, mtime, changed, digest, whole_file, *additional = row
     if not isinstance(digest, str) or not is_blake3(digest) or not isinstance(whole_file, bool):
         raise ValueError("a trust row must name a BLAKE3 digest and the bytes it covers")
+    seal = None
+    if additional:
+        (fields,) = additional
+        if (
+            not whole_file
+            or not isinstance(fields, list)
+            or len(fields) != 2
+            or not all(isinstance(value, str) for value in fields)
+        ):
+            raise ValueError("a model seal belongs to a whole-file proof")
+        seal = cast(tuple[str, str], tuple(fields))
     stamp = (int(dev), int(ino), int(size), int(mtime), int(changed))
-    return str(path), TrustEntry(stamp, digest, whole_file)
+    return str(path), TrustEntry(stamp, digest, whole_file, seal)
 
 
 def _append(journal: Path, line: str, *, publish: _Publish | None = None) -> bool:
@@ -584,6 +665,21 @@ def _content_shared(kind: str) -> bool:
     """A kind whose value follows from the file's bytes alone, so any path holding them shares it:
     the columns' digests, and a sealed market index's logical content."""
     return kind in {"columns", "market-index-content-v1"} or kind.startswith("columns-v2:")
+
+
+@contextmanager
+def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
+    """Keep settled file observations for one served request or Task phase."""
+    if not fresh and _FILE_OBSERVATIONS.get() is not None:
+        yield
+        return
+    observations: BoundedMemo[str, Stamp] = BoundedMemo()
+    token = _FILE_OBSERVATIONS.set(observations)
+    try:
+        yield
+    finally:
+        _FILE_OBSERVATIONS.reset(token)
+        observations.close()
 
 
 @contextmanager
@@ -798,6 +894,41 @@ def record_file_fact(
             _append(root / FILE_FACTS, _line((key, entry)))
 
 
+def _model_seal_kind(model: type, field: str) -> str:
+    return f"model-seal-v1:{model.__module__}:{model.__qualname__}:{field}"
+
+
+@contextmanager
+def verified_model_file_seal(
+    path: Path, model: type, field: str, identity: str, content: str
+) -> Iterator[bool]:
+    """Give a validator the recorded seal for these exact file bytes."""
+    if full_proof() or _DIGEST_TRUST.model_seal(path, content) != (
+        _model_seal_kind(model, field),
+        identity,
+    ):
+        yield False
+        return
+    with proved_file_model_seal(model, field, identity):
+        yield True
+
+
+def record_model_file_seal(
+    path: Path, model: type, field: str, identity: str, content: str
+) -> None:
+    """Record the model seal its caller validated against these exact bytes."""
+    if not full_proof():
+        _DIGEST_TRUST.record_model_seal(path, content, (_model_seal_kind(model, field), identity))
+
+
+def record_written_model_file_seal(
+    path: Path, model: type, field: str, identity: str, payload: bytes
+) -> None:
+    """Record the exact file written and the verified model seal it contains."""
+    content = tagged_blake3(integrity_blake3(payload))
+    _DIGEST_TRUST.written(path, content, model_seal=(_model_seal_kind(model, field), identity))
+
+
 def verified_file_digest(
     path: Path,
     *,
@@ -864,7 +995,7 @@ def _line(item: tuple[_Key, _Entry]) -> str:
 
 def _trust_line(item: tuple[str, TrustEntry]) -> str:
     path, entry = item
-    return (
-        json.dumps([path, *entry.stamp, entry.digest, entry.whole_file], separators=(",", ":"))
-        + "\n"
-    )
+    fields = [path, *entry.stamp, entry.digest, entry.whole_file]
+    if entry.model_seal is not None:
+        fields.append(entry.model_seal)
+    return json.dumps(fields, separators=(",", ":")) + "\n"

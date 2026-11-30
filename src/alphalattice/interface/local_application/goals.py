@@ -28,6 +28,10 @@ from pydantic import (
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_scoped_model,
+)
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.portfolio_research import (
     PersonConfirmation,
@@ -696,10 +700,7 @@ class Goal(GoalContract):
     @classmethod
     def seal(cls, **values: Any) -> Self:
         """Seal a revision with the canonical hash of its payload."""
-        payload = cls.model_construct(**values, goal_hash="0" * 64).model_dump(
-            mode="json", exclude={"goal_hash"}
-        )
-        return cls(**payload, goal_hash=canonical_hash(payload))
+        return seal_scoped_model(cls, values, field="goal_hash", digest=canonical_hash)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def identity(self) -> Self:
@@ -709,7 +710,7 @@ class Goal(GoalContract):
             for v in (self.recorded_at, self.intent_registered_at)
         ):
             raise ValueError("goal.clock_invalid")
-        if self.goal_hash != canonical_hash(self.model_dump(mode="json", exclude={"goal_hash"})):
+        if self.goal_hash != scoped_model_digest(self, "goal_hash", digest=canonical_hash):
             raise ValueError("goal.identity_mismatch")
         for values, field in (
             (self.references, "reference_id"),

@@ -55,6 +55,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
 from alphalattice.interface.local_application.thin_cli import TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import EVENTS, ExecutionLane, ExecutionPool, prefer_task
@@ -339,7 +340,7 @@ class LocalBackgroundDispatcher:
                 self._resume_if_suspended()
             self._serving += 1
         try:
-            with stage_digests(), verified_array_read_scope():
+            with stage_digests(), verified_array_read_scope(), verified_file_scope():
                 yield
         finally:
             with self._lock:
@@ -983,6 +984,7 @@ class LocalBackgroundDispatcher:
                 # once, as a served request does.
                 stage_digests(),
                 source_role_acquisition(),
+                verified_file_scope(),
             ):
                 seen = self._stamp()
                 try:

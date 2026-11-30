@@ -200,6 +200,7 @@ class GoalStore:
             content_hash=goal_hash,
             model=Goal,
             identity_field="goal_hash",
+            record_seal=True,
         )
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
@@ -242,7 +243,7 @@ class GoalStore:
             # An interrupted content-first write may leave small unreferenced metadata,
             # never a head naming absent bytes. Old revisions are not overwritten.
             self.content.publish_model(
-                category="revisions", value=value, identity_field="goal_hash"
+                category="revisions", value=value, identity_field="goal_hash", record_seal=True
             )
             self.content.atomic_write(
                 self.content.root / "heads" / f"{value.goal_id}.json",

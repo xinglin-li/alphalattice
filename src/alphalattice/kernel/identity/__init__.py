@@ -37,6 +37,7 @@ from .file_facts import (
     record_sealed,
     seal_kept,
     seal_read,
+    sealed_pack_proofs,
     whole_digest,
 )
 from .port import IdentityPort
@@ -76,6 +77,7 @@ __all__ = [
     "record_sealed",
     "seal_kept",
     "seal_read",
+    "sealed_pack_proofs",
     "tagged_blake3",
     "whole_digest",
 ]

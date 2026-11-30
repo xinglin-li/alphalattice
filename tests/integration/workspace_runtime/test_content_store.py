@@ -19,6 +19,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from queue import Queue
@@ -1422,7 +1423,7 @@ def _assert_nested_npz_readers(tmp_path, monkeypatch):
 
 @pytest.mark.proves("workspace_runtime.source_owner_keeps_one_copy")
 def test_every_source_in_a_proof_is_proved_and_mutable_results_are_not_retained(
-    tmp_path, kept_here
+    tmp_path, kept_here, monkeypatch
 ):
     """requirement: full proof checks every source an owner declares, and a mutable result is never
     kept."""
@@ -1475,6 +1476,9 @@ def test_every_source_in_a_proof_is_proved_and_mutable_results_are_not_retained(
             result["caller"] = "changed"
     assert len(mutable_calls) == 2
 
+    if kept_here:
+        _check_panel_manifest_request_proof(tmp_path, monkeypatch)
+
 
 @contextmanager
 def _kept_facts(tmp_path: Path, name: str = "workspace"):
@@ -1523,6 +1527,116 @@ def _counted_hashes(monkeypatch) -> list[bool]:
 
 _ONE = "blake3:" + blake3(b"one").hexdigest()
 _TWO = "blake3:" + blake3(b"two").hexdigest()
+
+
+def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, form):
+    """Keep a stamp in one request and check each boundary that ends reuse."""
+    facts.record_sealed_file(target, _ONE)
+    clock.settle(target)
+    native = digests.handle_stamp
+    stamps: list[Path] = []
+    hashes = _counted_hashes(monkeypatch)
+
+    def counted(handle):
+        stamps.append(Path(handle.name))
+        return native(handle)
+
+    monkeypatch.setattr(digests, "handle_stamp", counted)
+    request_stamps = [target] * (2 if os.name == "nt" else 1)
+
+    def read() -> str:
+        return facts.verified_file_digest(target)
+
+    if form == "concurrent":
+        barrier = Barrier(2)
+
+        def request():
+            with facts.verified_file_scope():
+                barrier.wait(timeout=5)
+                return read(), read()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert [f.result(timeout=5) for f in (pool.submit(request), pool.submit(request))] == [
+                (_ONE, _ONE),
+                (_ONE, _ONE),
+            ]
+        assert stamps == request_stamps * 2 and not hashes
+        return _ONE
+
+    with facts.verified_file_scope():
+        assert read() == _ONE
+        if form == "rewrite":
+            before = file_stamp(target)
+            stat = target.stat()
+            target.write_bytes(b"two")
+            os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            after = file_stamp(target)
+            assert before[:4] == after[:4] and before[4] != after[4]
+            return read()
+        with facts.verified_file_scope():
+            assert read() == _ONE
+        assert stamps == request_stamps and not hashes
+        if form == "write":
+            target.write_bytes(b"two")
+            facts.record_sealed_file(target, _TWO)
+            clock.settle(target)
+            assert read() == _TWO
+            facts.record_sealed_file(target, _TWO)
+            before = len(stamps)
+            assert read() == _TWO
+            assert len(stamps) == before + 1  # even a same-content publication renews it
+        elif form == "full-proof":
+            with facts.full_content_proof():
+                assert read() == _ONE
+            assert len(hashes) == 1
+            assert read() == _ONE
+            assert stamps == request_stamps + ([target] if os.name == "nt" else [])
+
+    if form == "restart":
+        workspace = tmp_path / "workspace"
+        facts.release_file_facts(workspace)
+        facts.keep_file_facts(workspace)
+        with facts.verified_file_scope():
+            assert read() == _ONE
+        assert stamps == [*request_stamps, target] and not hashes
+    return _TWO if form == "write" else _ONE
+
+
+def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.control.workspace_runtime import artifacts
+    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+
+    values = {"kind": "FeaturePanelSnapshotManifest", "chunks": ["\u00e9"]}
+    wire = json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    snapshot = "blake3:" + blake3(wire).hexdigest()
+    payload = {**values, "snapshot_hash": snapshot}
+    resolver = artifacts.ArtifactResolver(tmp_path)
+    uri = resolver.publish_feature_panel_manifest(payload=payload, snapshot_hash=snapshot).uri
+    digest = artifacts.blake3_digest
+    proofs: list[bytes] = []
+
+    def observed(value: bytes) -> str:
+        proofs.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(artifacts, "blake3_digest", observed)
+    with stage_digests():
+        assert artifacts.feature_panel_manifest_identity(values, ensure_ascii=False) == snapshot
+        assert resolver.load_feature_panel_manifest(uri) == payload
+        assert proofs == [wire]
+    proofs.clear()
+    manifest = tmp_path / "feature-panel" / "manifests" / f"{blake3_filename(snapshot)}.json"
+    manifest.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    with stage_digests(), verified_array_read_scope():
+        value = resolver.load_feature_panel_manifest(uri)
+        value["chunks"] = ["caller edit"]
+        assert resolver.load_feature_panel_manifest(uri) == payload
+        assert proofs == [wire]
+        manifest.write_text(json.dumps({**payload, "chunks": ["other"]}), encoding="utf-8")
+        with pytest.raises(ValueError, match="manifest payload hash is invalid"):
+            resolver.load_feature_panel_manifest(uri)
+    assert len(proofs) == 2
 
 
 def _write_then_read(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -2007,6 +2121,24 @@ def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
 # place included, and backup's single BLAKE3 proof) and the digest its last read gives.
 _TRUST_TABLE = {
     "write then read": (_write_then_read, 1, _ONE),
+    "a request reads the same file twice": (
+        partial(_request_file_observations, form="repeat"),
+        1,
+        _ONE,
+    ),
+    "a request reads after a write": (partial(_request_file_observations, form="write"), 3, _TWO),
+    "a request reads rewritten bytes under the same mtime": (
+        partial(_request_file_observations, form="rewrite"),
+        2,
+        _TWO,
+    ),
+    "two concurrent requests": (partial(_request_file_observations, form="concurrent"), 1, _ONE),
+    "a new request after restart": (partial(_request_file_observations, form="restart"), 1, _ONE),
+    "full proof within a request": (
+        partial(_request_file_observations, form="full-proof"),
+        2,
+        _ONE,
+    ),
     "read twice": (_read_twice, 1, _ONE),
     "bytes changed, same size, mtime inside the racy tick": (_racy_rewrite, 2, _TWO),
     "mtime changed": (_mtime_changed, 2, _ONE),

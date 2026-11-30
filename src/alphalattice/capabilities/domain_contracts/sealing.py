@@ -9,7 +9,9 @@ Callers pass pydantic contract models.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -18,6 +20,19 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 # Keys sorted: a payload read from its sealed file in canonical order is the same snapshot as
 # the record dumped in field order.
 _PAYLOAD_WIRE = json.JSONEncoder(separators=(",", ":"), default=str, sort_keys=True)
+_FILE_MODEL_SEAL: ContextVar[tuple[type, str, str] | None] = ContextVar(
+    "proved_file_model_seal", default=None
+)
+
+
+@contextmanager
+def proved_file_model_seal(model: type, field: str, identity: str) -> Iterator[None]:
+    """Carry the exact model seal proved for the bytes the store just read."""
+    token = _FILE_MODEL_SEAL.set((model, field, identity))
+    try:
+        yield
+    finally:
+        _FILE_MODEL_SEAL.reset(token)
 
 
 def scoped_model_digest(record: Any, field: str, *, digest: Callable[[object], str]) -> str:
@@ -27,8 +42,11 @@ def scoped_model_digest(record: Any, field: str, *, digest: Callable[[object], s
     The supplied digest still encodes the original payload in its canonical form on a miss:
     a record is hashed once in a stage, and its validator compares the exact payload it holds.
     """
+    expected: str = getattr(record, field)
+    if _FILE_MODEL_SEAL.get() == (type(record), field, expected):
+        return expected
     payload = record.model_dump(mode="json", exclude={field})
-    return scoped_payload_digest(payload, field, getattr(record, field), digest=digest)
+    return scoped_payload_digest(payload, field, expected, digest=digest)
 
 
 def scoped_payload_digest(

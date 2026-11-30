@@ -14,7 +14,11 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.domain_contracts.sector_treatment import sector_treatment
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.quant.sector_history import SectorReclassification
-from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactDescriptor,
+    ArtifactResolver,
+    feature_panel_manifest_identity,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
@@ -549,7 +553,7 @@ class FeaturePanelSnapshotPublisher:
             "chunks": [item.to_payload() for item in chunks],
             "safe_summary": safe_summary,
         }
-        snapshot_hash = canonical_hash(manifest_payload)
+        snapshot_hash = feature_panel_manifest_identity(manifest_payload)
         snapshot_manifest = FeaturePanelSnapshotManifest(
             snapshot_hash=snapshot_hash,
             panel_binding_hash=str(active["panel_binding_hash"]),

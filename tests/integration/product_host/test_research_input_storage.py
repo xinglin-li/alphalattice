@@ -146,13 +146,19 @@ def _try_replace(source: Path, target: Path) -> bool:
     return True
 
 
+@pytest.mark.parametrize("check", ["deduplicated-links", "changed-representative"])
 def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
+) -> None:
+    if check == "changed-representative":
+        _check_file_digests_after_worker_closes(tmp_path, monkeypatch)
+        return
+
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
         file_digest,
         file_digests,
     )
+    from alphalattice.kernel.identity import FileDigestTrust
 
     shared = b"shared-object-bytes-" * 100
     a, b, c = tmp_path / "A", tmp_path / "B", tmp_path / "C"
@@ -175,6 +181,8 @@ def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     paths = (a, *other_paths, b, c)
     tracked = set(paths)
     original_open = Path.open
+    original_stamp = FileDigestTrust.stamp
+    path_stamps: list[Path] = []
     lock = threading.Lock()
     active = peak = 0
 
@@ -194,13 +202,57 @@ def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     def open_file(path, *args, **kwargs):
         return (watched if path in tracked else original_open)(path, *args, **kwargs)
 
+    def stamp(path, *, handle=None):
+        if handle is None:
+            path_stamps.append(path)
+        return original_stamp(path, handle=handle)
+
     before = reads[0]
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", open_file)
+        patch.setattr(FileDigestTrust, "stamp", staticmethod(stamp))
         larger = file_digests(paths)
     assert larger[a] == larger[b] == digests[a] and larger[c] == digests[c]
     assert reads[0] - before == 2 + len(other_paths)
     assert 0 < peak <= 4 and active == 0
+    assert path_stamps == (list(paths) if os.name == "nt" else [])
+
+
+def _check_file_digests_after_worker_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A representative is changed under the same mtime before the batch publishes."""
+    from alphalattice.control.product_host.research_authoring.factor_inputs import file_digests
+    from alphalattice.kernel.identity import FileDigestTrust
+    from alphalattice.protocols.research_authoring.contracts import AuthoringError
+
+    target, other = tmp_path / "panel", tmp_path / "outcomes"
+    target.write_bytes(b"before")
+    other.write_bytes(b"outcomes")
+    original_open = Path.open
+    stat = target.stat()
+    before = FileDigestTrust.stamp(target)
+    changed = []
+
+    @contextmanager
+    def rewrite_after_read():
+        with original_open(target, "rb") as handle:
+            yield handle
+        changed.append(True)
+        target.write_bytes(b"after!")
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    def open_file(path, *args, **kwargs):
+        if path == target and args == ("rb",) and not changed:
+            return rewrite_after_read()
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_file)
+        with pytest.raises(AuthoringError, match="input_file_replaced_during_verification"):
+            file_digests([target, other])
+    after = FileDigestTrust.stamp(target)
+    assert changed == [True] and before[:4] == after[:4] and before[4] != after[4]
 
 
 def test_an_alias_replaced_after_grouping_never_answers_another_objects_digest(

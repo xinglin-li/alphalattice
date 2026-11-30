@@ -1341,14 +1341,6 @@
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.load_feature_panel_manifest::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.load_feature_panel_manifest::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::canonical-json": {
       "count": 1,
       "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
@@ -1496,10 +1488,6 @@
     "src/alphalattice/foundation/data_layer/experiences.py::_keep::digest-tag": {
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/foundation/data_layer/inputs.py::manifest_held::file-verification": {
-      "count": 2,
-      "reason": "proves a binding document against the member seal the log's relation holds, in memory"
     },
     "src/alphalattice/foundation/data_layer/knowledge.py::KnowledgeStore._experience_body::digest-tag": {
       "count": 2,

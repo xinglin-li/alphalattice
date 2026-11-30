@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FILE_OBSERVATIONS::request-file-observations": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_FILE_OBSERVATIONS"
+      ],
+      "definition_line": 83,
+      "key": "normalized absolute file path within one request or Task stage",
+      "dependency_coverage": "Each observation holds one settled native stamp for the same file object",
+      "invalidation_rule": "the writer publishes the path, the file observation changes, or the scope ends",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "request",
+      "eviction": "LRU at capacity; scope exit",
+      "safe_to_drop": "Yes: reopen or re-observe the file's stamp",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _FILE_OBSERVATIONS in its owner"
+      },
+      "description": "Keeps a settled observation within its request or Task stage for which it was taken."
+    },
     "src/alphalattice/interface/local_application/thin_cli.py::_build::process-host-build": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [
@@ -3208,9 +3227,9 @@
       "defined_by": [
         "src/alphalattice/capabilities/knowledge/model_store.py::pack_directory"
       ],
-      "definition_line": 242,
+      "definition_line": 372,
       "key": "repository + immutable revision + exact expected file SHA",
-      "dependency_coverage": "Yes: verify exact required files/digests, staged atomic publication",
+      "dependency_coverage": "Verify exact file membership and each SHA-256 pin. The trust record binds the pin to the current native file stamp.",
       "invalidation_rule": "new revision/root; partial resume and explicit owner install",
       "size_bound": "unbounded",
       "bound_scope": "unbounded across revisions",
@@ -3221,7 +3240,7 @@
         "path_expression": "pack_directory(default_model_store(...), spec), selected model-store root"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches verified embedding and reranker model files by repository and immutable revision, installing a separate revision or explicitly replacing the pinned pack during installation."
+      "description": "Keeps pinned model files by repository and immutable revision with a sibling trust snapshot bounded by each installed pack's declared members."
     },
     "src/alphalattice/interface/local_application/web.py::<module>.IMMUTABLE_CACHE::browser-immutable-asset-http-cache": {
       "owner": "alphalattice.interface.local_application",

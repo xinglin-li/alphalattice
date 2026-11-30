@@ -29,9 +29,10 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, BinaryIO, Final
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.waits import pause
@@ -67,7 +68,15 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
 )
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
-from alphalattice.kernel.identity import integrity_sha256_model_release
+from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    Stamp,
+    blake3_digest,
+    integrity_sha256_model_release,
+    record_sealed,
+    seal_read,
+    sealed_pack_proofs,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,24 +392,21 @@ def _sha256(path: Path) -> str:
 
 
 _PACK_CHECK = threading.Lock()
-_verified: dict[tuple[Path, PackDefinition], tuple[tuple[int, ...], ...]] = {}
 
 
-def _file_stamp(path: Path) -> tuple[int, ...]:
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-
-
-def verify_directory(directory: Path, pack: PackDefinition) -> str | None:
+def verify_directory(
+    directory: Path, pack: PackDefinition, *, reuse_installed: bool = True
+) -> str | None:
     """Verify that a pack directory contains exactly its pinned files and digests.
 
     None when every consumed file is present with its hash and nothing
     else is there; otherwise what is wrong, naming the first file.
-    A process reuses a successful check while the pinned files keep their identity and stamps.
+    Installed packs can reuse each pinned proof while that file keeps its identity and stamp.
 
     Args:
         directory: Local pack directory to verify.
         pack: Exact expected file names and SHA-256 digests.
+        reuse_installed: Disable kept proofs for import sources even if their layout matches.
 
     Returns:
         None for an exact verified pack, otherwise the first verification problem.
@@ -408,24 +414,40 @@ def verify_directory(directory: Path, pack: PackDefinition) -> str | None:
     if not directory.is_dir():
         return "directory is absent"
     present = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-    expected = {name for name, _digest in pack.files}
+    expected = frozenset(name for name, _digest in pack.files)
     missing = sorted(expected - present)
     if missing:
         return f"missing {missing[0]}"
     unexpected = sorted(present - expected)
     if unexpected:
         return f"unadmitted file {unexpected[0]}"
-    key = directory.resolve(), pack
-    with _PACK_CHECK:
-        stamps = tuple(_file_stamp(directory / name) for name, _ in pack.files)
-        if _verified.get(key) == stamps:
-            return None
-        for name, digest in pack.files:
-            if _sha256(directory / name) != digest:
+    installed = reuse_installed and directory == pack_directory(directory.parent.parent, pack)
+    root = directory.resolve()
+    with (
+        _PACK_CHECK,
+        sealed_pack_proofs(root, expected) if installed else nullcontext(),
+        ExitStack() as opened_files,
+    ):
+        stamps: dict[Path, Stamp] = {}
+        fresh: list[tuple[Path, str, BinaryIO, Stamp]] = []
+        for name, pin in pack.files:
+            path = root / name
+            handle = opened_files.enter_context(path.open("rb"))
+            seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
+            reusable, stamp = seal_read(path, seal, handle) if installed else (False, None)
+            stamps[path] = (
+                stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
+            )
+            if reusable:
+                continue
+            if integrity_sha256_model_release(handle) != pin:
                 return f"hash differs for {name}"
-        if stamps != tuple(_file_stamp(directory / name) for name, _ in pack.files):
+            if stamp is not None:
+                fresh.append((path, seal, handle, stamp))
+        if any(FileDigestTrust.stamp(path) != stamp for path, stamp in stamps.items()):
             return "pack changed during verification"
-        _verified[key] = stamps
+        for path, seal, handle, stamp in fresh:
+            record_sealed(path, seal, opened=stamp, handle=handle)
     return None
 
 

@@ -191,23 +191,29 @@ _DIGEST_WORKERS = 4
 def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
     """Digest each file version once, with at most one descriptor per hashing worker.
 
-    Stamp every path before grouping hard links. Verify each representative's
-    version on both sides of its read, then recheck every path before accepting
-    the set. Read outside the engine so it can release any conflicting handles.
+    Group hard links by file identity and the generations visible in path stat.
+    Verify each representative's full stamp on both sides of its read, then
+    check every path against that proof. Read outside the engine so it can
+    release any conflicting handles.
     """
+
+    def identity(stat: os.stat_result) -> tuple[int, int, int, int]:
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
     ordered = tuple(dict.fromkeys(paths))
     with storage.outside(*ordered):
         try:
-            stamps = {path: FileDigestTrust.stamp(path) for path in ordered}
+            initial = {path: os.stat(path) for path in ordered}
         except FileNotFoundError as error:
             raise AuthoringError("research_experiment.input_file_unavailable") from error
-        representative: dict[Stamp, Path] = {}
+        identities = {path: identity(stat) for path, stat in initial.items()}
+        representative: dict[tuple[int, int, int, int], Path] = {}
         first_of = {
-            path: representative.setdefault(stamp, path) if stamp[1] else path
-            for path, stamp in stamps.items()
+            path: representative.setdefault(key, path) if key[1] else path
+            for path, key in identities.items()
         }
 
-        def digest(path: Path) -> str | None:
+        def digest(path: Path) -> tuple[str, Stamp] | None:
             try:
                 stream = path.open("rb")
             except FileNotFoundError as error:
@@ -215,11 +221,15 @@ def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
                     "research_experiment.input_file_removed_during_verification"
                 ) from error
             with stream as handle:
-                expected = stamps[path]
-                if FileDigestTrust.stamp(path, handle=handle) != expected:
+                stamp = FileDigestTrust.stamp(path, handle=handle)
+                if stamp[:4] != identities[path] or (
+                    os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
+                ):
                     return None
                 answer = verified_file_digest(path, handle=handle)
-                return answer if FileDigestTrust.stamp(path, handle=handle) == expected else None
+                return (
+                    (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
+                )
 
         distinct = tuple(dict.fromkeys(first_of.values()))
         if len(distinct) <= 1:
@@ -232,15 +242,19 @@ def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
                 digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
         # Losing a hard-link name also changes its surviving file's change time.
         # Give a removed path its own refusal before judging changed versions.
-        changed = None in digests.values()
-        for path, expected in stamps.items():
+        changed = False
+        for path in ordered:
             try:
                 current = path.stat()
-                observed = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
-                same = observed == expected[:4] and (
-                    FileDigestTrust.stamp(path) == expected
-                    if os.name == "nt"
-                    else current.st_ctime_ns == expected[4]
+                proof = digests[first_of[path]]
+                same = (
+                    identity(current) == identities[path]
+                    and proof is not None
+                    and (
+                        FileDigestTrust.stamp(path) == proof[1]
+                        if os.name == "nt"
+                        else current.st_ctime_ns == proof[1][4]
+                    )
                 )
             except FileNotFoundError as error:
                 raise AuthoringError(
@@ -249,7 +263,7 @@ def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
             changed |= not same
         if changed:
             raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return {path: cast(str, digests[first_of[path]]) for path in ordered}
+    return {path: cast(tuple[str, Stamp], digests[first_of[path]])[0] for path in ordered}
 
 
 def _closed_files(root: Path) -> set[str]:
@@ -946,7 +960,6 @@ def _bind_factor_inputs(
                     omit=_NON_SELECTION_TABLES,
                     scratch=task_scratch_directory(),
                 )
-            record_file_fact(index, market_snapshots.CONTENT_FACT, index_hash, written=True)
             snapshot = (selected[0], selected[1])
             sources["market-data.duckdb"] = index
         return _seal_factor_inputs(
@@ -992,9 +1005,20 @@ def _seal_factor_inputs(
 ) -> ResearchWorkspaceExperimentInput:
     """Verify and keep the selected input files, then publish one binding."""
 
+    index = sources["market-data.duckdb"]
+    index_stat = index.stat() if index_hash is not None else None
     source_digests = file_digests(sources.values())
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
-    database_hash = dict(files)["market-data.duckdb"]
+    database_hash = source_digests[index]
+    if index_hash is not None:
+        record_file_fact(
+            index,
+            market_snapshots.CONTENT_FACT,
+            index_hash,
+            written=True,
+            stat=index_stat,
+            _content=database_hash,
+        )
     selection_id, number = None, None
     if snapshot is not None:
         number, cutoff = snapshot

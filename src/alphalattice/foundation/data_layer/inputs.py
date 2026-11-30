@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
@@ -393,10 +394,10 @@ def manifest_held(root: Path, read: Any, binding_hash: str, payload: bytes) -> b
     if body is None:
         return False
     listed = body.read_bytes()
-    if blake3_digest(listed) != digest:
+    if stage_digest(("input-members", digest), listed, blake3_digest) != digest:
         return False
     wanted = f"{blake3_filename(binding_hash)}/manifest.json"
-    actual = blake3_digest(payload)
+    actual = stage_digest(("input-binding", binding_hash), payload, blake3_digest)
     return [seal for name, seal in json.loads(listed) if name == wanted] == [actual]
 
 

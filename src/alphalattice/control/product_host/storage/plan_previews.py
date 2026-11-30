@@ -20,7 +20,16 @@ from threading import Lock
 
 from pydantic import BaseModel
 
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_model_file_seal,
+    record_written_model_file_seal,
+    verified_bytes,
+    verified_model_file_seal,
+)
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+)
 
 PREVIEW_CAPACITY = 8
 """Unadmitted plans one owner keeps in memory at a time, per workspace session."""
@@ -64,6 +73,7 @@ class PreviewRegistry[P: BaseModel]:
         root: Path | None = None,
         single: bool = False,
         hash_field: str = "plan_hash",
+        record_seal: bool = False,
     ) -> None:
         """Create a bounded, expiring registry, its plans sealed on disk when it has a root.
 
@@ -75,6 +85,7 @@ class PreviewRegistry[P: BaseModel]:
             root: Optional durable plan directory.
             single: Keep only the newest plan: sealing one removes every other.
             hash_field: The plan model's own identity field (`content_hash` for a data update).
+            record_seal: Record validation of the plan in each exact saved file.
 
         Raises:
             ValueError: Capacity or lifetime is not positive.
@@ -85,6 +96,7 @@ class PreviewRegistry[P: BaseModel]:
         self._entries: dict[str, RetainedPreview[P]] = {}
         self._lock = Lock()
         self._root, self._single, self._field = root, single, hash_field
+        self._record_seal = record_seal
 
     def _hash(self, plan: P) -> str:
         return str(getattr(plan, self._field))
@@ -170,29 +182,46 @@ class PreviewRegistry[P: BaseModel]:
                 path.unlink(missing_ok=True)
         path = self._root / f"{stem}.json"
         staged = path.with_name(f"{path.name}.partial")
-        staged.write_text(
-            json.dumps(
-                {
-                    "plan": entry.plan.model_dump(mode="json"),
-                    "previewed_at": entry.previewed_at.isoformat(),
-                    "expires_at": entry.expires_at.isoformat(),
-                    "caller": entry.caller,
-                },
-                sort_keys=True,
-            ),
-            encoding="utf-8",
-        )
+        payload = json.dumps(
+            {
+                "plan": entry.plan.model_dump(mode="json"),
+                "previewed_at": entry.previewed_at.isoformat(),
+                "expires_at": entry.expires_at.isoformat(),
+                "caller": entry.caller,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        identity = self._hash(entry.plan)
+        if self._record_seal:
+            plan = self._model.model_validate(json.loads(payload)["plan"])
+            if self._hash(plan) != identity:
+                raise ValueError("research_experiment.plan_identity_invalid")
+        staged.write_bytes(payload)
         os.replace(staged, path)
+        if self._record_seal:
+            record_written_model_file_seal(path, self._model, self._field, identity, payload)
 
     def _sealed(self, plan_hash: str) -> RetainedPreview[P] | None:
         """A sealed plan, or none where it is absent or does not read as sealed."""
         assert self._root is not None
         try:
             path = self._root / f"{blake3_filename(plan_hash)}.json"
-            document = json.loads(path.read_text(encoding="utf-8"))
-            plan = self._model.model_validate(document["plan"])
+            if not self._record_seal:
+                content = None
+                document = json.loads(path.read_text(encoding="utf-8"))
+                plan = self._model.model_validate(document["plan"])
+                held_seal = False
+            else:
+                payload, content = verified_bytes(path)
+                document = json.loads(payload)
+                with verified_model_file_seal(
+                    path, self._model, self._field, plan_hash, content
+                ) as held_seal:
+                    plan = self._model.model_validate(document["plan"])
             if self._hash(plan) != plan_hash:
                 return None
+            if content is not None and not held_seal:
+                record_model_file_seal(path, self._model, self._field, plan_hash, content)
             return RetainedPreview(
                 plan=plan,
                 previewed_at=datetime.fromisoformat(document["previewed_at"]),

@@ -382,7 +382,7 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
     assert "task_id" in str(located["message"]).partition("update_task_id")[2]
 
 
-def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app):
+def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app, monkeypatch):
     app, opened, calls, body, _tasks = goal_app
     assert not calls and opened["status"] == "GOAL_SAVED" and opened["state"] == "OPEN"
     attached = _attach(app, opened)
@@ -432,7 +432,26 @@ def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app):
         app.task_facts,
         workspace=app.workspace,
     )
-    assert reopened.store.load(new.goal_hash) == new
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.control.workspace_runtime.content_store import full_content_proof
+    from alphalattice.interface.local_application import goals as goal_contract
+
+    original = goal_contract.canonical_hash
+    digest_calls: list[object] = []
+
+    def counted(value: object) -> str:
+        digest_calls.append(value)
+        return original(value)
+
+    with monkeypatch.context() as check:
+        check.setattr(goal_contract, "canonical_hash", counted)
+        for _ in range(2):
+            with stage_digests():
+                assert reopened.store.load(new.goal_hash) == new
+        assert not digest_calls
+        with stage_digests(), full_content_proof():
+            assert reopened.store.load(new.goal_hash) == new
+        assert len(digest_calls) == 1
     report = app.operate(Request(operation="GOAL_EXPORT", goal_hash=new.goal_hash), "HUMAN")
     assert report["gaps"] == [{"stage": "RISK", "failure_code": "goal.stage_not_evidenced"}]
     assert report["portfolio_deliveries"] == [] and "Readable title" in report["html"]
