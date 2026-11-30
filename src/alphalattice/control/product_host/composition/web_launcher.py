@@ -66,6 +66,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
     connection_path,
     matches_host_build,
+    resident_host,
 )
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
@@ -525,6 +526,11 @@ def _failed_start(
 ) -> int:
     """Reuse only the exact authenticated serving Host; preserve unverified discovery and lease.
     Its verification spends only the ``seconds`` its start has left, and none left is unverified."""
+    if host is not None and host.returncode == 2 and (detail := _root_refusal_detail(text)):
+        result = _root_held(workspace, detail, seconds)
+        if result == 0:
+            log_path.unlink(missing_ok=True)
+        return result
     if host is None or "workspace_runtime.writer_already_owned" in text:
         from alphalattice.interface.local_application import client
 
@@ -592,6 +598,59 @@ def _failed_start(
         f"holds no launch key, says why: {log_path}",
         "READ_THE_HOST_LOG",
     )
+
+
+def _root_refusal_detail(text: str) -> str | None:
+    """Read the detached child's named root refusal from its final matching line."""
+    line = next(
+        (
+            line
+            for line in reversed(text.splitlines())
+            if line.startswith("{") and "data_layer.host_running" in line
+        ),
+        None,
+    )
+    if line is None:
+        return None
+    try:
+        answer = json.loads(line)
+    except ValueError:
+        return None
+    if isinstance(answer, dict) and answer.get("failure_code") == "data_layer.host_running":
+        detail = answer.get("detail")
+        return detail if isinstance(detail, str) else None
+    return None
+
+
+def _root_held(workspace: Path, detail: str, seconds: float) -> int:
+    """Name the authenticated serving Host when the data-root lock has another holder."""
+    answer: dict[str, object] = {
+        "status": "REFUSED",
+        "failure_code": "data_layer.host_running",
+        "next_action": "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+        "detail": detail,
+    }
+    if seconds > 0:
+        with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
+            if (found := resident_host(seconds)) is not None:
+                record, exchange = found
+                exchange.close()
+                serving = Path(record["workspace"]).resolve()
+                answer.update(
+                    address=record["url"],
+                    workspace=str(serving),
+                    stop_command=stop_command(serving),
+                    next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+                )
+                if serving == workspace.resolve():
+                    del answer["failure_code"]
+                    answer.update(
+                        status="ALREADY_SERVING",
+                        next_action="USE_THE_SERVING_HOST",
+                        detail=f"The Host at {record['url']} already serves this workspace.",
+                    )
+    print(json.dumps(answer), flush=True)
+    return 0 if answer["status"] == "ALREADY_SERVING" else 2
 
 
 def prepare_native_threads(workspace: Path) -> None:
@@ -695,6 +754,7 @@ def _serve(arguments: argparse.Namespace) -> int:
     named = consume_secret(READY_VARIABLE)
     ready = None if named is None else spawn.inherited(named.reveal(), os.O_WRONLY)
 
+    from alphalattice.capabilities.data.errors import DataError  # lazy: startup refusal
     from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: RAM
         resident_memory_pressure,
     )
@@ -743,7 +803,17 @@ def _serve(arguments: argparse.Namespace) -> int:
         if tied:
             # Either way of stopping ends the wait: the input's own, or `host stop`.
             threading.Thread(target=watched, daemon=True).start()
-        session.start()
+        try:
+            session.start()
+        except DataError as error:
+            if error.failure.code != "data_layer.host_running":
+                raise
+            if handed:
+                # The parent reports the holder using its remaining start budget.
+                return _refusal(
+                    error.failure.code, str(error), "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+                )
+            return _root_held(arguments.workspace, str(error), READY_SECONDS)
         if stop.is_set():  # stopped while starting: no launch line, no browser; `finally` stops it
             return 0
         # The launch URL gives the browser that opens it the session, and only it (HB):

@@ -225,6 +225,7 @@ class _Stub:
     """A client whose Host may be gone for a moment, as a restart leaves it."""
 
     workspace = Path("workspace")
+    connection: SimpleNamespace | None = None
     timeout = goal = None
 
     def __init__(self, answers: list[Any]) -> None:
@@ -244,25 +245,33 @@ class _Stub:
 
 @pytest.mark.proves("local_application.strategy_build_bounds_host_reconnect")
 @pytest.mark.parametrize(
-    ("launch", "returns_after", "new_host", "request_timeout"),
+    ("launch", "returns_after", "new_host", "request_timeout", "loss"),
     [
-        pytest.param(None, None, False, None, id="ordinary-wait-through-restart"),
-        pytest.param("foreground", None, False, None, id="foreground-host-ended"),
-        pytest.param("detached", 31.0, True, None, id="detached-host-restarts"),
-        pytest.param("detached", None, False, None, id="detached-host-does-not-return"),
-        pytest.param("detached", 3.0, False, None, id="same-host-answers-again"),
-        pytest.param("foreground", 12.0, False, 10.0, id="foreground-short-request-timeout"),
-        pytest.param("foreground", 0.5, False, 2.0, id="foreground-immediate-status"),
+        pytest.param(None, None, False, None, None, id="ordinary-wait-through-restart"),
+        pytest.param("foreground", None, False, None, None, id="foreground-host-ended"),
+        pytest.param("detached", 31.0, True, None, None, id="detached-host-restarts"),
+        pytest.param(
+            "detached", None, True, None, "replacement-timeout", id="detached-replacement-times-out"
+        ),
+        pytest.param("detached", None, False, None, None, id="detached-host-does-not-return"),
+        pytest.param("detached", 3.0, False, None, None, id="same-host-answers-again"),
+        pytest.param("foreground", 12.0, False, 10.0, None, id="foreground-short-request-timeout"),
+        pytest.param("foreground", None, False, 2.0, "timeout", id="foreground-timeout-to-cap"),
+        pytest.param("foreground", 0.5, False, 2.0, None, id="foreground-immediate-status"),
+        pytest.param("detached", None, False, None, "budget", id="review-host-stopped-by-budget"),
+        pytest.param("detached", None, False, None, "idle", id="review-host-stopped-idle"),
+        pytest.param("foreground", None, False, None, "crash", id="review-host-crashed"),
+        pytest.param("detached", None, False, None, "kill", id="review-host-killed"),
     ],
 )
 def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(
-    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
 ) -> None:
     if launch is None:
         _assert_ordinary_wait_through_host_restart(monkeypatch)
     else:
         _assert_strategy_build_after_host_loss(
-            monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+            monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
         )
 
 
@@ -272,6 +281,7 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
 
     from alphalattice.interface.local_application import thin_cli
 
+    assert thin_cli.select(["first-use", "prepare", "--max-wait", "60"], Path.cwd()) is None
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
     ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
@@ -336,9 +346,9 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
 
 
 def _assert_strategy_build_after_host_loss(
-    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
 ):
-    """A missing Host cannot make a strategy build publish a stale Task status."""
+    """A missing Host cannot make a strategy build or review publish a stale Task status."""
     from alphalattice.control.product_host.composition.web_launcher import READY_SECONDS
 
     task = str(uuid4())
@@ -348,6 +358,11 @@ def _assert_strategy_build_after_host_loss(
     clock = [0.0]
     reads = []
     controls = []
+    lost = (
+        "local_client.connection_lost_task_may_still_run"
+        if loss in {"budget", "crash"}
+        else "local_client.service_not_running"
+    )
 
     class Host:
         workspace = tmp_path
@@ -360,15 +375,22 @@ def _assert_strategy_build_after_host_loss(
                 controls.append(self)
                 return {"status": "REFUSED" if new_host and self is not replacement else "OK"}
             reads.append(request)
-            if request_timeout is not None:
+            if request_timeout is not None or (
+                loss == "replacement-timeout" and self is replacement
+            ):
                 # A serving Host can hold STATUS at the same stage until its requested
                 # wait ends. The socket has its own, possibly shorter, reply budget.
                 response_time = request.get("wait_seconds", 0.0) + 0.25
                 socket_budget = max(0.1, min(self.timeout, timeout))
-                if response_time > socket_budget:
+                if (
+                    loss in {"timeout", "replacement-timeout"}
+                    or response_time > socket_budget
+                    or (request_timeout == 10.0 and len(reads) == 1)
+                ):
+                    clock[0] += socket_budget
                     raise client_module.LocalResearchClientError(
                         "local_client.connection_lost_task_may_still_run"
-                    )
+                    ) from TimeoutError("still waiting for a reply")
                 clock[0] += response_time
                 return finished if clock[0] >= returns_after else running
             if len(reads) == 1:
@@ -379,12 +401,12 @@ def _assert_strategy_build_after_host_loss(
                 and (not new_host or self is replacement)
             ):
                 return finished
-            raise client_module.LocalResearchClientError("local_client.service_not_running")
+            raise client_module.LocalResearchClientError(lost)
 
     host, replacement = Host(), Host()
 
     def reconnect(*_args, **_kwargs):
-        if new_host and clock[0] >= returns_after:
+        if new_host and (returns_after is None or clock[0] >= returns_after):
             return replacement
         raise client_module.LocalResearchClientError("local_client.service_not_running")
 
@@ -393,7 +415,12 @@ def _assert_strategy_build_after_host_loss(
         client_module, "pause", lambda value: clock.__setitem__(0, clock[0] + value)
     )
     monkeypatch.setattr(client_module, "LocalResearchClient", reconnect)
-    chain = client_module._Chain(host, "strategy_build", 3600.0, receipt=lambda *_: None)
+    chain = client_module._Chain(
+        host,
+        "book_review" if loss else "strategy_build",
+        5.0 if loss == "timeout" else 3600.0,
+        receipt=lambda *_: None,
+    )
     answer = chain.followed("training", admission)
     read = {"operation": "STATUS", "task_id": task}
     assert all({k: v for k, v in item.items() if k != "wait_seconds"} == read for item in reads)
@@ -409,12 +436,18 @@ def _assert_strategy_build_after_host_loss(
             assert len(reads) >= 2 and clock[0] >= returns_after
             expected_wait = 5.0 if request_timeout == 10.0 else None
             assert {item.get("wait_seconds") for item in reads} == {expected_wait}
+    elif loss == "timeout":
+        assert outcome_of(answer) == "PENDING"
+        assert answer.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
+        assert clock[0] == 5.0
     else:
         assert answer["status"] == "REFUSED"
         assert answer["failure_code"] == "local_client.connection_lost_task_may_still_run"
         assert answer["next_requests"]["read"] == read
         assert "lifecycle" not in answer
         assert clock[0] == (0 if launch == "foreground" else READY_SECONDS)
+        if loss == "replacement-timeout":
+            assert len(reads) > 2
 
 
 def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypatch) -> None:
@@ -464,48 +497,70 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> Non
         client_module._wait(stub, SimpleNamespace(**vars(goal), each_stage=True))  # type: ignore[arg-type]
 
 
-def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys) -> None:
-    """requirement (WK): --max-wait, set just under a command cap, ends the wait as pending;
-    it is refused when not above zero."""
-
+@pytest.mark.parametrize("end", ["cap", "host-loss", "replacement"])
+def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) -> None:
+    """The CLI keeps the follow outcome and reads storage only from its answering Host."""
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    ended = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
     storage = {"reclaimable_bytes": 7}
-    stub = _Admitting(
-        {},
-        [
-            running,
-            running,
-            dict(running, status="SUCCEEDED", lifecycle="SUCCEEDED", storage=storage),
-        ],
-        tmp_path,
-    )
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
+    shelf = {**ended, "storage": storage}
+    stub = _Admitting({}, [running, running if end == "cap" else lost, shelf], tmp_path)
+    stub.connection = SimpleNamespace(launch="foreground" if end == "host-loss" else "detached")
+    replacement = _Admitting({}, [ended, shelf], tmp_path)
+    replacement_read = replacement.request
     now = 0.0
     read = stub.request
 
+    def read_replacement(document, timeout=None):
+        if document.get("status_section") == "storage":
+            assert timeout == 10.0 - now
+        return replacement_read(document, timeout)
+
+    monkeypatch.setattr(replacement, "request", read_replacement)
+
     def request(document, timeout=None):
         nonlocal now
-        if document.get("wait_seconds"):
+        if end == "cap" and document.get("wait_seconds"):
             now += 1.0
         return read(document, timeout)
 
     monkeypatch.setattr(stub, "request", request)
     monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(client_module, "pause", advance)
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: stub)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: replacement)
     output = tmp_path / "answer.json"
-    command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait", "1"]
+    command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait"]
     exit_code = main(
-        [*command, "--section", "storage", "--output", str(output)],
+        [*command, "1" if end == "cap" else "10", "--section", "storage", "--output", str(output)],
         serve=lambda _: pytest.fail("no serve"),
     )
     final = json.loads(output.read_text("utf-8"))
-    assert final.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
-    event = final["wait_event"]
-    assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
-    assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
-    assert final["storage"] == storage and exit_code == 3
-    assert json.loads(capsys.readouterr().out)["data"]["value"] == storage
-    assert [d.get("status_section") for d in stub.sent] == [None, None, "storage"]
+    reported = json.loads(capsys.readouterr().out)
+    if end == "replacement":
+        assert final.get("storage") == storage and exit_code == 0
+        assert reported["data"]["value"] == storage
+        assert [d.get("status_section") for d in replacement.sent] == [None, "storage"]
+    elif end == "host-loss":
+        assert final.get("failure_code") == "local_client.connection_lost_task_may_still_run"
+        assert outcome_of(final) == "REFUSED"
+        assert "storage" not in final and not replacement.sent
+    else:
+        assert final.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
+        event = final["wait_event"]
+        assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
+        assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
+        assert "storage" not in final and exit_code == 3
+    assert [d.get("status_section") for d in stub.sent] == [None, None]
+    if end != "cap":
+        return
 
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     with pytest.raises(client_module.LocalResearchClientError, match="max_wait_invalid"):
@@ -1052,26 +1107,33 @@ def test_a_request_reads_a_completed_trial_once() -> None:
     assert reads == ["done", "running", "running", "done"]
 
 
-def test_a_goal_wait_capped_before_its_first_read_is_pending(monkeypatch) -> None:
-    """regression (the user's review at de555b07): `activity wait --goal G --max-wait 1`
-    whose first goal read met a stopped Host answered `MAX_WAIT_REACHED` as OK, exit 0, where
-    the Task waiter answers PENDING, exit 3. Both are pending."""
+@pytest.mark.proves("local_application.strategy_build_bounds_host_reconnect")
+def test_goal_and_status_waits_name_a_host_loss_before_the_first_read(monkeypatch) -> None:
+    """Goal and Task waiters preserve their subject after a lost first read."""
 
     down = client_module.LocalResearchClientError("local_client.service_not_running")
     clock = {"now": 0.0}
     monkeypatch.setattr(client_module.time, "monotonic", lambda: clock["now"])
     monkeypatch.setattr(client_module.time, "sleep", lambda s: clock.update(now=clock["now"] + s))
     goal_stub = _Stub(itertools.repeat(down))  # type: ignore[arg-type]
+    goal_stub.connection = SimpleNamespace(launch="foreground")
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: goal_stub)
-    capped = client_module._wait_for_goal(goal_stub, str(uuid4()), 0.05)  # type: ignore[arg-type]
-    assert capped["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert outcome_of(capped) == "PENDING"
+    goal = str(uuid4())
+    capped = client_module._wait_for_goal(goal_stub, goal, 0.05)  # type: ignore[arg-type]
+    assert capped.get("failure_code") == "local_client.connection_lost_task_may_still_run"
+    assert capped["next_requests"]["read"] == {"operation": "GOAL_SHOW", "goal_id": goal}
+    assert outcome_of(capped) == "REFUSED"
     task_stub = _Stub(itertools.repeat(down))  # type: ignore[arg-type]
+    task_stub.connection = SimpleNamespace(launch="foreground")
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: task_stub)
-    admitted = {"status": "TASK_ADMITTED", "task_id": str(uuid4()), "lifecycle": "QUEUED"}
-    followed = client_module._follow(task_stub, admitted, 0.05)  # type: ignore[arg-type]
-    assert followed["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert outcome_of(followed) == "PENDING"
+    task = str(uuid4())
+    args = SimpleNamespace(
+        task_id=task, goal_id=None, max_wait=0.05, notify=None, _follow_receipt=lambda *_: None
+    )
+    followed = client_module._wait(task_stub, args)  # type: ignore[arg-type]
+    assert followed["failure_code"] == capped["failure_code"]
+    assert followed["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
+    assert outcome_of(followed) == "REFUSED"
 
 
 def test_a_read_followed_to_its_end_reads_its_selection_again(monkeypatch) -> None:

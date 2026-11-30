@@ -48,6 +48,7 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_wait",
         "_chain",
         "_committee_wait",
+        "run",
     }, capped
     assert sleeps == {"_sleep_before_read"}, sleeps
     # A Codex wake is sent by the Host from the Task's journal, never by the client. An agent
@@ -55,7 +56,10 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # waits only through `_follow`, in its `followed` method, reviewed with the deadline owners.
     # A goal's and a floor's waits wait at the Host (its long poll), each read through restarts.
     hosted = {"_wait_for_goal", "_committee_wait"}
-    for name in capped - {"_sleep_before_read", "_wait", "_chain"}:
+    # The CLI's one cap covers _follow and the single storage read after it.
+    # test_status_follow checks the remaining budget and the no-read outcomes.
+    assert "_follow" in calls["run"]
+    for name in capped - {"_sleep_before_read", "_wait", "_chain", "run"}:
         assert ("_sleep_before_read" in calls[name]) != (name in hosted), name
         if name != "_read_through_restarts":
             assert "_read_through_restarts" in calls[name], name
@@ -92,6 +96,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # follow takes that deadline as it is.
             "_chain",
             "_committee_wait",
+            # Gives its cap to _follow and spends only the remainder on a storage read.
+            "run",
         )
     }
     # Status and lock acquisition both re-read after their bounded pause. Joins inspect

@@ -237,14 +237,17 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
     environment["ALPHALATTICE_DATA_ROOT"] = str(served_root(workspace))
     with history.own_root(served_root(workspace)):
         interpreter = interpreter_path()
+        launcher = [
+            str(interpreter) if interpreter.is_file() else sys.executable,
+            str(root / "scripts/run_alphalattice.py"),
+        ]
         with (
             (tmp_path / "startup.log").open("wb") as output,
             spawn.InteractiveSession(timeout=180, stop_scope="tree") as session,
         ):
             child = session.start(
                 [
-                    str(interpreter) if interpreter.is_file() else sys.executable,
-                    str(root / "scripts/run_alphalattice.py"),
+                    *launcher,
                     "--workspace",
                     str(workspace),
                     "serve",
@@ -271,6 +274,7 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
                 client = LocalResearchClient(workspace)
                 assert client.request()["caller"] == "EXTERNAL_AUTOMATION"
                 instance = client.connection.instance
+                _assert_serve_root_ownership(tmp_path, launcher, client, environment)
             finally:  # a child that already exited leaves no tree, and never masks the failure
                 family: list[psutil.Process] = []
                 with suppress(psutil.NoSuchProcess):
@@ -295,6 +299,36 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
             assert LocalResearchConnection.read(workspace).instance != instance
             assert LocalResearchClient(workspace).request()["workspace_id"] == reopened.workspace_id
         assert not LocalResearchConnection.path(workspace).exists()
+
+
+def _assert_serve_root_ownership(tmp_path, launcher, client, environment):
+    """Two data roots can serve at once. A competing serve on the held root names its Host."""
+    separate = tmp_path / "separate"
+    with (
+        history.own_root(served_root(separate)),
+        LocalPortfolioWebSession.from_workspace(separate) as independent,
+    ):
+        requested = LocalResearchClient(separate)
+        assert requested.request()["workspace_id"] == independent.workspace_id
+        assert requested.connection.instance != client.connection.instance
+        assert client.request()["workspace_id"] == client.connection.workspace_id
+
+    contender = tmp_path / "contender"
+    declined = spawn.run(
+        [*launcher, "--workspace", str(contender), "serve", "--no-browser"],
+        cwd=tmp_path,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert declined.returncode == 2, declined.stderr
+    answer = json.loads(declined.stdout)
+    assert answer["failure_code"] == "data_layer.host_running"
+    assert answer["address"] == client.connection.url
+    assert answer["next_action"] == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
 
 
 def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
@@ -369,7 +403,7 @@ def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
 def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
     tmp_path, monkeypatch, capsys
 ):
-    "requirement (, WK): an admitted RUN whose --wait cannot reach its Host waits it out;"
+    "A disconnected follow names its lost Host and preserves the admitted Task."
     from alphalattice.interface.local_application import cli, cli_contract, client
 
     task = str(uuid4())
@@ -378,6 +412,7 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
     class LocalClient:
         workspace = tmp_path
         goal = None
+        connection = SimpleNamespace(launch="foreground")
 
         def exchange(self, document):
             return (admitted, json.dumps(admitted).encode())
@@ -410,10 +445,12 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         serve=lambda _: 99,
     )
     result = json.loads(capsys.readouterr().out)
-    assert result["outcome"] == "PENDING" and code == cli_contract.EXIT_CODES["PENDING"]
+    assert result["outcome"] == "REFUSED" and code == cli_contract.EXIT_CODES["REFUSED"]
     saved = json.loads(receipt.read_text(encoding="utf-8"))
     assert saved["admission"] == admitted
-    assert saved["wait_event"]["event"] == "MAX_WAIT_REACHED"
+    assert saved["task_id"] == task
+    assert saved["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert saved["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
     assert result["output_file"] == str(receipt.resolve())
 
     class RefusingClient:
@@ -426,6 +463,8 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         client._read_through_restarts(RefusingClient(), {"operation": "STATUS"}, 0.0)
 
     class DisconnectedClient(RefusingClient):
+        connection = SimpleNamespace(launch="foreground")
+
         def request(self, document, timeout=None):
             raise client.LocalResearchClientError("local_client.service_not_running")
 
@@ -436,8 +475,8 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         deadline=0.0,
         receipt=lambda *_: None,
     )
-    assert waiting["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert waiting["wait_status"] == "MAX_WAIT_TASK_CONTINUES"
+    assert waiting["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert waiting["next_requests"]["read"] == {"operation": "STATUS", "task_id": "task-a"}
 
 
 def test_a_chinese_request_is_sent_in_utf8_within_the_body_limit() -> None:

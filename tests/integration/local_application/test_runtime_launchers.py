@@ -853,18 +853,22 @@ class _Heard:
 
     pid = 4242
 
-    def __init__(self, log: Path, words: str, delay: float = 0.0) -> None:
+    def __init__(self, log: Path, words: str, delay: float = 0.0, *, exit_code: int = 1) -> None:
         self.log, self.words, self.delay, self.returncode = log, words, delay, None
+        self.exit_code = exit_code
 
     def wait(self, timeout=None):
         time.sleep(self.delay)
         self.log.write_text(self.words, encoding="utf-8")
-        self.returncode = 1
-        return 1
+        self.returncode = self.exit_code
+        return self.exit_code
 
 
 @pytest.mark.proves("product_host.a_detached_launch_hears_its_host_on_its_ready_pipe")
-@pytest.mark.parametrize("end", ["byte", "exit", "silence", "lost", "late", "deadline", "observed"])
+@pytest.mark.parametrize(
+    "end",
+    ["byte", "exit", "silence", "lost", "late", "deadline", "observed", "held-same", "held-other"],
+)
 def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     end, tmp_path, monkeypatch, capsys
 ) -> None:
@@ -873,6 +877,10 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     the serving check, or a losing start's check of the serving Host, has only what is left."""
     # A served start also relays its Host's line saying it observes its memory budget, and why.
     from alphalattice.control.product_host.composition import web_launcher
+
+    if end in {"held-same", "held-other"}:
+        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end == "held-same")
+        return
 
     reader, writer = os.pipe()
     log = tmp_path / "host.log"
@@ -942,6 +950,42 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
         os.close(writer)  # the stopped Host's end
     tick = time.get_clock_info("monotonic").resolution  # Windows' is about 16 ms
     assert elapsed < 10 and (end != "silence" or elapsed >= 0.6 - tick), elapsed
+
+
+def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
+    """A held root names the authenticated Host even when it serves another workspace."""
+    from alphalattice.control.product_host.composition import web_launcher
+
+    serving = tmp_path / "serving"
+    requested = serving if same_workspace else tmp_path / "requested"
+    address = "http://127.0.0.1:41871/"
+    closed = []
+    monkeypatch.setattr(
+        web_launcher,
+        "resident_host",
+        lambda _: (
+            {"workspace": str(serving), "url": address},
+            SimpleNamespace(close=lambda: closed.append(True)),
+        ),
+        raising=False,
+    )
+    log = tmp_path / "host.log"
+    refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
+    host = _Heard(log, json.dumps(refused), exit_code=2)
+    host.wait()
+    assert web_launcher._failed_start(requested, host, host.words, log) == (
+        0 if same_workspace else 2
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert answer.get("address") == address and answer["workspace"] == str(serving.resolve())
+    assert answer["next_action"] == (
+        "USE_THE_SERVING_HOST"
+        if same_workspace
+        else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+    )
+    assert closed == [True]
+    if not same_workspace:
+        assert answer["failure_code"] == refused["failure_code"]
 
 
 def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace:

@@ -36,7 +36,6 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     installation,
     own_launch,
 )
-from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import HOST_RESIDENT_ENV, data_root
@@ -115,7 +114,6 @@ _COMMANDS: Final = {
     ("-h",): (0, frozenset()),
     ("activity", "list"): (0, frozenset({"--after", "--limit"})),
     ("cpu-budget", "set"): (0, frozenset({"--cores", "--running", "--queue"})),
-    ("first-use", "prepare"): (0, frozenset({"--sentence", "--date", "--max-wait"})),
     ("goal", "show"): (1, frozenset()),
     ("input", "list"): (0, frozenset()),
     ("network", "show"): (0, frozenset()),
@@ -126,8 +124,6 @@ _COMMANDS: Final = {
     ("task", "show"): (1, frozenset()),
     ("workspace", "show"): (0, frozenset()),
 }
-_WAITING: Final = frozenset({("first-use", "prepare")})
-"""The forms that wait for their Task before they answer, up to --max-wait (WAIT_CEILING)."""
 _WORKSPACE_OPTION: Final = "--workspace"
 _GLOBAL_VALUES: Final = frozenset(
     {_WORKSPACE_OPTION, "--lang", "--view", "--goal", "--request-timeout"}
@@ -422,14 +418,6 @@ def select(argv: list[str], cwd: Path) -> Invocation | None:
         return None
     if not 0 < timeout <= 600:
         return None
-    if command in _WAITING:  # the Host answers once the form's own wait ends
-        try:
-            waited = float(options.get("--max-wait", WAIT_CEILING))
-        except ValueError:
-            return None
-        if not 0 < waited <= WAIT_CEILING:
-            return None
-        timeout += waited
     return Invocation(workspace, timeout, starts=workspace is not None and not help_only)
 
 
@@ -552,14 +540,14 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
     root's Host when none answers and the command starts one; None when no Host serves it, and
     the full CLI answers."""
     if selected.workspace is None:
-        return _resident(selected.timeout)
+        return resident_host(selected.timeout)
     found = connect_current_host(selected.workspace, selected.timeout, retire=selected.starts)
     if found is None and selected.starts and start_host(selected.workspace):
         found = connect_current_host(selected.workspace, selected.timeout, retire=False)
     return found
 
 
-def _resident(timeout: float) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
+def resident_host(timeout: float) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
     """The record and a connection to the one Host answering on this data root, for a command
     whose agent session's binding names its workspace; None unless exactly one answers and it
     proves, on that connection, to be the Host its record names (`_confirmed`)."""

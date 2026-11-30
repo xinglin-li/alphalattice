@@ -147,7 +147,10 @@ within 32 KiB, with whole offers and a `full_answer` pointer; full stdout from
 `alphalattice task show <task> --section storage` shows the data root's
 allocated bytes by category and how many bytes the current workspace can
 reclaim. It also reports which Task scratch directories the Host removed at
-startup and which it kept because it could not prove their ownership or removal.
+startup and which it kept because it could not prove their ownership or removal. With
+`--wait`, storage is read from the answering Host when the follow ends within its
+wait budget. If the wait reaches its cap or loses the Host, read the storage
+section separately when the Host is available.
 
 Run `alphalattice storage reclaim` in a terminal to review the workspace's
 exact cleanup plan and confirm it once. In a non-interactive session, save the
@@ -189,11 +192,11 @@ A review that hands out more than one Evidence Analyst bundle asks the person on
 `--wait` follows the named Task until completion, decision, deferral, incident or
 `--max-wait`, which leaves work running. Pending work exits `PENDING`;
 blocked or cancelled work exits `REFUSED`; completed non-refused work exits `OK`.
-A deferred Task offers its retry time and resume. After disconnect or timeout,
-read the existing Task before resubmitting. If `strategy build` loses its
-foreground Host, it offers the current Task's read command. For a detached
-Host it allows the launcher's ready window to reconnect before giving that
-same answer. That command asks a serving Host for a fresh Task status.
+A deferred Task offers its retry time and resume. If a follow loses a foreground
+Host, it ends with the current Task's read command. For a detached Host, the follow
+allows the launcher's ready window to reconnect. A shorter `--max-wait` still ends
+at its cap. If the reconnect window ends first, restart the Host as needed and run
+the offered command to read the same Task before resubmitting.
 
 The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
 `review continue` follow each Task they start to its end. On Claude Code, run a

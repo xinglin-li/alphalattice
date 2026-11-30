@@ -2147,53 +2147,73 @@ def _read_through_restarts(
     client: LocalResearchClient,
     document: dict[str, Any],
     deadline: float,
-    *,
-    bounded_restart: bool = False,
 ) -> tuple[LocalResearchClient, dict[str, Any] | None]:
-    """Read through a restart, including a final read at the cap.
+    """Read through a slow reply or a restart within the caller's wait budget."""
 
-    Strategy build begins its reconnect window at the first missed read. A Host known
-    to have launched in the foreground has no detached restart window.
-    """
-
-    def read() -> dict[str, Any] | None:
-        """The Host's answer, or None while it stops or restarts."""
-        remaining = max(0.0, deadline - time.monotonic())
+    def read(read_by: float, *, reply_pending: bool) -> tuple[dict[str, Any] | None, bool]:
+        remaining = max(0.0, read_by - time.monotonic())
         request = {k: v for k, v in document.items() if k != "wait_seconds"}
-        wait_seconds = min(document.get("wait_seconds", 0.0), remaining)
-        timeout = remaining + _POLL_MARGIN
-        if bounded_restart:
-            # Leave reply time inside the socket budget, even with a short --request-timeout.
-            wait_seconds = min(wait_seconds, client.timeout - _POLL_MARGIN)
-            timeout = max(0.0, wait_seconds) + _POLL_MARGIN
+        socket_budget = getattr(client, "timeout", None) or DEFAULT_HTTP_WAIT_SECONDS
+        timeout = remaining if reply_pending else remaining + _POLL_MARGIN
+        # Leave reply time inside the socket budget, even with a short --request-timeout.
+        wait_seconds = min(
+            document.get("wait_seconds", 0.0), min(socket_budget, timeout) - _POLL_MARGIN
+        )
         if wait_seconds > 0:
             request["wait_seconds"] = wait_seconds
+            timeout = wait_seconds + _POLL_MARGIN
         try:
             body = client.request(request, timeout=timeout)
         except LocalResearchClientError as error:
             if str(error) not in RECONNECT:
                 raise
-            return None
+            return None, isinstance(error.__cause__, TimeoutError)
         if str(body.get("refused") or body.get("failure_code") or "") in RECONNECT:
-            return None
-        return body
+            return None, False
+        return body, False
 
-    delay, body = 1.0, read()
-    if body is None and bounded_restart:
-        if getattr(getattr(client, "connection", None), "launch", None) == "foreground":
-            return client, None
-        deadline = min(deadline, time.monotonic() + HOST_READY_SECONDS)
-    while body is None and _sleep_before_read(delay, deadline):
+    body, reply_pending = read(deadline, reply_pending=False)
+    delay, first_loss = 1.0, None
+    while body is None:
+        if first_loss is None and not reply_pending:
+            if getattr(getattr(client, "connection", None), "launch", None) == "foreground":
+                return client, _follow_lost(document)
+            first_loss = time.monotonic()
+        # Only an answer ends the reconnect window once the first loss is confirmed.
+        ready_by = None if first_loss is None else first_loss + HOST_READY_SECONDS
+        read_by = deadline if ready_by is None else min(deadline, ready_by)
+        if not _sleep_before_read(delay, read_by) or (
+            reply_pending and time.monotonic() >= read_by
+        ):
+            return client, _follow_lost(document) if ready_by == read_by else None
         delay = min(delay * 2, 30.0)
-        with suppress(LocalResearchClientError):
-            client = LocalResearchClient(
-                client.workspace,
-                timeout=getattr(client, "timeout", DEFAULT_HTTP_WAIT_SECONDS),
-                goal=getattr(client, "goal", None),
-                require_current_build=True,
-            )
-        body = read()
+        if not reply_pending:
+            with suppress(LocalResearchClientError):
+                client = LocalResearchClient(
+                    client.workspace,
+                    timeout=getattr(client, "timeout", DEFAULT_HTTP_WAIT_SECONDS),
+                    goal=getattr(client, "goal", None),
+                    require_current_build=True,
+                )
+        body, reply_pending = read(read_by, reply_pending=reply_pending)
     return client, body
+
+
+def _follow_lost(document: dict[str, Any]) -> dict[str, Any]:
+    """End a disconnected follow and offer the read of its original subject."""
+    code = "local_client.connection_lost_task_may_still_run"
+    refusal = client_refusal(code)
+    read = {k: v for k, v in document.items() if k not in {"wait_seconds", "goal_seen"}}
+    if read["operation"] == "GOAL_NARRATIVE":
+        read["operation"] = "GOAL_SHOW"
+    return {
+        "status": "REFUSED",
+        "failure_code": code,
+        "detail": refusal.detail,
+        "next_action": refusal.next_action,
+        **({"task_id": document["task_id"]} if "task_id" in document else {}),
+        **({"next_requests": {"read": read}} if document.get("committee_key") is None else {}),
+    }
 
 
 _POLL_MARGIN = 5.0
@@ -2279,8 +2299,7 @@ def _follow(
 ) -> dict[str, Any]:
     """Follow work across Host restarts, ending at an action, stage boundary or deadline.
 
-    A strategy build rebinds its next request to a replacement Host after a successful
-    status read within the launch window.
+    A chain rebinds its next request to a replacement Host after a successful status read.
     """
     _max_wait(max_wait)
     trial = body.get("feature_trial_id") if body.get("status") == "FEATURE_TRIAL" else None
@@ -2349,21 +2368,11 @@ def _follow(
         )
         began = time.monotonic()
         previous_client = client
-        client, read = _read_through_restarts(
-            client, request, deadline, bounded_restart=rebind is not None
-        )
+        client, read = _read_through_restarts(client, request, deadline)
         if read is None:
-            if rebind is not None:
-                code = "local_client.connection_lost_task_may_still_run"
-                refusal = client_refusal(code)
-                return {
-                    "status": "REFUSED",
-                    "failure_code": code,
-                    "detail": refusal.detail,
-                    "next_action": refusal.next_action,
-                    "next_requests": {"read": document},
-                }
             return final(current, "MAX_WAIT_REACHED", wait_status="MAX_WAIT_TASK_CONTINUES")
+        if read.get("failure_code") == "local_client.connection_lost_task_may_still_run":
+            return {**read, "admission": body}
         if rebind is not None and client is not previous_client:
             rebind(client)
         current = read
@@ -2478,13 +2487,13 @@ def _wait_for_goal(
     deadline = _deadline(max_wait)
     client, current = _read_through_restarts(client, document, deadline)
     prefix = _entry_of(client)
-    if current is None or current.get("status") == "REFUSED":
-        # A cap reached before the goal's first read leaves it as it was: pending, as every
-        # other cap.
-        return current or {
+    if current is None:
+        return {
             "wait_status": "MAX_WAIT_TASK_CONTINUES",
             "wait_event": wait_event("MAX_WAIT_REACHED", read, prefix=prefix, goal_id=goal_id),
         }
+    if current.get("status") == "REFUSED":
+        return current
     # Each Task's state as last seen: a Task that recovered and stopped again is news, as
     # its first stop was (a set of first states slept through the second).
     seen = {t["task_id"]: t["state"] for t in current["record"]["tasks"]}
@@ -2542,6 +2551,8 @@ def _wait_for_goal(
         moved = {**document, "wait_seconds": HOST_WAIT, "goal_seen": current["narrative_mark"]}
         client, again = _read_through_restarts(client, moved, deadline)
         if again is not None:
+            if again.get("status") == "REFUSED":
+                return again
             current = again
     return {
         **current,
@@ -2626,7 +2637,7 @@ class _Chain:
             None,
             deadline=self.deadline,
             receipt=self.receipt,
-            rebind=self._rebind if self.name == "strategy_build" else None,
+            rebind=self._rebind,
         )
         self.steps.append({"step": step + "_task", "sent": "STATUS", "outcome": outcome_of(ended)})
         self.followed_answer = ended
@@ -3345,8 +3356,6 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
         deadline = _deadline(args.max_wait)
         client, status = _read_through_restarts(client, document, deadline)
         if status is None:
-            # The cap came before a first read: an end like any other, its wake queued below
-            # .
             body = {
                 "wait_status": "MAX_WAIT_TASK_CONTINUES",
                 "wait_event": wait_event(
@@ -3366,7 +3375,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
                 deadline=deadline,
                 receipt=receipt,
             )
-            if "wait_event" not in body:
+            if "wait_event" not in body and "failure_code" not in body:
                 state = task_state(body)
                 body = {
                     **body,
@@ -3651,16 +3660,31 @@ def run(
             if document.get("operation") == "ACTIVITY_RECENT":
                 body = _with_read_commands(body, _entry_of(client))
             if args.wait:
+
+                def rebind(replacement: LocalResearchClient) -> None:
+                    nonlocal client
+                    client = replacement
+
+                max_wait = getattr(args, "max_wait", None)
+                deadline = _deadline(max_wait)
                 body = _follow(
                     client,
                     body,
-                    getattr(args, "max_wait", None),
+                    max_wait,
+                    deadline=deadline,
                     receipt=partial(args._follow_receipt, raw=raw_body),
+                    rebind=rebind,
                 )
                 raw_body = None  # The answer is the final read, not the transport bytes.
-                if storage_read:
+                remaining = deadline - time.monotonic()
+                if (
+                    storage_read
+                    and remaining > 0
+                    and body.get("status") != "REFUSED"
+                    and "storage" not in body
+                ):
                     document = {**document, "status_section": "storage"}
-                    storage_answer, _ = client.exchange(document)
+                    storage_answer = client.request(document, timeout=remaining)
                     if "storage" in storage_answer:
                         body = {**body, "storage": storage_answer["storage"]}
             if (

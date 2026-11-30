@@ -2118,7 +2118,7 @@
       "seconds": 1
     },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
-      "description": "When a Host stays unavailable through the wait cap the answer reports that the Task continues.",
+      "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,
@@ -2375,7 +2375,7 @@
       "lower_layer": "The smoke module starts its commands through subprocess, which the unit layer refuses; this case calls only its pure diagnostic."
     },
     "local_application.strategy_build_bounds_host_reconnect": {
-      "description": "A strategy build bounds recovery by the Host's launch window, follows a Host that returns in time, and names the Task read without a stale status when the Host stays gone.",
+      "description": "A client follow bounds recovery by the Host's launch window, follows a Host that returns in time, and names the Task read without a stale status when the Host stays gone.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,
