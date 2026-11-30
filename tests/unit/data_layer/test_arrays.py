@@ -4,6 +4,7 @@ its profile, and what start does with a staged body."""
 from __future__ import annotations
 
 import json
+import os
 import struct
 import threading
 from contextlib import nullcontext
@@ -330,7 +331,7 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
             table = self.reader.read()
             if rewrites:
                 rewrites.pop()
-                path.write_bytes(path.read_bytes())
+                _rewritten(path, path.read_bytes())
                 center.settle(path)
             return table
 
@@ -340,12 +341,23 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
     monkeypatch.setattr(arrays.pq, "ParquetFile", Rewritten)
 
 
+def _rewritten(path: Path, body: bytes) -> None:
+    """`body` written in place, its stamp moved past the last one: a rewrite inside one clock
+    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock."""
+    before = path.stat().st_mtime_ns
+    path.write_bytes(body)
+    os.utime(path, ns=(before, before + 10**9))
+
+
 def _changed(path: Path, center: _Center) -> None:
     """The body rewritten in place with other values of its shape, under a new stamp."""
     scores = np.array([[9.0, 9.0], [9.0, 9.0]])
     table = pq.read_table(path)
-    table = table.set_column(0, "scores", pa.array(scores.reshape(-1)))
-    pq.write_table(table, path, use_dictionary=False)
+    sink = pa.BufferOutputStream()
+    pq.write_table(
+        table.set_column(0, "scores", pa.array(scores.reshape(-1))), sink, use_dictionary=False
+    )
+    _rewritten(path, sink.getvalue().to_pybytes())
     center.settle(path)
 
 
@@ -413,7 +425,7 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     if form in ("restart", "placed"):
         center = _Center(center.record, center.now)  # the next process, its record kept
     if form == "stamp":
-        path.write_bytes(path.read_bytes())
+        _rewritten(path, path.read_bytes())
         center.settle(path)
     if form == "changed":
         _changed(path, center)
