@@ -81,9 +81,9 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
 
     kind = {"src/b.py": "PRIVATE"}  # the manifest's answer for src/b.py, as for a private file
     _counted(monkeypatch, tmp_path, kind)
-    git = _counted_repo(
-        tmp_path, {name: "import time\ntime.sleep(period)\n" for name in ("src/a.py", "src/b.py")}
-    )
+    rows = "for row in cursor.fetchall():\n    out.append(Bar(*row))\n"  # an object per row
+    files = {name: "import time\ntime.sleep(period)\n" for name in ("src/a.py", "src/b.py")}
+    git = _counted_repo(tmp_path, {**files, "src/alphalattice/c.py": rows})
     sides = [
         json.loads((tmp_path / n).read_text("utf-8"))["counts"] for n in check_counts.WAITS.sides
     ]
@@ -94,9 +94,14 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     (tmp_path / "src/a.py").write_text(
         "import time\ntime.sleep(period)\ntime.sleep(period)\n", "utf-8"
     )
+    seen = "seen = [Seen(*r) for r in cursor.fetchall()]\n"  # one more, on line 3
+    (tmp_path / "src/alphalattice/c.py").write_text(rows + seen)
     spawn.run([*git, "add", "-A"], check=True, timeout=30)
     assert check_counts.main(["--staged"]) == 1
-    assert "src/a.py:3: sleep-outside-wait" in capsys.readouterr().err
+    refused = capsys.readouterr().err
+    assert "src/a.py:3: sleep-outside-wait" in refused
+    assert "src/alphalattice/c.py:3: row-crossing[fetchall]" in refused  # one more than held
+    assert "src/alphalattice/c.py:3: row-conversion[per-row-object]" in refused
     spawn.run([*git, "reset", "-q", "--hard"], check=True, timeout=30)
     baseline = tmp_path / check_counts.WAITS.baseline
     raised = json.loads(baseline.read_text(encoding="utf-8"))
@@ -289,39 +294,71 @@ def test_a_type_ignore_is_counted_per_error_code(text, found):
     assert [(f.line, f.rule) for f in type_ignores.findings("a.py", text)] == found
 
 
-ROW_CROSSING_CASES = {  # a source, its crossings, and whether a baseline of one finding holds it
-    "a-new-fetchall-is-refused": (
-        "rows = cursor.fetchall()\n",
-        [(1, "row-crossing[fetchall]")],
-        False,
+X, C = "row-crossing", "row-conversion"
+ROW_CASES = {  # a source and each crossing and conversion in it; a single-record read is credited
+    "a-fetchall-and-each-to_pylist": (
+        "rows = cursor.fetchall()\nids = table.column('id').to_pylist()\n"
+        "kept = other.to_pylist()\n",
+        [(1, f"{X}[fetchall]"), (2, f"{X}[to_pylist]"), (3, f"{X}[to_pylist]")],
     ),
-    "a-second-to_pylist-is-refused": (
-        "ids = table.column('id').to_pylist()\nkept = other.to_pylist()\n",
-        [(1, "row-crossing[to_pylist]"), (2, "row-crossing[to_pylist]")],
-        False,
+    "an-arrow-fetch-or-a-name-in-a-string-is-not-one": (
+        'table = relation.to_arrow_table()\nnote = "fetchall() and to_pylist()"\n',
+        [],
     ),
-    "an-arrow-fetch-is-not-one": ("table = relation.to_arrow_table()\n", [], True),
-    "a-name-in-a-string-is-not-one": ('note = "fetchall() and to_pylist()"\n', [], True),
-    "the-held-crossing-passes": (
-        "ids = table.to_pylist()\n",
-        [(1, "row-crossing[to_pylist]")],
-        True,
+    "a-fetchone-per-loop-turn": (
+        "for key in keys:\n    row = con.execute(q, [key]).fetchone()\n"
+        "while (row := cursor.fetchone()) is not None:\n    use(row)\n",
+        [(2, f"{C}[fetchone-in-loop]"), (3, f"{C}[fetchone-in-loop]")],
+    ),
+    "single-records-are-credited": (
+        "row = con.execute(q).fetchone()\nfirst = cursor.fetchmany(1)\nvalue = scalar.as_py()\n"
+        "head = {n: c[0].as_py() for n, c in zip(names, columns, strict=True)}\n"
+        "for item in cursor.fetchone():\n    use(item)\n",  # a loop's own iterable runs once
+        [],
+    ),
+    "a-page-of-rows": ("page = cursor.fetchmany(500)\n", [(1, f"{C}[fetchmany]")]),
+    "an-as_py-per-value": ("values = [v.as_py() for v in column]\n", [(1, f"{C}[as_py-in-loop]")]),
+    "a-frame-walked": (
+        "for _, r in frame.iterrows():\n    use(r)\nfor r in frame.itertuples():\n    use(r)\n",
+        [(1, f"{C}[iterrows]"), (3, f"{C}[itertuples]")],
+    ),
+    "a-cursor-walked-by-a-loop-or-a-comprehension": (
+        "for a, b in con.execute(q):\n    use(a, b)\nrows = [tuple(r) for r in con.execute(q)]\n"
+        "pairs = [(a, b) for a in con.execute(q) for b in other.execute(q2)]\n",
+        [(1, f"{C}[execute-iteration]"), (3, f"{C}[execute-iteration]")]
+        + [(4, f"{C}[execute-iteration]")] * 2,  # a comprehension's two cursors are two
+    ),
+    "an-object-per-row": (
+        "def read(con):\n    rows = con.execute(q).fetchall()\n"
+        "    return tuple(Bar(*row) for row in rows)\n"
+        "for r in table.to_pylist():\n    out.append(Point(**r))\n",
+        [
+            (2, f"{X}[fetchall]"),
+            (3, f"{C}[per-row-object]"),
+            (4, f"{X}[to_pylist]"),
+            (5, f"{C}[per-row-object]"),
+        ],
+    ),
+    "an-object-per-row-of-zipped-columns": (
+        "columns = [table.column(n) for n in names]\nfor a, b in zip(*columns, strict=True):\n"
+        "    out.append(Bar(a, b))\nfor s, c in zip(frame['s'].tolist(), closes, strict=True):\n"
+        "    out.append(Point(s, c))\n",
+        [(3, f"{C}[per-row-object]"), (5, f"{C}[per-row-object]")],
+    ),
+    "a-refusal-or-a-loop-over-no-rows-is-not-one": (
+        "for row in cursor.fetchall():\n    raise DataError(row)\n"
+        "for key, name in zip(keys, names, strict=True):\n    out.append(Path(key, name))\n",
+        [(1, f"{X}[fetchall]")],
     ),
 }
 
 
 @pytest.mark.proves("architecture.row_crossings_only_fall")
-@pytest.mark.parametrize(
-    ("text", "found", "held"), ROW_CROSSING_CASES.values(), ids=list(ROW_CROSSING_CASES)
-)
-def test_a_row_wise_crossing_count_only_falls(text, found, held):
-    """A to_pylist or fetchall call is one finding, an Arrow fetch or a string none; a file with
-    more than its baseline's one to_pylist, or a baseline above its base, is refused."""
-    from scripts import check_counts
-
-    rows = row_crossings.findings("src/alphalattice/a.py", text)
-    assert [(f.line, f.rule) for f in rows] == found
-    baseline = {"src/alphalattice/a.py::row-crossing[to_pylist]": 1}
-    kept = dict(on_file=baseline, scanned={"src/alphalattice/a.py"}, gone=set(), update=False)
-    assert check_counts.judge(check_counts.ROW_CROSSINGS, rows, baseline, baseline, **kept) is held
-    assert not check_counts.judge(check_counts.ROW_CROSSINGS, [], baseline, {}, **kept)
+@pytest.mark.parametrize(("text", "found"), ROW_CASES.values(), ids=list(ROW_CASES))
+def test_a_row_wise_form_is_counted_by_name_and_a_single_record_is_credited(text, found):
+    """Each call or form that turns columnar data into rows is one finding by name; a single-record
+    read, an Arrow fetch, a refusal and a loop over no table are none (a file with more than its
+    baseline is refused: the commit test above)."""
+    path = "src/alphalattice/a.py"
+    rows = row_crossings.findings(path, text) + row_crossings.conversions(path, text)
+    assert sorted((f.line, f.rule) for f in rows) == found

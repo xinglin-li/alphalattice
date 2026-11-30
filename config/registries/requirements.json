@@ -362,7 +362,7 @@
       "seconds": 5
     },
     "architecture.row_crossings_only_fall": {
-      "description": "A commit is refused when a file's to_pylist or fetchall count rises above its baseline, or the baseline rose above its base; an Arrow fetch or a name in a string is not counted.",
+      "description": "A commit is refused when a file's count of to_pylist, fetchall or another row-wise conversion of columnar data rises, while a single-record read is credited by its named form.",
       "owner": "devtools.architecture",
       "layer": "unit",
       "seconds": 1

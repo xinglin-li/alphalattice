@@ -3,8 +3,10 @@ row-wise crossings out of the engines.
 
 Each ratchet counts its findings per ``path::rule`` against its own baseline: the wait rules
 (devtools.architecture.waits, over src/ and scripts/), each ``type: ignore`` per error code
-(devtools.architecture.type_ignores, over every tracked Python file) and each ``to_pylist()`` and
-``fetchall()`` call (devtools.architecture.row_crossings, over src/alphalattice/). A commit's
+(devtools.architecture.type_ignores, over every tracked Python file), each ``to_pylist()`` and
+``fetchall()`` call (devtools.architecture.row_crossings, over src/alphalattice/) and each other
+form that turns columnar data into Python rows, a single-record read credited by its named form
+(row_crossings.conversions, over src/alphalattice/). A commit's
 staged files are read as staged, in one Git read for all; a file's findings above its baseline are
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
@@ -84,7 +86,17 @@ ROW_CROSSINGS = Ratchet(
     "path::row-crossing[call] counts; lower only",
     "keep the result columnar (Arrow or NumPy), never raise the baseline",
 )
-RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS)
+ROW_CONVERSIONS = Ratchet(
+    "row_conversions",
+    "config/row-conversion-baseline.json",
+    ("src/alphalattice/",),
+    row_crossings.conversions,
+    "devtools.architecture.row_crossings.conversions over src/alphalattice/; "
+    "path::row-conversion[form] counts, single-record reads credited; lower only",
+    "keep the data columnar (Arrow or NumPy), read one record by a credited form "
+    f"({'; '.join(row_crossings.SINGLE_RECORD)}), never raise the baseline",
+)
+RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS)
 
 
 def _git(*words: str) -> str:
