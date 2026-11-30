@@ -23,7 +23,9 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.control.workspace_runtime.content_store import verified_source_proof
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.market_observation import (
     panel_market_observation,
@@ -326,6 +328,10 @@ class RiskReturnArtifactStore:
     def resolve_chunk(self, chunk: CausalRiskReturnChunk) -> Path:
         """Verify chunk URI, metadata, row content identities and declared coverage.
 
+        The proof is a fact of the chunk file's content (`verified_source_proof`): kept through
+        the trust record while the file's stamp holds, so a later read in any process takes it
+        without reading the rows; a changed file, and full proof (LAWS.md EV2), prove it again.
+
         Args:
             chunk: Declared yearly return chunk to resolve and verify.
 
@@ -339,48 +345,65 @@ class RiskReturnArtifactStore:
         if chunk.uri != self.chunk_uri(chunk.content_hash):
             raise RiskReturnSurfaceError("risk_research.return_chunk_uri_invalid")
         target = self._chunk_path(chunk.content_hash)
-        try:
-            table = pq.read_table(target, columns=_schema().names).combine_chunks()
-        except Exception as error:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
-        metadata = table.schema.metadata or {}
-        if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        serialized = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
-        ordered = table.sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
-        if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        # Every row's identity re-derived from its cells -- the hash the
-        # publisher sealed, computed from the columns rather than from one
-        # Python object per row -- then the chunk's identity from the sequence
-        # of (session, listing, row hash) the publisher hashed.
-        recorded = ordered.column("row_hash")
-        if canonical_row_hashes(ordered.drop_columns(["row_hash"])) != recorded.to_pylist():
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        sessions = ordered.column("formation_session")
-        if not pa.types.is_date(sessions.type) or sessions.null_count:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        identity = pa.table(
-            {
-                "formation_session": sessions,
-                "listing_id": ordered.column("listing_id"),
-                "row_hash": recorded,
-            }
+        declared = (
+            chunk.content_hash,
+            chunk.metadata_hash,
+            chunk.row_count,
+            chunk.first_formation_session.isoformat(),
+            chunk.last_formation_session.isoformat(),
+            chunk.year,
         )
-        if (
-            canonical_hash_with_row_lists({"schema": _SCHEMA_ID}, key="rows", table=identity)
-            != chunk.content_hash
-            or sessions[0].as_py() != chunk.first_formation_session
-            or sessions[-1].as_py() != chunk.last_formation_session
-            or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
-        ):
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        with verified_source_proof(("risk-return-chunk-proof-v1", *declared), (target,)) as due:
+            if due:  # its bytes read once through the trust record, which keeps their digest
+                try:
+                    content, _ = verified_bytes(target)
+                    table = pq.read_table(
+                        pa.BufferReader(content), columns=_schema().names
+                    ).combine_chunks()
+                except Exception as error:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
+                metadata = table.schema.metadata or {}
+                if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                serialized = json.dumps(
+                    {key.decode(): value.decode() for key, value in sorted(metadata.items())},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+                if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
+                ordered = table.sort_by(
+                    [("formation_session", "ascending"), ("listing_id", "ascending")]
+                )
+                if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                # Every row's identity re-derived from its cells -- the hash the
+                # publisher sealed, computed from the columns rather than from one
+                # Python object per row -- then the chunk's identity from the sequence
+                # of (session, listing, row hash) the publisher hashed.
+                recorded = ordered.column("row_hash")
+                if canonical_row_hashes(ordered.drop_columns(["row_hash"])) != recorded.to_pylist():
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                sessions = ordered.column("formation_session")
+                if not pa.types.is_date(sessions.type) or sessions.null_count:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                identity = pa.table(
+                    {
+                        "formation_session": sessions,
+                        "listing_id": ordered.column("listing_id"),
+                        "row_hash": recorded,
+                    }
+                )
+                if (
+                    canonical_hash_with_row_lists(
+                        {"schema": _SCHEMA_ID}, key="rows", table=identity
+                    )
+                    != chunk.content_hash
+                    or sessions[0].as_py() != chunk.first_formation_session
+                    or sessions[-1].as_py() != chunk.last_formation_session
+                    or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
+                ):
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
         return target
 
 

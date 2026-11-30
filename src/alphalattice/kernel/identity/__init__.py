@@ -25,6 +25,7 @@ from ._digests import (
 from .file_facts import (
     RACY_SECONDS,
     FileDigestTrust,
+    SealRead,
     Stamp,
     TrustEntry,
     TrustStore,
@@ -33,6 +34,8 @@ from .file_facts import (
     handle_stamp,
     integrity_blake3_path,
     record_sealed,
+    seal_kept,
+    seal_read,
     whole_digest,
 )
 from .port import IdentityPort
@@ -43,6 +46,7 @@ __all__ = [
     "Blake3Digest",
     "FileDigestTrust",
     "IdentityPort",
+    "SealRead",
     "Stamp",
     "TrustEntry",
     "TrustStore",
@@ -68,6 +72,8 @@ __all__ = [
     "integrity_sha256_model_release",
     "is_blake3",
     "record_sealed",
+    "seal_kept",
+    "seal_read",
     "tagged_blake3",
     "whole_digest",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date
 
 import numpy as np
@@ -13,6 +14,8 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
 )
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.content_store import full_content_proof
+from alphalattice.investment.alpha_research.scores import product_replay
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
     COMPONENT_IDS,
     INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
@@ -262,3 +265,30 @@ def test_four_live_projections_enter_the_existing_heterogeneous_book() -> None:
         projections[value].projection_hash for value in COMPONENT_IDS
     )
     assert all(np.isfinite(decision.target_weights))
+
+
+@pytest.mark.proves("alpha_research.live_surface_values_hashed_once")
+@pytest.mark.parametrize(
+    ("declared", "proof", "hashes"),
+    [(False, False, 1), (True, False, 0), (True, True, 1)],
+    ids=["computed: hashed once", "declared by its sealed record: taken", "declared, full proof"],
+)
+def test_a_live_surface_hashes_its_values_once(
+    monkeypatch: pytest.MonkeyPatch, declared: bool, proof: bool, hashes: int
+) -> None:
+    """requirement: a live surface hashes its Feature values once, and takes the digest a sealed
+    record declares for values read through the array door, except inside full proof."""
+    hasher, taken = product_replay.identity_blake3, []
+    monkeypatch.setattr(product_replay, "identity_blake3", lambda *a: taken.append(a) or hasher(*a))
+    named = canonical_hash({"kind": "SyntheticFeatureValues"})
+    with full_content_proof() if proof else nullcontext():
+        surface = HeterogeneousVintageFeatureSurface.create(
+            vintage="2026-01",
+            ordered_listing_ids=LISTINGS,
+            ordered_feature_ids=FEATURE_IDS,
+            features=np.linspace(-1.0, 1.0, len(LISTINGS))[:, None],
+            source_binding_hash=named,
+            declared=named if declared else None,
+        )
+    assert len(taken) == hashes
+    assert (surface.feature_values_hash == named) is (declared and not proof)

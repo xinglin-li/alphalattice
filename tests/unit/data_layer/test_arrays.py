@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import struct
+import threading
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -18,7 +20,8 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, file_facts
+from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
 NAN = np.frombuffer(struct.pack("<Q", 0x7FF8000000000123), dtype="<f8")[0]  # a NaN with a payload
@@ -219,9 +222,9 @@ def test_a_body_its_capacity_refuses_leaves_nothing_staged(tmp_path: Path) -> No
 def test_start_places_a_staged_body_only_when_its_profile_committed(
     tmp_path: Path, kind: str, committed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A body a crash left staged goes into place when the log holds its profile, its writer's
-    BLAKE3 identity recorded with the file-trust port, and is handed to the collector when it
-    does not."""
+    """A body a crash left staged goes into place when the log holds its profile, and is handed
+    to the collector when it does not. A placed input's content digest is recorded with the
+    file-trust port; an array is sealed only by its first read's proof."""
     sealed: list[tuple[str, str]] = []
     monkeypatch.setattr(
         arrays, "record_sealed", lambda path, digest: sealed.append((path.name, digest))
@@ -232,7 +235,6 @@ def test_start_places_a_staged_body_only_when_its_profile_committed(
     payload = b"staged body"
     staged.write_bytes(payload)
     digest = "blake3:" + "2" * 64
-    seal = f"blake3:{artifact}" if kind == arrays.TYPE else digest
     rows = [("present", digest, kind)] if committed else []
     collected: list[str] = []
 
@@ -250,6 +252,186 @@ def test_start_places_a_staged_body_only_when_its_profile_committed(
     }
     left = [path.name for path in staged.parent.iterdir()]
     assert left == ([artifact] if committed else [])
-    assert sealed == ([(artifact, seal)] if committed else [])
+    assert sealed == ([(artifact, digest)] if committed and kind != arrays.TYPE else [])
     if committed:
         assert (tmp_path / handle).read_bytes() == payload
+
+
+class _Record:
+    """The trust record's store, as its composer keeps it across a process's restart."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, TrustEntry] = {}
+
+    def place(self, path: Path) -> tuple[dict[str, TrustEntry], str]:
+        return self.entries, str(path)
+
+    def kept(self, path: Path, key: str, entry: TrustEntry) -> None:
+        """Kept already: `entries` is the record."""
+
+
+class _Center:
+    """The kernel's trust record bound as the composer binds it, on a driven clock: a writer's
+    seal is kept, and a read asks it before reading the bytes."""
+
+    def __init__(self, record: _Record, now: int = 0) -> None:
+        self.record, self.now = record, now
+        self.trust = FileDigestTrust(
+            store=record,
+            lock=threading.Lock(),
+            span=lambda _kind, _name: nullcontext(),
+            time_ns=lambda: self.now,
+            trusting=lambda: True,
+        )
+        file_facts.bind_sealed(self.trust.sealed, self.read)
+
+    def read(self, path: Path, digest: str, handle: Any) -> file_facts.SealRead:
+        if (stamp := self.trust.reuse_stamp(handle)) is None:
+            return False, None
+        return self.trust.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+
+    def settle(self, path: Path) -> None:
+        """Past the racy tick of `path`'s newest clock, without waiting."""
+        self.now = max(self.now, max(file_stamp(path)[-2:]) + 10**10)
+
+
+@pytest.fixture
+def center() -> Any:
+    """A trust record bound for the test, the composer's binding restored after it."""
+    sealed, reads = list(file_facts._SEALED), list(file_facts._READS)
+    yield _Center(_Record())
+    file_facts._SEALED[:], file_facts._READS[:] = sealed, reads
+
+
+def _counted_proofs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Each proof of a body's bytes by its artifact_id: the one BLAKE3 of the bytes it takes (a
+    read takes no other)."""
+    proofs: list[bool] = []
+    hasher = arrays.integrity_blake3
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        proofs.append(True)
+        return hasher(*args, **kwargs)
+
+    monkeypatch.setattr(arrays, "integrity_blake3", counted)
+    return proofs
+
+
+def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _Center) -> None:
+    """The door's first read rewrites the body with its own bytes under a new stamp, settled,
+    after the door read them and before it looks at the stamp again."""
+    opened, rewrites = pq.ParquetFile, [True]
+
+    class Rewritten:
+        def __init__(self, source: Any) -> None:
+            self.reader = opened(source)
+
+        def read(self) -> Any:
+            table = self.reader.read()
+            if rewrites:
+                rewrites.pop()
+                path.write_bytes(path.read_bytes())
+                center.settle(path)
+            return table
+
+        def close(self) -> None:
+            self.reader.close()
+
+    monkeypatch.setattr(arrays.pq, "ParquetFile", Rewritten)
+
+
+def _changed(path: Path, center: _Center) -> None:
+    """The body rewritten in place with other values of its shape, under a new stamp."""
+    scores = np.array([[9.0, 9.0], [9.0, 9.0]])
+    table = pq.read_table(path)
+    table = table.set_column(0, "scores", pa.array(scores.reshape(-1)))
+    pq.write_table(table, path, use_dictionary=False)
+    center.settle(path)
+
+
+FORMS = {
+    "a fresh write then reads: proved while its stamp is inside the racy tick": ("fresh", 3, None),
+    "a read after a restart: the writer's seal holds, no proof": ("restart", 0, None),
+    "a stamp change, the same bytes: proved once, then trusted under its new stamp": (
+        "stamp",
+        1,
+        None,
+    ),
+    "no seal (an older writer's): recorded by its first proof past the racy tick": (
+        "unsealed",
+        2,
+        None,
+    ),
+    "a body changed under a new stamp: proved and refused": (
+        "changed",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "a torn body: refused before any proof": ("torn", 0, "data_layer.array_tampered"),
+    "a body rewritten while it is read: proved, then trusted after a read under one stamp": (
+        "observed",
+        2,
+        None,
+    ),
+    "a staged body a start placed, other values of its shape: refused after a restart": (
+        "placed",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "an older release's seal over other values of its shape: proved and refused": (
+        "legacy",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "no record bound: every read proves": ("unbound", 3, None),
+}
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+@pytest.mark.parametrize("name", list(FORMS), ids=list(FORMS))
+def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
+    tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """requirement: a body sealed by its writer or a proving read is trusted only while its
+    settled stamp holds across the read; else it is proved, and other values are refused."""
+    form, proofs, code = FORMS[name]
+    columns = KINDS["three columns of one 2-D shape"]
+    array = arrays.describe(columns)
+    path, read = _kept(tmp_path, array)
+    if form in ("placed", "legacy"):
+        _changed(path, center)  # other values of its shape, which no proof sealed
+    elif form != "unsealed":
+        file_facts.record_sealed(path, arrays._artifact_seal(array.artifact_id))
+    if form == "placed":
+        path.replace(path.with_name(f".{array.artifact_id}.4242{arrays.STAGED}"))
+        rows = [("present", array.content_digest, arrays.TYPE)]
+        arrays.settle(tmp_path, lambda _sql, _args: rows, lambda _handle: False)
+    if form == "legacy":
+        file_facts.record_sealed(path, f"blake3:{array.artifact_id}")  # its seal's old form
+    if form not in ("fresh", "unsealed"):
+        center.settle(path)
+    if form in ("restart", "placed"):
+        center = _Center(center.record, center.now)  # the next process, its record kept
+    if form == "stamp":
+        path.write_bytes(path.read_bytes())
+        center.settle(path)
+    if form == "changed":
+        _changed(path, center)
+    if form == "torn":
+        path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+        center.settle(path)
+    if form == "unbound":
+        file_facts._READS[:] = []
+    if form == "observed":
+        _rewritten_while_read(monkeypatch, path, center)
+    counted = _counted_proofs(monkeypatch)
+    for index in range(3):
+        if code is not None:
+            with pytest.raises(DataError) as refused:
+                arrays.read_packed(tmp_path, read, array.content_digest)
+            assert refused.value.failure.code == code
+            break
+        assert arrays.read_packed(tmp_path, read, array.content_digest) == _packed(columns)
+        if form == "unsealed" and index == 0:
+            center.settle(path)
+    assert len(counted) == proofs

@@ -244,6 +244,31 @@ def verified_source_value[T](
             pending.set_result(None)
 
 
+@contextmanager
+def verified_source_proof(
+    identity: tuple[object, ...], sources: tuple[Path, ...]
+) -> Iterator[bool]:
+    """Prove sealed sources once through the trust record: the block learns whether it must
+    prove them now, False while every source's settled, trusted digest already carries this
+    proof, and a block that proves them and returns leaves the proof on each source whose digest
+    the record names (``record_file_fact``). Unlike ``verified_source_value`` nothing is kept by
+    the file's identity, so a file rewritten in place, which changes its stamp, is proved again
+    in this process too. Full proof (LAWS.md EV2) always proves."""
+    proof = _proof_kind(identity, sources)
+    if _FULL_PROOF.get() is None and _proof_held(sources, proof):
+        yield False
+        return
+    try:
+        before: tuple[os.stat_result, ...] | None = tuple(os.stat(path) for path in sources)
+    except OSError:
+        before = None  # a source that cannot be read keeps nothing; the block names the failure
+    with span("verify", "source_proof"):
+        yield True
+    for path, stat in zip(sources, before or (), strict=False):
+        if (digest := named_digest(path, stat)) is not None:
+            record_file_fact(path, proof, _PROVED, written=True, stat=stat, _content=digest)
+
+
 _PROVED = "proved"
 
 
@@ -579,12 +604,14 @@ def _remember_process_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) 
 
 
 def verified_npz_arrays(
-    payload: bytes | memoryview, *, identity: tuple[object, ...]
+    payload: bytes | memoryview, *, identity: tuple[object, ...], sealed: bool = False
 ) -> dict[str, npt.NDArray[Any]]:
     """Reuse a sealed NPZ decode in its request, or in the process memo for a top-level owner.
 
     ``identity`` names the owner namespace, the artifact's content hash and its resolved
     path. This grants no current-pointer authority; it only avoids repeating NPZ inflation.
+    ``sealed`` says the payload was read through the array door, which proved it, or trusted its
+    writer's seal, against the content hash ``identity`` carries: its bytes are not hashed again.
 
     Returned mappings are fresh shells. Their arrays are backed by immutable
     ``bytes`` so neither array flags nor mutation through a shared view can alter
@@ -596,14 +623,16 @@ def verified_npz_arrays(
             return immutable_npz_arrays(payload)
 
     nested = _VERIFIED_SOURCE_BUILD.get()
-    # Another source owner in this request can share this decode. The BLAKE3 of its bytes
-    # distinguishes replacement or restore even when the caller supplies the same name, and the
-    # key holds no copy of them. The enclosing source remains the only process owner of its result.
-    key = (
-        (_REQUEST_ONLY_NPZ, *identity, tagged_blake3(integrity_blake3(payload)))
-        if nested
-        else ("npz-arrays", *identity)
-    )
+    # Another source owner in this request can share this decode. Unless the door proved the
+    # bytes against the content hash the identity carries, the BLAKE3 of its bytes distinguishes
+    # replacement or restore even when the caller supplies the same name; the key holds no copy
+    # of them. The enclosing source remains the only process owner of its result.
+    if not nested:
+        key: tuple[object, ...] = ("npz-arrays", *identity)
+    elif sealed:
+        key = (_REQUEST_ONLY_NPZ, *identity)
+    else:
+        key = (_REQUEST_ONLY_NPZ, *identity, tagged_blake3(integrity_blake3(payload)))
     cached = verified_request_value(
         key,
         build_arrays,
@@ -1410,6 +1439,7 @@ __all__ = [
     "verified_request_proof",
     "verified_request_value",
     "verified_source_observations",
+    "verified_source_proof",
     "verified_source_value",
     "verify_source_checks",
 ]

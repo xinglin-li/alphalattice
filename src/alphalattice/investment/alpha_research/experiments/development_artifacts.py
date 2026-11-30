@@ -693,6 +693,7 @@ class AlphaDevelopmentArtifactStore:
             arrays = verified_npz_arrays(
                 payload,
                 identity=("alpha-packed-arrays", str(self.root), category, *file_identity),
+                sealed=self._packed_is_door(category),
             )
             return tuple(arrays.items()), file_identity
 

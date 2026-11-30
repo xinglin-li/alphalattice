@@ -51,6 +51,7 @@ from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
+    SealRead,
     Stamp,
     TrustEntry,
     bind_sealed,
@@ -256,7 +257,19 @@ _DIGEST_TRUST = FileDigestTrust(
     time_ns=lambda: wall_time_ns(),
     trusting=file_trust,
 )
-bind_sealed(_DIGEST_TRUST.sealed)  # the data layer's writers record their parts' digests here
+
+
+def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
+    """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
+    and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
+    EV2), nor for a stamp not settled."""
+    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle)) is None:
+        return False, None
+    return _DIGEST_TRUST.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+
+
+# The data layer's writers record their parts' digests here, and its readers ask it.
+bind_sealed(_DIGEST_TRUST.sealed, _seal_read)
 _DATA_ROOTS: set[Path] = set()
 
 

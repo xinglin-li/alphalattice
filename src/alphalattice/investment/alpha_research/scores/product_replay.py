@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -46,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.control.workspace_runtime.verified_facts import (
+    full_proof,
     verified_bytes,
     verified_file_digest,
 )
@@ -1018,16 +1020,21 @@ def _alpha_live_array_hash(values: npt.NDArray[np.generic]) -> str:
     return tagged_blake3(digest)
 
 
+_DECLARED: ContextVar[str | None] = ContextVar("alpha_live_surface_declared", default=None)
+"""The Feature-value digest `create` hands its surface: computed once, or declared."""
+
+
 @dataclass(frozen=True, slots=True)
 class HeterogeneousVintageFeatureSurface:
-    """One formation's full listing axis under one vintage's scaling state."""
+    """One formation's full listing axis under one vintage's scaling state; its Feature-value
+    digest is taken by the surface itself (`create`), never passed in."""
 
     vintage: str
     ordered_listing_ids: tuple[str, ...]
     ordered_feature_ids: tuple[str, ...]
     features: FloatArray
     source_binding_hash: str
-    feature_values_hash: str
+    feature_values_hash: str = field(init=False)
 
     @classmethod
     def create(
@@ -1038,6 +1045,7 @@ class HeterogeneousVintageFeatureSurface:
         ordered_feature_ids: tuple[str, ...],
         features: npt.ArrayLike,
         source_binding_hash: str,
+        declared: str | None = None,
     ) -> HeterogeneousVintageFeatureSurface:
         """Own a vintage's Feature matrix and bind its values to the declared axes.
 
@@ -1047,6 +1055,10 @@ class HeterogeneousVintageFeatureSurface:
             ordered_feature_ids: Unique Feature column axis.
             features: Matrix aligned to the two declared axes.
             source_binding_hash: Exact source binding admitted for this surface.
+            declared: The Feature-value digest a sealed record names for these values, when
+                they were read from its body through the array door (proved, or trusted while
+                its stamp holds): taken as is, except inside full proof (LAWS.md EV2), which
+                hashes the values. Omitted, the values are hashed once.
 
         Returns:
             Immutable surface with its computed Feature-value digest.
@@ -1055,21 +1067,31 @@ class HeterogeneousVintageFeatureSurface:
             HeterogeneousScoringError: The axes, vintage, shape or binding are invalid.
         """
         frozen = np.asarray(_frozen(features, dtype=np.dtype("<f8")), dtype=np.float64)
-        return cls(
-            vintage=vintage,
-            ordered_listing_ids=ordered_listing_ids,
-            ordered_feature_ids=ordered_feature_ids,
-            features=frozen,
-            source_binding_hash=source_binding_hash,
-            feature_values_hash=_alpha_live_array_hash(frozen),
-        )
+        token = _DECLARED.set(None if full_proof() else declared)
+        try:
+            return cls(
+                vintage=vintage,
+                ordered_listing_ids=ordered_listing_ids,
+                ordered_feature_ids=ordered_feature_ids,
+                features=frozen,
+                source_binding_hash=source_binding_hash,
+            )
+        finally:
+            _DECLARED.reset(token)
 
     def __post_init__(self) -> None:
-        """Verify the immutable matrix's shape, unique axes and value/source bindings.
+        """Take the Feature-value digest, then verify the immutable matrix's shape, unique axes
+        and source binding.
 
         Raises:
             HeterogeneousScoringError: The surface fails an axis or identity check.
         """
+        digest = _DECLARED.get()
+        object.__setattr__(
+            self,
+            "feature_values_hash",
+            _alpha_live_array_hash(self.features) if digest is None else digest,
+        )
         if (
             len(self.vintage) != 7
             or self.vintage[4] != "-"
@@ -1079,7 +1101,7 @@ class HeterogeneousVintageFeatureSurface:
             or self.features.shape != (len(self.ordered_listing_ids), len(self.ordered_feature_ids))
             or self.features.flags.writeable
             or not _valid_live_hash(self.source_binding_hash)
-            or self.feature_values_hash != _alpha_live_array_hash(self.features)
+            or not _valid_live_hash(self.feature_values_hash)
         ):
             raise HeterogeneousScoringError(
                 "alpha_research.heterogeneous_live_feature_surface_invalid"

@@ -180,6 +180,7 @@ def _array_values(
             identity,
             *file_identity,
         ),
+        sealed=True,  # a lifecycle-arrays body, read through the array door
     )
     return values
 

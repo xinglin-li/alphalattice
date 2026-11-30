@@ -28,8 +28,15 @@ old form (`carry`); the Host that opens it moves them onto its own log (`import_
 Every read checks the profile (kind, shape, dtype) against the body and proves the bytes by the
 artifact_id: recomputed over the profile, the digest the read asks for and the body's bytes, it
 must equal the profile's. A wrong dtype or shape, a changed body, or a profile that names another
-array's body under the asked digest is refused by name. A lane file read in place (`read_file`)
-is proved by its SHA-256 against its name.
+array's body under the asked digest is refused by name. The proof is taken once: a body its writer
+placed and sealed (`record_sealed`) is trusted while the trust record holds that seal for its
+file, the file's stamp settled before the read and unchanged after it (`seal_read`). A changed
+stamp, no record, a body still staged, or a full proof (LAWS.md EV2) proves it again, and `verify`
+always does. A read that proves a body under such a stamp records the seal, so a body its writer
+did not seal is proved once, then trusted in every process. The seal is a form no earlier release
+recorded (`SEAL_FORM`): a body a start placed from staging is never sealed unproved, and an older
+release's entry, which such a placement may have written, is not taken. A lane file read in
+place (`read_file`) is proved by its SHA-256 against its name.
 """
 
 from __future__ import annotations
@@ -37,8 +44,8 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Callable, Mapping
-from contextlib import closing
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -58,6 +65,8 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     integrity_blake3,
     record_sealed,
+    seal_kept,
+    seal_read,
     tagged_blake3,
 )
 
@@ -66,6 +75,9 @@ TYPE: Final = "array"
 FORM: Final = b"alphalattice.array/2\x00"
 """The versioned start of what an artifact_id hashes: then the profile, the cited digest and the
 bytes' BLAKE3."""
+SEAL_FORM: Final = b"alphalattice.array-seal/1\x00"
+"""The versioned start of an array's seal in the trust record, then its artifact_id: a seal is
+recorded only by the writer of the bytes or by a read that proved them."""
 PACKED: Final = "packed"
 MEANING: Final = "An array with no coordinates: a numerical lane a sealed document cites by digest."
 STAGED: Final = ".staging"
@@ -222,11 +234,11 @@ def profile(read: Read, content_digest: str) -> dict[str, Any] | None:
 
 def read_columns(root: Path, read: Read, content_digest: str) -> dict[str, npt.NDArray[Any]]:
     """The flat columns of the array a digest names, checked against its profile and proved."""
-    known, table = _body(root, read, content_digest)
-    if known["kind"] == PACKED:
-        raise _mismatch(content_digest, "its kind: it is packed bytes, read as bytes")
-    columns = _columns(known, table, content_digest)
-    _prove(known, [memoryview(values).cast("B") for values in columns.values()], content_digest)
+    with _body(root, read, content_digest) as (known, table, prove):
+        if known["kind"] == PACKED:
+            raise _mismatch(content_digest, "its kind: it is packed bytes, read as bytes")
+        columns = _columns(known, table, content_digest)
+        prove([memoryview(values).cast("B") for values in columns.values()], True)
     return columns
 
 
@@ -240,22 +252,29 @@ def read_packed(
 
 
 def _proved_buffers(
-    root: Path, read: Read, content_digest: str, *, packed_only: bool = False
+    root: Path,
+    read: Read,
+    content_digest: str,
+    *,
+    packed_only: bool = False,
+    trusted: bool = True,
 ) -> list[memoryview]:
-    known, table = _body(root, read, content_digest)
-    if known["kind"] == PACKED:
-        if table.num_rows != 1 or table.column_names != [PACKED]:
-            raise _mismatch(content_digest, "its packed form")
-        payload = table.column(PACKED)[0].as_buffer()
-        if payload is None or len(payload) != known["shape"][0]:
-            raise _mismatch(content_digest, "its size")
-        buffers = [memoryview(payload).cast("B").toreadonly()]
-    elif packed_only:
-        raise _mismatch(content_digest, "its kind: it is not packed")
-    else:
-        columns = _columns(known, table, content_digest)
-        buffers = [memoryview(values).cast("B").toreadonly() for values in columns.values()]
-    _prove(known, buffers, content_digest)
+    """The body's bytes, checked against its profile and proved by its artifact_id, unless
+    `trusted` and the trust record holds its writer's seal for the file it was read from."""
+    with _body(root, read, content_digest) as (known, table, prove):
+        if known["kind"] == PACKED:
+            if table.num_rows != 1 or table.column_names != [PACKED]:
+                raise _mismatch(content_digest, "its packed form")
+            payload = table.column(PACKED)[0].as_buffer()
+            if payload is None or len(payload) != known["shape"][0]:
+                raise _mismatch(content_digest, "its size")
+            buffers = [memoryview(payload).cast("B").toreadonly()]
+        elif packed_only:
+            raise _mismatch(content_digest, "its kind: it is not packed")
+        else:
+            columns = _columns(known, table, content_digest)
+            buffers = [memoryview(values).cast("B").toreadonly() for values in columns.values()]
+        prove(buffers, trusted)
     return buffers
 
 
@@ -264,7 +283,7 @@ def verify(root: Path, read: Read, content_digest: str, artifact_id: str) -> Non
     known = profile(read, content_digest)
     if known is None or known["artifact_id"] != artifact_id:
         raise _tampered(content_digest)
-    if _cited(_proved_buffers(root, read, content_digest)) != content_digest:
+    if _cited(_proved_buffers(root, read, content_digest, trusted=False)) != content_digest:
         raise _tampered(content_digest)
 
 
@@ -290,9 +309,9 @@ def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, 
             )
             if rows and rows[0][0] == "present" and not target.is_file():
                 _, content_digest, kind = rows[0]
-                seal = _artifact_seal(name) if kind == TYPE else content_digest
                 os.replace(staged, target)
-                record_sealed(target, seal)
+                if kind != TYPE:  # an array is sealed by its first read's proof
+                    record_sealed(target, content_digest)
                 report["placed"].append(f"blobs/{name}")
             else:
                 handle = f"blobs/{staged.name}"
@@ -504,8 +523,11 @@ def _settled(target: Path, staged: Path, *, seal: str, committed: bool) -> None:
 
 
 def _artifact_seal(artifact_id: str) -> str:
-    """The array's physical BLAKE3 identity, whose hex is stored as its filename."""
-    return f"blake3:{artifact_id}"
+    """The seal of the array whose physical BLAKE3 identity, stored as its filename, is
+    `artifact_id`: BLAKE3 over SEAL_FORM and that identity."""
+    seal = identity_blake3(SEAL_FORM)
+    seal.update(bytes.fromhex(artifact_id))
+    return tagged_blake3(seal)
 
 
 def _read(root: Path, artifact: str) -> bytes:
@@ -540,7 +562,20 @@ def _packed_table(payload: bytes | memoryview) -> Any:
     return pa.table({PACKED: values})
 
 
-def _body(root: Path, read: Read, content_digest: str) -> tuple[dict[str, Any], Any]:
+type _Prove = Callable[[list[memoryview], bool], None]
+"""A read body's proof: its bytes against its artifact_id, unless trusted and sealed."""
+
+
+@contextmanager
+def _body(
+    root: Path, read: Read, content_digest: str
+) -> Iterator[tuple[dict[str, Any], Any, _Prove]]:
+    """The profile the digest names, the body's table, and its proof, taken while the file the
+    table was read from is still open: `prove(buffers, trusted)` proves the bytes unless
+    `trusted` and the trust record holds the array's seal for that file under the settled stamp
+    observed before the read, outside full proof (`seal_read`), and the stamp is unchanged after
+    it. A proof of bytes read under such an unchanged stamp records the seal, so the next read
+    trusts it. A body still staged in this process is always proved and records nothing."""
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
@@ -549,6 +584,9 @@ def _body(root: Path, read: Read, content_digest: str) -> tuple[dict[str, Any], 
             f"the array {content_digest} was collected", code="data_layer.array_collected"
         )
     target = root / "blobs" / known["artifact_id"]
+    seal = _artifact_seal(known["artifact_id"])
+    source = None
+    held, opened = False, None
     try:
         if target in _unplaced:
             with closing(
@@ -556,7 +594,9 @@ def _body(root: Path, read: Read, content_digest: str) -> tuple[dict[str, Any], 
             ) as reader:
                 table = reader.read()
         else:
-            with target.open("rb") as source, closing(pq.ParquetFile(source)) as reader:
+            source = target.open("rb")
+            held, opened = seal_read(target, seal, source)
+            with closing(pq.ParquetFile(source)) as reader:
                 table = reader.read()
     except FileNotFoundError as error:
         raise DataError(
@@ -564,8 +604,23 @@ def _body(root: Path, read: Read, content_digest: str) -> tuple[dict[str, Any], 
             code="data_layer.array_missing",
         ) from error
     except (OSError, pa.ArrowException) as error:
+        if source is not None:
+            source.close()
         raise _tampered(content_digest) from error
-    return known, table
+    if source is None:
+        yield known, table, lambda buffers, _trusted: _prove(known, buffers, content_digest)
+        return
+    with source:
+        unchanged = seal_kept(source, opened)
+
+        def prove(buffers: list[memoryview], trusted: bool) -> None:
+            if trusted and held and unchanged:
+                return
+            _prove(known, buffers, content_digest)
+            if unchanged:
+                record_sealed(target, seal, opened=opened, handle=source)
+
+        yield known, table, prove
 
 
 def _columns(known: dict[str, Any], table: Any, content_digest: str) -> dict[str, Any]:

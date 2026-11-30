@@ -25,6 +25,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_npz_arrays,
     verified_request_value,
     verified_source_observations,
+    verified_source_proof,
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import history
@@ -460,12 +461,13 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             batch = object()
 
             def read(block: str, *, joined: bool) -> dict[str, npt.NDArray[Any]]:
-                load = self._frozen_observation_part if joined else self._frozen_observation_block
+                if joined:  # decoded once in the request (`_frozen_observation_part`)
+                    return self._frozen_observation_part(block)
                 if uses[block] == 1:
-                    return load(block)
+                    return self._frozen_observation_block(block)
                 kept = verified_request_value(
                     ("alpha-observation-proof-block", batch, block),
-                    lambda: tuple(load(block).items()),
+                    lambda: tuple(self._frozen_observation_block(block).items()),
                     nbytes=lambda values: sum(array.nbytes for _, array in values),
                     _request_only=True,
                 )
@@ -495,12 +497,21 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return arrays
 
     def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
-        """A block a join copies out at once: its proved payload, decoded outside the process
-        array cache, which would otherwise hold a second copy of the joined values. Its arrays
-        are backed by immutable bytes, as the cached decode's are, so a verification cohort
-        shares a block within its request. The Work Census counts each decode (CALL_INPUTS)."""
-        payload = self._frozen_payload("frozen-observation-arrays", content_hash)
-        return dict(immutable_npz_arrays(payload))
+        """A block a join copies out at once: its proved payload, decoded once in its request and
+        held there only, outside the process array cache, which would otherwise hold a second
+        copy of the joined values. The block's content hash names the bytes the array door proved
+        or trusted, so every join and check in the request reads one decode. Its arrays are backed
+        by immutable bytes, as the cached decode's are. The Work Census counts each decode
+        (CALL_INPUTS)."""
+        kept = verified_request_value(
+            ("alpha-observation-part", str(self.root), content_hash),
+            lambda: immutable_npz_arrays(
+                self._frozen_payload("frozen-observation-arrays", content_hash)
+            ),
+            nbytes=lambda values: sum(array.nbytes for _, array in values),
+            _request_only=True,
+        )
+        return dict(kept)
 
     @staticmethod
     def _frozen_blocks(
@@ -699,6 +710,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 result.array_content_hash,
                 *file_identity,
             ),
+            sealed=True,  # a frozen-feature-arrays body, read through the array door
         )
         if set(arrays) != {"features"}:
             raise AlphaCurrentArtifactReadbackError("alpha_research.frozen_feature_columns_invalid")
@@ -709,20 +721,28 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             len(result.ordered_feature_ids),
         ):
             raise AlphaCurrentArtifactReadbackError("alpha_research.frozen_feature_axis_invalid")
-        found = tuple(
-            HeterogeneousVintageFeatureSurface.create(
-                vintage=vintage,
-                ordered_listing_ids=result.ordered_listing_ids,
-                ordered_feature_ids=result.ordered_feature_ids,
-                features=values[index],
-                source_binding_hash=result.source_binding_hashes[index],
+        # Each vintage's Feature-value digest is derived from its decoded matrix and compared with
+        # the preparation's once for this preparation and body; the proof is then a fact of the
+        # body's file, and later reads take the digests the preparation declares.
+        with verified_source_proof(
+            ("alpha-feature-values-v1", result.preparation_hash, result.array_content_hash),
+            (self._packed_source_path("frozen-feature-arrays", result.array_content_hash),),
+        ) as due:
+            found = tuple(
+                HeterogeneousVintageFeatureSurface.create(
+                    vintage=vintage,
+                    ordered_listing_ids=result.ordered_listing_ids,
+                    ordered_feature_ids=result.ordered_feature_ids,
+                    features=values[index],
+                    source_binding_hash=result.source_binding_hashes[index],
+                    declared=None if due else result.feature_values_hashes[index],
+                )
+                for index, vintage in enumerate(result.vintages)
             )
-            for index, vintage in enumerate(result.vintages)
-        )
-        if tuple(value.feature_values_hash for value in found) != result.feature_values_hashes:
-            raise AlphaCurrentArtifactReadbackError(
-                "alpha_research.frozen_feature_value_identity_invalid"
-            )
+            if tuple(value.feature_values_hash for value in found) != result.feature_values_hashes:
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_feature_value_identity_invalid"
+                )
         return found
 
     def load_frozen_component_score(self, content_hash: str) -> FrozenComponentScoreSnapshot:

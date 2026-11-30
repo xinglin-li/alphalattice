@@ -1493,10 +1493,6 @@
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/foundation/data_layer/arrays.py::_artifact_seal::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/foundation/data_layer/arrays.py::_prove::file-verification": {
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
@@ -1655,7 +1651,7 @@
     },
     "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.resolve_chunk::file-verification": {
       "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+      "reason": "the chunk's metadata digest re-derived inside its proof, which the trust record keeps as a fact of the chunk file while its stamp holds (verified_source_proof)"
     },
     "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.publish::file-verification": {
       "count": 1,

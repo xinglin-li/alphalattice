@@ -29,14 +29,14 @@
       }
     },
     "alpha_research.current_artifacts_full_proof_refuses_tamper": {
-      "description": "If full proof passed an Alpha artifact changed under its name, an export or the scrub would carry bytes its commitment no longer names.",
+      "description": "If full proof passed an Alpha artifact changed under its name, or a first read passed Feature values their preparation does not declare, an export or the scrub would carry bytes its commitment no longer names.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
     "alpha_research.current_artifacts_read_once_per_process": {
-      "description": "If a sealed Alpha observation or feature artifact were decoded again for each request, every daily read would repay work its sealed name settled; a joined multi-block observation alone decodes its blocks outside the process cache.",
+      "description": "If a sealed Alpha observation or feature artifact were decoded again for each request, every daily read would repay settled work; a joined observation decodes its blocks once per request, outside the process cache.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 5,
@@ -67,6 +67,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
+    },
+    "alpha_research.live_surface_values_hashed_once": {
+      "description": "A live Feature surface hashes its values once, and takes the digest its sealed record declares for values read through the array door, except inside full proof.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.sealed_selection_survives_added_members": {
       "description": "If members added later could move a sealed inner selection, an Alpha study's recorded choice would stop matching the evidence it came from.",
@@ -920,6 +926,12 @@
       "layer": "integration",
       "seconds": 3
     },
+    "data_layer.array_body_proved_once_through_the_center": {
+      "description": "A body its writer or a proving read sealed is trusted while its settled stamp holds across the read; otherwise its bytes are proved, and other values are refused, a start's placement or an older release's seal included.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.array_digest_names_one_array": {
       "description": "A digest kept again with another dtype or shape is refused by name, and the array it names stays readable.",
       "lower_layer": "The refusal reads the profile the log holds for the digest.",
@@ -947,7 +959,7 @@
       "seconds": 1
     },
     "data_layer.array_start_places_only_a_committed_staged_body": {
-      "description": "Start moves a body a crash left staged into place when the log holds its profile, and collects it when it does not.",
+      "description": "Start moves a body a crash left staged into place when the log holds its profile, and collects it when it does not; it seals no array unproved.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -3729,7 +3741,7 @@
         "why": "Each input form of the repair needs its own case, each proved by a mutation red; this is the recovery that cannot re-verify.",
         "decided": "2026-11-29: one unit function, three cases, over the deciding function alone; the runner's path is proved by the Evidence journey's exact stop code"
       }
-      },
+    },
     "task_control.task_resources_end_with_the_task": {
       "description": "The Host closes a Task's leaked resources in reverse order, names each opener and refuses reuse by a later Task.",
       "owner": "alphalattice.control.task_control",

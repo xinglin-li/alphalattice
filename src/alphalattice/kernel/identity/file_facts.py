@@ -120,19 +120,54 @@ def _file_handle(path: Path) -> tuple[object, ...] | None:
     return (mount.value, handle.handle_type, bytes(handle.f_handle[: handle.handle_bytes]))
 
 
-_SEALED: list[Callable[[Path, str], None]] = []
+type SealRead = tuple[bool, Stamp | None]
+"""What a reader learns of the file it holds open, before it reads (`seal_read`): whether the
+record holds the seal it asks for, and the settled stamp under which that answer holds, or None.
+The reader takes the answer, or records a proof, only while the handle keeps that stamp."""
+
+_SEALED: list[Callable[..., None]] = []
+_READS: list[Callable[[Path, str, BinaryIO], SealRead]] = []
 
 
-def bind_sealed(record: Callable[[Path, str], None]) -> None:
-    """The trust record's composer binds where a writer's sealed digest is recorded."""
+def bind_sealed(
+    record: Callable[..., None], reads: Callable[[Path, str, BinaryIO], SealRead]
+) -> None:
+    """The trust record's composer binds where a sealed digest is recorded (`record_sealed`), and
+    what a reader asks of it (`seal_read`)."""
     _SEALED[:] = [record]
+    _READS[:] = [reads]
 
 
-def record_sealed(path: Path, digest: str) -> None:
+def record_sealed(
+    path: Path, digest: str, *, opened: Stamp | None = None, handle: BinaryIO | None = None
+) -> None:
     """The port a writer below the trust record calls after its atomic rename: record the tagged
-    digest it computed for the file it placed. Nothing is recorded until a composer binds it."""
+    digest it computed for the file it placed. A reader that proved the bytes it read from
+    `handle`, still open, passes the stamp `seal_read` answered (`opened`): the seal is recorded
+    only while the handle's stamp is that one. Nothing is recorded until a composer binds it."""
     for record in _SEALED:
-        record(path, digest)
+        record(path, digest, opened=opened, handle=handle)
+
+
+def seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
+    """The port a reader below the trust record asks before it reads, the read twin of
+    `record_sealed`: the stamp of `handle` (the file the reader reads its bytes from, kept open)
+    if it is settled and no full proof is open, and whether the record holds `digest` for the
+    file at `path` under it. The reader compares the handle's stamp after its read: unchanged,
+    it takes the answer, or records a proof of the bytes with that stamp. Until a composer binds
+    it the reader proves the bytes and records nothing."""
+    return next((reads(path, digest, handle) for reads in _READS), (False, None))
+
+
+def seal_kept(handle: BinaryIO, opened: Stamp | None) -> bool:
+    """Whether `handle` still has the stamp `seal_read` answered before the reader read from it:
+    only then does the reader take that answer, or record a proof of what it read."""
+    if opened is None:
+        return False
+    try:
+        return handle_stamp(handle) == opened
+    except OSError:
+        return False
 
 
 class TrustStore(Protocol):
@@ -278,13 +313,15 @@ class FileDigestTrust:
         *,
         whole_file: bool = False,
         holding: Callable[[str], bool] | None = None,
+        handle: BinaryIO | None = None,
     ) -> str | None:
         """The recorded digest while its stamp holds and is settled, else None: never a hash.
 
         With `whole_file`, require a digest of the file's raw bytes. An artifact's writer can
         also record its format-specific identity through `sealed`.
         `holding` is asked of the recorded digest before the file is stamped, so a digest it
-        refuses, like a file the record names nothing for, answers without a stamp."""
+        refuses, like a file the record names nothing for, answers without a stamp. With
+        `handle`, the stamp is read off the file the caller holds open, never off the path."""
         if not self._trusting():
             return None
         entries, key = self._store.place(path)
@@ -295,7 +332,7 @@ class FileDigestTrust:
         if holding is not None and not holding(held.digest):
             return None
         try:
-            stamp = file_stamp(path)
+            stamp = file_stamp(path) if handle is None else handle_stamp(handle)
         except OSError:
             return None
         if held.stamp != stamp:
@@ -425,17 +462,28 @@ class FileDigestTrust:
         self._keep(path, entries, key, TrustEntry(stamp, held, whole_file=True))
         return held
 
-    def sealed(self, path: Path, digest: str) -> None:
+    def sealed(
+        self,
+        path: Path,
+        digest: str,
+        *,
+        opened: Stamp | None = None,
+        handle: BinaryIO | None = None,
+    ) -> None:
         """Record, as its writer just after the atomic rename, the tagged digest it computed for
         what it placed (``blake3:<id>``), with the stamp the file holds now: no hash. A read
-        trusts it once its stamp is settled, as any entry; a file not stamped keeps nothing."""
+        trusts it once its stamp is settled, as any entry; a file not stamped keeps nothing. A
+        reader that proved the bytes it read off `handle` records it with the settled stamp it
+        opened them under (`opened`, from `reuse_stamp`), only while the handle still has it."""
         if not is_blake3(digest):
             raise ValueError("identity.blake3_digest_invalid")
         if not self._trusting():
             return
         try:
-            stamp = file_stamp(path)
+            stamp = file_stamp(path) if handle is None else handle_stamp(handle)
         except OSError:
+            return
+        if handle is not None and stamp != opened:
             return
         entries, key = self._store.place(path)
         self._keep(path, entries, key, TrustEntry(stamp, digest, whole_file=False))

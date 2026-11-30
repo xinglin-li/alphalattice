@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -271,10 +272,34 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
 
     twin = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
     assert twin.array_files == joined.array_files
+    # Inside a request its blocks are decoded once, whatever reads and checks them (the
+    # cohort's blocks shared by both snapshots too); a request at the same time decodes them in
+    # its own scope.
+    decoded, lock, start = Counter(), threading.Lock(), threading.Barrier(2)
+
+    def per_thread(*args, **kwargs):
+        with lock:
+            decoded[threading.get_ident()] += 1
+        return counted_load(*args, **kwargs)
+
+    def request() -> None:
+        start.wait()
+        with verified_model_read_scope(), verified_lifecycle_admissions():
+            for _ in range(2):
+                store.load_frozen_observation(joined.snapshot_hash)
+            store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
+
+    monkeypatch.setattr(np, "load", per_thread)
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert list(decoded.values()) == [3, 3]
     load_calls = 0
     _, read = store.load_frozen_observation(joined.snapshot_hash)
     store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
-    assert load_calls == 2 * 3  # the read's, then the cohort's: each block it shares once
+    assert load_calls == 3  # the read's; the requests above kept the cohort's proof
     assert kept_blocks() == set()
     assert np.array_equal(read.open, source.open)
     assert np.array_equal(read.formula_values["momentum"], source.formula_values["momentum"])
@@ -587,12 +612,45 @@ def test_observation_admission_proof_skips_unchanged_packed_bytes_in_a_new_scope
     assert reads == (1 if kept_here else 2)
 
 
+def _declared_otherwise(store, observation) -> None:
+    """A sealed preparation whose declared Feature-value digest is not its matrix's."""
+    surface = HeterogeneousVintageFeatureSurface.create(
+        vintage="2025-07",
+        ordered_listing_ids=observation.ordered_listing_ids,
+        ordered_feature_ids=("value",),
+        features=np.array([[0.1], [0.2]]),
+        source_binding_hash=canonical_hash("frozen-feature-source"),
+    )
+    object.__setattr__(surface, "features", np.array([[0.3], [0.4]]))  # not what it names
+    preparation = store.publish_frozen_feature_preparation(
+        observation=observation,
+        authority_hash=canonical_hash("frozen-feature-authority"),
+        formation=date(2026, 1, 5),
+        surfaces=(surface,),
+    )
+    with (
+        verified_model_read_scope(),
+        pytest.raises(
+            AlphaCurrentArtifactReadbackError, match="frozen_feature_value_identity_invalid"
+        ),
+    ):
+        store.load_frozen_feature_preparation(preparation.preparation_hash)
+
+
 @pytest.mark.proves("alpha_research.current_artifacts_full_proof_refuses_tamper")
-@pytest.mark.parametrize("kind", ("observation", "feature"), ids=["observation", "feature"])
+@pytest.mark.parametrize(
+    "kind",
+    ("observation", "feature", "declared"),
+    ids=["observation", "feature", "feature values their preparation does not declare"],
+)
 def test_full_proof_refuses_a_kept_payload_tampered_with_restored_mtime(kind, current_artifacts):
     """tamper: a sealed array changed after a read, its time restored, is refused by name under
-    full proof, as is a missing one; the restored bytes read again."""
+    full proof, as is a missing one; the restored bytes read again. Feature values whose digest
+    their preparation does not declare are refused by name on their first read."""
     store, observation, preparation = current_artifacts
+    if kind == "declared":
+        _declared_otherwise(store, observation)
+        return
     category, identity = (
         ("current/frozen-observation-arrays", observation.array_files[-1])
         if kind == "observation"

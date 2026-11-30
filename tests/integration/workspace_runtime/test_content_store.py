@@ -50,6 +50,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_npz_arrays,
     verified_request_proof,
     verified_request_value,
+    verified_source_proof,
     verified_source_value,
     verify_source_checks,
 )
@@ -644,7 +645,8 @@ def _reader(path: Path, payload: bytes = b"sealed"):
 def _part_proof_across_processes(tmp_path: Path, monkeypatch, case: str) -> None:
     """A part's writer records its blake3 identity with no hash; a proof over the part, once
     passed, is skipped by the next process until the file changes; full proof and a one-byte
-    change after making prove it again; no SHA-256 is taken."""
+    change after making prove it again; no SHA-256 is taken. A source proof alone keeps nothing
+    by the file's identity: in one process a rewrite in place, a new stamp, is proved again."""
     from alphalattice.control.workspace_runtime import content_store
     from alphalattice.control.workspace_runtime import verified_facts as facts
     from alphalattice.kernel.identity import record_sealed
@@ -659,6 +661,10 @@ def _part_proof_across_processes(tmp_path: Path, monkeypatch, case: str) -> None
     proofs: list[int] = []
 
     def read() -> None:
+        if case.startswith("source-proof"):
+            with verified_source_proof(("part-proof", case), (part,)) as due:
+                proofs.extend([1] if due else [])
+            return
         verified_source_value(("part-proof", case), (part,), lambda: proofs.append(1), nbytes=0)
 
     def next_process() -> None:
@@ -670,6 +676,14 @@ def _part_proof_across_processes(tmp_path: Path, monkeypatch, case: str) -> None
         record_sealed(part, "blake3:" + "b" * 64)  # the writer, before its stamp settles
         read()  # the making's proof runs and is kept beside the writer's digest
         assert proofs == [1]
+        if case == "source-proof-in-one-process":
+            clock.settle(part)
+            read()  # its proof is held
+            part.write_bytes(b"parT")
+            clock.settle(part)
+            read()  # rewritten in place: proved again
+            assert len(proofs) == 2 and hashes == []
+            return
         next_process()
         clock.settle(part)
         assert facts.held_digest(part) == "blake3:" + "b" * 64
@@ -748,6 +762,7 @@ def _proved(read):
         "part-proof-kept-across-processes",
         "part-proof-after-a-changed-byte",
         "part-proof-under-full-proof",
+        "source-proof-in-one-process",
         "part-read-once-cold",
         "part-read-once-under-full-proof",
         "part-proof-leaves-the-shared-journal",
@@ -763,7 +778,7 @@ def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
     ):
         _part_read_once(tmp_path, monkeypatch, case)
         return
-    if case.startswith("part-proof"):
+    if case.startswith(("part-proof", "source-proof")):
         _part_proof_across_processes(tmp_path, monkeypatch, case)
         return
     if case == "full-proof":
