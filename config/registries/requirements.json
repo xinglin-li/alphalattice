@@ -1620,6 +1620,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.census_counts_each_hash_of_bytes": {
+      "description": "If the census missed a hash outside its named owners, or named it at the identity helper instead of its caller, a repeat or a bypass of the verification center would stay invisible to every census reading.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.census_row_names_its_site_and_input": {
       "description": "If a census row named the wrong site or input, or raised on an input it cannot read, the census would rank work at the wrong file and line or stop the work it measures.",
       "owner": "alphalattice.capabilities.domain_contracts",
