@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import struct
 import sys
 import uuid
 from contextlib import closing
@@ -23,6 +24,7 @@ from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
     catalog,
     duckdb_session,
+    require_log_schema,
     seed_rows,
 )
 from alphalattice.kernel.resources import cpu_width
@@ -394,11 +396,26 @@ def _files(root: Path) -> dict[str, str]:
     }
 
 
+# A committed transaction the WAL holds, with enough schema to move page 1.
+APPEND = "".join(f"CREATE TABLE t{i} (note TEXT DEFAULT '{'x' * 200}');" for i in range(60))
+
+
+def _mid_checkpoint(log: Path) -> None:
+    """The WAL's newest page 1 is written before the pages it names, as a checkpoint writes."""
+    wal = log.with_name(f"{log.name}-wal").read_bytes()
+    size = struct.unpack(">I", wal[8:12])[0]
+    one = [
+        at + 24 for at in range(32, len(wal), 24 + size) if wal[at : at + 4] == b"\x00\x00\x00\x01"
+    ]
+    with log.open("r+b") as main:
+        main.write(wal[one[-1] : one[-1] + size])
+
+
 @pytest.mark.proves("data_layer.root_created_twice_is_all_equal")
 def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_path):
-    """The second creation makes and changes nothing; another schema version of a database or of
-    the catalog is refused by name. The catalog is made at its first use, not with the root, and
-    names every schema and table under its own data path, so a copy of the root reads its own."""
+    """The second creation changes nothing; the version check reads a log being appended or
+    checkpointed; another schema version is refused by name. The catalog is made at its first
+    use, names every schema and table under its own data path: a root's copy reads its own."""
     older = tmp_path / "sha256-root"
     machine = older / "machine"
     machine.mkdir(parents=True)
@@ -451,6 +468,16 @@ def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_
     create_data_root(old_catalog)
     assert catalog(old_catalog)
     assert_old_receipt_catalog_is_refused(old_catalog)
+    # The check reads the live log as SQLite serves it: a writer appending, then mid-checkpoint.
+    log = tmp_path / "machine" / "log.sqlite"
+    with closing(sqlite3.connect(log, isolation_level=None)) as writer:
+        writer.executescript(f"PRAGMA wal_autocheckpoint = 0;BEGIN;{APPEND}COMMIT;")
+        require_log_schema(log)
+        _mid_checkpoint(log)
+        try:
+            require_log_schema(log)
+        except sqlite3.DatabaseError as error:
+            pytest.fail(f"the check read the log mid-checkpoint as a half-written file: {error}")
     for foreign_version in (8, 11, 12, 13, 14, 15, SCHEMA_VERSION + 1):
         con = sqlite3.connect(tmp_path / "machine" / "log.sqlite")
         con.execute(f"PRAGMA user_version = {foreign_version}")

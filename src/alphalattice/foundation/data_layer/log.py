@@ -625,9 +625,13 @@ def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
     """A read-only connection to the data root's log, for any process but the Host; `shared`, one
     any thread may use under its holder's lock."""
     path = (root / "machine" / "log.sqlite").absolute()
-    require_log_schema(path)
     uri = sqlite_read_only_uri(path)
     con = sqlite3.connect(uri, uri=True, check_same_thread=not shared)
+    try:
+        require_log_schema(path, con)
+    except BaseException:
+        con.close()
+        raise
     con.row_factory = sqlite3.Row
     return con
 

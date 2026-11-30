@@ -149,14 +149,18 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
     yield from statements(schema_text("views.sql"))
 
 
-def require_log_schema(path: Path) -> None:
+def require_log_schema(path: Path, connection: sqlite3.Connection | None = None) -> None:
     """Refuse another log format before a writable open or attachment.
 
-    The version is committed before the log is published and stays fixed. An immutable read
-    sees it without writing a journal or opening any tables.
+    The version is committed before the log is published and stays fixed. The read goes through
+    SQLite's read lock and the WAL, so a writer appending or checkpointing the live log never
+    shows it a half-written file; an attachment reads it on its own read-only connection.
     """
-    uri = sqlite_read_only_uri(path.resolve()) + "&immutable=1"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
+    if connection is None:
+        uri = sqlite_read_only_uri(path.absolute())
+        with closing(sqlite3.connect(uri, uri=True)) as reader:
+            found = reader.execute("PRAGMA user_version").fetchone()[0]
+    else:
         found = connection.execute("PRAGMA user_version").fetchone()[0]
     if found != SCHEMA_VERSION:
         raise DataError(
