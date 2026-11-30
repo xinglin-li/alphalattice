@@ -18033,6 +18033,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _evict_evidence_index; repair/setup/replan before retry. EXCEPT OSError"
 },
+"storage.transaction_joined_cannot_discard": {
+"owner": "alphalattice.kernel.storage",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A block that joined an outer transaction on the same connection cannot end it with ROLLBACK; the outer block decides its end. IF self.joined"
+},
 "storage.cleanup_plan_stale": {
 "owner": "storage",
 "category": "FAILED_PRECONDITION",

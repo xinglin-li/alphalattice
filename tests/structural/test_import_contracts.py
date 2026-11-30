@@ -498,6 +498,10 @@ def _tree(tmp_path):
 
 _STORE = "alphalattice.control.high.store"
 _RECORDS = "from alphalattice.kernel.identity import blake3_digest, record_sealed\n"
+_TRANSACTION = (
+    f"{_STORE}:{{}}: owner-bypass transaction write; run it inside kernel.storage.transaction,"
+    " which begins, commits and rolls back"
+)
 OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the registry names)
     "a-new-sqlite-connect-is-refused": (
         _STORE,
@@ -696,6 +700,25 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         ["stale-owner-bypass src/alphalattice/control/high/store.py::<module>::connect"],
         {"src/alphalattice/control/high/store.py::<module>::connect": 2},
     ),
+    **{
+        f"a-transaction-{form}": (_STORE, source, [_TRANSACTION.format(line)], {})
+        for form, source, line in (
+            ("string", "def write(c):\n    c.execute('BEGIN TRANSACTION')\n", 2),
+            ("f-string", "def write(c, at):\n    c.execute(f'ROLLBACK TO {at}')\n", 2),
+            ("concatenation", "def write(c, end):\n    c.execute('COMMIT' + end)\n", 2),
+            ("conditional", "def write(c, kept):\n    c.execute('COMMIT' if kept else 'X')\n", 2),
+            ("module-constant", "END = 'commit'\ndef write(c):\n    c.execute(END)\n", 3),
+            ("bound-execute", "def write(c):\n    run = c.execute\n    run('BEGIN')\n", 3),
+            ("keyword", "def write(c):\n    c.execute(query='COMMIT')\n", 2),
+            ("sql-method", "def write(c):\n    c.sql('ROLLBACK')\n", 2),
+        )
+    },
+    "a-transaction-owner-and-a-lookalike-pass": (
+        "alphalattice.kernel.storage.transactions",
+        "def transaction(c):\n    c.execute('BEGIN')\n    c.execute('COMMITTED_READS')\n",
+        [],
+        {},
+    ),
 }
 
 
@@ -706,9 +729,9 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
     ids=list(OWNER_BYPASS_CASES),
 )
 def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refusals, named):
-    """A connection, digest tag, canonical JSON, file verification, placement or catalog write
-    outside its owner is refused by kind, scope and repair; its owner's own form and a named unit
-    pass, and a named unit with no site left is stale."""
+    """A connection, digest tag, canonical JSON, file verification, placement, catalog write or
+    transaction statement outside its owner is refused by kind, scope and repair; its owner's own
+    form and a named unit pass, and a named unit with no site left is stale."""
     rows = {key: OwnerBypass(count=count, reason="fixture") for key, count in named.items()}
     found = owner_bypass_refusals({module: _owner_sites(source.encode("utf-8"))}, rows)
     assert sorted(found) == refusals

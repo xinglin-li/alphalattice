@@ -424,13 +424,12 @@ class StorePort:
             )
             lake.register("agent_batch", batch)
             try:
-                lake.execute("BEGIN TRANSACTION").complete()
-                (added,) = lake.execute(  # the insert's own count: the table is never counted
-                    "INSERT INTO lake.telemetry.event BY NAME"
-                    " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
-                    " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
-                ).fetchone()
-                lake.execute("COMMIT").complete()
+                with storage.transaction(lake):
+                    (added,) = lake.execute(  # the insert's own count: the table is never counted
+                        "INSERT INTO lake.telemetry.event BY NAME"
+                        " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
+                        " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
+                    ).fetchone()
                 return int(added)
             finally:
                 # The private cursor closes and rolls back any transaction left open.
@@ -510,16 +509,16 @@ class StorePort:
             try:
                 with interruptible(self.lake.interrupt):
                     yield
-            except Exception:
+            except Exception as error:
                 self._block = None
                 if block.writing:
-                    self._rolled_back()
+                    self._rolled_back(error)
                 else:
                     self._close_block(block)
                 raise
-            except BaseException:
+            except BaseException as error:
                 self._block = None
-                self._rolled_back()
+                self._rolled_back(error)
                 raise
             self._block = None
             self._close_block(block)
@@ -538,10 +537,10 @@ class StorePort:
                     "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                     (canonical(info).decode(),),
                 ).complete()
-            run("COMMIT").complete()
-        except BaseException:
-            self._rolled_back()
+        except BaseException as error:
+            self._rolled_back(error)
             raise
+        run("COMMIT").complete()  # outside the rollback: a failed COMMIT raises its own cause
         repair(self.log, self.lake, self._repaired)
         for admission in block.staging:
             delete(self.root, self.log, f"staging/{admission}")
@@ -691,9 +690,13 @@ class StorePort:
                     return None
         return latest
 
-    def _rolled_back(self) -> None:
-        """Roll back an open block."""
-        self.lake.execute("ROLLBACK").complete()
+    def _rolled_back(self, error: BaseException) -> None:
+        """Roll back an open block; a ROLLBACK that fails is noted on the block's `error`, which
+        stays the cause."""
+        try:
+            self.lake.execute("ROLLBACK").complete()
+        except Exception as failed:
+            error.add_note(f"its rollback also failed: {failed}")
 
     def market_id(self, mic: str, provider_id: str) -> str:
         """Resolve a recorded MIC binding, or register a new market under the Host's writer.
@@ -917,8 +920,7 @@ class StorePort:
             staged = Staged(str(uuid7()), table, None, count, None)
             owed = self._owed(staged, self.log.clock(), parts, count, {}, 0)
             admission = staged.admission_id
-            run("BEGIN").complete()
-            try:
+            with storage.transaction(self.lake, begin="BEGIN"):
                 info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
                 run(
                     "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
@@ -933,10 +935,6 @@ class StorePort:
                     f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'),"
                     f" version_id, {NEVER_CURRENT}, '{admission}' FROM temp.carrying"
                 ).complete()
-                run("COMMIT").complete()
-            except BaseException:
-                run("ROLLBACK").complete()
-                raise
         finally:
             run("DROP TABLE IF EXISTS temp.carrying").complete()
         self._committed(staged, count, {}, 0)
@@ -1021,8 +1019,7 @@ class StorePort:
                 for (rows, _), derivation in zip(names, derivations, strict=True):
                     if derivation.table.startswith("feature_set_"):
                         self._feature_set(derivation.table, rows)
-                run("BEGIN").complete()
-                try:
+                with storage.transaction(self.lake, begin="BEGIN") as held:
                     infos = []
                     for (rows, parts), derivation in zip(names, derivations, strict=True):
                         counts.append(self._derived(derivation, rows, parts))
@@ -1037,12 +1034,8 @@ class StorePort:
                             "CALL lake.set_commit_message('host', 'derived', extra_info => ?)",
                             (canonical(info).decode(),),
                         ).complete()
-                        run("COMMIT").complete()
                     else:
-                        run("ROLLBACK").complete()
-                except BaseException:
-                    run("ROLLBACK").complete()
-                    raise
+                        held.discard()  # nothing derived: nothing to commit
                 for (rows, _), derivation in zip(names, derivations, strict=True):
                     part = DERIVED_PARTS[_family(derivation.table)]
                     filled.append(
@@ -1149,18 +1142,13 @@ class StorePort:
             try:
                 count = run(f"SELECT count(*) FROM {target} t WHERE {unrooted}").fetchall()[0][0]
                 if count:
-                    run("BEGIN").complete()
-                    try:
+                    with storage.transaction(self.lake, begin="BEGIN"):
                         info = canonical({"table": table, "collected": count}).decode()
                         run(
                             "CALL lake.set_commit_message('host', 'derived', extra_info => ?)",
                             (info,),
                         ).complete()
                         run(f"DELETE FROM {target} t WHERE {unrooted}").complete()
-                        run("COMMIT").complete()
-                    except BaseException:
-                        run("ROLLBACK").complete()
-                        raise
             finally:
                 self.lake.unregister("collect_parts")
             self.log.collect_cached(table)
@@ -1194,8 +1182,7 @@ class StorePort:
         if made and not added:
             return
         self._columns.clear()  # this session's DDL
-        run("BEGIN").complete()
-        try:
+        with storage.transaction(self.lake, begin="BEGIN"):
             if not made:
                 run(
                     f"CREATE TABLE {target} (recipe_key VARCHAR NOT NULL,"
@@ -1207,10 +1194,6 @@ class StorePort:
             for column, kind in added:
                 if column not in held:
                     run(f'ALTER TABLE {target} ADD COLUMN "{column}" {kind}').complete()
-            run("COMMIT").complete()
-        except BaseException:
-            run("ROLLBACK").complete()
-            raise
 
     def maintain_idle(self, now: datetime | None = None) -> None:
         """Run the existing maintenance once per age or write interval at an idle opportunity."""
@@ -1516,18 +1499,13 @@ class StorePort:
             block.owed.append(owed)
             return
         run = self.lake.execute
-        run("BEGIN").complete()
-        try:
+        with storage.transaction(self.lake, begin="BEGIN"):
             info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
             run(
                 "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                 (canonical(info).decode(),),
             ).complete()
             self._statements(admission, writes, retain=retain)
-            run("COMMIT").complete()
-        except BaseException:
-            run("ROLLBACK").complete()
-            raise
 
     def _statements(
         self, admission: str, writes: Collection[tuple[str, str]], *, retain: bool
@@ -2359,8 +2337,7 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
     ids = pa.table({"artifact_id": pa.array([Path(handle).name for handle in rows], pa.string())})
     lake.register("collected_ids", ids)
     try:
-        lake.execute("BEGIN").complete()
-        try:
+        with storage.transaction(lake, begin="BEGIN"):
             info = canonical({"collected": len(rows)}).decode()
             lake.execute(
                 "CALL lake.set_commit_message('host', 'collect', extra_info => ?)", (info,)
@@ -2370,10 +2347,6 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
                     f"DELETE FROM lake.results.{name} WHERE artifact_id IN"
                     " (SELECT artifact_id FROM collected_ids)"
                 ).complete()
-            lake.execute("COMMIT").complete()
-        except BaseException:
-            lake.execute("ROLLBACK").complete()
-            raise
     finally:
         lake.unregister("collected_ids")
     for handle in rows:

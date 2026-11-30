@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.database import table_columns, table_info
 from alphalattice.control.workspace_runtime.reader_threads import install_blake3_sql
 from alphalattice.control.workspace_runtime.verified_facts import ensure_year_fact_schema
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
 
 FeatureStorageLayout = Literal["CURRENT_BY_ROW_CATALOG", "CURRENT_ONLY", "LEGACY_BY_CATALOG"]
@@ -365,8 +366,7 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
             connection, "feature_daily_current"
         )
     )
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with storage.transaction(connection):
         connection.execute(
             "CREATE TEMPORARY TABLE feature_rows_before_keying AS "
             "SELECT * FROM feature_daily_current"
@@ -380,10 +380,6 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
             "INSERT INTO feature_daily_current SELECT * FROM feature_rows_before_keying"
         )
         connection.execute("DROP TABLE feature_rows_before_keying")
-        connection.execute("COMMIT")
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
 
 
 def assert_current_catalog(connection: duckdb.DuckDBPyConnection, *, catalog_hash: str) -> None:

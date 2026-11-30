@@ -3568,6 +3568,12 @@
       "seconds": 5,
       "retired": "2026-11-23: shared_kernel moved whole to alphalattice.capabilities.domain_contracts; domain_contracts.work_census_tags_each_repeat_of_an_input proves it there."
     },
+    "storage.a_transaction_keeps_its_own_cause": {
+      "description": "If a COMMIT ran inside the handler that rolls back, a failed COMMIT would be replaced by the ROLLBACK's complaint that no transaction is active, and a failed ROLLBACK would replace the block's own error.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "unit",
+      "seconds": 1
+    },
     "storage.an_open_without_a_driver_is_refused_by_name": {
       "description": "If the storage port opened an engine of its own when no driver was installed, a process could configure DuckDB two ways and the kernel would load a third-party engine.",
       "owner": "alphalattice.kernel.storage",

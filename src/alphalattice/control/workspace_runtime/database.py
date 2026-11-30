@@ -438,14 +438,11 @@ class WorkspaceConnection:
     ) -> tuple[object, bool]:
         """One refill transaction (`hold_market_selection`): the selection read in it, and whether
         `build` filled the copy, committed, or answered that it needs the catalog, rolled back."""
-        self._raw.execute("BEGIN TRANSACTION")
-        try:
+        with storage.transaction(self._raw) as transaction:
             held = selection(self._raw)
             filled = build(self._raw, self._instance.catalog_attached)
-            self._raw.execute("COMMIT" if filled else "ROLLBACK")
-        except BaseException:
-            self._raw.execute("ROLLBACK")
-            raise
+            if not filled:
+                transaction.discard()
         return held, filled
 
     def _refuse_unguardable(
@@ -528,18 +525,15 @@ class WorkspaceConnection:
                 self._began(False)
                 self._arm()
             return
-        self._raw.execute("BEGIN TRANSACTION")
-        self._began_writing(set())
+        began = False
         try:
-            yield self
-        except BaseException:
-            with suppress(duckdb.Error):
-                self._raw.execute("ROLLBACK")
-            raise
-        else:
-            self._raw.execute("COMMIT")
+            with storage.transaction(self._raw):
+                began = True
+                self._began_writing(set())
+                yield self
         finally:
-            self._mark({duckdb.StatementType.TRANSACTION})
+            if began:
+                self._mark({duckdb.StatementType.TRANSACTION})
 
     # -- the one dispatch ------------------------------------------------
 
@@ -1981,12 +1975,8 @@ class WorkspaceDatabase:
         """
         connection = self.connect(read_only=False)
         try:
-            connection.execute("BEGIN TRANSACTION")
-            yield connection
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+            with storage.transaction(connection):
+                yield connection
         finally:
             connection.close()
 

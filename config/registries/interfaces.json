@@ -5689,6 +5689,7 @@
       "consumers": [
         "alternative_evidence",
         "data_layer",
+        "data_platform",
         "feature_engine",
         "market_data_ops",
         "product_host",
@@ -5720,7 +5721,8 @@
           "opens": "() -> 'dict[str, int]'",
           "outside": "(*paths: 'PathLike[str]', replacing: 'bool' = False) -> 'Iterator[None]'",
           "raw_relation": "(value: 'Any') -> 'Any'",
-          "schema": "(root: 'str', table: 'str | tuple[str, str]', revision: 'int', read: 'Callable[[], T]', *, installed_revision: 'Callable[[], int] | None' = None, recheck: 'Callable[[T], T] | None' = None) -> 'T'"
+          "schema": "(root: 'str', table: 'str | tuple[str, str]', revision: 'int', read: 'Callable[[], T]', *, installed_revision: 'Callable[[], int] | None' = None, recheck: 'Callable[[T], T] | None' = None) -> 'T'",
+          "transaction": "(connection: 'Any', *, begin: 'str' = 'BEGIN TRANSACTION') -> 'Iterator[Transaction]'"
         }
       },
       "stability": "internal"

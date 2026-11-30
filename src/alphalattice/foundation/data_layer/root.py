@@ -435,10 +435,9 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
             kind = next((kind for kind in runs if kind and statement.upper().startswith(kind)), "")
             runs[kind].append(statement)
         for run in runs.values():
-            connection.execute("BEGIN TRANSACTION").complete()
-            for statement in run:
-                connection.execute(statement).complete()
-            connection.execute("COMMIT").complete()
+            with storage.transaction(connection):
+                for statement in run:
+                    connection.execute(statement).complete()
         created = True
     finally:
         connection.close()

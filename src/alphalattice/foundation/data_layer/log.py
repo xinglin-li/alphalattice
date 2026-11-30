@@ -68,6 +68,7 @@ from alphalattice.foundation.data_layer.root import (
     seed_rows,
     sqlite_read_only_uri,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
 
@@ -938,17 +939,15 @@ def replay(source: sqlite3.Connection, path: Path) -> sqlite3.Connection:
         " LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id ="
         " e.subject_id ORDER BY e.seq"
     )
-    con.execute("BEGIN IMMEDIATE")
     try:
-        for event in rows:
-            row = {column: event[column] for column in ENVELOPE}
-            text, body = event["text"], event["body"]
-            admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
-            _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
-        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        con.execute("COMMIT")
+        with storage.transaction(con, begin="BEGIN IMMEDIATE"):
+            for event in rows:
+                row = {column: event[column] for column in ENVELOPE}
+                text, body = event["text"], event["body"]
+                admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
+                _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
+            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
-        con.execute("ROLLBACK")
         con.close()
         raise
     return con

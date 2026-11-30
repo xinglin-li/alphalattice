@@ -34,6 +34,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
 from alphalattice.foundation.market_data_ops.sources.contracts import CandidateDataRecheck
+from alphalattice.kernel import storage
 
 
 def _json(value: object) -> str:
@@ -180,13 +181,9 @@ class DuckDbWorkspaceMaintenanceRegistry:
         def gated() -> _Result:
             connection = open_workspace_database(self.database_path, read_only=False)
             try:
-                connection.execute("BEGIN TRANSACTION")
-                result = operation(connection)
-                connection.execute("COMMIT")
+                with storage.transaction(connection):
+                    result = operation(connection)
                 return result
-            except Exception:
-                connection.execute("ROLLBACK")
-                raise
             finally:
                 connection.close()
 

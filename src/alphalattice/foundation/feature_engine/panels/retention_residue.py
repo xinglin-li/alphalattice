@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterable
-from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -18,6 +17,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.feature_engine.contracts import PANEL_ROW_IDENTITY_BY_CROSS_SECTION
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_partition_origins
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
 
 
@@ -232,20 +232,16 @@ class PanelRetentionResidueOwner:
             if not protected_bindings:
                 raise ValueError("storage.retention_root_mismatch")
             binding_placeholders = ",".join("?" for _ in protected_bindings)
-            connection.execute("BEGIN TRANSACTION")
-            for table in ("panel_factor_availability", "panel_cross_section_availability"):
-                if not _table_exists(connection, table):
-                    continue
-                connection.execute(
-                    f"DELETE FROM {table} WHERE panel_binding_hash NOT IN ({binding_placeholders})",
-                    list(protected_bindings),
-                )
-            self._reconcile_snapshot_states(connection)
-            connection.execute("COMMIT")
-        except Exception:
-            with suppress(Exception):
-                connection.execute("ROLLBACK")
-            raise
+            with storage.transaction(connection):
+                for table in ("panel_factor_availability", "panel_cross_section_availability"):
+                    if not _table_exists(connection, table):
+                        continue
+                    connection.execute(
+                        f"DELETE FROM {table} WHERE panel_binding_hash"
+                        f" NOT IN ({binding_placeholders})",
+                        list(protected_bindings),
+                    )
+                self._reconcile_snapshot_states(connection)
         finally:
             connection.close()
         after = self.inventory_generations()

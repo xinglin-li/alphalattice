@@ -1822,7 +1822,32 @@ _FILE_TRUST_OWNERS = {
 _IDENTITY_OWNERS = frozenset(
     {_FILE_TRUST_ROOT, f"{_FILE_TRUST_ROOT}._digests", f"{_FILE_TRUST_ROOT}.file_facts"}
 )
+_TRANSACTION_OWNERS: Final = frozenset(
+    {
+        "alphalattice.kernel.storage.transactions",  # the one owner: storage.transaction
+        # A workspace connection's read-only guard, which a write transaction replaces.
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection.__init__",
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection._end_transaction",
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection._arm",
+        # The Host log's batched writer, its savepoints and its read snapshot.
+        "alphalattice.foundation.data_layer.log::HostLog.append",
+        "alphalattice.foundation.data_layer.log::HostLog.unit",
+        "alphalattice.foundation.data_layer.log::HostLog.lexical_reading",
+        # The catalog writer's block, which commits the admissions made before an error.
+        "alphalattice.foundation.data_layer.store::StorePort.admitting",
+        "alphalattice.foundation.data_layer.store::StorePort._close_block",
+        "alphalattice.foundation.data_layer.store::StorePort._rolled_back",
+    }
+)
+_TRANSACTION_BASELINE: Final = frozenset(
+    # A function another change still edits keeps its statements until that change lands; the
+    # owner takes them then, and this set only shrinks.
+    {"alphalattice.foundation.feature_engine.runtime.service::FeatureFoundationService.build"}
+)
+_RUNS_SQL = frozenset({"execute", "sql", "query"})
+_TRANSACTION_WORD = re.compile(r"\s*(BEGIN|COMMIT|ROLLBACK)\b", re.IGNORECASE)
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
+    "transaction": _TRANSACTION_OWNERS | _TRANSACTION_BASELINE,
     "connect": frozenset(
         {
             "alphalattice.control.workspace_runtime.reader_threads",  # the workspace DuckDB
@@ -1858,6 +1883,7 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "file-verification": "verify the file through verified_facts.verified_file_digest",
     "unrecorded-seal": "record the placed file's digest with record_sealed",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
+    "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
 }
 _CATALOG_WRITES = frozenset({("INSERT", "INTO"), ("DELETE", "FROM"), ("MERGE", "INTO")})
 _BYTE_DIGESTS = frozenset(
@@ -2180,7 +2206,10 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
     ``update_mmap`` read. ``unrecorded-seal``: a function that takes a byte digest or a digest
     filename and places a file (``os.replace``, a one-argument ``replace`` or ``rename``, or the
     store's ``atomic_write``) without recording its seal. ``catalog-write``: an SQL text that
-    inserts, updates, deletes or merges into the catalog (``lake.``)."""
+    inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
+    ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
+    ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
+    conditional, or a module constant holding one."""
     tree = ast.parse(data.decode("utf-8"))
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
@@ -2231,6 +2260,47 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
             for part in node.values
         )
 
+    constants = {  # the module's string constants, by name
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+
+    def heads(node: ast.AST) -> list[str]:  # each literal text a statement can begin with
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.JoinedStr):
+            first = node.values[0] if node.values else None
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                return [first.value]
+            return []
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return heads(node.left)
+        if isinstance(node, ast.IfExp):
+            return heads(node.body) + heads(node.orelse)
+        if isinstance(node, ast.Name) and node.id in constants:
+            return [constants[node.id]]
+        return []
+
+    def transacts(node: ast.Call, local: Mapping[str, list[ast.AST]]) -> bool:
+        statements = [*node.args[:1], *(k.value for k in node.keywords if k.arg == "query")]
+        if not statements:
+            return False
+        func = node.func  # a method that runs its SQL: execute, and DuckDB's sql and query
+        executes = isinstance(func, ast.Attribute) and func.attr in _RUNS_SQL
+        if isinstance(func, ast.Name):  # a name bound to one of them (run = lake.execute)
+            executes = any(
+                isinstance(value, ast.Attribute) and value.attr in _RUNS_SQL
+                for value in local.get(func.id, ())
+            )
+        return executes and any(
+            _TRANSACTION_WORD.match(head) for statement in statements for head in heads(statement)
+        )
+
     bodies: dict[str, list[ast.AST]] = {}  # each function's, class's or the module's own code
     for node in nodes:
         bodies.setdefault(scope(node), []).append(node)
@@ -2272,6 +2342,8 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
         for n in body:
             if isinstance(n, ast.Call) and resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
                 sites.append([n.lineno, "connect", own])
+            if isinstance(n, ast.Call) and transacts(n, values):
+                sites.append([n.lineno, "transaction", own])
             spelled = text(n)
             if spelled is None or id(n) in docstrings or not _inside_text(n, parents):
                 continue

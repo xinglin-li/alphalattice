@@ -93,6 +93,18 @@ def _until(predicate: Callable[[], bool], *, seconds: float = 10.0) -> None:
         threading.Event().wait(0.005)
 
 
+def _commit_after_another(database: WorkspaceDatabase) -> None:
+    """Another writer commits the same key first, so this unit's COMMIT fails and DuckDB ends
+    its transaction."""
+    with database.transaction() as mine:
+        other = mine.cursor()
+        other.execute("BEGIN TRANSACTION")
+        other.execute("INSERT INTO unit VALUES (7, 'other')")
+        mine.execute("INSERT INTO unit VALUES (7, 'mine')")
+        other.execute("COMMIT")
+        other.close()
+
+
 def test_retained_unit_keeps_independent_transactions_and_rolls_back_failures(
     tmp_path: Path,
 ) -> None:
@@ -140,6 +152,11 @@ def test_retained_unit_keeps_independent_transactions_and_rolls_back_failures(
         ):
             finish_task_resources()
     assert _rows(database) == [(1, "seed"), (2, "first")]
+    # A failed COMMIT raises its own cause: the ended transaction is sent no ROLLBACK.
+    with pytest.raises(duckdb.TransactionException, match="Failed to commit") as ended:
+        _commit_after_another(database)
+    assert not getattr(ended.value, "__notes__", None)
+    assert _rows(database) == [(1, "seed"), (2, "first"), (7, "other")]
 
 
 @pytest.mark.proves("workspace_runtime.installed_extensions_only")

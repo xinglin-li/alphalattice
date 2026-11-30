@@ -29,6 +29,7 @@ from .port import (
     raw_relation,
     schema,
 )
+from .transactions import Transaction, transaction
 
 __all__ = [
     "MEMORY",
@@ -36,6 +37,7 @@ __all__ = [
     "DriverMissing",
     "StoragePort",
     "TaskRelations",
+    "Transaction",
     "attaching",
     "close",
     "connect",
@@ -49,4 +51,5 @@ __all__ = [
     "outside",
     "raw_relation",
     "schema",
+    "transaction",
 ]

@@ -1169,8 +1169,7 @@ def _place_selection(
             "SELECT definition_id, name FROM definition_lineage WHERE family = 'provider'"
         )
     )
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with storage.transaction(connection):
         market_snapshots.place_versions(
             connection, database, versions, names, world_listing, snapshot, port.log.clock()
         )
@@ -1193,10 +1192,6 @@ def _place_selection(
             )
         if through is not None:
             connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
-        connection.execute("COMMIT")
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
 
 
 DELTA: Final = {

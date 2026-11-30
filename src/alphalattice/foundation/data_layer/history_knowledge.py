@@ -16,6 +16,7 @@ from alphalattice.foundation.data_layer.history_runtime import _open, holding
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -99,8 +100,7 @@ def carry_knowledge_snapshots(
         with log.reading() as con:
             payload = _snapshot_set(con, workspace)
     elif (where / "machine" / "log.sqlite").is_file():
-        with closing(attach(where)) as con:
-            con.execute("BEGIN")
+        with closing(attach(where)) as con, storage.transaction(con, begin="BEGIN"):
             payload = _snapshot_set(con, workspace)
     else:
         payload = None

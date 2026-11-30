@@ -73,6 +73,7 @@ from alphalattice.interface.local_application.failure_codes import public_failur
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import DECISIONS_DATABASE
@@ -595,10 +596,12 @@ class WorkspaceBackups:
             # In rollback journal mode, the SQLite read transaction keeps the main file
             # stable through hashing and copying. A pending writer cannot commit over it.
             try:
-                with closing(
-                    sqlite3.connect(decisions.as_uri() + "?mode=ro", uri=True, timeout=1)
-                ) as reader:
-                    reader.execute("BEGIN")
+                with (
+                    closing(
+                        sqlite3.connect(decisions.as_uri() + "?mode=ro", uri=True, timeout=1)
+                    ) as reader,
+                    storage.transaction(reader, begin="BEGIN"),
+                ):
                     reader.execute("SELECT id FROM decision LIMIT 1").fetchone()
                     if reader.execute("PRAGMA journal_mode").fetchone() != ("delete",):
                         raise _unreadable("source")

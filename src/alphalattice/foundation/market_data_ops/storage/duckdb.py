@@ -97,6 +97,7 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     _table_exists,
     _utc_aware,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time, utc_now
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
@@ -2099,10 +2100,10 @@ class MarketDataRepository(WorkspaceRepository):
             # When a Panel is stale is Feature's rule alone: a Feature build runs it after
             # this bootstrap and republishes the projection with it.
             profile = manifest.profile
-            connection.execute("BEGIN TRANSACTION")  # the reference rows and their journal row
-            touched: set[str] = set()
-            changed = connection.execute(
-                """
+            with storage.transaction(connection):
+                touched: set[str] = set()
+                changed = connection.execute(
+                    """
                 INSERT INTO market_profile (
                     market_profile_id, display_name, market, currency, calendar_id, provider,
                     daily_price_basis, data_validity_class
@@ -2120,19 +2121,19 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.daily_price_basis, excluded.data_validity_class
                 )
                 """,
-                [
-                    profile.market_profile_id,
-                    profile.display_name,
-                    profile.market,
-                    profile.currency,
-                    profile.calendar_id,
-                    profile.provider,
-                    profile.daily_price_basis,
-                    profile.data_validity_class,
-                ],
-            ).fetchone()[0]
-            changed += connection.execute(
-                """
+                    [
+                        profile.market_profile_id,
+                        profile.display_name,
+                        profile.market,
+                        profile.currency,
+                        profile.calendar_id,
+                        profile.provider,
+                        profile.daily_price_basis,
+                        profile.data_validity_class,
+                    ],
+                ).fetchone()[0]
+                changed += connection.execute(
+                    """
                 INSERT INTO universe_manifest (
                     manifest_id, market_profile_id, as_of_date, revision_sha256,
                     data_validity_class, listing_count, universe_membership_basis,
@@ -2176,74 +2177,76 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.qualification_obligations_json, excluded.membership_sha256
                 )
                 """,
-                [
-                    manifest.manifest_id,
-                    profile.market_profile_id,
-                    profile.manifest_as_of,
-                    manifest.revision_sha256,
-                    profile.data_validity_class,
-                    len(manifest.listings),
-                    manifest.universe_membership_basis,
-                    manifest.is_point_in_time_historical,
-                    manifest.membership_fingerprint,
-                    manifest.qualification_policy_hash,
-                    manifest.universe_policy_type,
-                    json.dumps(manifest.universe_components, separators=(",", ":")),
-                    manifest.survivorship_bias_warning,
-                    manifest.research_use_class,
-                    (
-                        json.dumps(list(manifest.qualification_obligations), separators=(",", ":"))
-                        if manifest.qualification_obligations
-                        else None
-                    ),
-                    _membership_digest(listing.listing_id for listing in manifest.listings),
-                ],
-            ).fetchone()[0]
-            # Four inserts per listing became four statements per listing; a
-            # 466-listing manifest issued 1,864 of them, each taking its own
-            # index probe for its conflict clause. The four relations below are
-            # the same rows in the same order, and each keeps its own clause.
-            # `listing` resolves conflicts with DO UPDATE, so a repeated
-            # listing_id must keep the last row exactly as the loop left it;
-            # the DO NOTHING targets keep the first.
-            identity_rows = _last_by_key(
-                [
-                    (
-                        listing.listing_id,
-                        listing.symbol,
-                        listing.mic,
-                        listing.issuer_external_id,
-                    )
-                    for listing in manifest.listings
-                ]
-            )
-            mapping_rows = _first_by_key(
-                [(listing.listing_id, listing.provider_symbol) for listing in manifest.listings]
-            )
-            quality_at = _utc_naive(observation_time())
-            quality_rows = _first_by_key(
-                [(listing.listing_id, quality_at) for listing in manifest.listings]
-            )
-            membership_rows = _first_by_key(
-                [(listing.listing_id,) for listing in manifest.listings]
-            )
-            if identity_rows:
-                with _staged_rows(
-                    connection,
-                    "listing_identity_stage",
-                    {
-                        "listing_id": pa.array([str(row[0]) for row in identity_rows]),
-                        "display_symbol": pa.array([str(row[1]) for row in identity_rows]),
-                        "mic": pa.array([str(row[2]) for row in identity_rows]),
-                        "issuer_external_id": pa.array(
-                            [None if row[3] is None else str(row[3]) for row in identity_rows]
+                    [
+                        manifest.manifest_id,
+                        profile.market_profile_id,
+                        profile.manifest_as_of,
+                        manifest.revision_sha256,
+                        profile.data_validity_class,
+                        len(manifest.listings),
+                        manifest.universe_membership_basis,
+                        manifest.is_point_in_time_historical,
+                        manifest.membership_fingerprint,
+                        manifest.qualification_policy_hash,
+                        manifest.universe_policy_type,
+                        json.dumps(manifest.universe_components, separators=(",", ":")),
+                        manifest.survivorship_bias_warning,
+                        manifest.research_use_class,
+                        (
+                            json.dumps(
+                                list(manifest.qualification_obligations), separators=(",", ":")
+                            )
+                            if manifest.qualification_obligations
+                            else None
                         ),
-                    },
-                ) as stage:
-                    touched.update(
-                        (row[0], None, None)
-                        for row in connection.execute(
-                            f"""
+                        _membership_digest(listing.listing_id for listing in manifest.listings),
+                    ],
+                ).fetchone()[0]
+                # Four inserts per listing became four statements per listing; a
+                # 466-listing manifest issued 1,864 of them, each taking its own
+                # index probe for its conflict clause. The four relations below are
+                # the same rows in the same order, and each keeps its own clause.
+                # `listing` resolves conflicts with DO UPDATE, so a repeated
+                # listing_id must keep the last row exactly as the loop left it;
+                # the DO NOTHING targets keep the first.
+                identity_rows = _last_by_key(
+                    [
+                        (
+                            listing.listing_id,
+                            listing.symbol,
+                            listing.mic,
+                            listing.issuer_external_id,
+                        )
+                        for listing in manifest.listings
+                    ]
+                )
+                mapping_rows = _first_by_key(
+                    [(listing.listing_id, listing.provider_symbol) for listing in manifest.listings]
+                )
+                quality_at = _utc_naive(observation_time())
+                quality_rows = _first_by_key(
+                    [(listing.listing_id, quality_at) for listing in manifest.listings]
+                )
+                membership_rows = _first_by_key(
+                    [(listing.listing_id,) for listing in manifest.listings]
+                )
+                if identity_rows:
+                    with _staged_rows(
+                        connection,
+                        "listing_identity_stage",
+                        {
+                            "listing_id": pa.array([str(row[0]) for row in identity_rows]),
+                            "display_symbol": pa.array([str(row[1]) for row in identity_rows]),
+                            "mic": pa.array([str(row[2]) for row in identity_rows]),
+                            "issuer_external_id": pa.array(
+                                [None if row[3] is None else str(row[3]) for row in identity_rows]
+                            ),
+                        },
+                    ) as stage:
+                        touched.update(
+                            (row[0], None, None)
+                            for row in connection.execute(
+                                f"""
                             INSERT INTO listing
                             SELECT listing_id, ?, display_symbol, mic, issuer_external_id
                             FROM {stage}
@@ -2258,22 +2261,24 @@ class MarketDataRepository(WorkspaceRepository):
                             )
                             RETURNING listing_id
                             """,
-                            [profile.market_profile_id],
-                        ).fetchall()
-                    )
-                with _staged_rows(
-                    connection,
-                    "provider_mapping_stage",
-                    {
-                        "listing_id": pa.array([str(row[0]) for row in mapping_rows]),
-                        "provider_symbol": pa.array([str(row[1]) for row in mapping_rows]),
-                    },
-                ) as stage:
-                    target = market_snapshots.pending_table(self.path, "provider_symbol_mapping")
-                    touched.update(
-                        (row[0], row[1], row[2])
-                        for row in connection.execute(
-                            f"""
+                                [profile.market_profile_id],
+                            ).fetchall()
+                        )
+                    with _staged_rows(
+                        connection,
+                        "provider_mapping_stage",
+                        {
+                            "listing_id": pa.array([str(row[0]) for row in mapping_rows]),
+                            "provider_symbol": pa.array([str(row[1]) for row in mapping_rows]),
+                        },
+                    ) as stage:
+                        target = market_snapshots.pending_table(
+                            self.path, "provider_symbol_mapping"
+                        )
+                        touched.update(
+                            (row[0], row[1], row[2])
+                            for row in connection.execute(
+                                f"""
                             INSERT INTO {target}
                             SELECT fresh.listing_id, fresh.provider, fresh.provider_symbol,
                                    fresh.effective_from, NULL, 'ACTIVE'
@@ -2287,54 +2292,53 @@ class MarketDataRepository(WorkspaceRepository):
                             ON CONFLICT (listing_id, provider, effective_from) DO NOTHING
                             RETURNING listing_id, provider, effective_from
                             """,
-                            [profile.provider, profile.manifest_as_of],
-                        ).fetchall()
-                    )
-                with _staged_rows(
-                    connection,
-                    "data_quality_stage",
-                    {
-                        "listing_id": pa.array([str(row[0]) for row in quality_rows]),
-                        "observed_at": pa.array(
-                            [row[1] for row in quality_rows], pa.timestamp("us")
-                        ),
-                    },
-                ) as stage:
-                    connection.execute(
-                        f"""
+                                [profile.provider, profile.manifest_as_of],
+                            ).fetchall()
+                        )
+                    with _staged_rows(
+                        connection,
+                        "data_quality_stage",
+                        {
+                            "listing_id": pa.array([str(row[0]) for row in quality_rows]),
+                            "observed_at": pa.array(
+                                [row[1] for row in quality_rows], pa.timestamp("us")
+                            ),
+                        },
+                    ) as stage:
+                        connection.execute(
+                            f"""
                         INSERT INTO data_quality
                         SELECT listing_id, NULL, 'DATA_UNREADY', 'no validated bar yet',
                                observed_at
                         FROM {stage}
                         ON CONFLICT (listing_id) DO NOTHING
                         """
-                    )
-                with _staged_rows(
-                    connection,
-                    "manifest_listing_stage",
-                    {"listing_id": pa.array([str(row[0]) for row in membership_rows])},
-                ) as stage:
-                    changed += connection.execute(
-                        f"""
+                        )
+                    with _staged_rows(
+                        connection,
+                        "manifest_listing_stage",
+                        {"listing_id": pa.array([str(row[0]) for row in membership_rows])},
+                    ) as stage:
+                        changed += connection.execute(
+                            f"""
                         INSERT INTO universe_manifest_listing
                         SELECT ?, listing_id FROM {stage}
                         ON CONFLICT (manifest_id, listing_id) DO NOTHING
                         """,
-                        [manifest.manifest_id],
-                    ).fetchone()[0]
-            # The reference rows become known at this write, after the Task's admission.
-            reference_at = utc_now()
-            if touched:
-                record_scope(
-                    connection,
-                    "reference",
-                    profile.market_profile_id,
-                    reference_at,
-                    sorted(touched, key=str),
-                )
-            if changed:
-                record_scope(connection, "reference", profile.market_profile_id, reference_at)
-            connection.execute("COMMIT")
+                            [manifest.manifest_id],
+                        ).fetchone()[0]
+                # The reference rows become known at this write, after the Task's admission.
+                reference_at = utc_now()
+                if touched:
+                    record_scope(
+                        connection,
+                        "reference",
+                        profile.market_profile_id,
+                        reference_at,
+                        sorted(touched, key=str),
+                    )
+                if changed:
+                    record_scope(connection, "reference", profile.market_profile_id, reference_at)
             self.readiness.reconcile_incomplete_panel_identity(
                 connection,
                 market_profile_id=profile.market_profile_id,
@@ -2364,33 +2368,32 @@ class MarketDataRepository(WorkspaceRepository):
             return
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")  # the record and its journal row
-            written = connection.execute(
-                """
+            with storage.transaction(connection):
+                written = connection.execute(
+                    """
                 INSERT INTO universe_bootstrap VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (market_profile_id) DO NOTHING
                 """,
-                [
-                    record.market_profile_id,
-                    record.t0_session,
-                    record.history_start,
-                    record.cohort_hash,
-                    json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
-                    record.manifest_revision,
-                    record.candidate_manifest_hash,
-                    record.qualification_policy_hash,
-                    record.feature_input_policy_hash,
-                    _utc_naive(record.source_observed_at),
-                    _utc_naive(record.admitted_at),
-                    record.panel_snapshot_hash,
-                    record.derivation,
-                    record.initialization_assumption,
-                    record.record_hash,
-                ],
-            ).fetchone()[0]
-            if written:
-                record_scope(connection, "universe", record.market_profile_id, utc_now())
-            connection.execute("COMMIT")
+                    [
+                        record.market_profile_id,
+                        record.t0_session,
+                        record.history_start,
+                        record.cohort_hash,
+                        json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
+                        record.manifest_revision,
+                        record.candidate_manifest_hash,
+                        record.qualification_policy_hash,
+                        record.feature_input_policy_hash,
+                        _utc_naive(record.source_observed_at),
+                        _utc_naive(record.admitted_at),
+                        record.panel_snapshot_hash,
+                        record.derivation,
+                        record.initialization_assumption,
+                        record.record_hash,
+                    ],
+                ).fetchone()[0]
+                if written:
+                    record_scope(connection, "universe", record.market_profile_id, utc_now())
         finally:
             connection.close()
 
@@ -2504,52 +2507,52 @@ class MarketDataRepository(WorkspaceRepository):
                 raise ValueError("universe_membership.effective_session_precedes_knowledge")
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            last = connection.execute(
-                """
+            with storage.transaction(connection):
+                last = connection.execute(
+                    """
                 SELECT max(sequence), max(effective_session)
                 FROM universe_membership_event WHERE market_profile_id = ?
                 """,
-                [profile],
-            ).fetchone()
-            next_sequence = int(last[0]) + 1 if last is not None and last[0] is not None else 1
-            latest_effective = (
-                last[1] if last is not None and last[1] is not None else bootstrap.t0_session
-            )
-            for event in ordered:
-                if event.sequence != next_sequence:
-                    raise ValueError("membership event sequence is not the journal's next")
-                if event.effective_session < bootstrap.t0_session:
-                    raise ValueError("membership event takes effect before the bootstrap session")
-                # Event ordering is separate from source-observation freshness;
-                # unchanged checks live in universe_source_observation.
-                if event.effective_session < latest_effective:
-                    raise ValueError("membership event takes effect before the journal's latest")
-                latest_effective = event.effective_session
-                connection.execute(
-                    """
+                    [profile],
+                ).fetchone()
+                next_sequence = int(last[0]) + 1 if last is not None and last[0] is not None else 1
+                latest_effective = (
+                    last[1] if last is not None and last[1] is not None else bootstrap.t0_session
+                )
+                for event in ordered:
+                    if event.sequence != next_sequence:
+                        raise ValueError("membership event sequence is not the journal's next")
+                    if event.effective_session < bootstrap.t0_session:
+                        raise ValueError(
+                            "membership event takes effect before the bootstrap session"
+                        )
+                    # Event ordering is separate from source-observation freshness;
+                    # unchanged checks live in universe_source_observation.
+                    if event.effective_session < latest_effective:
+                        raise ValueError(
+                            "membership event takes effect before the journal's latest"
+                        )
+                    latest_effective = event.effective_session
+                    connection.execute(
+                        """
                     INSERT INTO universe_membership_event VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    [
-                        event.event_hash,
-                        event.market_profile_id,
-                        event.sequence,
-                        event.listing_id,
-                        event.kind,
-                        event.effective_session,
-                        _utc_naive(event.observed_at),
-                        _utc_naive(event.decided_at),
-                        event.authority,
-                        event.reference_hash,
-                        event.manifest_revision,
-                    ],
-                )
-                next_sequence += 1
-            record_scope(connection, "universe", profile, utc_now())
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                        [
+                            event.event_hash,
+                            event.market_profile_id,
+                            event.sequence,
+                            event.listing_id,
+                            event.kind,
+                            event.effective_session,
+                            _utc_naive(event.observed_at),
+                            _utc_naive(event.decided_at),
+                            event.authority,
+                            event.reference_hash,
+                            event.manifest_revision,
+                        ],
+                    )
+                    next_sequence += 1
+                record_scope(connection, "universe", profile, utc_now())
         finally:
             connection.close()
 
@@ -2926,47 +2929,43 @@ class MarketDataRepository(WorkspaceRepository):
         )
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            transition = connection.execute(
-                """
+            with storage.transaction(connection):
+                transition = connection.execute(
+                    """
                 SELECT lifecycle, prior_manifest_revision
                 FROM manifest_transition WHERE transition_id = ?
                 """,
-                [transition_id],
-            ).fetchone()
-            if transition is None:
-                raise ValueError("manifest transition does not exist")
-            if str(transition[0]) != "ONBOARDING_IN_PROGRESS":
-                raise ValueError("manifest transition is not ready for activation")
-            connection.execute(
-                """
+                    [transition_id],
+                ).fetchone()
+                if transition is None:
+                    raise ValueError("manifest transition does not exist")
+                if str(transition[0]) != "ONBOARDING_IN_PROGRESS":
+                    raise ValueError("manifest transition is not ready for activation")
+                connection.execute(
+                    """
                 UPDATE manifest_transition
                 SET next_manifest_revision = ?, lifecycle = 'ACTIVATED', activated_at = ?
                 WHERE transition_id = ?
                 """,
-                [manifest.revision_sha256, _utc_naive(changed_at), transition_id],
-            )
-            within_activation(
-                connection,
-                transition_id=transition_id,
-                prior_manifest_revision=None if transition[1] is None else str(transition[1]),
-                next_manifest_revision=manifest.revision_sha256,
-                at=changed_at,
-            )
-            WorkspaceReadinessRepository.feature_building_for_manifest(
-                connection,
-                market_profile_id=manifest.profile.market_profile_id,
-                manifest_id=manifest.manifest_id,
-                manifest_revision=manifest.revision_sha256,
-                membership_fingerprint=membership_fingerprint,
-                candidate_manifest_json=candidate_json,
-                checked_at=checked_at,
-                changed_at=changed_at,
-            )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                    [manifest.revision_sha256, _utc_naive(changed_at), transition_id],
+                )
+                within_activation(
+                    connection,
+                    transition_id=transition_id,
+                    prior_manifest_revision=None if transition[1] is None else str(transition[1]),
+                    next_manifest_revision=manifest.revision_sha256,
+                    at=changed_at,
+                )
+                WorkspaceReadinessRepository.feature_building_for_manifest(
+                    connection,
+                    market_profile_id=manifest.profile.market_profile_id,
+                    manifest_id=manifest.manifest_id,
+                    manifest_revision=manifest.revision_sha256,
+                    membership_fingerprint=membership_fingerprint,
+                    candidate_manifest_json=candidate_json,
+                    checked_at=checked_at,
+                    changed_at=changed_at,
+                )
         finally:
             connection.close()
         record = self.readiness.load(manifest.profile.market_profile_id)
@@ -2990,38 +2989,34 @@ class MarketDataRepository(WorkspaceRepository):
         )
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            transition = connection.execute(
-                "SELECT lifecycle, prior_manifest_revision FROM manifest_transition "
-                "WHERE transition_id = ?",
-                [transition_id],
-            ).fetchone()
-            if transition is None or str(transition[0]) != "ONBOARDING_IN_PROGRESS":
-                raise ValueError("manifest transition is not ready for source-only activation")
-            if str(transition[1]) != active_manifest.revision_sha256:
-                raise ValueError("source-only transition differs from the active manifest")
-            connection.execute(
-                """
+            with storage.transaction(connection):
+                transition = connection.execute(
+                    "SELECT lifecycle, prior_manifest_revision FROM manifest_transition "
+                    "WHERE transition_id = ?",
+                    [transition_id],
+                ).fetchone()
+                if transition is None or str(transition[0]) != "ONBOARDING_IN_PROGRESS":
+                    raise ValueError("manifest transition is not ready for source-only activation")
+                if str(transition[1]) != active_manifest.revision_sha256:
+                    raise ValueError("source-only transition differs from the active manifest")
+                connection.execute(
+                    """
                 UPDATE manifest_transition
                 SET next_manifest_revision = ?,
                     lifecycle = 'SOURCE_CHANGED_ACTIVE_SET_UNCHANGED', activated_at = ?
                 WHERE transition_id = ?
                 """,
-                [active_manifest.revision_sha256, _utc_naive(changed_at), transition_id],
-            )
-            WorkspaceReadinessRepository.feature_building_for_source_change(
-                connection,
-                market_profile_id=active_manifest.profile.market_profile_id,
-                manifest_revision=active_manifest.revision_sha256,
-                membership_fingerprint=membership_fingerprint,
-                candidate_manifest_json=candidate_json,
-                checked_at=checked_at,
-                changed_at=changed_at,
-            )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                    [active_manifest.revision_sha256, _utc_naive(changed_at), transition_id],
+                )
+                WorkspaceReadinessRepository.feature_building_for_source_change(
+                    connection,
+                    market_profile_id=active_manifest.profile.market_profile_id,
+                    manifest_revision=active_manifest.revision_sha256,
+                    membership_fingerprint=membership_fingerprint,
+                    candidate_manifest_json=candidate_json,
+                    checked_at=checked_at,
+                    changed_at=changed_at,
+                )
         finally:
             connection.close()
         record = self.readiness.load(active_manifest.profile.market_profile_id)
@@ -3062,25 +3057,25 @@ class MarketDataRepository(WorkspaceRepository):
         )
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            existing = connection.execute(
-                """
+            with storage.transaction(connection):
+                existing = connection.execute(
+                    """
                 SELECT candidate_manifest_hash, acquisition_manifest_id,
                        acquisition_manifest_revision, history_start, as_of_session
                 FROM current_universe_onboarding WHERE onboarding_id = ?
                 """,
-                [onboarding_id],
-            ).fetchone()
-            expected = (
-                candidate_manifest_hash,
-                manifest.manifest_id,
-                manifest.revision_sha256,
-                history_start,
-                as_of_session,
-            )
-            if existing is None:
-                connection.execute(
-                    """
+                    [onboarding_id],
+                ).fetchone()
+                expected = (
+                    candidate_manifest_hash,
+                    manifest.manifest_id,
+                    manifest.revision_sha256,
+                    history_start,
+                    as_of_session,
+                )
+                if existing is None:
+                    connection.execute(
+                        """
                     INSERT INTO current_universe_onboarding (
                         onboarding_id, candidate_manifest_hash, candidate_manifest_json,
                         acquisition_manifest_id, acquisition_manifest_revision, history_start,
@@ -3088,54 +3083,56 @@ class MarketDataRepository(WorkspaceRepository):
                         research_manifest_revision, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RUNNING', NULL, NULL, NULL, ?, ?)
                     """,
-                    [
-                        onboarding_id,
-                        candidate_manifest_hash,
-                        document_json,
-                        manifest.manifest_id,
-                        manifest.revision_sha256,
-                        history_start,
-                        as_of_session,
-                        observed,
-                        observed,
-                    ],
-                )
-            elif tuple(existing) != expected:
-                raise ValueError(
-                    "onboarding identifier is already bound to different immutable input"
-                )
-            elif {
-                row[0]
-                for row in connection.execute(
-                    "SELECT listing_id FROM current_universe_onboarding_listing "
-                    "WHERE onboarding_id = ?",
-                    [onboarding_id],
-                ).fetchall()
-            } != selected_ids:
-                raise ValueError("onboarding identifier is already bound to a different work scope")
-            seeded = _first_by_key(
-                [
-                    (
-                        listing.listing_id,
-                        listing.symbol,
-                        calendar_by_listing_id[listing.listing_id],
+                        [
+                            onboarding_id,
+                            candidate_manifest_hash,
+                            document_json,
+                            manifest.manifest_id,
+                            manifest.revision_sha256,
+                            history_start,
+                            as_of_session,
+                            observed,
+                            observed,
+                        ],
                     )
-                    for listing in manifest.listings
-                    if listing.listing_id in selected_ids
-                ]
-            )
-            if seeded:
-                with _staged_rows(
-                    connection,
-                    "onboarding_listing_stage",
-                    {
-                        "listing_id": pa.array([str(row[0]) for row in seeded]),
-                        "symbol": pa.array([str(row[1]) for row in seeded]),
-                        "calendar_id": pa.array([str(row[2]) for row in seeded]),
-                    },
-                ) as stage:
-                    connection.execute(
-                        f"""
+                elif tuple(existing) != expected:
+                    raise ValueError(
+                        "onboarding identifier is already bound to different immutable input"
+                    )
+                elif {
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT listing_id FROM current_universe_onboarding_listing "
+                        "WHERE onboarding_id = ?",
+                        [onboarding_id],
+                    ).fetchall()
+                } != selected_ids:
+                    raise ValueError(
+                        "onboarding identifier is already bound to a different work scope"
+                    )
+                seeded = _first_by_key(
+                    [
+                        (
+                            listing.listing_id,
+                            listing.symbol,
+                            calendar_by_listing_id[listing.listing_id],
+                        )
+                        for listing in manifest.listings
+                        if listing.listing_id in selected_ids
+                    ]
+                )
+                if seeded:
+                    with _staged_rows(
+                        connection,
+                        "onboarding_listing_stage",
+                        {
+                            "listing_id": pa.array([str(row[0]) for row in seeded]),
+                            "symbol": pa.array([str(row[1]) for row in seeded]),
+                            "calendar_id": pa.array([str(row[2]) for row in seeded]),
+                        },
+                    ) as stage:
+                        connection.execute(
+                            f"""
                         INSERT INTO current_universe_onboarding_listing (
                             onboarding_id, listing_id, symbol, calendar_id, state, failure_code,
                             raw_through, updated_at
@@ -3144,12 +3141,8 @@ class MarketDataRepository(WorkspaceRepository):
                         FROM {stage}
                         ON CONFLICT (onboarding_id, listing_id) DO NOTHING
                         """,
-                        [onboarding_id, observed],
-                    )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                            [onboarding_id, observed],
+                        )
         finally:
             connection.close()
         return self.current_universe_onboarding_run(onboarding_id)
@@ -3380,35 +3373,17 @@ class MarketDataRepository(WorkspaceRepository):
             raise ValueError("hydration deferred cannot increase concurrency")
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            existing = connection.execute(
-                """
+            with storage.transaction(connection):
+                existing = connection.execute(
+                    """
                 SELECT onboarding_id, failure_code, retry_after_at, observed_workers,
                        next_workers, affected_listing_set_hash, transport_policy_hash
                 FROM current_universe_hydration_deferred
                 WHERE deferred_retry_id = ?
                 """,
-                [deferred.deferred_retry_id],
-            ).fetchone()
-            expected = (
-                deferred.onboarding_id,
-                deferred.failure_code,
-                _utc_naive(deferred.retry_after_at),
-                deferred.observed_workers,
-                deferred.next_workers,
-                deferred.affected_listing_set_hash,
-                deferred.transport_policy_hash,
-            )
-            if existing is not None and tuple(existing) != expected:
-                raise ValueError("hydration deferred identity was reused with different content")
-            connection.execute(
-                """
-                INSERT INTO current_universe_hydration_deferred VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
-                ) ON CONFLICT (deferred_retry_id) DO NOTHING
-                """,
-                [
-                    deferred.deferred_retry_id,
+                    [deferred.deferred_retry_id],
+                ).fetchone()
+                expected = (
                     deferred.onboarding_id,
                     deferred.failure_code,
                     _utc_naive(deferred.retry_after_at),
@@ -3416,20 +3391,36 @@ class MarketDataRepository(WorkspaceRepository):
                     deferred.next_workers,
                     deferred.affected_listing_set_hash,
                     deferred.transport_policy_hash,
-                    _utc_naive(deferred.created_at),
-                ],
-            )
-            connection.execute(
-                """
+                )
+                if existing is not None and tuple(existing) != expected:
+                    raise ValueError(
+                        "hydration deferred identity was reused with different content"
+                    )
+                connection.execute(
+                    """
+                INSERT INTO current_universe_hydration_deferred VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
+                ) ON CONFLICT (deferred_retry_id) DO NOTHING
+                """,
+                    [
+                        deferred.deferred_retry_id,
+                        deferred.onboarding_id,
+                        deferred.failure_code,
+                        _utc_naive(deferred.retry_after_at),
+                        deferred.observed_workers,
+                        deferred.next_workers,
+                        deferred.affected_listing_set_hash,
+                        deferred.transport_policy_hash,
+                        _utc_naive(deferred.created_at),
+                    ],
+                )
+                connection.execute(
+                    """
                 UPDATE current_universe_onboarding
                 SET lifecycle = 'DEFERRED', updated_at = ? WHERE onboarding_id = ?
                 """,
-                [_utc_naive(deferred.created_at), deferred.onboarding_id],
-            )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                    [_utc_naive(deferred.created_at), deferred.onboarding_id],
+                )
         finally:
             connection.close()
 
@@ -3440,44 +3431,40 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         now = _utc_naive(observed_at)
         try:
-            connection.execute("BEGIN TRANSACTION")
-            row = connection.execute(
-                """
+            with storage.transaction(connection):
+                row = connection.execute(
+                    """
                 SELECT onboarding_id, deferred_retry_id, failure_code, retry_after_at,
                        observed_workers, next_workers, affected_listing_set_hash,
                        transport_policy_hash, created_at, resolved_at
                 FROM current_universe_hydration_deferred WHERE deferred_retry_id = ?
                 """,
-                [deferred_retry_id],
-            ).fetchone()
-            if row is None:
-                raise KeyError(f"unknown hydration deferred: {deferred_retry_id}")
-            if row[9] is not None:
-                raise ValueError("hydration deferred is already resolved")
-            if now < row[3]:
-                raise ValueError("hydration deferred retry is not due")
-            deferred = HydrationDeferred(
-                *row[:3], _utc_aware(row[3]), *row[4:8], _utc_aware(row[8])
-            )
-            connection.execute(
-                """
+                    [deferred_retry_id],
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"unknown hydration deferred: {deferred_retry_id}")
+                if row[9] is not None:
+                    raise ValueError("hydration deferred is already resolved")
+                if now < row[3]:
+                    raise ValueError("hydration deferred retry is not due")
+                deferred = HydrationDeferred(
+                    *row[:3], _utc_aware(row[3]), *row[4:8], _utc_aware(row[8])
+                )
+                connection.execute(
+                    """
                 UPDATE current_universe_hydration_deferred SET resolved_at = ?
                 WHERE deferred_retry_id = ?
                 """,
-                [now, deferred_retry_id],
-            )
-            connection.execute(
-                """
+                    [now, deferred_retry_id],
+                )
+                connection.execute(
+                    """
                 UPDATE current_universe_onboarding
                 SET lifecycle = 'RUNNING', updated_at = ? WHERE onboarding_id = ?
                 """,
-                [now, deferred.onboarding_id],
-            )
-            connection.execute("COMMIT")
+                    [now, deferred.onboarding_id],
+                )
             return deferred
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
         finally:
             connection.close()
 
@@ -3552,9 +3539,9 @@ class MarketDataRepository(WorkspaceRepository):
         ineligible = [item for item in admissions if not item.eligible]
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            connection.execute(
-                """
+            with storage.transaction(connection):
+                connection.execute(
+                    """
                 INSERT INTO current_universe_quality_admission
                 SELECT ?, unnest(?::VARCHAR[]), unnest(?::BOOLEAN[]), unnest(?::BIGINT[]),
                        unnest(?::BIGINT[]), unnest(?::BIGINT[]), unnest(?::DOUBLE[]),
@@ -3569,36 +3556,39 @@ class MarketDataRepository(WorkspaceRepository):
                     reasons_json = excluded.reasons_json,
                     evaluated_at = excluded.evaluated_at
                 """,
-                [
-                    onboarding_id,
-                    listing_ids,
-                    [item.eligible for item in admissions],
-                    [item.expected_sessions for item in admissions],
-                    [item.observed_sessions for item in admissions],
-                    [item.missing_sessions for item in admissions],
-                    [item.missing_ratio for item in admissions],
-                    [item.maximum_consecutive_gap for item in admissions],
-                    [json.dumps(tuple(item.reasons), separators=(",", ":")) for item in admissions],
-                    observed,
-                ],
-            )
-            self.update_current_universe_onboarding_listing(
-                onboarding_id=onboarding_id,
-                units=[
-                    (
-                        item.listing_id,
-                        "QUALITY_ELIGIBLE" if item.eligible else "QUALITY_INELIGIBLE",
-                        None,
-                        None,
-                    )
-                    for item in admissions
-                ],
-                observed_at=evaluated_at,
-                _connection=connection,
-            )
-            if ineligible:
-                connection.execute(
-                    """
+                    [
+                        onboarding_id,
+                        listing_ids,
+                        [item.eligible for item in admissions],
+                        [item.expected_sessions for item in admissions],
+                        [item.observed_sessions for item in admissions],
+                        [item.missing_sessions for item in admissions],
+                        [item.missing_ratio for item in admissions],
+                        [item.maximum_consecutive_gap for item in admissions],
+                        [
+                            json.dumps(tuple(item.reasons), separators=(",", ":"))
+                            for item in admissions
+                        ],
+                        observed,
+                    ],
+                )
+                self.update_current_universe_onboarding_listing(
+                    onboarding_id=onboarding_id,
+                    units=[
+                        (
+                            item.listing_id,
+                            "QUALITY_ELIGIBLE" if item.eligible else "QUALITY_INELIGIBLE",
+                            None,
+                            None,
+                        )
+                        for item in admissions
+                    ],
+                    observed_at=evaluated_at,
+                    _connection=connection,
+                )
+                if ineligible:
+                    connection.execute(
+                        """
                     UPDATE data_quality SET quality_state = 'QUALITY_INELIGIBLE',
                         summary = given.summary, updated_at = ?
                     FROM (
@@ -3607,16 +3597,12 @@ class MarketDataRepository(WorkspaceRepository):
                     ) AS given
                     WHERE data_quality.listing_id = given.listing_id
                     """,
-                    [
-                        observed,
-                        [item.listing_id for item in ineligible],
-                        ["; ".join(item.reasons) for item in ineligible],
-                    ],
-                )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                        [
+                            observed,
+                            [item.listing_id for item in ineligible],
+                            ["; ".join(item.reasons) for item in ineligible],
+                        ],
+                    )
         finally:
             connection.close()
 
@@ -3796,38 +3782,38 @@ class MarketDataRepository(WorkspaceRepository):
         observed = _utc_naive(observed_at)
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            existing = connection.execute(
-                """
+            with storage.transaction(connection):
+                existing = connection.execute(
+                    """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                [maintenance_id],
-            ).fetchone()
-            expected = (manifest.manifest_id, manifest.revision_sha256, as_of_session)
-            if existing is None:
-                connection.execute(
-                    """
+                    [maintenance_id],
+                ).fetchone()
+                expected = (manifest.manifest_id, manifest.revision_sha256, as_of_session)
+                if existing is None:
+                    connection.execute(
+                        """
                     INSERT INTO current_universe_maintenance VALUES (?, ?, ?, ?, 'RUNNING', ?, ?)
                     """,
-                    [maintenance_id, *expected, observed, observed],
+                        [maintenance_id, *expected, observed, observed],
+                    )
+                elif tuple(existing) != expected:
+                    raise ValueError("maintenance identifier is bound to different immutable input")
+                seeded = _first_by_key(
+                    [(listing.listing_id, listing.symbol) for listing in manifest.listings]
                 )
-            elif tuple(existing) != expected:
-                raise ValueError("maintenance identifier is bound to different immutable input")
-            seeded = _first_by_key(
-                [(listing.listing_id, listing.symbol) for listing in manifest.listings]
-            )
-            if seeded:
-                with _staged_rows(
-                    connection,
-                    "maintenance_listing_stage",
-                    {
-                        "listing_id": pa.array([str(row[0]) for row in seeded]),
-                        "symbol": pa.array([str(row[1]) for row in seeded]),
-                    },
-                ) as stage:
-                    connection.execute(
-                        f"""
+                if seeded:
+                    with _staged_rows(
+                        connection,
+                        "maintenance_listing_stage",
+                        {
+                            "listing_id": pa.array([str(row[0]) for row in seeded]),
+                            "symbol": pa.array([str(row[1]) for row in seeded]),
+                        },
+                    ) as stage:
+                        connection.execute(
+                            f"""
                         INSERT INTO current_universe_maintenance_listing (
                             maintenance_id, listing_id, symbol, state, failure_code, raw_through,
                             change_json, attempt_count, updated_at
@@ -3836,12 +3822,8 @@ class MarketDataRepository(WorkspaceRepository):
                         FROM {stage}
                         ON CONFLICT (maintenance_id, listing_id) DO NOTHING
                         """,
-                        [maintenance_id, observed],
-                    )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+                            [maintenance_id, observed],
+                        )
         finally:
             connection.close()
         return self.current_universe_maintenance_run(maintenance_id)
@@ -3958,65 +3940,60 @@ class MarketDataRepository(WorkspaceRepository):
         excluded = set(excluded_listing_ids)
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            source = connection.execute(
-                """
+            with storage.transaction(connection):
+                source = connection.execute(
+                    """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                [source_maintenance_id],
-            ).fetchone()
-            if source is None:
-                connection.execute("COMMIT")
-                return ()
-            target = connection.execute(
-                """
+                    [source_maintenance_id],
+                ).fetchone()
+                if source is None:
+                    return ()
+                target = connection.execute(
+                    """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                [target_maintenance_id],
-            ).fetchone()
-            if target is None:
-                raise ValueError("target current-universe maintenance does not exist")
-            if tuple(source) != tuple(target):
-                raise ValueError("verified maintenance prefix has different immutable inputs")
-            rows = connection.execute(
-                """
+                    [target_maintenance_id],
+                ).fetchone()
+                if target is None:
+                    raise ValueError("target current-universe maintenance does not exist")
+                if tuple(source) != tuple(target):
+                    raise ValueError("verified maintenance prefix has different immutable inputs")
+                rows = connection.execute(
+                    """
                 SELECT listing_id, raw_through, change_json
                 FROM current_universe_maintenance_listing
                 WHERE maintenance_id = ? AND state = 'UPDATED' AND change_json IS NOT NULL
                 ORDER BY listing_id
                 """,
-                [source_maintenance_id],
-            ).fetchall()
-            seeded: list[str] = []
-            for listing_id, raw_through, change_json in rows:
-                identity = str(listing_id)
-                if identity in excluded:
-                    continue
-                seeded_row = connection.execute(
-                    """
+                    [source_maintenance_id],
+                ).fetchall()
+                seeded: list[str] = []
+                for listing_id, raw_through, change_json in rows:
+                    identity = str(listing_id)
+                    if identity in excluded:
+                        continue
+                    seeded_row = connection.execute(
+                        """
                     UPDATE current_universe_maintenance_listing
                     SET state = 'UPDATED', failure_code = NULL, raw_through = ?,
                         change_json = ?, updated_at = ?
                     WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
                     RETURNING listing_id
                     """,
-                    [
-                        raw_through,
-                        change_json,
-                        observed,
-                        target_maintenance_id,
-                        identity,
-                    ],
-                ).fetchone()
-                if seeded_row is not None:
-                    seeded.append(identity)
-            connection.execute("COMMIT")
+                        [
+                            raw_through,
+                            change_json,
+                            observed,
+                            target_maintenance_id,
+                            identity,
+                        ],
+                    ).fetchone()
+                    if seeded_row is not None:
+                        seeded.append(identity)
             return tuple(seeded)
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
         finally:
             connection.close()
 
@@ -4086,21 +4063,26 @@ class MarketDataRepository(WorkspaceRepository):
                 placeholders = ",".join("?" for _ in excluded_failure_codes)
                 exclusion_clause = f"AND failure_code NOT IN ({placeholders})"
                 exclusion_parameters.extend(excluded_failure_codes)
-            connection.execute("BEGIN TRANSACTION")
-            rows = connection.execute(
-                f"""
+            with storage.transaction(connection):
+                rows = connection.execute(
+                    f"""
                 UPDATE current_universe_maintenance_listing
                 SET state = 'PENDING', failure_code = NULL, updated_at = ?
                 WHERE maintenance_id = ? AND state = 'FAILED' AND attempt_count < ?
                   {exclusion_clause}
                 RETURNING listing_id
                 """,
-                [_utc_naive(observed_at), maintenance_id, maximum_attempts, *exclusion_parameters],
-            ).fetchall()
-            for listing_id, (receipt_hash, wait_until) in sorted((retry_grants or {}).items()):
-                rows.extend(
-                    connection.execute(
-                        f"""
+                    [
+                        _utc_naive(observed_at),
+                        maintenance_id,
+                        maximum_attempts,
+                        *exclusion_parameters,
+                    ],
+                ).fetchall()
+                for listing_id, (receipt_hash, wait_until) in sorted((retry_grants or {}).items()):
+                    rows.extend(
+                        connection.execute(
+                            f"""
                         UPDATE current_universe_maintenance_listing
                         SET state = 'PENDING', failure_code = NULL, updated_at = ?,
                             retry_grant_receipt_hash = ?, retry_grant_wait_until = ?,
@@ -4111,32 +4093,28 @@ class MarketDataRepository(WorkspaceRepository):
                           {exclusion_clause}
                         RETURNING listing_id
                         """,
-                        [
-                            _utc_naive(observed_at),
-                            receipt_hash,
-                            _utc_naive(wait_until),
-                            maintenance_id,
-                            listing_id,
-                            receipt_hash,
-                            _utc_naive(wait_until),
-                            *exclusion_parameters,
-                        ],
-                    ).fetchall()
-                )
-            if rows:
-                connection.execute(
-                    """
+                            [
+                                _utc_naive(observed_at),
+                                receipt_hash,
+                                _utc_naive(wait_until),
+                                maintenance_id,
+                                listing_id,
+                                receipt_hash,
+                                _utc_naive(wait_until),
+                                *exclusion_parameters,
+                            ],
+                        ).fetchall()
+                    )
+                if rows:
+                    connection.execute(
+                        """
                     UPDATE current_universe_maintenance
                     SET lifecycle = 'RUNNING', updated_at = ?
                     WHERE maintenance_id = ?
                     """,
-                    [_utc_naive(observed_at), maintenance_id],
-                )
-            connection.execute("COMMIT")
+                        [_utc_naive(observed_at), maintenance_id],
+                    )
             return tuple(sorted(str(row[0]) for row in rows))
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
         finally:
             connection.close()
 
@@ -4827,11 +4805,10 @@ class MarketDataRepository(WorkspaceRepository):
         stage_name = "validated_raw_bar_stage"
         connection = _connection or self._connect()
         try:
-            if _connection is None:
-                connection.execute("BEGIN TRANSACTION")
-            connection.register(stage_name, bar_rows)
-            for index, inserted, corrected in connection.execute(
-                f"""
+            with storage.transaction(connection) if _connection is None else nullcontext():
+                connection.register(stage_name, bar_rows)
+                for index, inserted, corrected in connection.execute(
+                    f"""
                 SELECT
                     s.item,
                     count(*) FILTER (WHERE current.payload_hash IS NULL),
@@ -4846,14 +4823,14 @@ class MarketDataRepository(WorkspaceRepository):
                  AND current.session_date = s.session_date
                 GROUP BY s.item
                 """
-            ).fetchall():
-                counts[index]["inserted"] = int(inserted)
-                counts[index]["corrected"] = int(corrected)
-            kept: list[tuple[Any, ...]] = []
-            if any(count["corrected"] for count in counts):
-                changed: dict[int, list[tuple[Any, ...]]] = {}
-                for index, *row in connection.execute(
-                    f"""
+                ).fetchall():
+                    counts[index]["inserted"] = int(inserted)
+                    counts[index]["corrected"] = int(corrected)
+                kept: list[tuple[Any, ...]] = []
+                if any(count["corrected"] for count in counts):
+                    changed: dict[int, list[tuple[Any, ...]]] = {}
+                    for index, *row in connection.execute(
+                        f"""
                     SELECT
                         s.item, s.listing_id, s.provider, s.session_date,
                         current.payload_hash AS prior_hash,
@@ -4866,23 +4843,23 @@ class MarketDataRepository(WorkspaceRepository):
                     WHERE current.payload_hash <> s.payload_hash
                     ORDER BY s.item, s.listing_id, s.provider, s.session_date
                     """
-                ).fetchall():
-                    changed.setdefault(index, []).append(tuple(row))
-                for index, rows in changed.items():
-                    rows, counts[index]["corrected"] = unrebased(
-                        connection, rows, writes[index].rebases, writes[index].ingestion_id
-                    )
-                    kept.extend(rows)
-            if kept:
-                keys = [
-                    (str(listing_id), str(provider), session_date, str(prior), str(following))
-                    for listing_id, provider, session_date, prior, following in kept
-                ]
-                ids = [_canonical_hash(list(key)) for key in keys]
-                listings, providers, days, priors, nexts = map(list, zip(*keys, strict=True))
-                appended = (
-                    connection.execute(  # a correction repeated after its revert adds none
-                        """
+                    ).fetchall():
+                        changed.setdefault(index, []).append(tuple(row))
+                    for index, rows in changed.items():
+                        rows, counts[index]["corrected"] = unrebased(
+                            connection, rows, writes[index].rebases, writes[index].ingestion_id
+                        )
+                        kept.extend(rows)
+                if kept:
+                    keys = [
+                        (str(listing_id), str(provider), session_date, str(prior), str(following))
+                        for listing_id, provider, session_date, prior, following in kept
+                    ]
+                    ids = [_canonical_hash(list(key)) for key in keys]
+                    listings, providers, days, priors, nexts = map(list, zip(*keys, strict=True))
+                    appended = (
+                        connection.execute(  # a correction repeated after its revert adds none
+                            """
                     INSERT INTO bar_revision
                     SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
                            unnest(?::DATE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
@@ -4890,28 +4867,28 @@ class MarketDataRepository(WorkspaceRepository):
                     ON CONFLICT DO NOTHING
                     RETURNING revision_id
                     """,
-                        [ids, listings, providers, days, priors, nexts, observed_at],
+                            [ids, listings, providers, days, priors, nexts, observed_at],
+                        )
+                        .fetchnumpy()["revision_id"]
+                        .tolist()
                     )
-                    .fetchnumpy()["revision_id"]
-                    .tolist()
+                    record_revisions(connection, "bars", appended, observed_at)
+                changed_raw = (
+                    f"SELECT s.* EXCLUDE (item) FROM {stage_name} AS s"
+                    " LEFT JOIN raw_daily_bar_current AS current"
+                    " USING (listing_id, provider, session_date)"
+                    " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash"
                 )
-                record_revisions(connection, "bars", appended, observed_at)
-            changed_raw = (
-                f"SELECT s.* EXCLUDE (item) FROM {stage_name} AS s"
-                " LEFT JOIN raw_daily_bar_current AS current"
-                " USING (listing_id, provider, session_date)"
-                " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash"
-            )
-            record_delta(
-                connection,
-                "bars",
-                f"SELECT listing_id, provider, session_date FROM ({changed_raw})",
-                "session_date",
-                observed_at,
-            )
-            target = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
-            connection.execute(
-                f"""
+                record_delta(
+                    connection,
+                    "bars",
+                    f"SELECT listing_id, provider, session_date FROM ({changed_raw})",
+                    "session_date",
+                    observed_at,
+                )
+                target = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
+                connection.execute(
+                    f"""
                 MERGE INTO {target} AS current
                 USING ({changed_raw}) AS staged
                    ON current.listing_id = staged.listing_id
@@ -4936,9 +4913,9 @@ class MarketDataRepository(WorkspaceRepository):
                         staged.payload_hash, staged.observed_at
                     )
                 """
-            )
-            connection.execute(
-                f"""
+                )
+                connection.execute(
+                    f"""
                 INSERT INTO data_quality
                 SELECT
                     listing_id,
@@ -4956,39 +4933,33 @@ class MarketDataRepository(WorkspaceRepository):
                     summary = excluded.summary,
                     updated_at = excluded.updated_at
                 """
-            )
-            owner = {
-                action.listing_id: index
-                for index, write in enumerate(writes)
-                for action in write.actions
-            }
-            for listing, (inserted, corrected) in self._upsert_actions_by_listing(
-                connection,
-                [action for write in writes for action in write.actions],
-                observed_at=observed_at,
-            ).items():
-                counts[owner[listing]]["action_inserted"] += inserted
-                counts[owner[listing]]["action_corrected"] += corrected
-            ids = [write.ingestion_id for write in writes]
-            listings = [write.listing_id for write in writes]
-            starts = [write.first_session for write in writes]
-            ends = [write.last_session for write in writes]
-            connection.execute(
-                """
+                )
+                owner = {
+                    action.listing_id: index
+                    for index, write in enumerate(writes)
+                    for action in write.actions
+                }
+                for listing, (inserted, corrected) in self._upsert_actions_by_listing(
+                    connection,
+                    [action for write in writes for action in write.actions],
+                    observed_at=observed_at,
+                ).items():
+                    counts[owner[listing]]["action_inserted"] += inserted
+                    counts[owner[listing]]["action_corrected"] += corrected
+                ids = [write.ingestion_id for write in writes]
+                listings = [write.listing_id for write in writes]
+                starts = [write.first_session for write in writes]
+                ends = [write.last_session for write in writes]
+                connection.execute(
+                    """
                 INSERT INTO provider_attempt
                 SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), NULL, unnest(?::DATE[]),
                        unnest(?::DATE[]), 'SUCCESS', ?::TIMESTAMP
                 ON CONFLICT (attempt_id) DO NOTHING
                 """,
-                [ids, listings, starts, ends, observed_at],
-            )
-            if _connection is None:
-                connection.execute("COMMIT")
+                    [ids, listings, starts, ends, observed_at],
+                )
             return counts
-        except Exception:
-            if _connection is None:
-                connection.execute("ROLLBACK")
-            raise
         finally:
             with suppress(duckdb.Error):
                 connection.unregister(stage_name)
@@ -6047,86 +6018,79 @@ class MarketDataRepository(WorkspaceRepository):
         natural = [audited_natural_keys(item) for item in observations]
         connection = _connection or self._connect()
         try:
-            if _connection is None:
-                connection.execute("BEGIN TRANSACTION")
-            observed_at = observations[0].observed_at
-            upserted = self._upsert_actions_by_listing(
-                connection,
-                [action for item in observations for action in item.actions],
-                observed_at=observed_at,
-            )
-            counts = [
-                {
-                    "inserted": upserted.get(item.listing_id, (0, 0))[0],
-                    "corrected": upserted.get(item.listing_id, (0, 0))[1],
-                    "retracted": retracted,
-                }
-                for item, retracted in zip(
-                    observations,
-                    self._retract_absent_actions(connection, observations, natural),
-                    strict=True,
+            with storage.transaction(connection) if _connection is None else nullcontext():
+                observed_at = observations[0].observed_at
+                upserted = self._upsert_actions_by_listing(
+                    connection,
+                    [action for item in observations for action in item.actions],
+                    observed_at=observed_at,
                 )
-            ]
-            actions, revisions, bars, earliest, mappings, raw_digests = self._audit_reads(
-                connection, observations
-            )
-            refreshes = []
-            for item in observations:
-                listing = item.listing_id
-                active = tuple(
-                    CorporateActionEvent(listing, item.provider, *row[:2], *row[4:])
-                    for row in actions[listing]
-                    if row[3] == "ACTIVE"
-                )
-                receipt_for = functools.partial(
-                    self._audit_receipt,
-                    manifest,
-                    item,
-                    active=active,
-                    bars=bars[listing],
-                    mapping_revision=self._mapping_digest(
-                        listing, item.provider, item.as_of, mappings[listing]
-                    ),
-                    raw_digest=raw_digests[listing],
-                    action_evidence=self._action_evidence_digest(
-                        listing,
-                        item.provider,
-                        [row[:4] for row in actions[listing]],
-                        revisions[listing],
-                    ),
-                )
-                refreshes.append(
-                    _AdjustedRefresh(
-                        listing_id=listing,
-                        provider=item.provider,
-                        points=item.adjusted_closes,
-                        scope_start=item.history_start,
-                        scope_end=item.history_end,
-                        full_history=item.history_start == earliest[listing],
-                        earliest_session=earliest[listing],
-                        receipt=receipt_for,
-                        tolerance=item.adjusted_tolerance,
-                        actions={action.effective_date for action in item.actions},
+                counts = [
+                    {
+                        "inserted": upserted.get(item.listing_id, (0, 0))[0],
+                        "corrected": upserted.get(item.listing_id, (0, 0))[1],
+                        "retracted": retracted,
+                    }
+                    for item, retracted in zip(
+                        observations,
+                        self._retract_absent_actions(connection, observations, natural),
+                        strict=True,
                     )
+                ]
+                actions, revisions, bars, earliest, mappings, raw_digests = self._audit_reads(
+                    connection, observations
                 )
-            receipts = [
-                (receipt, {**count, **revision.disclosed})
-                for (revision, receipt), count in zip(
-                    self._reconcile_provider_adjusted_series(
-                        connection, refreshes, observed_at=observed_at
-                    ),
-                    counts,
-                    strict=True,
-                )
-            ]
-            self._insert_receipts(connection, [receipt for receipt, _ in receipts])
-            if _connection is None:
-                connection.execute("COMMIT")
+                refreshes = []
+                for item in observations:
+                    listing = item.listing_id
+                    active = tuple(
+                        CorporateActionEvent(listing, item.provider, *row[:2], *row[4:])
+                        for row in actions[listing]
+                        if row[3] == "ACTIVE"
+                    )
+                    receipt_for = functools.partial(
+                        self._audit_receipt,
+                        manifest,
+                        item,
+                        active=active,
+                        bars=bars[listing],
+                        mapping_revision=self._mapping_digest(
+                            listing, item.provider, item.as_of, mappings[listing]
+                        ),
+                        raw_digest=raw_digests[listing],
+                        action_evidence=self._action_evidence_digest(
+                            listing,
+                            item.provider,
+                            [row[:4] for row in actions[listing]],
+                            revisions[listing],
+                        ),
+                    )
+                    refreshes.append(
+                        _AdjustedRefresh(
+                            listing_id=listing,
+                            provider=item.provider,
+                            points=item.adjusted_closes,
+                            scope_start=item.history_start,
+                            scope_end=item.history_end,
+                            full_history=item.history_start == earliest[listing],
+                            earliest_session=earliest[listing],
+                            receipt=receipt_for,
+                            tolerance=item.adjusted_tolerance,
+                            actions={action.effective_date for action in item.actions},
+                        )
+                    )
+                receipts = [
+                    (receipt, {**count, **revision.disclosed})
+                    for (revision, receipt), count in zip(
+                        self._reconcile_provider_adjusted_series(
+                            connection, refreshes, observed_at=observed_at
+                        ),
+                        counts,
+                        strict=True,
+                    )
+                ]
+                self._insert_receipts(connection, [receipt for receipt, _ in receipts])
             return tuple(receipts)
-        except Exception:
-            if _connection is None:
-                connection.execute("ROLLBACK")
-            raise
         finally:
             if _connection is None:
                 connection.close()
@@ -6841,9 +6805,9 @@ class MarketDataRepository(WorkspaceRepository):
         for receipt in prepared:
             first.setdefault(receipt.receipt_hash, receipt)
         receipts = tuple(first.values())
-        connection.execute("BEGIN TRANSACTION")
-        try:
-            with _staged_rows(
+        with (
+            storage.transaction(connection),
+            _staged_rows(
                 connection,
                 "rebound_action_audit_receipt_stage",
                 {
@@ -6883,9 +6847,10 @@ class MarketDataRepository(WorkspaceRepository):
                     ),
                     "observed_at": pa.array([r.observed_at for r in receipts], pa.timestamp("us")),
                 },
-            ) as stage:
-                connection.execute(
-                    f"""
+            ) as stage,
+        ):
+            connection.execute(
+                f"""
                     INSERT INTO action_audit_receipt (
                         receipt_hash, listing_id, provider, manifest_revision, mapping_revision,
                         requested_as_of, history_start, history_end, raw_evidence_hash,
@@ -6905,11 +6870,7 @@ class MarketDataRepository(WorkspaceRepository):
                     FROM {stage}
                     ON CONFLICT (receipt_hash) DO NOTHING
                     """
-                )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+            )
 
     def latest_action_audit_receipt(
         self, *, listing_id: str, provider: str
@@ -7072,46 +7033,39 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = _connection or self._connect()
         try:
-            if _connection is None:
-                connection.execute("BEGIN TRANSACTION")
-            for evidence in failures:
-                observed_at = _utc_naive(evidence.observed_at)
-                attempt_id = _canonical_hash(
-                    [
-                        evidence.listing_id,
-                        evidence.failure_code,
-                        evidence.range_start,
-                        evidence.range_end,
-                        observed_at,
-                    ]
-                )
-                connection.execute(
-                    """
+            with storage.transaction(connection) if _connection is None else nullcontext():
+                for evidence in failures:
+                    observed_at = _utc_naive(evidence.observed_at)
+                    attempt_id = _canonical_hash(
+                        [
+                            evidence.listing_id,
+                            evidence.failure_code,
+                            evidence.range_start,
+                            evidence.range_end,
+                            observed_at,
+                        ]
+                    )
+                    connection.execute(
+                        """
                     INSERT INTO provider_attempt VALUES (?, ?, ?, ?, ?, 'FAILURE', ?)
                     ON CONFLICT DO NOTHING
                     """,
-                    [
-                        attempt_id,
-                        evidence.listing_id,
-                        evidence.failure_code,
-                        evidence.range_start,
-                        evidence.range_end,
-                        observed_at,
-                    ],
-                )
-                connection.execute(
-                    """
+                        [
+                            attempt_id,
+                            evidence.listing_id,
+                            evidence.failure_code,
+                            evidence.range_start,
+                            evidence.range_end,
+                            observed_at,
+                        ],
+                    )
+                    connection.execute(
+                        """
                     UPDATE data_quality SET quality_state = 'LISTING_REQUIRES_REVIEW',
                     summary = ?, updated_at = ? WHERE listing_id = ?
                     """,
-                    [evidence.failure_code, observed_at, evidence.listing_id],
-                )
-            if _connection is None:
-                connection.execute("COMMIT")
-        except Exception:
-            if _connection is None:
-                connection.execute("ROLLBACK")
-            raise
+                        [evidence.failure_code, observed_at, evidence.listing_id],
+                    )
         finally:
             if _connection is None:
                 connection.close()
@@ -7833,22 +7787,23 @@ class MarketDataRepository(WorkspaceRepository):
             ).fetchone()
             assert row is not None
             try:
-                connection.execute("BEGIN TRANSACTION")
-                connection.execute(
-                    "UPDATE data_quality SET quality_state = 'DATA_UNREADY' WHERE listing_id = ?",
-                    [listing_id],
-                )
-                connection.execute(
-                    """
+                with storage.transaction(connection):
+                    connection.execute(
+                        "UPDATE data_quality SET quality_state = 'DATA_UNREADY'"
+                        " WHERE listing_id = ?",
+                        [listing_id],
+                    )
+                    connection.execute(
+                        """
                     INSERT INTO raw_daily_bar_current (
                         listing_id, provider, session_date, open, high, low, close, volume,
                         payload_hash, observed_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    list(row),
-                )
+                        list(row),
+                    )
             except duckdb.ConstraintException:
-                connection.execute("ROLLBACK")
+                pass  # the owner rolled the failed transaction back
             else:
                 raise AssertionError("duplicate raw bar unexpectedly committed")
             after = connection.execute(
@@ -7863,34 +7818,31 @@ class MarketDataRepository(WorkspaceRepository):
         """Fixture-only proof that issuer identifiers are never the listing primary key."""
         connection = self._connect()
         try:
-            connection.execute("BEGIN TRANSACTION")
-            connection.executemany(
-                "INSERT INTO listing VALUES (?, ?, ?, ?, ?)",
-                [
-                    (
-                        "fixture-listing-class-a",
-                        market_profile_id,
-                        "FIXTUREA",
-                        "XNAS",
-                        "SEC:0000123456",
-                    ),
-                    (
-                        "fixture-listing-class-b",
-                        market_profile_id,
-                        "FIXTUREB",
-                        "XNYS",
-                        "SEC:0000123456",
-                    ),
-                ],
-            )
-            count = connection.execute(
-                "SELECT count(*) FROM listing WHERE issuer_external_id = ?", ["SEC:0000123456"]
-            ).fetchone()[0]
-            if count != 2:
-                raise AssertionError("issuer identity collapsed distinct listings")
-            connection.execute("ROLLBACK")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+            with storage.transaction(connection) as held:
+                connection.executemany(
+                    "INSERT INTO listing VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (
+                            "fixture-listing-class-a",
+                            market_profile_id,
+                            "FIXTUREA",
+                            "XNAS",
+                            "SEC:0000123456",
+                        ),
+                        (
+                            "fixture-listing-class-b",
+                            market_profile_id,
+                            "FIXTUREB",
+                            "XNYS",
+                            "SEC:0000123456",
+                        ),
+                    ],
+                )
+                count = connection.execute(
+                    "SELECT count(*) FROM listing WHERE issuer_external_id = ?", ["SEC:0000123456"]
+                ).fetchone()[0]
+                if count != 2:
+                    raise AssertionError("issuer identity collapsed distinct listings")
+                held.discard()  # a proof: nothing it wrote is kept
         finally:
             connection.close()

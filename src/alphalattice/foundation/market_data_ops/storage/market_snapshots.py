@@ -136,8 +136,7 @@ def write_selection_index(
     quoted = '"' + source.replace('"', '""') + '"'
     connection.execute(f"ATTACH '{sql_path(destination)}' AS frozen_selection")
     try:
-        connection.execute("BEGIN TRANSACTION")
-        try:
+        with storage.transaction(connection):
             selected = closed_selection(connection, database)
             if selected is None:
                 raise ValueError("market_data_ops.catalog_selection_unpublished")
@@ -154,11 +153,7 @@ def write_selection_index(
                 connection.execute(
                     f"INSERT INTO frozen_selection.main.{table} FROM {quoted}.main.{table}"
                 )
-            connection.execute("COMMIT")
-            return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
-        except BaseException:
-            connection.execute("ROLLBACK")
-            raise
+        return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
     finally:
         connection.execute("DETACH frozen_selection")
 
@@ -552,8 +547,7 @@ def write_back(connection: Any, database: Path) -> int:
     committed = version_relations(VERSIONS, "workspace_market")
     _require_held(connection, lambda view: f"({committed[view]})")
     written = 0
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with storage.transaction(connection):
         for table, (view, key) in OVERLAYS.items():
             pending = pending_table(database, table)
             (count,) = storage.first(
@@ -565,10 +559,6 @@ def write_back(connection: Any, database: Path) -> int:
             written += int(count)
         connection.execute(f"DELETE FROM {VERSIONS}")
         connection.execute(f"DELETE FROM {ANCHOR}")
-        connection.execute("COMMIT")
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
     return written
 
 
