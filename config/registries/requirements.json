@@ -1073,6 +1073,20 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.failed_open_closes_its_session": {
+      "description": "If opening the store fails, it closes the session it acquired without closing the log or the cursor's owner.",
+      "lower_layer": "The failure injection observes a live DuckDB session and its actual close.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1
+    },
+    "data_layer.failed_stage_cleans_its_files": {
+      "description": "An admission whose staging write fails releases its lock and removes its partial files before returning the write error.",
+      "lower_layer": "The failed writer uses an actual file and its staging lock.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1
+    },
     "data_layer.family_declares_old_data_by_holds_alone": {
       "description": "A declared upgrade family names its old data by its holds predicate alone, which defaults to holding nothing, so a family with a reader switch cannot return.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1479,6 +1493,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.staging_streams_reader_batches": {
+      "description": "Staging writes batches as a reader yields them and preserves every row and its provider lineage.",
+      "lower_layer": "The reader sees actual staged Parquet output as it yields the next batch.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
     },
     "data_layer.start_collects_what_no_write_owns": {
       "description": "Start collects staging no producer holds and data files the catalog does not name, holding each admission's lock while it does, so a producer's staging is never lost.",

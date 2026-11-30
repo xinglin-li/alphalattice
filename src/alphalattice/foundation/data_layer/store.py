@@ -36,6 +36,7 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timedelta
 from importlib import resources
 from importlib.util import find_spec
+from itertools import chain
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -358,42 +359,46 @@ class StorePort:
                 },
             )
         )
-        configure_read_cache(lake)
-        if owner is None:
-            load_extensions(lake)
-            bound_reads(lake)
-        if not catalog(root, owner=lake, keep_attached=True):
+        try:
+            configure_read_cache(lake)
             if owner is None:
-                enable_catalog_wal(root)
-            attach_catalog(lake, root)
-        lake.execute("SET TimeZone = 'UTC'").complete()
-        # A Host's owner checked this catalog through its reading session when the history
-        # opened (history_startup), or this open just made it from catalog.sql: once per process.
-        if owner is None:
-            try:
+                load_extensions(lake)
+                bound_reads(lake)
+            if not catalog(root, owner=lake, keep_attached=True):
+                if owner is None:
+                    enable_catalog_wal(root)
+                attach_catalog(lake, root)
+            lake.execute("SET TimeZone = 'UTC'").complete()
+            # A Host's owner checked this catalog through its reading session when the history
+            # opened, or this open just made it from catalog.sql: once per process.
+            if owner is None:
                 catalog_matches(lake)  # before the views, which name its columns
-            except DataError:
-                lake.close()
-                raise
-        port = cls(root, log, lake)
-        for sql in view_statements(port.table_ids):
-            if "log." not in sql:
+            port = cls(root, log, lake)
+            for sql in view_statements(port.table_ids):
+                if "log." not in sql:
+                    lake.execute(sql).complete()
+            port.started = start(root, log, lake)
+            for sql in statements(schema_text("telemetry.sql")):
                 lake.execute(sql).complete()
-        port.started = start(root, log, lake)
-        for sql in statements(schema_text("telemetry.sql")):
-            lake.execute(sql).complete()
-        lake.execute(
-            "CREATE VIEW agent_telemetry AS SELECT *,"
-            " CASE WHEN vendor = 'codex' THEN CASE WHEN input_tokens >="
-            " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) THEN input_tokens"
-            " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
-            " ELSE input_tokens END AS uncached_input_tokens,"
-            " conversation_id IS NULL AND session_id IS NULL AS unplaced"
-            ", CASE WHEN name IN ('claude_code.api_request', 'codex.api_request')"
-            " THEN 'gen_ai.client.inference' WHEN name = 'claude_code.subagent_completed'"
-            " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
-            " FROM lake.telemetry.event"
-        ).complete()
+            lake.execute(
+                "CREATE VIEW agent_telemetry AS SELECT *,"
+                " CASE WHEN vendor = 'codex' THEN CASE WHEN input_tokens >="
+                " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0)"
+                " THEN input_tokens"
+                " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
+                " ELSE input_tokens END AS uncached_input_tokens,"
+                " conversation_id IS NULL AND session_id IS NULL AS unplaced"
+                ", CASE WHEN name IN ('claude_code.api_request', 'codex.api_request')"
+                " THEN 'gen_ai.client.inference' WHEN name = 'claude_code.subagent_completed'"
+                " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
+                " FROM lake.telemetry.event"
+            ).complete()
+        except BaseException as error:
+            try:
+                lake.close()
+            except Exception as cleanup:
+                error.add_note(f"Closing the failed lake session: {cleanup}")
+            raise
         return port
 
     def telemetry_batch(self, rows: list[dict[str, Any]]) -> int:
@@ -771,21 +776,70 @@ class StorePort:
         this commit's clock. A snapshot writer can receive the exact versions of the input rows
         after the catalog commits, including shared and nonwinning versions. Refused by name as
         `admissible` and `commit` refuse."""
-        with self._writer:
-            data = admissible(table, provider_id, rows, legacy=lag is not None)
-            staged = Staged(uuid7(), table, provider_id, data.num_rows, lag)
-            self.lake.register(PUBLISHED, data)
-            try:
-                columns = self._registered(staged, PUBLISHED)
-                rule = None if lag is None else self._lag(*lag)
-                count, dropped, rewritten, retained = self._catalog_commit(
-                    staged, self.log.clock(), rule, PUBLISHED, columns, capture_versions
-                )
-            finally:
-                self.lake.unregister(PUBLISHED)
+        with self._writer, self._published_rows(table, provider_id, rows, lag is not None) as count:
+            staged = Staged(uuid7(), table, provider_id, count, lag)
+            columns = self._registered(staged, PUBLISHED)
+            rule = None if lag is None else self._lag(*lag)
+            count, dropped, rewritten, retained = self._catalog_commit(
+                staged, self.log.clock(), rule, PUBLISHED, columns, capture_versions
+            )
             if self._block is not None:  # the block's one commit repairs
                 return Committed(None, count, dropped, rewritten)
             return self._committed(staged, count, dropped, rewritten, retained=retained)
+
+    @contextmanager
+    def _published_rows(
+        self, table: str, provider_id: str, rows: Any, legacy: bool
+    ) -> Iterator[int]:
+        """Give the writer a relation it can scan repeatedly, taking a reader only once."""
+        import pyarrow as pa  # lazy: optional data extra
+
+        if isinstance(rows, pa.RecordBatchReader):
+            key = _admission_key(table, provider_id, legacy)
+            first = next(rows, None)
+            second = next(rows, None)
+            if second is not None:
+                batches = _BatchAdmission(table, provider_id, rows, legacy, key=key)
+                with self._published_batches(batches, batches.read((first, second))) as count:
+                    yield count
+                return
+            rows = pa.Table.from_batches(() if first is None else (first,), schema=rows.schema)
+        data = admissible(table, provider_id, rows, legacy=legacy)
+        self.lake.register(PUBLISHED, data)
+        try:
+            yield data.num_rows
+        finally:
+            self.lake.unregister(PUBLISHED)
+
+    @contextmanager
+    def _published_batches(self, batches: _BatchAdmission, stream: Iterator[Any]) -> Iterator[int]:
+        """Stage multiple batches in a private DuckDB table that can spill and be rescanned."""
+        import pyarrow as pa  # lazy: optional data extra
+
+        with pa.RecordBatchReader.from_batches(batches.schema, stream) as reader:
+            source = "published_reader"
+            self.lake.register(source, reader)
+            try:
+                self.lake.execute(
+                    "CREATE TEMP TABLE published_batch AS SELECT * FROM published_reader"
+                ).complete()
+            except BaseException:
+                if self._block is not None:
+                    self._block.writing = True
+                raise
+            finally:
+                self.lake.unregister(source)
+        try:
+            batches.checked_keys()
+            yield batches.count
+        except BaseException as error:
+            try:
+                self.lake.execute("DROP TABLE temp.published_batch").complete()
+            except Exception as cleanup:
+                error.add_note(f"Dropping the failed publication's rows: {cleanup}")
+            raise
+        else:
+            self.lake.execute("DROP TABLE temp.published_batch").complete()
 
     def carry(self, source: Path, versions: Any) -> int:
         """Carry the world versions `versions` names, an Arrow table of world_table and
@@ -1202,12 +1256,8 @@ class StorePort:
             run(
                 "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
                 (DERIVED_REWRITE,),
-            ).fetchall()
-            for step in ("flush_inlined_data", "rewrite_data_files"):
-                run(f"CALL ducklake_{step}('lake')").fetchall()
-            run(
-                "CALL ducklake_merge_adjacent_files('lake', max_file_size => ?)", (MERGE_BELOW,)
             ).complete()
+            self._compact()
             snapshots = [
                 (snapshot, at, event["event_id"] if event else None)
                 for snapshot, at, message, info in run(
@@ -1243,6 +1293,64 @@ class StorePort:
                 "CALL ducklake_cleanup_old_files('lake', older_than => ?)", (now - SETTLE_FILES,)
             ).fetchall()
         return {"expired": len(expiring), "deleted": len(deleted)}
+
+    def _compact(self) -> None:
+        """Compact one table at a time within the lake's share of the Host memory budget."""
+        from alphalattice.capabilities.domain_contracts.spawn import tree_memory  # lazy: idle only
+
+        run = self.lake.execute
+        tables = run(
+            "SELECT schema_name, table_name, file_count, delete_file_count,"
+            f" EXISTS (SELECT 1 FROM {METADATA}.ducklake_inlined_data_tables i"
+            f"         JOIN {METADATA}.ducklake_table_stats stats USING (table_id)"
+            "         WHERE i.table_id = t.table_id AND stats.record_count > 0) AS inlined"
+            " FROM ducklake_table_info('lake') t"
+            f" JOIN {METADATA}.ducklake_schema s USING (schema_id)"
+            " WHERE s.end_snapshot IS NULL AND (file_count > 1 OR delete_file_count > 0"
+            "                                    OR inlined)"
+            " ORDER BY t.table_id"
+        ).fetchall()
+        if not tables:
+            return
+        budget = tree_memory("host").budget_bytes
+        assert budget is not None
+        limit = budget // 4  # leave the rest of the Host's budget to the other owners
+        previous_limit, previous_target = storage.first(
+            run(
+                "SELECT current_setting('memory_limit'), value FROM duckdb_settings()"
+                " WHERE name = 'ducklake_target_file_size'"
+            )
+        )
+        run("SET memory_limit = ?", (f"{limit}B",)).complete()
+        try:
+            # During compaction the merge target is measured in Parquet bytes. Decoding
+            # and encoding need room for several times that amount in the working set.
+            run("SET ducklake_target_file_size = ?", (f"{limit // 8}B",)).complete()
+            for schema, table, files, deletes, inlined in tables:
+                if inlined:
+                    run(
+                        "CALL ducklake_flush_inlined_data("
+                        "'lake', schema_name => ?, table_name => ?)",
+                        (schema, table),
+                    ).complete()
+                if deletes:
+                    run(
+                        "CALL ducklake_rewrite_data_files('lake', ?, schema => ?)", (table, schema)
+                    ).complete()
+                if files > 1 or inlined:
+                    run(
+                        "CALL ducklake_merge_adjacent_files("
+                        "'lake', ?, schema => ?, max_file_size => ?)",
+                        (table, schema, MERGE_BELOW),
+                    ).complete()
+        finally:
+            try:
+                if previous_target is None:
+                    run("RESET ducklake_target_file_size").complete()
+                else:
+                    run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
+            finally:
+                run("SET memory_limit = ?", (previous_limit,)).complete()
 
     def close(self) -> None:
         """Close the Host's DuckDB session once no call holds it; the log is the caller's. A call
@@ -1843,11 +1951,18 @@ def stage(
         if not table or provider_id is not None or rows is not None or lag is not None:
             raise TypeError("Stage a results set with a nonempty mapping of table names to rows.")
         sources = tuple(table.items())
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.parquet as pq  # lazy: optional data extra
+
     prepared = [
-        (name, admissible(name, provider_id, source, legacy=lag is not None))
+        (
+            name,
+            _BatchAdmission(name, provider_id, source, lag is not None)
+            if isinstance(source, pa.RecordBatchReader)
+            else admissible(name, provider_id, source, legacy=lag is not None),
+        )
         for name, source in sources
     ]
-    import pyarrow.parquet as pq  # lazy: the optional data extra, as DuckDB
 
     lock = root / "staging" / f"{admission}.lock"
     held = hold(lock)  # before the folder, so no start sees the folder unheld
@@ -1860,15 +1975,36 @@ def stage(
     try:
         folder = root / "staging" / admission
         folder.mkdir()
-        tables = []
-        for name, data in prepared:
-            pq.write_table(data, folder / f"{name}.parquet")
-            artifacts = (
-                tuple(sorted(data.column("artifact_id").unique().to_pylist()))
-                if name in RESULTS_KEYS
-                else ()
-            )
-            tables.append(Staged(admission, name, provider_id, data.num_rows, lag, artifacts))
+        try:
+            tables = []
+            for name, data in prepared:
+                path = folder / f"{name}.parquet"
+                if isinstance(data, _BatchAdmission):
+                    # The writer checks and consumes all staged rows.
+                    with pq.ParquetWriter(
+                        path, data.schema, write_statistics=False, use_dictionary=list(data.key)
+                    ) as writer:
+                        for batch in data.read():
+                            writer.write_batch(batch)
+                    keys = data.checked_keys()
+                    count = data.count
+                else:
+                    pq.write_table(data, path)
+                    keys, count = data, data.num_rows
+                artifacts = (
+                    tuple(sorted(keys.column("artifact_id").unique().to_pylist()))
+                    if name in RESULTS_KEYS
+                    else ()
+                )
+                tables.append(Staged(admission, name, provider_id, count, lag, artifacts))
+        except BaseException as error:
+            try:
+                for name, _ in prepared:
+                    (folder / f"{name}.parquet").unlink(missing_ok=True)
+                folder.rmdir()
+            except OSError as cleanup:
+                error.add_note(f"Removing the partial staging folder {folder}: {cleanup}")
+            raise
         yield tables[0] if len(tables) == 1 else StagedSet(admission, tuple(tables))
     finally:
         drop(held, lock)
@@ -1923,6 +2059,13 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
     date to count a lag from, a TIMED row with no source time (OBSERVED), which could not be
     ordered against a held value, and two rows of one key, since DuckLake keeps no keys.
     """
+    key = _admission_key(table, provider_id, legacy)
+    data = _admission_batch(table, provider_id, rows, key)
+    _check_repeated(table, data, key, provider_id)
+    return data
+
+
+def _admission_key(table: str, provider_id: str | None, legacy: bool) -> tuple[str, ...]:
     key = WORLD_KEYS.get(table) or RESULTS_KEYS.get(table)
     if key is None:
         raise DataError(
@@ -1942,9 +2085,12 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
             f"{table} rows have no valid date a lag rule counts from; admit them as observed",
             code="data_layer.legacy_table_unanchored",
         )
+    return key
+
+
+def _admission_batch(table: str, provider_id: str | None, data: Any, key: tuple[str, ...]) -> Any:
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    data = rows.read_all() if isinstance(rows, pa.RecordBatchReader) else rows
     if table in TIMED and (OBSERVED not in data.column_names or data.column(OBSERVED).null_count):
         raise DataError(
             f"{table} rows need {OBSERVED}, the source's own last write of the value: without"
@@ -1959,14 +2105,70 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
             if at >= 0
             else data.append_column("provider_id", lineage)
         )
-    repeated = _repeated(data, key)
+    return data
+
+
+def _varying_key(key: tuple[str, ...]) -> tuple[str, ...]:
+    """The provider is set on every row to the admission's one lineage."""
+    return key[1:] if key[0] == "provider_id" else key
+
+
+def _check_repeated(table: str, data: Any, key: tuple[str, ...], provider_id: str | None) -> None:
+    varying = _varying_key(key)
+    repeated = _repeated(data, varying)
     if repeated is not None:
+        values = (provider_id, *repeated) if varying is not key else repeated
         raise DataError(
-            f"{table} {dict(zip(key, repeated, strict=True))} appears twice in one admission;"
+            f"{table} {dict(zip(key, values, strict=True))} appears twice in one admission;"
             " send one version of a key",
             code="data_layer.admission_key_repeated",
         )
-    return data
+
+
+class _BatchAdmission:
+    """Stream payloads while retaining only the keys needed for whole-admission validation."""
+
+    def __init__(
+        self,
+        table: str,
+        provider_id: str | None,
+        rows: Any,
+        legacy: bool,
+        *,
+        key: tuple[str, ...] | None = None,
+    ) -> None:
+        self.table, self.provider_id, self.rows = table, provider_id, rows
+        self.key = key if key is not None else _admission_key(table, provider_id, legacy)
+        empty = _admission_batch(table, provider_id, rows.schema.empty_table(), self.key)
+        self.schema = empty.schema
+        self.keys = empty.select(_varying_key(self.key))
+        self.batches: list[Any] = []
+        self.count = 0
+        self.error: BaseException | None = None
+
+    def read(self, first: tuple[Any, ...] = ()) -> Iterator[Any]:
+        # DuckDB would turn an exception crossing the Arrow C stream into an engine error,
+        # aborting an open admission block. Let the scan finish and raise it before admitting.
+        try:
+            for batch in chain(first, self.rows):
+                data = _admission_batch(self.table, self.provider_id, batch, self.key)
+                self.batches.append(data.select(self.keys.column_names))
+                self.count += data.num_rows
+                yield data
+        except GeneratorExit:
+            raise
+        except BaseException as error:
+            self.error = error
+
+    def checked_keys(self) -> Any:
+        import pyarrow as pa  # lazy: optional data extra
+
+        if self.error is not None:
+            raise self.error
+        keys = pa.Table.from_batches(self.batches, schema=self.keys.schema)
+        self.batches.clear()
+        _check_repeated(self.table, keys, self.key, self.provider_id)
+        return keys
 
 
 def _repeated(data: Any, key: tuple[str, ...]) -> tuple[Any, ...] | None:

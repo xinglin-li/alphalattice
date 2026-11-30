@@ -12,7 +12,7 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -849,8 +849,7 @@ def _an_array_after_a_kill(root, point, given):
             assert refused.value.failure.code == "data_layer.array_missing"
 
 
-@pytest.mark.proves("data_layer.start_collects_what_no_write_owns")
-def test_start_collects_orphan_staging_and_unnamed_data_files(root, monkeypatch):
+def _check_start_collects_orphan_staging(root, monkeypatch):
     """Start collects staging no producer holds and data files no snapshot names, keeps a held
     producer's and every named file, and a producer paused before its lock commits or is refused."""
     with (
@@ -907,6 +906,131 @@ def test_start_collects_orphan_staging_and_unnamed_data_files(root, monkeypatch)
     taken = "committed" if sys.platform == "win32" else "data_layer.staging_taken"
     assert (starts[0].started["collected"], outcome) == ([], taken)
     assert list((root / "staging").iterdir()) == []
+
+
+def _check_staging_writes_each_reader_batch(tmp_path, _monkeypatch, chunks):
+    import pyarrow.parquet as pq
+
+    root = tmp_path
+    rows = bars(2)
+
+    def batches():
+        for index, batch in enumerate(rows.to_batches(max_chunksize=2 // chunks)):
+            if index:
+                assert list((root / "staging").glob("*/*.parquet"))
+            yield batch
+
+    reader = pa.RecordBatchReader.from_batches(rows.schema, batches())
+    with stage(root, "raw_bar", "yf", reader) as staged:
+        assert staged.row_count == 2
+        read = pq.read_table(root / "staging" / staged.admission_id / "raw_bar.parquet")
+        assert read.equals(rows.append_column("provider_id", pa.array(["yf", "yf"])))
+
+
+def _check_failed_stage_removes_partial_write(tmp_path, monkeypatch):
+    import pyarrow.parquet as pq
+
+    def fail(_rows, path):
+        path.write_bytes(b"partial")
+        raise OSError("write failed")
+
+    root = tmp_path
+    monkeypatch.setattr(pq, "write_table", fail)
+    with (
+        pytest.raises(OSError, match="write failed"),
+        stage(root, "raw_bar", "yf", bars(1)),
+    ):
+        pytest.fail("a partial file is not an admission")
+    assert list((root / "staging").iterdir()) == []
+
+
+_OPEN_HELPERS = {
+    "configure_read_cache": None,
+    "load_extensions": None,
+    "bound_reads": None,
+    "catalog": False,
+    "enable_catalog_wal": None,
+    "attach_catalog": None,
+    "catalog_matches": None,
+    "world_table_ids": (),
+    "view_statements": ("CREATE VIEW open_test_view AS SELECT 1",),
+    "start": {},
+    "schema_text": "CREATE SCHEMA open_test_schema",
+}
+_OPEN_FAILURE_STEPS = (
+    *_OPEN_HELPERS,
+    "TimeZone",
+    "CREATE VIEW agent_telemetry",
+    "CREATE VIEW open_test_view",
+    "CREATE SCHEMA open_test_schema",
+    "owner",
+)
+
+
+def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("open failed")
+
+    lake = Mock(spec=["execute", "close"])
+    statement = Mock(spec=["complete"])
+    lake.execute.side_effect = lambda sql: fail() if step in sql else statement
+    owner = Mock(cursor=Mock(return_value=lake)) if step == "owner" else None
+    monkeypatch.setattr(storeport.storage, "connect", lambda *args, **kwargs: lake)
+    for name, result in _OPEN_HELPERS.items():
+        monkeypatch.setattr(
+            storeport, name, fail if name == step else lambda *a, value=result, **kw: value
+        )
+    if owner is not None:
+        monkeypatch.setattr(storeport, "configure_read_cache", fail)
+    log = SimpleNamespace(reading=nullcontext)
+    with pytest.raises(RuntimeError, match="open failed"):
+        storeport.StorePort.open(tmp_path, log, owner=owner)
+    lake.close.assert_called_once_with()
+    if owner is not None:
+        owner.close.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        pytest.param(
+            _check_start_collects_orphan_staging,
+            marks=pytest.mark.proves("data_layer.start_collects_what_no_write_owns"),
+        ),
+        pytest.param(
+            partial(_check_staging_writes_each_reader_batch, chunks=1),
+            marks=pytest.mark.proves("data_layer.staging_streams_reader_batches"),
+        ),
+        pytest.param(
+            partial(_check_staging_writes_each_reader_batch, chunks=2),
+            marks=pytest.mark.proves("data_layer.staging_streams_reader_batches"),
+        ),
+        pytest.param(
+            _check_failed_stage_removes_partial_write,
+            marks=pytest.mark.proves("data_layer.failed_stage_cleans_its_files"),
+        ),
+        *(
+            pytest.param(
+                partial(_check_open_failure_closes_its_session, step=step),
+                marks=pytest.mark.proves("data_layer.failed_open_closes_its_session"),
+            )
+            for step in _OPEN_FAILURE_STEPS
+        ),
+    ],
+    ids=("orphan-staging", "one-batch", "many-batches", "failed-write", *_OPEN_FAILURE_STEPS),
+)
+def test_start_collects_orphan_staging_and_unnamed_data_files(
+    request, tmp_path, monkeypatch, check
+):
+    root = (
+        request.getfixturevalue("root")
+        if check is _check_start_collects_orphan_staging
+        else tmp_path
+    )
+    check(root, monkeypatch)
 
 
 @pytest.mark.proves("data_layer.held_files_wait_in_the_deletion_queue")
@@ -1224,6 +1348,30 @@ def _block_receipts(root, log) -> tuple[list[dict], dict[str, list[list[str]]]]:
     return received, world
 
 
+def _check_a_reader_publishes_one_admission(root, chunks):
+    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+        yf = log.require_lineage("provider", "yf")
+        rows = bars(2)
+        if chunks == "duplicate":
+
+            def admit_then_repeat():
+                port.publish("raw_bar", yf, bars(1))
+                repeated = pa.RecordBatchReader.from_batches(rows.schema, rows.to_batches() * 2)
+                port.publish("raw_bar", yf, repeated)
+
+            with pytest.raises(DataError, match="appears twice in one admission"), port.admitting():
+                admit_then_repeat()
+            expected = 1
+        else:
+            reader = rows.to_reader(max_chunksize=2 // chunks)
+            assert port.publish("raw_bar", yf, reader).rows == 2
+            expected = 2
+        [(count, admissions)] = port.lake.execute(
+            "SELECT count(*), count(DISTINCT admission_id) FROM lake.world.raw_bar"
+        ).fetchall()
+        assert (count, admissions) == (expected, 1)
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1233,6 +1381,16 @@ def _block_receipts(root, log) -> tuple[list[dict], dict[str, list[list[str]]]]:
         pytest.param(_published_once_they_commit, id="a-record-naming-its-rows"),
         pytest.param(_legacy_rows_read_the_blocks_own_sessions, id="its-own-sessions"),
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks=1), id="publish-one-batch"
+        ),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks=2), id="publish-many-batches"
+        ),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks="duplicate"),
+            id="publish-cross-batch-duplicate",
+        ),
     ],
 )
 def test_a_block_of_admissions_is_one_snapshot_each_keeping_its_own_admission(root, scenario):
@@ -1366,8 +1524,60 @@ def _check_maintenance_keeps_owed_snapshots(root, log, port):
     assert read == (4, "d2")
 
 
+def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
+    from types import SimpleNamespace
+
+    limit = 64 * 1024 * 1024
+    monkeypatch.setattr(spawn, "tree_memory", lambda kind: SimpleNamespace(budget_bytes=4 * limit))
+    run = port.lake.execute
+    run("SET temp_directory = ?", (str(root / "machine" / "test-spill"),)).complete()
+    run("SET threads = 1").complete()
+    run("CREATE TABLE lake.derived.maintenance_probe (payload VARCHAR)").complete()
+    for part in range(22):
+        run(
+            "INSERT INTO lake.derived.maintenance_probe"
+            " SELECT sha256((i + ? * 28000)::VARCHAR) || sha256('x' || i::VARCHAR)"
+            " FROM range(28000) x(i)",
+            (part,),
+        ).complete()
+    contents = (
+        "SELECT count(*), sum(octet_length(encode(payload))), sum(hash(payload))"
+        " FROM lake.derived.maintenance_probe"
+    )
+    files = (
+        "SELECT file_count FROM ducklake_table_info('lake') WHERE table_name = 'maintenance_probe'"
+    )
+    [before] = run(contents).fetchall()
+    [(before_files,)] = run(files).fetchall()
+    assert before[1] > limit  # decoded values, before any Arrow, Python or DuckDB row overhead
+    calls = []
+
+    class Lake:
+        def __getattr__(self, name):
+            return getattr(lake, name)
+
+        def execute(self, statement, parameters=()):
+            if statement.startswith("CALL ducklake_merge_adjacent_files") and (
+                not parameters or parameters[0] == "maintenance_probe"
+            ):
+                [(setting,)] = run("SELECT current_setting('memory_limit')").fetchall()
+                calls.append((parameters, setting))
+            return run(statement, parameters)
+
+    lake = port.lake
+    monkeypatch.setattr(port, "lake", Lake())
+    [(previous,)] = run("SELECT current_setting('memory_limit')").fetchall()
+    port.maintain()
+    [(restored,)] = run("SELECT current_setting('memory_limit')").fetchall()
+    assert calls == [(("maintenance_probe", "derived", storeport.MERGE_BELOW), "64.0 MiB")]
+    assert restored == previous
+    assert run(contents).fetchall() == [before]
+    [(after_files,)] = run(files).fetchall()
+    assert after_files < before_files
+
+
 @pytest.mark.proves("data_layer.maintenance_bounds_the_catalog")
-@pytest.mark.parametrize("case", ["owed", "inlined", "parquet", "settled"])
+@pytest.mark.parametrize("case", ["owed", "inlined", "parquet", "settled", "over-budget"])
 def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
     with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
@@ -1375,6 +1585,8 @@ def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkey
             _check_maintenance_keeps_owed_snapshots(root, log, port)
         elif case == "settled":
             _check_a_settled_file_is_left_unmerged(log, port, monkeypatch)
+        elif case == "over-budget":
+            _check_maintenance_table_larger_than_budget(root, port, monkeypatch)
         else:
             listings = {"inlined": 108, "parquet": 1080}[case]
             _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch)
@@ -2131,7 +2343,7 @@ import sys, uuid
 from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
-from contextlib import closing
+from contextlib import closing, nullcontext
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.project import require_lineage
 from alphalattice.foundation.data_layer.store import as_columns, stage

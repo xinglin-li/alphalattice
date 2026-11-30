@@ -13173,6 +13173,11 @@
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
 },
+"src/alphalattice/foundation/data_layer/store.py::_compact::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "A compressed output file uses at most one eighth of the DuckDB maintenance quota as its size target, allowing room for decoded and encoded buffers."
+},
 "src/alphalattice/foundation/data_layer/store.py::_known::2": {
 "class": "METHOD",
 "count": 1,
@@ -13187,6 +13192,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The days the catalog keeps each snapshot, which sets how far back past commits can be read."
+},
+"src/alphalattice/foundation/data_layer/store.py::limit::4": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Maintenance can use one quarter of the registered Host tree budget, leaving the remainder to the Host's other work."
 },
 "src/alphalattice/foundation/data_layer/telemetry.py::_IDS::16": {
 "class": "METHOD",
