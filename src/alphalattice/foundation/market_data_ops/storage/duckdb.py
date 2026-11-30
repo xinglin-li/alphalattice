@@ -7,7 +7,7 @@ import json
 import math
 from bisect import bisect_left
 from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from io import RawIOBase
@@ -194,6 +194,9 @@ names, in `seq` order, and deletes the journal through the last; no PRIMARY KEY,
 written in bulk."""
 
 COLUMNS: Final = "seq, kind, listing_id, provider, day, scope, observed_at, revision_id"
+
+_REFUSED_UNITS: Final = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
+"""The onboarding unit states that end a unit refused: its onboarding never publishes it."""
 
 _BOOTSTRAP_TABLES: Final = (
     "market_profile",
@@ -917,14 +920,10 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         workspace: Path | WorkspaceDatabase,
         *,
-        universe_reader: str | None = None,
         cutoff_us: int | None = None,
     ) -> None:
-        """Read universes from world by default; `workspace` is the rollback reader."""
+        """Read universes from world while it serves the workspace, else its own tables."""
         super().__init__(workspace)
-        self._universe_reader = universe_reader
-        if self._universe_reader not in (None, "world", "workspace"):
-            raise ValueError("universe reader must be world or workspace")
         self._universe_cutoff_us = cutoff_us
         self._workspace_universe = UniverseWorkspaceReader(
             self.database, open_read=lambda: self._connect(read_only=True)
@@ -950,10 +949,8 @@ class MarketDataRepository(WorkspaceRepository):
 
     @contextmanager
     def _universe_reads(self) -> Iterator[tuple[Any, str] | None]:
-        """Use the market admission edge for world or the explicit rollback reader."""
-        if self._universe_reader == "workspace":
-            yield None
-            return
+        """World's universe reads while it serves the workspace (`world_reads.reading`); None,
+        and the workspace's own tables answer, while it does not."""
         with world_reads.reading(self.path, with_market_tables=False) as connection:
             if connection is None:
                 yield None
@@ -3493,14 +3490,26 @@ class MarketDataRepository(WorkspaceRepository):
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> None:
         """Record deterministic unit-of-work outcomes without provider payloads: distinct units,
-        each ``(listing, state, failure code, raw through)``, in one statement."""
+        each ``(listing, state, failure code, raw through)``, in one statement. A unit that ends
+        refused (`_REFUSED_UNITS`) drops its staged payload in the same transaction: staging
+        ends in one step, published (``complete_onboarding_audit``) or refused, since a retry
+        fetches its listing again and nothing reads a refused unit's stage."""
         if not units:
             return
         listing_ids, states, failures, throughs = map(list, zip(*units, strict=True))
         if len(set(listing_ids)) != len(listing_ids):
             raise ValueError("onboarding unit updates must name distinct listings")
-        connection = _connection or self._connect()
-        try:
+        refused = [
+            item for item, state in zip(listing_ids, states, strict=True) if state in _REFUSED_UNITS
+        ]
+        held = nullcontext(_connection) if _connection is not None else self.database.transaction()
+        with held as connection:
+            for table in ("onboarding_raw_stage", "onboarding_action_stage") if refused else ():
+                connection.execute(
+                    f"DELETE FROM {table} WHERE onboarding_id = ?"
+                    " AND listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                    [onboarding_id, refused],
+                )
             result = connection.execute(
                 """
                 UPDATE current_universe_onboarding_listing AS unit
@@ -3523,9 +3532,6 @@ class MarketDataRepository(WorkspaceRepository):
             )
             if result.rowcount != len(units):
                 raise ValueError("onboarding listing does not exist")
-        finally:
-            if _connection is None:
-                connection.close()
 
     def record_current_universe_quality_admission(
         self, admissions: Sequence[CurrentUniverseQualityAdmission]

@@ -465,6 +465,13 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     assert failure_reasons["data.provider_fetch_failed"] == 1
     assert failure_reasons["maximum_consecutive_gap_exceeds_20:60"] == 1
     assert failure_reasons["missing_ratio_exceeds_0.02:60/2513"] == 1
+    # Staging ends in one step: a published unit's stage goes with its publish, and a refused
+    # unit's (BAD's staged bars) with its refusal, so the finished onboarding leaves none.
+    with store._connect(read_only=True) as reader:
+        assert [
+            reader.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in ("onboarding_raw_stage", "onboarding_action_stage")
+        ] == [0, 0]
     admissions = store.current_universe_quality_admissions(resumed.onboarding_id)
     symbols_by_listing = {
         item.listing_id: item.symbol for item in onboarding.acquisition_manifest.listings

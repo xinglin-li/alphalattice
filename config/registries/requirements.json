@@ -2609,7 +2609,8 @@
       "lower_layer": "The Host log, backup authorities and DuckLake catalog must verify a real family's durable admission, reader switch and typed old/new value comparison.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
-      "seconds": 25
+      "seconds": 25,
+      "retired": "2026-11-30: 0.2.10 opens only workspaces it wrote; an earlier release's market tables are refused by name, never upgraded"
     },
     "market_data_ops.membership_changes_through_the_universe_fetcher": {
       "description": "An index membership change read through the real universe fetcher and parser, after the source's Retry-After, is stored as the workspace's pending manifest update.",

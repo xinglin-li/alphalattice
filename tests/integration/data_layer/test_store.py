@@ -555,7 +555,7 @@ elif batch.get("market"):
     from alphalattice.foundation.data_layer import history
     from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
     workspace, manifest = root.parent / "workspace", acquisition_manifest()
-    market = MarketDataRepository(workspace, universe_reader="workspace")
+    market = MarketDataRepository(workspace)
     market.bootstrap(manifest)  # journaled, for the Host's first publish
     history.open_history("w1", "workspace", workspace, root=root)
     world.publish_pending(market.path, "w1")  # the Host's open: the bars below are a later delta

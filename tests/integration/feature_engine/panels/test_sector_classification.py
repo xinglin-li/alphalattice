@@ -87,7 +87,7 @@ def _classify(database: Path, names: dict[str, str]) -> None:
 @pytest.fixture
 def workspace(tmp_path: Path) -> Iterator[Path]:
     """A workspace's listings admitted into world, in a Host on a data root of its own."""
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(acquisition_manifest())
     history.open_history("w1", "workspace", tmp_path / "workspace", root=tmp_path / "data")
     database = tmp_path / "workspace" / "market-data.duckdb"

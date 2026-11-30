@@ -35,8 +35,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from importlib import import_module
@@ -77,7 +76,6 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     UniverseWorkspaceReader,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import FileDigestTrust, Stamp
 
 from . import market_snapshots
 
@@ -950,119 +948,19 @@ def _record_admission_summary(
 
 
 def admit(database: Path, workspace_id: str) -> dict[str, Any] | None:
-    """Publish every market row the workspace in `database` holds, as a 0.2.7 workspace's
-    upgrade does (`publish`, whole), read from the file opened read-only, which it leaves as it
-    is, journal included; None with no Host history or no market database."""
+    """Publish every market row the workspace in `database` holds (`publish`, whole), read from
+    the file opened read-only, which it leaves as it is, journal included; None with no Host
+    history or no market database."""
     port = history.store()
     if port is None or not database.is_file():
         return None
     release_workspace_database(database)  # an instance of the file this process keeps open
-    upgrade = _UPGRADE_ADMISSION.get()
-    same_workspace = upgrade is not None and upgrade.database == database
-    source = _selection_source(database) if same_workspace else None
-    versions: dict[str, list[Any]] = {}
-
-    def remember(table: str, rows: Any) -> None:
-        versions.setdefault(table, []).append(rows)
-
     with closing(open_workspace_database(database, read_only=True)) as connection:
-        capture = remember if source is not None and _bodies_unselected(connection) else None
-        admitted = publish(
-            database, connection, workspace_id, whole=True, emptying=False, capture_versions=capture
-        )
-    if upgrade is not None and same_workspace:
-        upgrade.selection = None
-        if versions and source is not None and _selection_source(database) == source:
-            admission = _latest_market_admission(port, workspace_id)
-            if admission is not None:
-                upgrade.selection = _LegacySelection(
-                    workspace_id, source, port, _selection_snapshot(port), admission, versions
-                )
-    return admitted
-
-
-def _selection_source(database: Path) -> Stamp | None:
-    _, main = FileDigestTrust.version(database)
-    has_wal, _ = FileDigestTrust.version(Path(f"{database}.wal"))
-    return None if has_wal else main
+        return publish(database, connection, workspace_id, whole=True, emptying=False)
 
 
 def _selection_snapshot(port: StorePort) -> int:
     return storage.first(port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
-
-
-def _latest_market_admission(port: StorePort, workspace_id: str) -> int | None:
-    rows = port.log.read(
-        "SELECT seq FROM event WHERE type = 'admission' AND subject_id = ?"
-        " AND json_extract(attrs, '$.dataset') = ? ORDER BY seq DESC LIMIT 1",
-        (workspace_id, DATASET),
-    )
-    return int(rows[0][0]) if rows else None
-
-
-@dataclass(frozen=True)
-class _LegacySelection:
-    """Version IDs from the fresh upgrade's whole admission and its verified file facts."""
-
-    workspace_id: str
-    source: Stamp
-    port: StorePort
-    snapshot: int
-    admission: int
-    versions: dict[str, list[Any]]
-
-    def install(self, database: Path, workspace_id: str) -> bool:
-        """Use the verified admission under the composition's workspace writer lease."""
-        if workspace_id != self.workspace_id or history.store() is not self.port:
-            return False
-        release_workspace_database(database)
-        if _selection_source(database) != self.source:
-            return False
-        # The selected versions and the legacy comparison read the catalog's World schema.
-        with self.port.hold_disjoint_catalog(self.snapshot, "world") as snapshot:
-            if (
-                snapshot is None
-                or _latest_market_admission(self.port, workspace_id) != self.admission
-            ):
-                return False
-            with closing(open_workspace_database(database, read_only=False)) as connection:
-                if not market_snapshots.enabled(connection):
-                    market_snapshots.install(connection)
-                _place_selection(
-                    self.port,
-                    database,
-                    connection,
-                    self.versions,
-                    _journal_head(connection),
-                    moving=True,
-                    snapshot=snapshot,
-                )
-        return True
-
-
-@dataclass
-class UpgradeAdmission:
-    """One workspace's admission, owned by the thread finishing a fresh first start."""
-
-    database: Path | None
-    selection: _LegacySelection | None = None
-    verified: bool = False
-
-
-_UPGRADE_ADMISSION: ContextVar[UpgradeAdmission | None] = ContextVar(
-    "market_upgrade_admission", default=None
-)
-
-
-@contextmanager
-def capture_upgrade_admission(database: Path | None) -> Iterator[UpgradeAdmission]:
-    """Carry one admission to composition in this thread. None disables capture on resume."""
-    upgrade = UpgradeAdmission(database)
-    token = _UPGRADE_ADMISSION.set(upgrade)
-    try:
-        yield upgrade
-    finally:
-        _UPGRADE_ADMISSION.reset(token)
 
 
 def _journal_head(connection: Any) -> int | None:
@@ -1107,11 +1005,6 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
             if published(workspace_id):
                 return None
             return publish(database, connection, workspace_id, whole=True, emptying=False)
-    upgrade = _UPGRADE_ADMISSION.get()
-    if moving and upgrade is not None and upgrade.verified and upgrade.database == database:
-        selection, upgrade.selection = upgrade.selection, None
-        if selection is not None and selection.install(database, workspace_id):
-            return None
     with closing(open_workspace_database(database, read_only=False)) as connection:
         if moving and not market_snapshots.enabled(connection):
             market_snapshots.install(connection)
@@ -1120,7 +1013,7 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
 
 def _bodies_unselected(connection: Any) -> bool:
     """Whether the workspace holds market bodies with no published selection to reference them
-    instead: a 0.2.7 workspace upgraded (its file left as it was, `admit`), one written back to
+    instead: one published whole from its file left as it was (`admit`), one written back to
     move it (`carry_workspace`), or one with no version index yet. Its next writable whole
     publish selects them and drops the copies (`publish`)."""
     held = storage.first(
@@ -1166,7 +1059,6 @@ def publish(
     *,
     whole: bool = False,
     emptying: bool = True,
-    capture_versions: Callable[[str, Any], None] | None = None,
 ) -> dict[str, Any] | None:
     """Publish into world, as `workspace_id`'s and in one catalog transaction, the market rows
     of the workspace in `database` its writers journaled (JOURNAL), then empty the journal
@@ -1176,7 +1068,7 @@ def publish(
     commits leaves the journal for the next publish; one after, before the journal is emptied,
     publishes the same rows again, each judged `same`, which takes no snapshot. `whole`
     publishes every row the tables hold, as does the first publish of a workspace this machine's
-    log has none of (`published`): a 0.2.7 workspace upgraded, or one copied from another
+    log has none of (`published`): a new workspace's first, or one copied from another
     machine. `emptying` False leaves the journal, for a file the publish only reads (`admit`).
     The rows each world table took,
     those StorePort dropped and the later writes of held values it recorded; None when nothing
@@ -1210,10 +1102,7 @@ def publish(
     versions: dict[str, list[Any]] = {}
 
     def remember(table: str, rows: Any) -> None:
-        if snapshots:
-            versions.setdefault(table, []).append(rows)
-        if capture_versions is not None:
-            capture_versions(table, rows)
+        versions.setdefault(table, []).append(rows)
 
     if market_snapshots.VERSIONS in held and market_snapshots.anchored(connection):
         market_snapshots.bind_pending_reads(connection, database, port.root, live=True)
@@ -1229,9 +1118,7 @@ def publish(
                     providers,
                     observed,
                     days,
-                    capture_versions=(
-                        remember if snapshots or capture_versions is not None else None
-                    ),
+                    capture_versions=remember if snapshots else None,
                 )
                 if kinds & MARKET_KINDS
                 else {"rows": {}}

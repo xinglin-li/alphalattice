@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ad7333584102b6109e9d7770d7f5ba834736f242aa9e426cb2b652e8578b163a",
+   "successor": "blake3:0968811c2c8addfc948ea74fb3d283e30efed054cecc490e275d01504f255cd8",
+   "change": "Onboarding no longer keeps the staged data of listings it refused",
+   "reason": "A refused listing's onboarding staging now drains with its refusal, and the 0.2.7 market upgrade no supported upgrade reaches is removed. The replay at this head gave every market family equal; the only record difference is the 1,459 staged rows of refused listings, now drained by design."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:282376c288a05a8d52be87a3be90908e3c93b0b4b5c323bcab2a228dda1a838d",
+   "successor": "blake3:f97dd78971f159cf9761bcd39dc5234a583a5edfb1e0986eebf32ec5de1ab1ab",
+   "change": "Onboarding no longer keeps the staged data of listings it refused",
+   "reason": "A refused listing's onboarding staging now drains with its refusal, and the 0.2.7 market upgrade no supported upgrade reaches is removed. The replay at this head gave every market family equal; the only record difference is the 1,459 staged rows of refused listings, now drained by design."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:67ba205dc2d85135d432bfebf12801f013e25ae11a25d7d42390a0e92260e13a",
+   "successor": "blake3:b87328268a59ae8126ad01b2092d51c1f7b5d214796ee46d6b8991f5cbaf4d2b",
+   "change": "Onboarding no longer keeps the staged data of listings it refused",
+   "reason": "A refused listing's onboarding staging now drains with its refusal, and the 0.2.7 market upgrade no supported upgrade reaches is removed. The replay at this head gave every market family equal; the only record difference is the 1,459 staged rows of refused listings, now drained by design."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:579b95807433917e8c44aaa39b552b22c363994f4c58b401f3d534e88ee18ded",
+   "successor": "blake3:50ab0900ab452fd77aba50e987a29a67380be7188775dea0a388d7e97baff46d",
+   "change": "Onboarding no longer keeps the staged data of listings it refused",
+   "reason": "A refused listing's onboarding staging now drains with its refusal, and the 0.2.7 market upgrade no supported upgrade reaches is removed. The replay at this head gave every market family equal; the only record difference is the 1,459 staged rows of refused listings, now drained by design."
+  }
+ ]
+}

@@ -146,7 +146,7 @@ def test_store_appends_only_actual_changes_and_refuses_gaps_and_rewrites(
 ) -> None:
     """The journal is incremental: the cohort once, then events in sequence."""
 
-    market = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    market = MarketDataRepository(tmp_path / "workspace")
     market.bootstrap(_manifest(("A", "B", "C")))
     assert market.universe_bootstrap("us-current-index-research") is None
     with pytest.raises(ValueError, match="require a recorded universe bootstrap"):

@@ -4,7 +4,6 @@ marks alone while unchanged, and a later correction known only from its admissio
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
@@ -122,7 +121,7 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
     """A workspace its own owner wrote: two listings' bars, AAPL's adjusted closes and a
     dividend, and a Host history open on a data root of its own."""
     manifest = acquisition_manifest()
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
     bars(store, manifest, DAYS, 101.0, 0)
     dividend = CorporateActionEvent("listing-aapl", "fixture", DAYS[2], "CASH_DIVIDEND", None, 0.5)
@@ -345,118 +344,11 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
     assert states == [[("DELISTED",)], [("ACTIVE",)]]
 
 
-_UPGRADE_PUBLICATION_CASES = {
-    "fresh-composition": 0,
-    "market-file-moved": 1,
-    "catalog-ddl": 1,
-    "new-process": 1,
-    "resumed-sibling": 1,
-    "execution-outcomes-only": 0,
-    "world-table-moved": 1,
-}
-
-
-def _compose_upgraded_market(store, database, tmp_path, focus):
-    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-    from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
-
-    root, workspace = tmp_path / "data", store.workspace
-    log = history.held(root)
-    other = tmp_path / "other"
-    sibling_failed = focus == "resumed-sibling"
-
-    def identify(folder):
-        return "w1" if folder == workspace else None if sibling_failed else "w2"
-
-    def run_upgrade():
-        family = market_upgrade_family(identify)
-        return UpgradeRunner(root, log, folders, (family,), lambda *_: {"fixture": "verified"})
-
-    def market_admissions(identity):
-        return log.read(
-            "SELECT count(*) FROM event WHERE type = 'admission' AND subject_id = ?"
-            " AND json_extract(attrs, '$.dataset') = 'market'",
-            (identity,),
-        )[0][0]
-
-    def compose(folder, identity):
-        before = market_admissions(identity)
-        lease = WorkspaceWriterLease.acquire(folder)
-        try:
-            market = MarketDataRepository(folder, universe_reader="workspace")
-            world.publish_pending(market.path, identity)
-            with market.database.read_transaction() as connection:
-                assert market_snapshots.anchored(connection)
-        finally:
-            lease.close()
-        assert market_admissions(identity) - before == _UPGRADE_PUBLICATION_CASES[focus]
-
-    with store.database.transaction() as connection:
-        connection.execute("COMMENT ON TABLE market_profile IS NULL")
-    (workspace / "research-workspace.json").write_text('{"workspace_id":"w1"}', encoding="utf-8")
-    folders = (workspace,)
-    if sibling_failed:
-        other.mkdir()
-        release_workspace_database(database)
-        shutil.copy2(database, other / database.name)
-        (other / "research-workspace.json").write_text('{"workspace_id":"w2"}', encoding="utf-8")
-        folders += (other,)
-        with (
-            world.capture_upgrade_admission(database),
-            pytest.raises(DataError, match="stopped at step"),
-        ):
-            run_upgrade().run()
-        assert market_admissions("w1") == 1
-        assert market_admissions("w2") == 0
-        with store.database.read_transaction() as connection:
-            assert not market_snapshots.anchored(connection)
-        sibling_failed = False
-
-    with world.capture_upgrade_admission(database if len(folders) == 1 else None) as admission:
-        runner = run_upgrade()
-        assert (runner.started is not None) == (len(folders) == 2)
-        assert runner.run()
-        admission.verified = True
-        lake = history.store().lake
-        if focus == "market-file-moved":
-            stamp = database.stat()
-            os.utime(database, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - 2_000_000_000))
-        elif focus == "catalog-ddl":
-            lake.execute("CREATE TABLE lake.results.selection_probe(i INTEGER)").complete()
-        elif focus == "execution-outcomes-only":
-            lake.execute(
-                "INSERT INTO lake.results.execution_outcome VALUES ("
-                " 'result', 'listing', 'SYM', 0, ?, ?, ?, ?, ?, ?, 1, 'OK', 'OK', "
-                " 1, 1, 0, 0, 'entry', 'holding', 'row')",
-                [NOW.date(), NOW] * 3,
-            ).complete()
-        elif focus == "world-table-moved":
-            lake.execute(
-                "INSERT INTO lake.world.superseded VALUES ('unrelated', uuid(), ? , 'probe')",
-                [NOW],
-            ).complete()
-        if focus != "new-process":
-            compose(workspace, "w1")
-            if len(folders) == 2:
-                compose(other, "w2")
-            return
-
-    # Reopening history loses the process-local admission even though the file and catalog hold.
-    history.release_history()
-    history.open_history("w1", workspace.name, workspace, root=root)
-    log = history.held(root)
-    compose(workspace, "w1")
-
-
 @pytest.mark.proves("market_data_ops.world_holds_the_workspace_market_tables")
 @pytest.mark.parametrize(
     "focus",
     (
-        pytest.param(
-            "identity",
-            id="identity",
-            marks=pytest.mark.proves("market_data_ops.market_upgrade_is_all_equal"),
-        ),
+        "identity",
         "workspace",
         "lineage",
         "providers",
@@ -467,7 +359,6 @@ def _compose_upgraded_market(store, database, tmp_path, focus):
         "reference-same-parent",
         "reference-later-membership",
         "qualified-membership-returns",
-        *_UPGRADE_PUBLICATION_CASES,
     ),
     ids=lambda focus: focus,
 )
@@ -516,9 +407,6 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
                 == qualified
             )
         return
-    if focus in _UPGRADE_PUBLICATION_CASES:
-        _compose_upgraded_market(store, database, tmp_path, focus)
-        return
     if focus == "providers":
         providers = [f"development-alias-{index:02d}-" + "a" * 225 for index in range(17)]
         with store.database.transaction() as connection:
@@ -562,20 +450,13 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         assert not absent.exists()
         return
     if focus == "identity":
-        from functools import partial
-
+        from alphalattice.capabilities.data.errors import DataError
         from alphalattice.control.product_host.composition import first_start
-        from alphalattice.control.product_host.composition.application_session import (
-            verify_upgrade_backups,
-        )
-        from alphalattice.control.product_host.storage.backup import WorkspaceBackups
-        from alphalattice.foundation.data_layer.backup import backup_data_root
-        from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
-
-        assert "market-data" in [make().name for make in first_start.FAMILIES]
-        family = market_upgrade_family(lambda _workspace: "w1")
         from alphalattice.control.workspace_runtime.database import WorkspaceConnection
 
+        # The market family refuses an earlier release's market tables and holds nothing else.
+        assert "market-data" in [make().name for make in first_start.FAMILIES]
+        family = market_upgrade_family(lambda _workspace: "w1")
         # A current workspace's format check opens no snapshot, which binds every market read.
         with monkeypatch.context() as unbound:
             unbound.setattr(
@@ -586,42 +467,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
             assert not family.holds(store.workspace)
         with store.database.transaction() as connection:
             connection.execute("COMMENT ON TABLE market_profile IS NULL")
-        assert family.holds(store.workspace)
-        (store.workspace / "research-workspace.json").write_text('{"workspace_id":"w1"}')
-        history.flush()
-        root = tmp_path / "data"
-        log = history.held(root)
-        generation = backup_data_root(root, tmp_path / "machine-backups")
-        backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=tmp_path / "backups")
-        backups.create(reason="REQUEST")
-        runner = UpgradeRunner(
-            root,
-            log,
-            (store.workspace,),
-            (family,),
-            partial(
-                verify_upgrade_backups, machine_generation=generation, workspace_backups=(backups,)
-            ),
-        )
-        assert runner.run() is True
-        assert family.holds(store.workspace) is False
-        assert runner.run() is False
-        assert runner.id_map["market-data", "XNAS"] == str(
-            history.store()
-            .lake.execute(
-                "SELECT market_id FROM market_asof(?) WHERE mic = 'XNAS'", [world_reads.LATEST]
-            )
-            .fetchone()[0]
-        )
-        attrs = json.loads(
-            log.read(
-                "SELECT attrs FROM event WHERE type = 'admission' AND subject_id = 'w1'"
-                " AND json_extract(attrs, '$.dataset') = 'market' ORDER BY seq DESC LIMIT 1"
-            )[0][0]
-        )
-        first = {key: attrs[key] for key in ("rows", "dropped", "rewritten") if key in attrs}
-    else:
-        first = world.admit(database, "w1")
+        with pytest.raises(DataError, match="the release that wrote its market tables"):
+            family.holds(store.workspace)
+    first = world.admit(database, "w1")
     again = world.admit(database, "w1")
     lake = history.store().lake
     assert lake.execute(
@@ -874,7 +722,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         manifest.profile.market_profile_id, sessions=DAYS, fallback_listing_ids=()
     )
     # A different workspace owns a different bootstrap even when both use the same profile.
-    other = MarketDataRepository(tmp_path / "other-universe", universe_reader="workspace")
+    other = MarketDataRepository(tmp_path / "other-universe")
     other.bootstrap(manifest)
     bars(other, manifest, (*DAYS, NEW), 101.0, 0)
     audit_one(
@@ -1500,7 +1348,7 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
         assert market_snapshots.enabled(raw) and market_snapshots.enabled(raw)
         assert raw.sql("SELECT 1").fetchall() == [(1,)]
     world.publish_pending(store.path, "w1")
-    sealed = MarketDataRepository(tmp_path / "sealed", universe_reader="workspace")
+    sealed = MarketDataRepository(tmp_path / "sealed")
     with store.database.connect(read_only=False) as connection:
         with pytest.raises(ValueError, match="content_hash_scratch_unowned"):
             market_snapshots.write_selection_index(
@@ -1532,7 +1380,7 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     history.open_history("w2", "moved", moved, root=other)
     unavailable = r"^market_data_ops\.catalog_selection_unavailable$"
     lake = history.store().lake
-    copied = MarketDataRepository(moved, universe_reader="workspace")
+    copied = MarketDataRepository(moved)
     for market in (sealed, copied):
         with pytest.raises(ValueError, match=unavailable):
             reads(market)
@@ -1581,7 +1429,7 @@ def test_a_first_use_reads_at_its_own_moment_the_mappings_and_members_it_wrote(
     now = datetime(2026, 8, 2, tzinfo=UTC)
     fixture = acquisition_manifest()
     manifest = replace(fixture, profile=replace(fixture.profile, manifest_as_of=now.date()))
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     monkeypatch.setattr(market_storage, "utc_now", lambda: now)
     with task_observation(now - timedelta(minutes=1)):
         store.bootstrap(manifest)
@@ -1709,7 +1557,7 @@ def test_a_selection_before_a_first_use_reads_its_members_though_world_saw_them_
     now = datetime(2026, 8, 2, tzinfo=UTC)
     fixture = acquisition_manifest()
     manifest = replace(fixture, profile=replace(fixture.profile, manifest_as_of=now.date()))
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
     history.open_history("w1", "workspace", tmp_path / "workspace", root=tmp_path / "data")
     try:

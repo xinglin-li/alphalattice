@@ -684,7 +684,7 @@ def admit_market_fixture(workspace: Path, workspace_id: str) -> None:
     try:
         history.open_history(workspace_id, workspace.name, workspace)
         try:
-            repository = MarketDataRepository(workspace, universe_reader="workspace")
+            repository = MarketDataRepository(workspace)
             world.admit(repository.path, workspace_id)
         finally:
             history.close_history()
