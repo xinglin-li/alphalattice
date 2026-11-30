@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:0f5de9a99efd6f82894eff514ac624804c00743b471aafb2b6db3744038448d9",
+   "successor": "blake3:6b843a60dabc179a002d1729940a723354cf54417656be01ebe2b79bc706ab13",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f7391527fca278d56876a1bbbd7fe3d2ef0108b5f1e0b27f8d32e01a4f3b1e83",
+   "successor": "blake3:30748f8cd26bbd1d6cd34864e71d4964b8324c9a53b8a7d547eaabfd5cc2e21a",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6eb44aa6684985c2cb312d559815a0a7fb80a3fb4bc84468b6c46fdbda96b9cb",
+   "successor": "blake3:17d05bb5d95672d645757cee3ce1b19e0a7785f7f27bcb446b640dc3fd547f40",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:b0d618ca018a3febbbab324f15ec281754faaf043f08774c8b7c55c4b7f72a93",
+   "successor": "blake3:4bc04c2e52a94e5f98a536ad9fd81c06879d9e8025e477e6306e62a9004ede58",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:233c99c72a9ac62380298a3ddc05fa40c683fe7a35010178db1ad1a9cc33dba3",
+   "successor": "blake3:c1946f44c8bac043d978e6e33e9b1bca3411f3f835ba26e8393218f3f9d675d6",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0669eb445f8b10f30dcc9cdbcc3cf1a97fd0c8ec660c74ee50aa0fae2541e792",
+   "successor": "blake3:e80c40213b01490e271d5c71f2c1827732fa03d71e7fb144419460713ea21cd0",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ab12219607c902260bc812b60426412014281faebdeeccbb0b2aca02c670438f",
+   "successor": "blake3:086b301677f700a9cb37238e6a1d1ba46589576ce8f1d92699bc464778281cd6",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4dd522af70ef61af76ae2bc4bede54b79680aa3a4225d64a4523cf69c747c63c",
+   "successor": "blake3:7767bea764b646c0b47bef87157f8acfb1c5e9df4d0fbcd2a2e7feb68054e6c7",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:b21ca6ef61a9bf6495b56fb2ea4037199e5069e294376f7a48168b0b58cc1b5d",
+   "successor": "blake3:dd492a3557d3d2e0208d42b5ca4cf5fc34be24619ab83c3a6ce1ee0e9396f223",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:18a8673ea97cb4f77269817a7a437c471aa1c2faa8d7a1bae06f8b322f48a4f1",
+   "successor": "blake3:e048d82684169178fb5d653362dd9c6a38694d1e7cceb64a736c658a6073ddb9",
+   "change": "First use prepares its market data in under half the time it took before",
+   "reason": "First use hashes its onboarding receipts, raw publish and raw evidence inside the database engine and stages provider data as columns, so preparing data takes about 45 percent of its former time; the first-use and next-day replay at this exact head reads all 48,884 records equal, so the ten roles move because their source changed, never a value a user sees"
+  }
+ ]
+}

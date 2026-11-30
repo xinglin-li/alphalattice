@@ -46,8 +46,8 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     CorruptedPayload,
-    SanitizedBatch,
-    sanitize_payload,
+    SanitizedColumns,
+    sanitize_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
@@ -276,7 +276,7 @@ class _RunnerHold:
 _Admitted = tuple[CurrentUniverseOnboardingListing, CurrentUniverseQualityAdmission]
 """A unit's quality verdict, as the store records it."""
 
-_Acquired = tuple[CurrentUniverseOnboardingListing, SanitizedBatch, HydrationEvidence | None]
+_Acquired = tuple[CurrentUniverseOnboardingListing, SanitizedColumns, HydrationEvidence | None]
 """A chunk's acquired unit: its sanitized payload, and its hydration when it was hydrated."""
 
 _StagedAudit = tuple[
@@ -1001,18 +1001,18 @@ class CurrentUniverseOnboarding:
         evidence: HydrationEvidence,
         *,
         observed_at: datetime,
-    ) -> SanitizedBatch | None:
+    ) -> SanitizedColumns | None:
         """Sanitize one hydrated unit's raw payload; None when it is refused."""
         listing = self._listing(item.listing_id)
         sanitizer_started = time.perf_counter()
         try:
-            batch = sanitize_payload(
+            batch = sanitize_columns(
                 self.acquisition_manifest,
                 self.provider.name,
                 {listing.symbol: evidence.daily_rows},
                 (listing.symbol,),
             )
-            if not batch.bars:
+            if not batch.bars.num_rows:
                 raise ValueError("sanitized payload has no bars")
         except (CorruptedPayload, ValueError):
             self._record_listing_failure(
@@ -1025,7 +1025,7 @@ class CurrentUniverseOnboarding:
         self._record_timing(
             "sanitizer",
             sanitizer_started,
-            {"listing_count": 1, "row_count": len(batch.bars)},
+            {"listing_count": 1, "row_count": batch.bars.num_rows},
         )
         return batch
 
@@ -1055,14 +1055,14 @@ class CurrentUniverseOnboarding:
                 persistence_started,
                 {
                     "listing_count": len(acquired),
-                    "row_count": sum(len(batch.bars) for _item, batch, _evidence in acquired),
+                    "row_count": sum(batch.bars.num_rows for _item, batch, _evidence in acquired),
                 },
             )
         for item, batch, _evidence in acquired:
             self._announce(
                 item,
                 state="RAW_READY",
-                raw_through=max(bar.session_date for bar in batch.bars),
+                raw_through=pc.max(batch.bars.column("session_date")).as_py(),
                 observed_at=observed_at,
                 origin="ACQUIRED",
             )
@@ -1190,7 +1190,7 @@ class CurrentUniverseOnboarding:
                     )
                     return "FAILED"
                 try:
-                    batch = sanitize_payload(
+                    batch = sanitize_columns(
                         self.acquisition_manifest,
                         self.provider.name,
                         translated,
@@ -1215,7 +1215,7 @@ class CurrentUniverseOnboarding:
                     state="RAW_READY",
                     observed_at=observed_at,
                     origin="RETAINED",
-                    raw_through=max(bar.session_date for bar in batch.bars),
+                    raw_through=pc.max(batch.bars.column("session_date")).as_py(),
                     tail_acquired=True,
                 )
                 if not self._complete_retained_action_audit(
@@ -1376,7 +1376,7 @@ class CurrentUniverseOnboarding:
 
     def _refresh_raw(
         self, item: CurrentUniverseOnboardingListing, *, observed_at: datetime
-    ) -> SanitizedBatch | ProviderFetchError | None:
+    ) -> SanitizedColumns | ProviderFetchError | None:
         """Fetch and sanitize one addition's history; None when the unit is refused."""
         listing = self._listing(item.listing_id)
         for attempt in range(1, self.retry_budget + 1):
@@ -1403,13 +1403,13 @@ class CurrentUniverseOnboarding:
                 )
                 return None
             try:
-                batch = sanitize_payload(
+                batch = sanitize_columns(
                     self.acquisition_manifest,
                     self.provider.name,
                     translated,
                     (listing.symbol,),
                 )
-                if not batch.bars:
+                if not batch.bars.num_rows:
                     raise ValueError("sanitized payload has no bars")
             except (CorruptedPayload, ValueError):
                 self._record_listing_failure(

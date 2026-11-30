@@ -4386,9 +4386,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/market_data_ops/publication/projection.py::provider_adjusted_ratio_diagnostics::2": {
+"src/alphalattice/foundation/market_data_ops/publication/projection.py::adjusted_ratio_columns::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "A ratio diagnostic needs at least two ordered sessions, one previous close for each gross ratio."
 },
 "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::draft::64": {
 "class": "METHOD",
@@ -4597,6 +4598,21 @@
 "src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::golden_relative_tolerance::1e-09": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::0.15": {
+"class": "METHOD",
+"count": 1,
+"description": "A named split explains an open-to-open jump within 15% of its unrepaired ratio, as validate_split_adjusted_history judges."
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Only a split of at least two-for-one, or one-for-two, is checked for an unrepaired jump, as validate_split_adjusted_history judges."
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::5.0": {
+"class": "METHOD",
+"count": 1,
+"description": "An open-to-open ratio of five or more, or a fifth or less, with no action that day is unexplained, as validate_split_adjusted_history judges."
 },
 "src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::validate_split_adjusted_history::0.15": {
 "class": "METHOD",

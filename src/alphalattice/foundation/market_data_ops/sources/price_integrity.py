@@ -9,6 +9,8 @@ from datetime import date
 from itertools import pairwise
 from typing import Literal
 
+import numpy as np
+
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -79,6 +81,34 @@ def validate_split_adjusted_history(
                 f"{symbol} has unexplained split-sized open ratio "
                 f"{observed_ratio:.8g} on {current_session.isoformat()}"
             )
+
+
+def split_adjusted_history_holds(
+    opens: np.ndarray,
+    splits: np.ndarray,
+    cash: np.ndarray,
+    *,
+    split_match_tolerance: float = 0.15,
+    unexplained_ratio_limit: float = 5.0,
+) -> bool:
+    """Whether `validate_split_adjusted_history` accepts a history given as columns in
+    session order: positive finite opens, and each session's split ratio (NaN for none) and
+    whether it carries a cash event. False means that check refuses it."""
+    ratio = opens[1:] / opens[:-1]
+    split = splits[1:]
+    named = ~np.isnan(split) & (split != 0.0) & (split != 1.0)
+    if (named & (split <= 0.0)).any():
+        return False
+    with np.errstate(divide="ignore", invalid="ignore"):
+        magnitude = np.maximum(split, 1.0 / split)
+        unrepaired = 1.0 / split
+        near = np.abs(ratio / unrepaired - 1.0) <= split_match_tolerance
+    if (named & (magnitude >= 2.0) & near).any():
+        return False
+    plain = ~cash[1:]
+    return not (
+        plain & ((ratio >= unexplained_ratio_limit) | (ratio <= 1.0 / unexplained_ratio_limit))
+    ).any()
 
 
 def _session(value: object) -> date:

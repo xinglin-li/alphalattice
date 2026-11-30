@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Final, Protocol, TypeVar, cast
 
 import duckdb
+import numpy as np
 import pyarrow as pa
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -42,6 +43,8 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     _bar_hash,
     _canonical_hash,
     action_set_hash,
+    adjusted_close_hash_sql,
+    bar_hash_sql,
     provider_adjusted_close_evidence_hash,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -64,7 +67,10 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     membership_effective_session,
     resolve_membership_schedule,
 )
-from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
+from alphalattice.foundation.market_data_ops.sources.sanitization import (
+    SanitizedBatch,
+    SanitizedColumns,
+)
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
 from alphalattice.foundation.market_data_ops.storage import world as world_tables
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
@@ -854,6 +860,28 @@ def market_update(store: Callable[[Any], MarketDataRepository]) -> Callable[[_Me
         return cast(_Method, updating)
 
     return wrap
+
+
+@dataclass(frozen=True)
+class _BarColumns:
+    """One listing's bars in an audit's window as columns: distinct sessions in order
+    (``datetime64[D]``) and their closes."""
+
+    sessions: np.ndarray
+    closes: np.ndarray
+
+
+@dataclass(frozen=True)
+class _ValidatedWrite:
+    """One validated write's own facts beside its bars: its ingestion, rebases and actions,
+    and its provider attempt's listing and sessions."""
+
+    ingestion_id: str
+    rebases: tuple[RawBarRebase, ...]
+    actions: tuple[CorporateActionEvent, ...]
+    listing_id: str
+    first_session: date
+    last_session: date
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -4480,7 +4508,7 @@ class MarketDataRepository(WorkspaceRepository):
     def stage_onboarding_batch(
         self,
         manifest: UniverseManifest,
-        batches: Sequence[tuple[SanitizedBatch, str]],
+        batches: Sequence[tuple[SanitizedColumns, str]],
         *,
         onboarding_id: str,
         observed_at: datetime,
@@ -4488,28 +4516,27 @@ class MarketDataRepository(WorkspaceRepository):
         """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
         its own listings and with its own ingestion id, in one transaction, each listing's stage
         replaced and its unit RAW_READY through its last session."""
-        listings: dict[str, date] = {}
-        owner: dict[str, int] = {}
-        for index, (batch, _ingestion_id) in enumerate(batches):
-            self._assert_manifest_scope(manifest, (bar.listing_id for bar in batch.bars))
-            for bar in batch.bars:
-                if owner.setdefault(bar.listing_id, index) != index:
-                    raise ValueError("payloads staged together must name distinct listings")
-                listings[bar.listing_id] = max(
-                    listings.get(bar.listing_id, bar.session_date), bar.session_date
-                )
+        payload = pa.concat_tables(
+            batch.bars.append_column(
+                "ingestion_id", pa.array([ingestion_id] * batch.bars.num_rows, pa.string())
+            ).append_column("item", pa.array(np.full(batch.bars.num_rows, index), pa.int64()))
+            for index, (batch, ingestion_id) in enumerate(batches)
+        )
         with self.database.transaction() as connection:
-            connection.register(
-                "onboarding_payload",
-                pa.Table.from_pylist(
-                    [
-                        {"ingestion_id": ingestion_id, **vars(bar)}
-                        for batch, ingestion_id in batches
-                        for bar in batch.bars
-                    ]
-                ),
-            )
+            connection.register("onboarding_payload", payload)
             try:
+                found = connection.execute(
+                    "SELECT listing_id, max(session_date) AS through,"
+                    " count(DISTINCT item) AS owners FROM onboarding_payload"
+                    " GROUP BY listing_id ORDER BY min(item), listing_id"
+                ).fetchnumpy()
+                staged = found["listing_id"].tolist()
+                self._assert_manifest_scope(manifest, staged)
+                if (found["owners"] != 1).any():
+                    raise ValueError("payloads staged together must name distinct listings")
+                listings = list(
+                    zip(staged, found["through"].astype("datetime64[D]").tolist(), strict=True)
+                )
                 for table in ("onboarding_raw_stage", "onboarding_action_stage"):
                     connection.execute(
                         f"DELETE FROM {table} WHERE onboarding_id = ? AND listing_id IN"
@@ -4540,9 +4567,7 @@ class MarketDataRepository(WorkspaceRepository):
                     connection.unregister("onboarding_actions")
             self.update_current_universe_onboarding_listing(
                 onboarding_id=onboarding_id,
-                units=[
-                    (listing, "RAW_READY", None, through) for listing, through in listings.items()
-                ],
+                units=[(listing, "RAW_READY", None, through) for listing, through in listings],
                 observed_at=observed_at,
                 _connection=connection,
             )
@@ -4599,12 +4624,6 @@ class MarketDataRepository(WorkspaceRepository):
         and leaves every stage."""
         listings = [item.listing_id for item in observations]
         with market_snapshots.transaction(self.database) as connection:
-            rows = connection.execute(
-                f"SELECT {_ONBOARDING_BARS}, ingestion_id, observed_at FROM onboarding_raw_stage"
-                " WHERE onboarding_id = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
-                " ORDER BY listing_id, session_date",
-                [onboarding_id, listings],
-            ).fetchall()
             actions: dict[str, list[CorporateActionEvent]] = {}
             for row in connection.execute(
                 f"SELECT {_ONBOARDING_ACTIONS} FROM onboarding_action_stage"
@@ -4614,28 +4633,59 @@ class MarketDataRepository(WorkspaceRepository):
             ).fetchall():
                 action = CorporateActionEvent(*row)
                 actions.setdefault(action.listing_id, []).append(action)
-            staged: dict[str, list[tuple[Any, ...]]] = {}
-            for row in rows:
-                staged.setdefault(row[0], []).append(row)
-            # Each payload is published with its own stage's ingestion and observation time.
-            writes: dict[datetime, list[tuple[SanitizedBatch, str, Sequence[RawBarRebase]]]] = {}
-            for item in observations:
-                bars = staged.get(item.listing_id)
-                if bars:
-                    writes.setdefault(bars[0][-1], []).append(
-                        (
-                            SanitizedBatch(
-                                item.provider,
-                                tuple(RawDailyBar(*r[:-2]) for r in bars),
-                                tuple(actions.get(item.listing_id, ())),
-                            ),
-                            bars[0][-2],
-                            (),
+            # Each payload is published with its own stage's ingestion and observation time
+            # (its first session's): one apply per observation time, in the observations' order.
+            self._assert_manifest_scope(
+                manifest, [*listings, *(a.listing_id for v in actions.values() for a in v)]
+            )
+            found = connection.execute(
+                "SELECT listing_id, arg_min(observed_at, session_date) AS observed_at,"
+                " arg_min(ingestion_id, session_date) AS ingestion_id,"
+                " min(session_date) AS first, max(session_date) AS last"
+                " FROM onboarding_raw_stage WHERE onboarding_id = ?"
+                " AND listing_id IN (SELECT unnest(?::VARCHAR[])) GROUP BY listing_id",
+                [onboarding_id, listings],
+            ).fetchnumpy()
+            heads = dict(
+                zip(
+                    found["listing_id"].tolist(),
+                    zip(
+                        found["observed_at"].astype("datetime64[us]").tolist(),
+                        found["ingestion_id"].tolist(),
+                        found["first"].astype("datetime64[D]").tolist(),
+                        found["last"].astype("datetime64[D]").tolist(),
+                        strict=True,
+                    ),
+                    strict=True,
+                )
+            )
+            groups: dict[datetime, list[_ValidatedWrite]] = {}
+            for listing in listings:
+                if listing in heads:
+                    observed_at, ingestion_id, first, last = heads[listing]
+                    groups.setdefault(observed_at, []).append(
+                        _ValidatedWrite(
+                            ingestion_id, (), tuple(actions.get(listing, ())), listing, first, last
                         )
                     )
-            for observed_at, batches in writes.items():
-                self._apply_validated_batches(
-                    manifest, batches, observed_at=observed_at, _connection=connection
+            for observed_at, writes in groups.items():
+                self._apply_validated_table(
+                    connection.sql(
+                        "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
+                        f" s.low, s.close, s.volume, {bar_hash_sql('s')} AS payload_hash,"
+                        " s.observed_at FROM onboarding_raw_stage AS s JOIN"
+                        " (SELECT unnest($listings::VARCHAR[]) AS listing_id,"
+                        " generate_subscripts($listings::VARCHAR[], 1) - 1 AS item) AS o"
+                        " USING (listing_id) WHERE s.onboarding_id = $onboarding"
+                        " ORDER BY o.item, s.session_date",
+                        params={
+                            "onboarding": onboarding_id,
+                            "listings": [write.listing_id for write in writes],
+                        },
+                    ).to_arrow_table(),
+                    writes,
+                    observed_at=observed_at,
+                    _connection=connection,
                 )
             receipts = tuple(
                 receipt
@@ -4697,23 +4747,53 @@ class MarketDataRepository(WorkspaceRepository):
             for item in (*batch.bars, *batch.actions):
                 if owner.setdefault(item.listing_id, index) != index:
                     raise ValueError("batches written together must name distinct listings")
-        bar_rows = [
-            {
-                "item": index,
-                "listing_id": bar.listing_id,
-                "provider": bar.provider,
-                "session_date": bar.session_date,
-                "open": bar.open,
-                "high": bar.high,
-                "low": bar.low,
-                "close": bar.close,
-                "volume": bar.volume,
-                "payload_hash": _bar_hash(bar),
-                "observed_at": observed_at,
-            }
-            for index, (batch, _ingestion_id, _rebases) in enumerate(writes)
-            for bar in batch.bars
-        ]
+        bar_rows = pa.Table.from_pylist(
+            [
+                {
+                    "item": index,
+                    "listing_id": bar.listing_id,
+                    "provider": bar.provider,
+                    "session_date": bar.session_date,
+                    "open": bar.open,
+                    "high": bar.high,
+                    "low": bar.low,
+                    "close": bar.close,
+                    "volume": bar.volume,
+                    "payload_hash": _bar_hash(bar),
+                    "observed_at": observed_at,
+                }
+                for index, (batch, _ingestion_id, _rebases) in enumerate(writes)
+                for bar in batch.bars
+            ]
+        )
+        return self._apply_validated_table(
+            bar_rows,
+            [
+                _ValidatedWrite(
+                    ingestion_id,
+                    tuple(rebases),
+                    tuple(batch.actions),
+                    batch.bars[0].listing_id,
+                    min(item.session_date for item in batch.bars),
+                    max(item.session_date for item in batch.bars),
+                )
+                for batch, ingestion_id, rebases in writes
+            ],
+            observed_at=observed_at,
+            _connection=_connection,
+        )
+
+    def _apply_validated_table(
+        self,
+        bar_rows: pa.Table,
+        writes: Sequence[_ValidatedWrite],
+        *,
+        observed_at: datetime,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> list[dict[str, int]]:
+        """``_apply_validated_batches`` over its bars as columns (``item`` names a bar's
+        write, ``observed_at`` the naive observation time), each write of its own listings:
+        each write's counts, ingestion id, rebases and provider attempt the ones it gets alone."""
         counts = [
             {"inserted": 0, "corrected": 0, "action_inserted": 0, "action_corrected": 0}
             for _write in writes
@@ -4723,7 +4803,7 @@ class MarketDataRepository(WorkspaceRepository):
         try:
             if _connection is None:
                 connection.execute("BEGIN TRANSACTION")
-            connection.register(stage_name, pa.Table.from_pylist(bar_rows))
+            connection.register(stage_name, bar_rows)
             for index, inserted, corrected in connection.execute(
                 f"""
                 SELECT
@@ -4763,9 +4843,8 @@ class MarketDataRepository(WorkspaceRepository):
                 ).fetchall():
                     changed.setdefault(index, []).append(tuple(row))
                 for index, rows in changed.items():
-                    _batch, ingestion_id, rebases = writes[index]
                     rows, counts[index]["corrected"] = unrebased(
-                        connection, rows, rebases, ingestion_id
+                        connection, rows, writes[index].rebases, writes[index].ingestion_id
                     )
                     kept.extend(rows)
             if kept:
@@ -4852,24 +4931,22 @@ class MarketDataRepository(WorkspaceRepository):
                     updated_at = excluded.updated_at
                 """
             )
-            actions = [
-                action for batch, _ingestion_id, _rebases in writes for action in batch.actions
-            ]
+            owner = {
+                action.listing_id: index
+                for index, write in enumerate(writes)
+                for action in write.actions
+            }
             for listing, (inserted, corrected) in self._upsert_actions_by_listing(
-                connection, actions, observed_at=observed_at
+                connection,
+                [action for write in writes for action in write.actions],
+                observed_at=observed_at,
             ).items():
                 counts[owner[listing]]["action_inserted"] += inserted
                 counts[owner[listing]]["action_corrected"] += corrected
-            attempts = [
-                (
-                    ingestion_id,
-                    batch.bars[0].listing_id,
-                    min(item.session_date for item in batch.bars),
-                    max(item.session_date for item in batch.bars),
-                )
-                for batch, ingestion_id, _rebases in writes
-            ]
-            ids, listings, starts, ends = map(list, zip(*attempts, strict=True))
+            ids = [write.ingestion_id for write in writes]
+            listings = [write.listing_id for write in writes]
+            starts = [write.first_session for write in writes]
+            ends = [write.last_session for write in writes]
             connection.execute(
                 """
                 INSERT INTO provider_attempt
@@ -5163,22 +5240,33 @@ class MarketDataRepository(WorkspaceRepository):
 
     @staticmethod
     def _adjusted_year_digests(values: Mapping[date, float]) -> dict[int, str]:
-        years: dict[int, list[tuple[str, float]]] = {}
-        for session in sorted(values):
-            years.setdefault(session.year, []).append((session.isoformat(), float(values[session])))
-        return {year: _canonical_hash(pairs) for year, pairs in years.items()}
+        """Each calendar year's digest: `_canonical_hash` of its ``[session, value]`` pairs in
+        order. A finite value's pair is spelled as the encoder writes it (``repr``), so the
+        payload is built directly; any other value is encoded by `_canonical_hash` itself."""
+        pairs = [(session, float(values[session])) for session in sorted(values)]
+        if not all(math.isfinite(value) for _session, value in pairs):
+            years: dict[int, list[tuple[str, float]]] = {}
+            for session, value in pairs:
+                years.setdefault(session.year, []).append((session.isoformat(), value))
+            return {year: _canonical_hash(items) for year, items in years.items()}
+        spelled: dict[int, list[str]] = {}
+        for session, value in pairs:
+            spelled.setdefault(session.year, []).append(f'["{session.isoformat()}",{value!r}]')
+        return {
+            year: tagged_blake3(identity_blake3(f"[{','.join(items)}]".encode()))
+            for year, items in spelled.items()
+        }
 
-    @classmethod
+    @staticmethod
     def _provider_adjusted_series_hash(
-        cls, values: Mapping[date, float], held: Mapping[int, str] | None = None
+        years: Mapping[int, str], held: Mapping[int, str] | None = None
     ) -> str:
-        """A series' digest over its calendar years' digests, in order (year blocks).
+        """A series' digest over its calendar years' digests (`_adjusted_year_digests`), in
+        order (year blocks).
 
-        `held` gives the digests of closed years whose values are not in `values` (their facts).
+        `held` gives the digests of closed years whose values are not in `years` (their facts).
         """
-        return _canonical_hash(
-            sorted({**(held or {}), **cls._adjusted_year_digests(values)}.items())
-        )
+        return _canonical_hash(sorted({**(held or {}), **years}.items()))
 
     _provider_adjusted_return_changes = staticmethod(adjusted_return_changes)
 
@@ -5310,8 +5398,13 @@ class MarketDataRepository(WorkspaceRepository):
                 replaces=full_history,
                 actions=refresh.actions,
             )
-            prior_hash = self._provider_adjusted_series_hash(prior, held) if prior or held else None
-            next_hash = self._provider_adjusted_series_hash(next_values, held)
+            prior_hash = (
+                self._provider_adjusted_series_hash(self._adjusted_year_digests(prior), held)
+                if prior or held
+                else None
+            )
+            next_years = self._adjusted_year_digests(next_values)
+            next_hash = self._provider_adjusted_series_hash(next_years, held)
             changed_values = sum(prior.get(session) != value for session, value in observed.items())
             if full_history:
                 forgotten += [(scope, session.year) for session in prior]
@@ -5337,9 +5430,7 @@ class MarketDataRepository(WorkspaceRepository):
                 bool(changed_values) and not return_changes and not session_set_changed
             )
             if observed:
-                stages.append(
-                    adjusted_stage(listing_id, provider, observed, observed_at, _canonical_hash)
-                )
+                stages.append(adjusted_stage(listing_id, provider, observed, observed_at))
             made = refresh.receipt(
                 adjusted=[
                     ProviderAdjustedClosePoint(listing_id, provider, day, value)
@@ -5349,7 +5440,7 @@ class MarketDataRepository(WorkspaceRepository):
             )
             # The closed years this refresh read, as it leaves them, are held for the next one; a
             # written year's fact it does not renew ends.
-            renewed = closed_years(self._adjusted_year_digests(next_values), scope_end)
+            renewed = closed_years(next_years, scope_end)
             renewed_by_scope[scope] = renewed
             forgotten += [
                 (scope, session.year)
@@ -5380,14 +5471,21 @@ class MarketDataRepository(WorkspaceRepository):
         if stages:
             connection.register("provider_adjusted_close_stage", pa.concat_tables(stages))
             # Only a changed or new close is written, and journaled: one the provider sent again
-            # unchanged keeps the time it was first observed, as a raw bar does.
-            changed = (
-                "SELECT s.* FROM provider_adjusted_close_stage AS s"
-                " LEFT JOIN provider_adjusted_close_current AS current"
-                " USING (listing_id, provider, session_date)"
-                " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash"
-            )
+            # unchanged keeps the time it was first observed, as a raw bar does. The changed
+            # closes are found, and so hashed, once for both.
             try:
+                connection.register(
+                    "provider_adjusted_close_changed",
+                    connection.sql(
+                        "SELECT s.* FROM (SELECT *,"
+                        f" {adjusted_close_hash_sql('a')} AS payload_hash"
+                        " FROM provider_adjusted_close_stage AS a) AS s"
+                        " LEFT JOIN provider_adjusted_close_current AS current"
+                        " USING (listing_id, provider, session_date)"
+                        " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash"
+                    ).to_arrow_table(),
+                )
+                changed = "SELECT * FROM provider_adjusted_close_changed"
                 record_delta(connection, "bars", changed, "session_date", observed_at)
                 connection.execute(
                     "INSERT OR REPLACE INTO "
@@ -5398,6 +5496,7 @@ class MarketDataRepository(WorkspaceRepository):
                 )
             finally:
                 connection.unregister("provider_adjusted_close_stage")
+                connection.unregister("provider_adjusted_close_changed")
         # A full refresh's replaced years and a rolling one's unrenewed years end before the
         # renewed ones are recorded; no ended pair is one a rolling refresh renews.
         forget_year_facts(connection, ADJUSTED_YEAR, pairs=forgotten)
@@ -5931,11 +6030,7 @@ class MarketDataRepository(WorkspaceRepository):
                     manifest,
                     item,
                     active=active,
-                    bars=tuple(
-                        RawDailyBar(listing, item.provider, *row)
-                        for row in bars[listing]
-                        if item.history_start <= row[0] <= item.history_end
-                    ),
+                    bars=bars[listing],
                     mapping_revision=self._mapping_digest(
                         listing, item.provider, item.as_of, mappings[listing]
                     ),
@@ -6014,17 +6109,33 @@ class MarketDataRepository(WorkspaceRepository):
             ORDER BY listing_id, effective_date, action_kind, revision_id
             """
         )
-        low = min(item.history_start for item in observations)
-        high = max(item.history_end for item in observations)
-        bars = rows(
-            f"""
-            SELECT listing_id, provider, session_date, open, high, low, close, volume
-            FROM raw_daily_bar_current WHERE {scope} AND session_date BETWEEN ? AND ?
-            ORDER BY listing_id, session_date
-            """,
-            low,
-            high,
+        # Each observation's own bars as columns: its provider's sessions in its window.
+        ordered = sorted(observations, key=lambda item: item.listing_id)
+        window = connection.sql(
+            "SELECT o.item, b.session_date, b.close FROM raw_daily_bar_current AS b JOIN"
+            " (SELECT unnest($ids::VARCHAR[]) AS listing_id,"
+            " unnest($providers::VARCHAR[]) AS provider, unnest($starts::DATE[]) AS first,"
+            " unnest($ends::DATE[]) AS last, generate_subscripts($ids::VARCHAR[], 1) - 1 AS item)"
+            " AS o ON b.listing_id = o.listing_id AND b.provider = o.provider"
+            " AND b.session_date BETWEEN o.first AND o.last ORDER BY o.item, b.session_date",
+            params={
+                "ids": [item.listing_id for item in ordered],
+                "providers": [item.provider for item in ordered],
+                "starts": [item.history_start for item in ordered],
+                "ends": [item.history_end for item in ordered],
+            },
+        ).to_arrow_table()
+        bounds = np.searchsorted(
+            window.column("item").to_numpy(), np.arange(len(ordered) + 1), side="left"
         )
+        days = window.column("session_date").to_numpy().astype("datetime64[D]")
+        closes = window.column("close").to_numpy()
+        bars = {
+            item.listing_id: _BarColumns(
+                days[bounds[index] : bounds[index + 1]], closes[bounds[index] : bounds[index + 1]]
+            )
+            for index, item in enumerate(ordered)
+        }
         earliest = {
             listing: found[0][0] if found else None
             for listing, found in rows(
@@ -6075,18 +6186,21 @@ class MarketDataRepository(WorkspaceRepository):
         manifest: UniverseManifest,
         item: ActionAuditObservation,
         *,
-        bars: tuple[RawDailyBar, ...],
+        bars: _BarColumns,
         active: tuple[CorporateActionEvent, ...],
         adjusted: Sequence[ProviderAdjustedClosePoint] | None = None,
         **evidence: Any,
     ) -> ActionAuditReceipt:
-        """One observation's receipt, once its bars cover its stored closes exactly."""
+        """One observation's receipt, once its bars (as columns) cover its stored closes
+        exactly."""
         if adjusted is not None:
             item = replace(item, adjusted_closes=tuple(adjusted))
-        observed = {point.session_date for point in item.adjusted_closes}
+        observed = np.unique(
+            np.array([point.session_date for point in item.adjusted_closes], "datetime64[D]")
+        )
         if (
-            not bars
-            or {bar.session_date for bar in bars} != observed
+            not len(bars.sessions)
+            or not np.array_equal(bars.sessions, observed)
             or len(item.adjusted_closes) != len(observed)
         ):
             raise ActionAuditScopeInsufficient(
@@ -6095,7 +6209,8 @@ class MarketDataRepository(WorkspaceRepository):
         payload = receipt_payload(
             manifest,
             item,
-            bars=bars,
+            sessions=bars.sessions,
+            closes=bars.closes,
             active=active,
             action_set_digest=self._action_set_digest(item.listing_id, active),
             adjusted_digest=self._adjusted_evidence_digest(
@@ -7541,19 +7656,19 @@ class MarketDataRepository(WorkspaceRepository):
         history_end: date,
         points: Sequence[ProviderAdjustedClosePoint],
     ) -> str:
-        inputs = tuple(
-            (
-                item.listing_id,
-                item.provider,
-                item.session_date,
-                _evidence_number(item.adjusted_close),
-            )
-            for item in points
-        )
         return stage_digest(
             (self.path, "adjusted audit", listing_id, provider, history_start, history_end),
-            inputs,
-            lambda _: provider_adjusted_close_evidence_hash(points),
+            points,
+            provider_adjusted_close_evidence_hash,
+            snapshot=lambda held: tuple(
+                (
+                    item.listing_id,
+                    item.provider,
+                    item.session_date,
+                    _evidence_number(item.adjusted_close),
+                )
+                for item in held
+            ),
         )
 
     @staticmethod

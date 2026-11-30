@@ -5,12 +5,13 @@ from __future__ import annotations
 import functools
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 from datetime import date
 from fractions import Fraction
-from itertools import pairwise
 from typing import Final, Literal
+
+import numpy as np
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -158,6 +159,83 @@ def _bar_hash(bar: RawDailyBar) -> str:
     return tagged_blake3(identity_blake3(payload.encode("utf-8")))
 
 
+_JSON_ESCAPES: Final = (
+    ("\\", "\\\\"),
+    ('"', '\\"'),
+    ("\n", "\\n"),
+    ("\r", "\\r"),
+    ("\t", "\\t"),
+    ("\b", "\\b"),
+    ("\f", "\\f"),
+    *((chr(code), f"\\u{code:04x}") for code in range(ord(" ")) if chr(code) not in "\n\r\t\b\f"),
+)
+
+
+def _sql_text(value: str) -> str:
+    """A SQL string literal of `value`, each control character by its code point."""
+    return " || ".join(
+        f"chr({ord(character)})" if character < " " else "'" + character.replace("'", "''") + "'"
+        for character in value
+    )
+
+
+def _json_string_sql(expression: str) -> str:
+    """A VARCHAR expression's JSON string as `json.dumps` writes it (``ensure_ascii=False``):
+    quoted, with a quote, a backslash and a control character escaped."""
+    escaped = expression
+    for character, spelled in _JSON_ESCAPES:
+        escaped = f"replace({escaped}, {_sql_text(character)}, {_sql_text(spelled)})"
+    return (
+        f"""'"' || CASE WHEN regexp_matches({expression}, '[\\x00-\\x1f"\\\\]')"""
+        f""" THEN {escaped} ELSE {expression} END || '"'"""
+    )
+
+
+def _json_double_sql(expression: str) -> str:
+    """A DOUBLE expression as `json.dumps` writes it: `repr`, which a cast to text spells,
+    and ``NaN``, ``Infinity`` and ``-Infinity``."""
+    return (
+        f"CASE WHEN isnan({expression}) THEN 'NaN' WHEN {expression} = 'inf'::DOUBLE"
+        f" THEN 'Infinity' WHEN {expression} = '-inf'::DOUBLE THEN '-Infinity'"
+        f" ELSE CAST({expression} AS VARCHAR) END"
+    )
+
+
+def bar_hash_sql(alias: str) -> str:
+    """`_bar_hash` in the engine over a relation's raw-bar columns (DOUBLE prices, a BIGINT
+    volume, a DATE session), hashed by ``alphalattice_blake3``: the bytes `_canonical_hash`
+    encodes for the bar's eight fields.
+
+    DuckDB spells a DOUBLE, a BIGINT and a DATE cast to text as `repr` and `isoformat` do; a
+    string is escaped and a non-finite price spelled as the encoder writes them.
+    """
+    payload = " || ',' || ".join(
+        f"'\"{name}\":' || {spelled}"
+        for name, spelled in (
+            ("close", _json_double_sql(f"{alias}.close")),
+            ("high", _json_double_sql(f"{alias}.high")),
+            ("listing_id", _json_string_sql(f"{alias}.listing_id")),
+            ("low", _json_double_sql(f"{alias}.low")),
+            ("open", _json_double_sql(f"{alias}.open")),
+            ("provider", _json_string_sql(f"{alias}.provider")),
+            ("session_date", f"""'"' || CAST({alias}.session_date AS VARCHAR) || '"'"""),
+            ("volume", f"CAST({alias}.volume AS VARCHAR)"),
+        )
+    )
+    return f"system.main.alphalattice_blake3('{{' || {payload} || '}}')"
+
+
+def adjusted_close_hash_sql(alias: str) -> str:
+    """An adjusted close's payload hash in the engine over its columns: `_canonical_hash` of
+    ``[listing_id, provider, session, adjusted_close]``, hashed by ``alphalattice_blake3``."""
+    return (
+        f"system.main.alphalattice_blake3('[' || {_json_string_sql(f'{alias}.listing_id')}"
+        f" || ',' || {_json_string_sql(f'{alias}.provider')}"
+        f""" || ',"' || CAST({alias}.session_date AS VARCHAR) || '",'"""
+        f" || {_json_double_sql(f'{alias}.adjusted_close')} || ']')"
+    )
+
+
 def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
     """Hash corporate actions in canonical listing and event order.
 
@@ -197,27 +275,64 @@ def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
 def provider_adjusted_close_evidence_hash(
     points: Iterable[ProviderAdjustedClosePoint],
 ) -> str:
-    """Hash an audit-only adjusted-close observation without persisting its rows."""
-    payload = [
-        {
-            "listing_id": item.listing_id,
-            "provider": item.provider,
-            "session_date": item.session_date.isoformat(),
-            "adjusted_close": item.adjusted_close,
+    """Hash an audit-only adjusted-close observation without persisting its rows.
+
+    A float point's object is spelled as the encoder writes it (sorted keys, ``repr`` numbers,
+    ASCII-escaped strings), so the payload is built directly; any other value is encoded by
+    `json.dumps` itself.
+    """
+    ordered = sorted(points, key=lambda item: item.session_date)
+    if not all(
+        type(item.adjusted_close) is float and math.isfinite(item.adjusted_close)
+        for item in ordered
+    ):
+        text = json.dumps(
+            [
+                {
+                    "listing_id": item.listing_id,
+                    "provider": item.provider,
+                    "session_date": item.session_date.isoformat(),
+                    "adjusted_close": item.adjusted_close,
+                }
+                for item in ordered
+            ],
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    else:
+        names = {
+            key: json.dumps(key) for item in ordered for key in (item.listing_id, item.provider)
         }
-        for item in sorted(points, key=lambda item: item.session_date)
-    ]
-    return tagged_blake3(
-        integrity_blake3(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    )
+        text = (
+            "["
+            + ",".join(
+                f'{{"adjusted_close":{item.adjusted_close!r},"listing_id":{names[item.listing_id]},'
+                f'"provider":{names[item.provider]},"session_date":"{item.session_date.isoformat()}"}}'
+                for item in ordered
+            )
+            + "]"
+        )
+    return tagged_blake3(integrity_blake3(text.encode("utf-8")))
 
 
 def _actions_by_session(
     bars: tuple[RawDailyBar, ...], actions: tuple[CorporateActionEvent, ...]
 ) -> tuple[dict[date, float], dict[date, float]]:
-    sessions = {item.session_date for item in bars}
-    multipliers = {item.session_date: 1.0 for item in bars}
-    dividends = {item.session_date: 0.0 for item in bars}
+    multipliers, dividends = _action_factors([item.session_date for item in bars], actions)
+    return (
+        {item.session_date: multipliers.get(item.session_date, 1.0) for item in bars},
+        {item.session_date: dividends.get(item.session_date, 0.0) for item in bars},
+    )
+
+
+def _action_factors(
+    ordered: Sequence[date], actions: tuple[CorporateActionEvent, ...]
+) -> tuple[dict[date, float], dict[date, float]]:
+    """The split multiplier and cash dividend of each session an action names, among the
+    bars' sessions in order; every other session's are 1.0 and 0.0."""
+    sessions = set(ordered)
+    multipliers: dict[date, float] = {}
+    dividends: dict[date, float] = {}
     for event in actions:
         if event.effective_date not in sessions:
             raise FeatureAdmissionBlocked(
@@ -233,14 +348,14 @@ def _actions_by_session(
             value = event.new_shares_per_old_share
             if value is None or value <= 0:
                 raise FeatureAdmissionBlocked("INVALID_SPLIT_MULTIPLIER", str(event.effective_date))
-            multipliers[event.effective_date] *= value
+            multipliers[event.effective_date] = multipliers.get(event.effective_date, 1.0) * value
         elif event.action_kind == "CASH_DIVIDEND":
             value = event.cash_amount
             if value is None or value < 0:
                 raise FeatureAdmissionBlocked("INVALID_CASH_DIVIDEND", str(event.effective_date))
-            dividends[event.effective_date] += value
+            dividends[event.effective_date] = dividends.get(event.effective_date, 0.0) + value
     for session in sessions:
-        if multipliers[session] != 1.0 and dividends[session] != 0.0:
+        if multipliers.get(session, 1.0) != 1.0 and dividends.get(session, 0.0) != 0.0:
             raise FeatureAdmissionBlocked(
                 "AMBIGUOUS_SAME_DAY_ACTIONS",
                 f"split and cash dividend on {session.isoformat()}",
@@ -508,55 +623,88 @@ def provider_adjusted_ratio_diagnostics(
     :func:`project_research_series` remains the authority for total return.
     """
     ordered_bars = tuple(sorted(bars, key=lambda item: item.session_date))
-    if len(ordered_bars) < 2:
+    if not ordered_bars:
         return ()
+    previous, sessions, provider_gross, internal_gross, difference_bps = adjusted_ratio_columns(
+        ordered_bars[0].listing_id,
+        ordered_bars[0].provider,
+        np.array([item.session_date for item in ordered_bars], "datetime64[D]"),
+        np.array([item.close for item in ordered_bars], np.float64),
+        actions,
+        adjusted_closes,
+        daily_price_basis=daily_price_basis,
+    )
+    return tuple(
+        ProviderAdjustedRatioDiagnostic(*row)
+        for row in zip(
+            previous.astype(object),
+            sessions.astype(object),
+            provider_gross.tolist(),
+            internal_gross.tolist(),
+            difference_bps.tolist(),
+            strict=True,
+        )
+    )
+
+
+def adjusted_ratio_columns(
+    listing_id: str,
+    provider: str,
+    sessions: np.ndarray,
+    closes: np.ndarray,
+    actions: Iterable[CorporateActionEvent],
+    adjusted_closes: Iterable[ProviderAdjustedClosePoint],
+    *,
+    daily_price_basis: DailyPriceBasis = "unadjusted",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """`provider_adjusted_ratio_diagnostics` over one listing's bars as columns (distinct
+    sessions as ``datetime64[D]`` and their closes): each compared pair's previous and
+    current session, provider and internal gross return and difference in basis points, in
+    session order, each value the one the row form computes and each refusal its own."""
+    order = np.argsort(sessions, kind="stable")
+    sessions, closes = sessions[order], closes[order]
+    empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
+    if len(sessions) < 2:
+        return (*empty, np.empty(0), np.empty(0), np.empty(0))
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
     observed = tuple(sorted(adjusted_closes, key=lambda item: item.session_date))
     if any(
-        item.listing_id != ordered_bars[0].listing_id
-        or item.provider != ordered_bars[0].provider
+        item.listing_id != listing_id
+        or item.provider != provider
         or not math.isfinite(item.adjusted_close)
         or item.adjusted_close <= 0
         for item in observed
     ):
         raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
-    adjusted_by_session = {item.session_date: item.adjusted_close for item in observed}
-    if len(adjusted_by_session) != len(observed):
+    if len({item.session_date for item in observed}) != len(observed):
         raise ValueError("provider adjusted-close diagnostic contains duplicate sessions")
-    multipliers, dividends = _actions_by_session(ordered_bars, ordered_actions)
+    multipliers, dividends = _action_factors(sessions.astype(object), ordered_actions)
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
-    return_multipliers = (
-        multipliers
-        if daily_price_basis == "unadjusted"
-        else {session: 1.0 for session in multipliers}
-    )
-    diagnostics: list[ProviderAdjustedRatioDiagnostic] = []
-    for previous, current in pairwise(ordered_bars):
-        previous_adjusted = adjusted_by_session.get(previous.session_date)
-        current_adjusted = adjusted_by_session.get(current.session_date)
-        if previous_adjusted is None or current_adjusted is None:
-            continue
-        provider_gross_return = current_adjusted / previous_adjusted
-        backward_adjusted_denominator = previous.close - dividends[current.session_date]
-        if backward_adjusted_denominator <= 0.0:
-            raise ValueError(
-                "provider adjusted-close diagnostic has a non-positive "
-                "backward-adjusted denominator"
+    split = np.ones(len(sessions))
+    dividend = np.zeros(len(sessions))
+    for factors, column in ((multipliers, split), (dividends, dividend)):
+        if factors:
+            column[np.searchsorted(sessions, np.array(list(factors), "datetime64[D]"))] = list(
+                factors.values()
             )
-        internal_gross_return = (
-            return_multipliers[current.session_date] * current.close / backward_adjusted_denominator
+    if daily_price_basis != "unadjusted":
+        split = np.ones(len(sessions))
+    adjusted = np.full(len(sessions), np.nan)
+    if observed:
+        days = np.array([item.session_date for item in observed], "datetime64[D]")
+        at = np.minimum(np.searchsorted(sessions, days), len(sessions) - 1)
+        held = sessions[at] == days
+        adjusted[at[held]] = np.array([item.adjusted_close for item in observed], np.float64)[held]
+    pair = ~np.isnan(adjusted[:-1]) & ~np.isnan(adjusted[1:])
+    provider_gross = adjusted[1:][pair] / adjusted[:-1][pair]
+    denominator = closes[:-1][pair] - dividend[1:][pair]
+    if (denominator <= 0.0).any():
+        raise ValueError(
+            "provider adjusted-close diagnostic has a non-positive backward-adjusted denominator"
         )
-        difference_bps = abs(provider_gross_return / internal_gross_return - 1.0) * 10_000.0
-        diagnostics.append(
-            ProviderAdjustedRatioDiagnostic(
-                previous.session_date,
-                current.session_date,
-                provider_gross_return,
-                internal_gross_return,
-                difference_bps,
-            )
-        )
-    return tuple(diagnostics)
+    internal_gross = split[1:][pair] * closes[1:][pair] / denominator
+    difference_bps = np.abs(provider_gross / internal_gross - 1.0) * 10_000.0
+    return sessions[:-1][pair], sessions[1:][pair], provider_gross, internal_gross, difference_bps

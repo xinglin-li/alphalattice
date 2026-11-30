@@ -10,22 +10,22 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
-    provider_adjusted_ratio_diagnostics,
+    adjusted_ratio_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 
@@ -103,16 +103,21 @@ def receipt_payload(
     item: ActionAuditObservation,
     *,
     active: tuple[CorporateActionEvent, ...],
-    bars: tuple[RawDailyBar, ...],
+    sessions: np.ndarray,
+    closes: np.ndarray,
     mapping_revision: str,
     raw_digest: str,
     action_evidence: str,
     action_set_digest: str,
     adjusted_digest: str,
 ) -> dict[str, object]:
-    """One observation's receipt payload over bars that cover its adjusted closes exactly."""
-    diagnostics = provider_adjusted_ratio_diagnostics(
-        bars,
+    """One observation's receipt payload over bars that cover its adjusted closes exactly,
+    given as columns: their distinct sessions (``datetime64[D]``) and closes."""
+    _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_columns(
+        item.listing_id,
+        item.provider,
+        sessions,
+        closes,
         tuple(
             event
             for event in active
@@ -121,7 +126,7 @@ def receipt_payload(
         item.adjusted_closes,
         daily_price_basis=manifest.profile.daily_price_basis,
     )
-    mismatches = tuple(entry for entry in diagnostics if entry.difference_bps > 5.0)
+    mismatches = compared[difference_bps > 5.0]
     return {
         "listing_id": item.listing_id,
         "provider": item.provider,
@@ -134,12 +139,12 @@ def receipt_payload(
         "action_set_hash": action_set_digest,
         "action_evidence_hash": action_evidence,
         "provider_adjusted_close_evidence_hash": adjusted_digest,
-        "max_adjusted_close_difference_bps": max(
-            (entry.difference_bps for entry in diagnostics), default=0.0
+        "max_adjusted_close_difference_bps": (
+            float(difference_bps.max()) if len(difference_bps) else 0.0
         ),
         "adjusted_close_mismatch_count": len(mismatches),
         "first_adjusted_close_mismatch_session": (
-            mismatches[0].session_date if mismatches else None
+            mismatches[0].astype(object) if len(mismatches) else None
         ),
         "diagnostic_policy_hash": ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
         "observed_at": item.observed_at,
@@ -295,21 +300,18 @@ def adjusted_stage(
     provider: str,
     closes: Mapping[date, float],
     observed_at: datetime,
-    digest: Callable[[object], str],
 ) -> pa.Table:
-    """These adjusted closes of the listing as rows to write, each with its payload hash."""
-    return pa.Table.from_pylist(
-        [
-            {
-                "listing_id": listing_id,
-                "provider": provider,
-                "session_date": day,
-                "adjusted_close": value,
-                "payload_hash": digest([listing_id, provider, day.isoformat(), value]),
-                "updated_at": observed_at,
-            }
-            for day, value in sorted(closes.items())
-        ]
+    """These adjusted closes of the listing as columns to write, in session order; each row's
+    payload hash is the engine's (``adjusted_close_hash_sql``)."""
+    sessions = sorted(closes)
+    return pa.table(
+        {
+            "listing_id": pa.array([listing_id] * len(sessions), pa.string()),
+            "provider": pa.array([provider] * len(sessions), pa.string()),
+            "session_date": pa.array(sessions, pa.date32()),
+            "adjusted_close": pa.array([closes[day] for day in sessions], pa.float64()),
+            "updated_at": pa.array([observed_at] * len(sessions), pa.timestamp("us")),
+        }
     )
 
 
