@@ -42,6 +42,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.data_layer.store import as_columns, newest, stage
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     blake3_digest,
     blake3_filename,
@@ -336,7 +337,7 @@ def _arrived(port: Any, amended: dict[str, str]) -> bool:
     """Whether world now holds the original of an amending filing it holds without its link."""
     if not amended:
         return False
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         found = cursor.execute(
             "WITH link AS (SELECT unnest(?) AS amendment, unnest(?) AS original)"
             f" SELECT 1 FROM link JOIN {newest('evidence_doc')} a"
@@ -365,7 +366,7 @@ def _admit(port: Any, bodies: list[_Body], amended: dict[str, str]) -> dict[str,
     sources = [
         (providers[reference.source_name], source_ref(reference)) for reference, _, _ in readable
     ]
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         held = cursor.execute(
             f"SELECT CAST(doc_id AS VARCHAR), provider_id, source_ref, doc_digest"
             f" FROM {newest('evidence_doc')}"
@@ -437,7 +438,7 @@ def _link(
         for row in batch:
             row["amends_doc_id"] = original(row["source_ref"])
     names = {identity: name for name, identity in providers.items()}
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         unlinked = cursor.execute(
             f"SELECT CAST(doc_id AS VARCHAR) AS doc_id, {', '.join(FACTS)}"
             f" FROM {newest('evidence_doc')} WHERE amends_doc_id IS NULL AND NOT retracted"

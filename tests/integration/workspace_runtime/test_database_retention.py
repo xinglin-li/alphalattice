@@ -58,6 +58,14 @@ from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution.cancel import cancel_execution, execution_cancellation
 from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 
 
 def _prepared(tmp_path: Path) -> WorkspaceDatabase:
@@ -111,6 +119,26 @@ def test_retained_unit_keeps_independent_transactions_and_rolls_back_failures(
         raise RuntimeError("the second unit's caller fails too")
     assert not retained_workspace_database(database.path)
     assert live_workspace_connections(database.path) is None
+    assert _rows(database) == [(1, "seed"), (2, "first")]
+
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        with database.connect(read_only=True) as connection:
+            relation = connection.sql("SELECT id FROM unit ORDER BY id")
+            assert relation.limit(1).fetchall() == [(1,)]
+            cursor = connection.cursor()
+            assert cursor.sql("SELECT count(*) FROM unit").fetchall() == [(2,)]
+        with pytest.raises(ResourceLeftOpen, match=r"cursor at .*test_database_retention\.py:"):
+            finish_task_resources()
+    with pytest.raises(ResourceLeftOpen, match=r"relation at .*test_database_retention\.py:"):
+        relation.fetchall()
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        leaked = database.connect(read_only=True)
+        assert leaked.execute("SELECT count(*) FROM unit").fetchone() == (2,)
+        with pytest.raises(
+            ResourceLeftOpen, match=rf"connection at .*database\.py:\d+, task {lease.holder}"
+        ):
+            finish_task_resources()
     assert _rows(database) == [(1, "seed"), (2, "first")]
 
 

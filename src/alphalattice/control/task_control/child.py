@@ -57,6 +57,7 @@ from alphalattice.capabilities.domain_contracts.host_stop import (
     checkpoint,
     stop_requested,
 )
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_phase,
     source_role_acquisition,
@@ -88,6 +89,7 @@ from alphalattice.kernel.resources import (
     bound_native_threads,
     cpu_width,
     current_resource_lease,
+    task_resource_lifetime,
     use_resource_lease,
     worker_resource_lease,
     worker_width,
@@ -925,6 +927,7 @@ def _worker(
                     initargs=(cpu_width(threads), warm, bell),
                 ),
                 name="task-child",
+                host_lifetime=workers is _WORKERS,
             )
             _BELLS[kept] = bell
         return kept
@@ -997,7 +1000,7 @@ def _phase_digests(phase: str | None) -> StageDigests | None:
     if phase is None:
         return None
     if _PHASE is None or _PHASE[0] != phase:
-        _PHASE = phase, BoundedMemo()
+        _PHASE = phase, BoundedMemo(owner_lifetime=True)
     return _PHASE[1]
 
 
@@ -1030,7 +1033,11 @@ def _call(
     rows: list[dict[str, Any]] = []
     try:
         assert _BELL is not None, "a call runs in a kept worker, which holds its bell"
-        with use_resource_lease(grant), worker_cancellation(flag, _BELL):
+        with (
+            use_resource_lease(grant),
+            worker_cancellation(flag, _BELL),
+            task_resource_lifetime(strict=installation() == "checkout"),
+        ):
             _follow_root(root)
             arguments = _held(arguments)
             module_name, _, name = target.partition(":")

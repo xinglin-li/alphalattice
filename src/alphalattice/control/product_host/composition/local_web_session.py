@@ -189,7 +189,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.finalization_led
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.execution import Timers
+from alphalattice.kernel.execution import Timers, execution_port
 
 if TYPE_CHECKING:
     from alphalattice.control.data_platform.readiness import SourceLoader
@@ -1491,6 +1491,7 @@ class LocalPortfolioWebSession:
             quiet = self.web.stop(timeout=timeout) and quiet
         if not quiet:
             return False
+        execution_port().close_idle_loky()
         if self.activity is not None:
             # After the worker: its command-return observation is the last
             # append this service makes. Closed before the lease is released.

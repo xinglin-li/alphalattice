@@ -1080,6 +1080,137 @@ def _is_duckdb_connect(node: ast.AST) -> bool:
     )
 
 
+_POOL_CONSTRUCTORS = frozenset(
+    {
+        "concurrent.futures.ThreadPoolExecutor",
+        "concurrent.futures.thread.ThreadPoolExecutor",
+        "concurrent.futures.ProcessPoolExecutor",
+        "concurrent.futures.process.ProcessPoolExecutor",
+        "multiprocessing.Pool",
+        "multiprocessing.pool.Pool",
+        "joblib.Parallel",
+        "joblib.parallel.Parallel",
+        "joblib.externals.loky.ProcessPoolExecutor",
+        "joblib.externals.loky.process_executor.ProcessPoolExecutor",
+        "joblib.externals.loky.get_reusable_executor",
+        "loky.ProcessPoolExecutor",
+        "loky.process_executor.ProcessPoolExecutor",
+        "loky.get_reusable_executor",
+    }
+)
+_PROCESS_OPENERS = frozenset(
+    {"subprocess.Popen", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell"}
+)
+_RESOURCE_OPENERS = _POOL_CONSTRUCTORS | _PROCESS_OPENERS | {"duckdb.connect"}
+_EXECUTION_PORTS = frozenset(
+    {
+        "alphalattice.kernel.execution.execution_port",
+        "alphalattice.kernel.execution.pool.execution_port",
+    }
+)
+_SPAWN_OWNERS = (
+    "/alphalattice/kernel/execution/spawn.py",
+    "/alphalattice/kernel/execution/darwin_tree.py",
+    "/alphalattice/kernel/execution/linux_scope.py",
+)
+
+
+def _resource_call_names(data: bytes) -> list[list[Any]]:
+    """Read constructor names and their immediate registration through imported aliases."""
+    tree = ast.parse(file_text(data))
+    imports: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports.update(
+                (
+                    item.asname or item.name.split(".")[0],
+                    item.name if item.asname else item.name.split(".")[0],
+                )
+                for item in node.names
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.update(
+                (item.asname or item.name, f"{node.module}.{item.name}") for item in node.names
+            )
+
+    def qualified(function: ast.expr) -> str:
+        if isinstance(function, ast.Name):
+            return imports.get(function.id, function.id)
+        if isinstance(function, ast.Attribute):
+            base = function.value
+            if (
+                function.attr == "Pool"
+                and isinstance(base, ast.Call)
+                and qualified(base.func) == "multiprocessing.get_context"
+            ):
+                return "multiprocessing.Pool"
+            return f"{qualified(base)}.{function.attr}"
+        return ""
+
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    rows: list[list[Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = qualified(node.func)
+        if name not in _RESOURCE_OPENERS:
+            continue
+        parent = parents.get(node)
+        registered = (
+            isinstance(parent, ast.Call)
+            and bool(parent.args)
+            and parent.args[0] is node
+            and isinstance(parent.func, ast.Attribute)
+            and parent.func.attr == "register_pool"
+            and isinstance((receiver := parent.func.value), ast.Call)
+            and qualified(receiver.func) in _EXECUTION_PORTS
+        )
+        rows.append([node.lineno, name, registered])
+    return rows
+
+
+def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse engine and worker constructors that bypass their registered owners."""
+    violations: list[str] = []
+    this = sys.modules[__name__]
+    with kept_facts("task-resource-openers", this):
+        for path in sorted(paths):
+            filename = path.as_posix()
+            rows = kept_fact(
+                this,
+                "task-resource-openers",
+                path.read_bytes(),
+                _resource_call_names,
+                lambda rows: (
+                    isinstance(rows, list)
+                    and all(
+                        isinstance(row, list)
+                        and len(row) == 3
+                        and type(row[0]) is int
+                        and isinstance(row[1], str)
+                        and type(row[2]) is bool
+                        for row in rows
+                    )
+                ),
+            )
+            for line, name, registered in sorted(rows):
+                if name == "duckdb.connect":
+                    owned = filename.endswith(
+                        "/alphalattice/control/workspace_runtime/reader_threads.py"
+                    )
+                elif name in _PROCESS_OPENERS:
+                    owned = filename.endswith(_SPAWN_OWNERS)
+                elif name.startswith(("joblib.", "loky.")):
+                    owned = filename.endswith("/alphalattice/kernel/execution/pool.py")
+                else:
+                    owned = registered or filename.endswith(
+                        "/alphalattice/kernel/execution/pool.py"
+                    )
+                if not owned:
+                    violations.append(f"{filename}:{line}: host.resource_owner_required: {name}")
+    return tuple(violations)
+
+
 def gate_after_instance_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
     """Refuse a unit that asks for a write gate while it holds a store's instance.
 
@@ -2677,6 +2808,7 @@ __all__ = [
     "package_dependency_components",
     "package_root_file_violations",
     "physical_namespace_violations",
+    "resource_owner_violations",
     "storage_registry_violations",
     "store_surface_violations",
 ]

@@ -1210,7 +1210,8 @@ class DuckDbTaskControlRegistry:
             receipt: Sealed verifier receipt for the stage.
 
         Returns:
-            Updated task state, succeeded when every stage is verified.
+            Updated task state, succeeded when every stage is verified, or the pending
+            cancellation if it won the final transition.
 
         Raises:
             TaskTransitionRejected: Execution, definition, verifier, ready state, evidence or
@@ -1241,6 +1242,16 @@ class DuckDbTaskControlRegistry:
                 )
             if receipt.status != "VERIFIED":
                 raise TaskTransitionRejected("only a verified receipt can complete work")
+            remaining = connection.execute(
+                """
+                SELECT COUNT(*) FROM workspace_task_work_item
+                WHERE task_id = ? AND lifecycle != 'VERIFIED'
+                """,
+                [str(receipt.task_id)],
+            ).fetchone()[0]
+            final = remaining == 1  # The current item is still ready for verification.
+            if final and task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
+                return task
             verified = {
                 "receipt_hash": receipt.receipt_hash,
                 "execution_id": str(receipt.execution_id),
@@ -1254,13 +1265,6 @@ class DuckDbTaskControlRegistry:
                 lifecycle=WorkItemLifecycle.VERIFIED,
             )
             self._save_work_item(connection, item)
-            remaining = connection.execute(
-                """
-                SELECT COUNT(*) FROM workspace_task_work_item
-                WHERE task_id = ? AND lifecycle != 'VERIFIED'
-                """,
-                [str(receipt.task_id)],
-            ).fetchone()[0]
             # Items run at once (a runner's declared width): the active one stays
             # active while it runs, and a verified one hands over to the earliest
             # still in progress; one at a time, that is none.
@@ -1278,7 +1282,7 @@ class DuckDbTaskControlRegistry:
             task = self._replace_task(
                 task,
                 observed_at=receipt.observed_at,
-                lifecycle=(TaskLifecycle.SUCCEEDED if remaining == 0 else task.lifecycle),
+                lifecycle=TaskLifecycle.SUCCEEDED if final else task.lifecycle,
                 active_work_item_id=active,
             )
             self._save_task(connection, task)

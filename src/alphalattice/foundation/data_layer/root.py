@@ -243,7 +243,9 @@ def lake_thread_config(threads: int | None = None) -> dict[str, int]:
     return {"threads": width, "async_threads": width}
 
 
-def duckdb_session(root: Path, *, threads: int | None = None) -> Any | None:
+def duckdb_session(
+    root: Path, *, threads: int | None = None, owner_lifetime: bool = False
+) -> Any | None:
     """An in-memory DuckDB session with the SQLite scanner and DuckLake loaded from their installed
     wheels, every download off; None without the data extra. The caller closes it."""
     try:
@@ -252,6 +254,7 @@ def duckdb_session(root: Path, *, threads: int | None = None) -> Any | None:
         return None
     connection = storage.connect(
         storage.MEMORY,
+        owner_lifetime=owner_lifetime,
         config={
             "extension_directory": str(root / "extensions"),
             "autoinstall_known_extensions": False,
@@ -301,7 +304,7 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
     path = root / "machine" / "catalog.sqlite"
     if path.exists():
         return False
-    connection = duckdb_session(root) if owner is None else owner.cursor()
+    connection = duckdb_session(root) if owner is None else storage.cursor(owner)
     if connection is None:
         return None
     attached = created = False
@@ -328,7 +331,7 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
     finally:
         connection.close()
         if owner is not None and attached and not (keep_attached and created):
-            with closing(owner.cursor()) as detach:
+            with closing(storage.cursor(owner)) as detach:
                 detach.execute("DETACH lake").complete()
     return True
 

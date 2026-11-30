@@ -41,6 +41,7 @@ from alphalattice.foundation.data_layer.root import (
     view_statements,
     world_table_ids,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import child_process, execution_port, interruptible
 from alphalattice.kernel.resources import worker_width
 
@@ -51,13 +52,19 @@ so its caller, which holds the history's lock, never waits on it for ever. The e
 of a 200,000-event log answers in 0.2 s after the reader starts."""
 
 
-def reading_session(root: Path, *, log: bool = True, owner: Any = None) -> Any | None:
+def reading_session(
+    root: Path, *, log: bool = True, owner: Any = None, owner_lifetime: bool = False
+) -> Any | None:
     """DuckDB with `root`'s log attached read-only and views.sql defined, in UTC; None when
     `duckdb_session` defers (READING_DEFERRED). The caller closes it. Without `log`, only the
     catalog and the views that read no log: a process that opens the log through Python's
     sqlite3 opens it with no second SQLite library, whose closing descriptor would release the
     process's locks on the file."""
-    connection = duckdb_session(root) if owner is None else owner.cursor()
+    connection = (
+        duckdb_session(root, owner_lifetime=owner_lifetime)
+        if owner is None
+        else storage.cursor(owner, owner_lifetime=owner_lifetime)
+    )
     if connection is None:
         return None
     try:
@@ -115,7 +122,7 @@ class CatalogReader:
     def cursor(self) -> Any:
         """Give a caller a separate short-lived cursor for an unprepared read."""
         with self._lock:
-            return self._connection.cursor()
+            return storage.cursor(self._connection)
 
     @contextmanager
     def projection(self, stage: str, query: str, parameters: Sequence[Any]) -> Iterator[Any]:
@@ -155,6 +162,7 @@ class LogReader:
         self._answers = execution_port().register_pool(
             ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="log-reader"),
             name="log-reader",
+            host_lifetime=True,
         )
 
     def start_ahead(self) -> None:

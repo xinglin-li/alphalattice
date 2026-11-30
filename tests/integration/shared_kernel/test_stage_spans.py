@@ -8,6 +8,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
+from weakref import ref
 
 import pytest
 
@@ -37,6 +39,13 @@ from alphalattice.control.task_control.timing import (
     task_timing,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests.workspace_task_runner.task_control_support import compatibility, digest, task_contract
 
 HERE = __name__  # this module, wherever it lives
@@ -81,7 +90,7 @@ def test_a_span_counts_its_own_time_apart_from_the_spans_it_holds() -> None:
         pass
 
 
-def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger() -> None:
+def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog) -> None:
     """requirement (A4): a thread an owner starts inherits no context, so its spans count
     toward the one open ledger; with two open, toward neither, and both say they overlapped."""
 
@@ -118,6 +127,28 @@ def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger() -> None:
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(scoped, range(2))) == [1, 1]
+
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1))
+    owned: BoundedMemo[str, memoryview]
+    retained: ref[memoryview]
+
+    def failing_stage() -> None:
+        nonlocal owned, retained
+        with use_resource_lease(lease), task_resource_lifetime(strict=False):
+            owned = BoundedMemo()
+            value = memoryview(b"held by the Task")
+            retained = ref(value)
+            owned["value"] = value
+            del value
+            raise RuntimeError("stage raised")
+
+    with pytest.raises(RuntimeError, match="stage raised"):
+        failing_stage()
+    assert retained() is None
+    assert "host.resource_left_open: cache at" in caplog.text
+    with pytest.raises(ResourceLeftOpen, match=str(lease.holder)):
+        _ = owned["value"]
+    assert memo["held"] == b"x"
 
 
 def spanned_work(*, seconds: float, cancelled) -> int:  # type: ignore[no-untyped-def]

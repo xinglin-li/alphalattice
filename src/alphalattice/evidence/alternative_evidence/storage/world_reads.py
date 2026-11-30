@@ -20,6 +20,7 @@ from typing import Any, Final, NamedTuple
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_blake3
 
 from ..sources.contracts import (
@@ -82,7 +83,7 @@ exact bytes."""
 
 def visible(port: Any, cutoff_us: int) -> frozenset[tuple[str, str]]:
     """World document versions visible at the cutoff, before retrieval candidate selection."""
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         rows = cursor.execute(
             "SELECT CAST(doc_id AS VARCHAR), CAST(version_id AS VARCHAR) FROM evidence_doc_asof(?)",
             [cutoff_us],
@@ -93,7 +94,7 @@ def visible(port: Any, cutoff_us: int) -> frozenset[tuple[str, str]]:
 def identity(port: Any, content: bytes, cutoff_us: int) -> tuple[str, str, int]:
     """Find the world-minted document and version for admitted bytes visible at the cutoff."""
     body_digest = identity_blake3(content).hexdigest()
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         rows = cursor.execute(
             "SELECT CAST(doc_id AS VARCHAR), CAST(version_id AS VARCHAR), epoch_us(known_asof)"
             " FROM evidence_doc_asof(?) WHERE doc_digest = ? AND byte_count = ?",
@@ -110,7 +111,7 @@ def identity(port: Any, content: bytes, cutoff_us: int) -> tuple[str, str, int]:
 
 def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
     """Read the exact world document version visible at the cutoff, with no workspace fallback."""
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         row = cursor.execute(
             "SELECT doc_digest, byte_count FROM evidence_doc_asof(?)"
             " WHERE doc_id = ?::UUID AND version_id = ?::UUID",
@@ -144,7 +145,7 @@ def versions(
     sealed before its name was recorded, or read by one, matches by its accession."""
     if not references:
         return ()
-    with closing(port.lake.cursor()) as cursor:  # its own: units read at once
+    with closing(storage.cursor(port.lake)) as cursor:  # its own: units read at once
         rows = cursor.execute(
             f"SELECT w.i, d.doc_digest, {KNOWN} AS known FROM lake.world.evidence_doc d JOIN"
             " (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS provider,"
@@ -200,7 +201,7 @@ def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
     False when world holds it but learned it only later, None when world does not hold it. A
     body world admitted once under another source is that same document's body (one row per
     digest), so its availability is the one that row carries."""
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         held, knew = cursor.execute(
             f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
             " FROM lake.world.evidence_doc d WHERE doc_digest = ?",

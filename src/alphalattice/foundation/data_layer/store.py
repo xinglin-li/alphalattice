@@ -343,15 +343,18 @@ class StorePort:
         self._maintained: tuple[int, datetime] | None = None
 
     @classmethod
-    def open(cls, root: Path, log: HostLog, *, owner: Any = None) -> StorePort:
+    def open(
+        cls, root: Path, log: HostLog, *, owner: Any = None, owner_lifetime: bool = False
+    ) -> StorePort:
         """Attach the catalog and the reading surface's world macros, then run `start`. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
         lake = (
-            owner.cursor()
+            storage.cursor(owner, owner_lifetime=owner_lifetime)
             if owner is not None
             else storage.connect(  # through the driver: DuckDB, the optional data extra
                 storage.MEMORY,
+                owner_lifetime=owner_lifetime,
                 config={
                     "autoinstall_known_extensions": False,
                     "autoload_known_extensions": False,
@@ -411,7 +414,7 @@ class StorePort:
             return 0
         import pyarrow as pa  # lazy: the Host's existing data extra
 
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             received_us = self.log.clock()
             batch = pa.Table.from_pylist(
                 [
@@ -437,7 +440,7 @@ class StorePort:
         self, host: str, session: str, *, workspace_id: str
     ) -> list[dict[str, Any]]:
         """Read this workspace's exact vendor and conversation/session, in event order."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             result = lake.execute(
                 "SELECT * FROM agent_telemetry WHERE workspace_id = ? AND vendor = ?"
                 " AND (conversation_id = ? OR session_id = ? OR parent_agent_id = ?)"
@@ -449,7 +452,7 @@ class StorePort:
 
     def unplaced_telemetry(self, *, workspace_id: str) -> int:
         """Count only this workspace's observations without a conversation or session."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             ((count,),) = lake.execute(
                 "SELECT count(*) FROM agent_telemetry WHERE workspace_id = ? AND unplaced",
                 [workspace_id],
@@ -458,7 +461,7 @@ class StorePort:
 
     def trial_agent_usage(self, trial: str, *, workspace_id: str) -> dict[str, Any]:
         """The observed native sums a trial closes with, with no invented zero on absence."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             result = lake.execute(
                 "SELECT * FROM agent_telemetry WHERE workspace_id = ? AND trial_id = ?"
                 " ORDER BY received_us, record_index",

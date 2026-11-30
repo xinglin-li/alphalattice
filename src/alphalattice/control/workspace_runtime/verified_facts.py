@@ -423,12 +423,12 @@ def configure_file_facts(*, capacity: int | None = None) -> None:
     with _LOCK:
         for kept in (_KEPT, _TRUSTED):
             for root, previous in list(kept.items()):
-                retained = BoundedMemo(capacity=capacity)
+                retained = BoundedMemo(capacity=capacity, owner_lifetime=True)
                 retained.update(previous)
                 kept[root] = retained
-        facts = BoundedMemo[_Key, _Entry](capacity=capacity)
+        facts = BoundedMemo[_Key, _Entry](capacity=capacity, owner_lifetime=True)
         facts.update(_PROCESS)
-        trusted = BoundedMemo[str, TrustEntry](capacity=capacity)
+        trusted = BoundedMemo[str, TrustEntry](capacity=capacity, owner_lifetime=True)
         trusted.update(_TRUSTED_PROCESS)
         _PROCESS, _TRUSTED_PROCESS = facts, trusted
 
@@ -443,7 +443,7 @@ def keep_file_facts(workspace: Path, *, shared: bool = False) -> None:
     trusted, lines = _journal(root / FILE_TRUST, _trust_entry, _trust_line, rewrite=False)
     with _LOCK:
         for kept, entries in ((_KEPT, facts), (_TRUSTED, trusted)):
-            retained = BoundedMemo(capacity=_PROCESS.capacity)
+            retained = BoundedMemo(capacity=_PROCESS.capacity, owner_lifetime=True)
             retained.update(entries)
             kept[root] = retained
         _TRUST_LINES[root] = lines

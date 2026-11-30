@@ -14,9 +14,11 @@ from .port import (
     Driver,
     DriverMissing,
     StoragePort,
+    TaskRelations,
     attaching,
     close,
     connect,
+    cursor,
     first,
     install_driver,
     memory,
@@ -24,6 +26,7 @@ from .port import (
     on_teardown,
     opens,
     outside,
+    raw_relation,
     schema,
 )
 
@@ -32,9 +35,11 @@ __all__ = [
     "Driver",
     "DriverMissing",
     "StoragePort",
+    "TaskRelations",
     "attaching",
     "close",
     "connect",
+    "cursor",
     "first",
     "install_driver",
     "memory",
@@ -42,5 +47,6 @@ __all__ = [
     "on_teardown",
     "opens",
     "outside",
+    "raw_relation",
     "schema",
 ]

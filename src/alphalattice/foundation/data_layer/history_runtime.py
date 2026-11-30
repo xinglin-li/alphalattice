@@ -63,6 +63,7 @@ from alphalattice.foundation.data_layer.root import (
     create_data_root,
     data_root,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
@@ -268,7 +269,7 @@ def store() -> StorePort | None:
             root = Path(_open["root"])
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
-        port = StorePort.open(root, log, owner=host_duckdb(root))
+        port = StorePort.open(root, log, owner=host_duckdb(root), owner_lifetime=True)
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
@@ -283,7 +284,7 @@ def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
     where = active if root is None else root.resolve()
     port = store() if where == active else None
     if port is not None:
-        cursor = port.lake.cursor()
+        cursor = storage.cursor(port.lake)
     else:
         with _catalog_lock:
             surface = _catalog_surface(where)
@@ -299,11 +300,14 @@ def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
 
 
 def _catalog_surface(root: Path) -> CatalogReader | None:
-    """The process's catalog outside a Host, opened under the catalog lock."""
+    """The process's one current catalog outside a Host, opened under the catalog lock."""
     surface = _catalog_surfaces.get(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
-        connection = reading_session(root, log=False)
+        connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
+            for previous in _catalog_surfaces.values():
+                previous.close()
+            _catalog_surfaces.clear()
             surface = _catalog_surfaces[root] = CatalogReader(connection)
     return surface
 
@@ -320,7 +324,9 @@ def catalog_projection(
             surface = _open.get("catalog_reader")
             if surface is None and (port := _open.get("store")) is not None:
                 # A catalog made on the first write was absent when the Host opened.
-                surface = _open["catalog_reader"] = CatalogReader(port.lake.cursor())
+                surface = _open["catalog_reader"] = CatalogReader(
+                    storage.cursor(port.lake, owner_lifetime=True)
+                )
         else:
             surface = _catalog_surface(where)
     if surface is None:

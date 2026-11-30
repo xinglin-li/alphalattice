@@ -4362,7 +4362,7 @@ class PanelResearchMethodologyExecutor:
     ]:
         """Run missing folds in bounded workers and publish each completed fold."""
 
-        from joblib import Parallel, delayed, parallel_config  # lazy: not at the Host's start
+        from joblib import delayed  # lazy: not at the Host's start
 
         plan = self.inputs.plan
         if plan is None:
@@ -4433,20 +4433,13 @@ class PanelResearchMethodologyExecutor:
             for request in requests:
                 admit_and_publish(_execute_monitored_panel_alpha_fold_worker(request))
         else:
-            with parallel_config(backend="loky", inner_max_num_threads=1):
-                computed = execution_port().register_pool(
-                    Parallel(
-                        n_jobs=worker_count,
-                        pre_dispatch=worker_count,
-                        max_nbytes="64M",
-                        mmap_mode="r",
-                        return_as="generator_unordered",
-                    ),
-                    name="panel-alpha-fold",
-                )(
-                    delayed(_execute_monitored_panel_alpha_fold_worker)(value, owns_process=True)
-                    for value in requests
-                )
+            calls = (
+                delayed(_execute_monitored_panel_alpha_fold_worker)(value, owns_process=True)
+                for value in requests
+            )
+            with execution_port().loky_stream(
+                calls, workers=worker_count, name="panel-alpha-fold"
+            ) as computed:
                 for worker in computed:
                     admit_and_publish(cast(_MonitoredPanelAlphaFoldWorkerResult, worker))
         ordered = tuple(

@@ -24,7 +24,10 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
+from sys import _getframe
 from typing import Any, Protocol, Self
+
+from alphalattice.kernel.resources import TaskResource, register_task_resource
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -104,7 +107,7 @@ class TreeMemory:
 
 
 def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
-    """Start a quiet binary request/reply service with the caller's environment."""
+    """Start the Host log reader's single service, returned by its Host owner."""
     return subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
@@ -1187,6 +1190,27 @@ def run(
         else:
             stop_group()
 
+    def close_streams() -> None:
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+
+    def close_abandoned_child() -> None:
+        try:
+            request_stop()
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=REAP_TIMEOUT)
+        finally:
+            try:
+                end_owned_tree(finish_host_report=False)
+            finally:
+                close_streams()
+
+    caller = _getframe(1)
+    resource = register_task_resource(
+        "child", close_abandoned_child, opener=(caller.f_code.co_filename, caller.f_lineno)
+    )
     ended_normally = False
     try:
         with interruptible(request_stop):
@@ -1217,9 +1241,9 @@ def run(
                 )
             )
         finally:
-            for stream in (process.stdin, process.stdout, process.stderr):
-                if stream is not None:
-                    stream.close()
+            close_streams()
+        if resource is not None and process.poll() is not None:
+            resource.release()
     result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
     if memory is not None:
         memory.check()
@@ -1268,6 +1292,7 @@ class InteractiveSession:
         self._lock = threading.Lock()
         self._finished = threading.Event()
         self._interrupts = ExitStack()
+        self._resource: TaskResource | None = None
         self._generation = 0
 
     def start(self, args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
@@ -1332,6 +1357,10 @@ class InteractiveSession:
                 self.child.kill()
                 self.child.wait(timeout=REAP_TIMEOUT)
             raise
+        caller = _getframe(1)
+        self._resource = register_task_resource(
+            "child", self._close, opener=(caller.f_code.co_filename, caller.f_lineno)
+        )
         self._arm()
         self._interrupts.enter_context(interruptible(self.stop))
         if (reason := stop_reason()) is not None:
@@ -1362,6 +1391,8 @@ class InteractiveSession:
 
     def check(self) -> None:
         """Report an expired deadline or an unproved stop to the caller."""
+        if self._resource is not None:
+            self._resource.check_owner()
         if self.failure is not None:
             raise TreeNotStopped("spawn.session_stop_unconfirmed") from self.failure
         if self.memory is not None:
@@ -1435,12 +1466,17 @@ class InteractiveSession:
 
     def __exit__(self, *_: Any) -> None:
         """Stop the child and release its Job even when the caller fails."""
+        self._close()
+
+    def _close(self) -> None:
         try:
             self._interrupts.close()
             self.stop()
         finally:
             if self.job is not None:
                 ChildJob.close(self.job)
+        if self._resource is not None:
+            self._resource.release()
 
 
 def run_root(

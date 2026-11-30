@@ -33,6 +33,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
@@ -59,6 +60,7 @@ from alphalattice.control.workspace_runtime.reader_threads import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.resources import TaskResource, register_task_resource
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
 """The market/feature/sector store. Named so other owners can refuse it by name."""
@@ -215,6 +217,8 @@ class WorkspaceConnection:
         "_raw",
         "_root",
         "_since",
+        "_task_relations",
+        "_task_resource",
         "_top",
         "_transacted",
         "_view",
@@ -250,6 +254,8 @@ class WorkspaceConnection:
         self._owner = threading.get_ident()
         self._pinned = False
         self._closed = False
+        self._task_relations: storage.TaskRelations | None = None
+        self._task_resource: TaskResource | None = None
         self._ddl = False  # a schema change since this handle's last revision mark
         # A guarded snapshot's: the file's schema revision when it began; None while each statement
         # sees the file's latest catalog (`table_columns`).
@@ -509,6 +515,7 @@ class WorkspaceConnection:
     @contextmanager
     def snapshot(self) -> Iterator[WorkspaceConnection]:
         """Read several statements from one consistent snapshot."""
+        self._check_owner()
         self._bind_used((), {}, now=True)
         if self._guarded:
             self._arm()
@@ -539,6 +546,10 @@ class WorkspaceConnection:
     def _call(self, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
         """Run one of the engine's methods on this handle under the guard."""
 
+        self._check_owner()
+        if self._task_relations is not None:
+            args = tuple(storage.raw_relation(value) for value in args)
+            kwargs = {name: storage.raw_relation(value) for name, value in kwargs.items()}
         self._bind_used(args, kwargs, now=name == "begin")
         attribute = getattr(self._raw, name)
         if not self._guarded and name in {"install_extension", "load_extension"}:
@@ -605,7 +616,7 @@ class WorkspaceConnection:
         """Run one method of a relation this handle returned (``GuardedRelation``) under the
         handle's interruption; a failed read re-arms a guarded reader, a relation it returns is
         guarded too, and an Arrow reader stays under the same interruption until its last batch."""
-        args = tuple(item._raw if isinstance(item, GuardedRelation) else item for item in args)
+        args = tuple(item._value() if isinstance(item, GuardedRelation) else item for item in args)
         try:
             with interruptible(self._raw.interrupt):
                 result = getattr(relation, name)(*args, **kwargs)
@@ -625,6 +636,7 @@ class WorkspaceConnection:
         batch to the last: the query runs while they are read. A failed read re-arms a guarded
         reader only once the reader is closed and its registration ended, so no interrupt meant
         for the stream reaches the recovery's statements."""
+        self._check_owner()
         try:
             with reader, interruptible(self._raw.interrupt):
                 yield from reader
@@ -715,7 +727,7 @@ class WorkspaceConnection:
 
     def cursor(self) -> WorkspaceConnection:
         """Its own transaction context on the same instance; closed with this connection."""
-        return self._child(self._guarded)
+        return self._child(self._guarded)._track("cursor")
 
     def duplicate(self) -> WorkspaceConnection:
         """Create another cursor with the same read-only guard policy.
@@ -723,9 +735,10 @@ class WorkspaceConnection:
         Returns:
             Child wrapped connection; the caller closes it independently.
         """
-        return self._child(self._guarded)
+        return self._child(self._guarded)._track("cursor")
 
     def _child(self, guarded: bool) -> WorkspaceConnection:
+        self._check_owner()
         return WorkspaceConnection(
             self._raw.cursor(),
             path=self._path,
@@ -734,8 +747,30 @@ class WorkspaceConnection:
             top_level=False,
         )
 
+    def _track(self, kind: str, *, stacklevel: int = 2) -> WorkspaceConnection:
+        caller = sys._getframe(stacklevel)
+        self._task_resource = register_task_resource(
+            kind, self.close, opener=(caller.f_code.co_filename, caller.f_lineno)
+        )
+        if self._task_resource is not None:
+            self._task_relations = storage.TaskRelations()
+        return self
+
+    def _check_owner(self) -> None:
+        if self._task_resource is not None:
+            self._task_resource.check_owner()
+
     def close(self) -> None:
         """Close once and release tracked top-level ownership even if engine close raises."""
+        try:
+            if self._task_relations is not None:
+                self._task_relations.close()
+        finally:
+            self._close()
+        if self._task_resource is not None:
+            self._task_resource.release()
+
+    def _close(self) -> None:
         if self._closed:
             return
         self._closed = True
@@ -910,20 +945,39 @@ class GuardedRelation:
     (``to_arrow_table``, ``to_arrow_reader``); an ``execute()`` result copies every row once more.
     """
 
-    __slots__ = ("_handle", "_raw")
+    __slots__ = ("__weakref__", "_handle", "_raw", "_resource")
 
     def __init__(self, handle: WorkspaceConnection, raw: duckdb.DuckDBPyRelation) -> None:
+        """Enroll this relation when its connection is borrowed by a Task."""
         self._handle, self._raw = handle, raw
+        self._resource: TaskResource | None = None
+        if handle._task_relations is not None:
+            caller = sys._getframe(3)
+            self._resource = handle._task_relations.track(
+                self, raw, (caller.f_code.co_filename, caller.f_lineno)
+            )
+
+    def _value(self) -> duckdb.DuckDBPyRelation:
+        if self._resource is not None:
+            self._resource.check_owner()
+        return self._raw
+
+    def close(self) -> None:
+        """Return this relation before its connection when the caller is finished."""
+        if self._resource is None:
+            self._handle._read("close", self._raw, (), {})
+        else:
+            self._resource.close()
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):
             raise AttributeError(name)
-        attribute = getattr(self._raw, name)
+        attribute = getattr(self._value(), name)
         if not callable(attribute):
             return attribute
 
         def guarded_read(*args: Any, **kwargs: Any) -> Any:
-            return self._handle._read(name, self._raw, args, kwargs)
+            return self._handle._read(name, self._value(), args, kwargs)
 
         return guarded_read
 
@@ -1395,11 +1449,11 @@ def open_workspace_database(
         root = retention.root
         return cast(
             duckdb.DuckDBPyConnection,
-            root._child(read_only and not root._instance.read_only),
+            root._child(read_only and not root._instance.read_only)._track("cursor"),
         )
     return cast(
         duckdb.DuckDBPyConnection,
-        _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds),
+        _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds)._track("connection"),
     )
 
 
@@ -1437,7 +1491,9 @@ def retain_workspace_database(
     with _STATE:
         retention = _RETENTIONS.get(key)
     if retention is None:
-        root = _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds, unit=proves_bytes)
+        root = _acquire(
+            resolved, read_only=read_only, wait_seconds=wait_seconds, unit=proves_bytes
+        )._track("connection", stacklevel=3)
         with _STATE:
             retention = _Retention(root, [(scope, read_only)])
             _RETENTIONS[key] = retention

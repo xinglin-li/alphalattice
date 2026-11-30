@@ -1,13 +1,15 @@
 """Admission and lifetime of the resources an execution holds, and the register of the caches
 that hold memory."""
 
+from __future__ import annotations
+
 import logging
 import os
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from threading import Lock
+from threading import Lock, RLock
 from uuid import UUID
 
 from alphalattice.kernel.config import Change, declare_native_startup
@@ -22,18 +24,25 @@ __all__ = [
     "ResourceAmounts",
     "ResourceLease",
     "ResourceLeases",
+    "ResourceLeftOpen",
     "ResourceRefused",
     "ResourcesPort",
+    "TaskResource",
+    "active_task_resources",
     "bound_native_threads",
     "cache_bound",
     "cache_register",
     "carry_resource_lease",
+    "check_task_resources",
     "cpu_width",
     "current_resource_lease",
+    "finish_task_resources",
     "logical_cpu_count",
     "native_thread_settings",
     "open_file_limit",
     "raise_open_file_limit",
+    "register_task_resource",
+    "task_resource_lifetime",
     "use_resource_lease",
     "worker_resource_lease",
     "worker_width",
@@ -100,6 +109,159 @@ def raise_open_file_limit() -> None:
 
 
 _CURRENT: ContextVar[ResourceLease | None] = ContextVar("task_resource_lease", default=None)
+_TASK_RESOURCES: ContextVar[_TaskResources | None]
+_LOG = logging.getLogger(__name__)
+
+
+class ResourceLeftOpen(RuntimeError):
+    """A Task left a resource open or reached across execution scopes."""
+
+    failure_class = "host.resource_left_open"
+
+
+class _TaskResources:
+    def __init__(self, lease: ResourceLease, strict: bool) -> None:
+        self.lease = lease
+        self.strict = strict
+        self.open: dict[TaskResource, None] = {}
+        self.ended = False
+        self.lock = Lock()
+
+
+class TaskResource:
+    """One open resource in its Task's teardown list."""
+
+    def __init__(
+        self,
+        scope: _TaskResources,
+        kind: str,
+        close: Callable[[], None],
+        opener: tuple[str, int],
+        settle_on_success: Callable[[], None] | None,
+        transfer_after_receipt: bool,
+    ) -> None:
+        """Bind the closer and report the place and Task that opened it."""
+        self._scope = scope
+        self._close: Callable[[], None] | None = close
+        self._settle_on_success = settle_on_success
+        self._transfer_after_receipt = transfer_after_receipt
+        self._lock = RLock()
+        self._kind = kind
+        self._opener = opener
+
+    @property
+    def _detail(self) -> str:
+        file, line = self._opener
+        return f"{self._kind} at {file}:{line}, task {self._scope.lease.holder}"
+
+    def check_owner(self) -> None:
+        """Refuse use once the resource or its Task has finished."""
+        if self._scope is not _TASK_RESOURCES.get() or self._scope.ended or self._close is None:
+            raise ResourceLeftOpen(f"host.resource_left_open: {self._detail}")
+
+    def release(self) -> None:
+        """Discharge the entry after its owner closes or returns the resource."""
+        with self._lock:
+            self._release()
+
+    def _release(self) -> None:
+        self._close = None
+        self._settle_on_success = None
+        with self._scope.lock:
+            self._scope.open.pop(self, None)
+
+    def close(self) -> None:
+        """Close the resource once, including from the Task's teardown."""
+        self._finish(succeeded=False)
+
+    def _finish(self, *, succeeded: bool) -> None:
+        with self._lock:
+            if self._close is not None:
+                dispose = (self._settle_on_success if succeeded else None) or self._close
+                dispose()
+                self._release()
+
+
+_TASK_RESOURCES = ContextVar("task_resources", default=None)
+
+
+def active_task_resources() -> bool:
+    """Whether the current execution has a Task's teardown list."""
+    return _TASK_RESOURCES.get() is not None
+
+
+def register_task_resource(
+    kind: str,
+    close: Callable[[], None],
+    *,
+    opener: tuple[str, int] | None = None,
+    settle_on_success: Callable[[], None] | None = None,
+    transfer_after_receipt: bool = False,
+) -> TaskResource | None:
+    """Enroll an open resource in the current Task if this call runs under its lease."""
+    scope = _TASK_RESOURCES.get()
+    if scope is None:
+        return None
+    if opener is None:
+        caller = sys._getframe(1)
+        opener = (caller.f_code.co_filename, caller.f_lineno)
+    resource = TaskResource(scope, kind, close, opener, settle_on_success, transfer_after_receipt)
+    with scope.lock:
+        if not scope.ended:
+            scope.open[resource] = None
+            return resource
+    resource.close()
+    raise ResourceLeftOpen(f"host.resource_left_open: {resource._detail}")
+
+
+def check_task_resources() -> None:
+    """Prove disposable teardown before the receipt, retaining transfers until success."""
+    _finish_task_resources(preparing=True, succeeded=False)
+
+
+def finish_task_resources(*, succeeded: bool = False) -> None:
+    """Finish remaining resources, returning declared borrows only after committed success."""
+    _finish_task_resources(preparing=False, succeeded=succeeded)
+
+
+def _finish_task_resources(*, preparing: bool, succeeded: bool) -> None:
+    scope = _TASK_RESOURCES.get()
+    if scope is None:
+        return
+    with scope.lock:
+        scope.ended = True
+        resources = tuple(reversed(scope.open))
+    failures = []
+    unproved = False
+    for resource in resources:
+        if preparing and resource._transfer_after_receipt:
+            continue
+        if resource._settle_on_success is None:
+            failures.append(resource._detail)
+        try:
+            resource._finish(succeeded=succeeded or preparing)
+        except Exception as error:
+            unproved = True
+            failures.append(f"cleanup failed for {resource._detail}: {type(error).__name__}")
+    if failures:
+        detail = "host.resource_left_open: " + ", ".join(failures)
+        if scope.strict or (preparing and unproved):
+            raise ResourceLeftOpen(detail)
+        _LOG.warning("%s", detail)
+
+
+@contextmanager
+def task_resource_lifetime(*, strict: bool) -> Iterator[None]:
+    """Carry a grant's open resources for one Task execution, even on exception."""
+    lease = current_resource_lease()
+    token = _TASK_RESOURCES.set(_TaskResources(lease, strict) if lease is not None else None)
+    try:
+        yield
+    finally:
+        try:
+            finish_task_resources()
+        finally:
+            _TASK_RESOURCES.reset(token)
 
 
 def current_resource_lease() -> ResourceLease | None:
@@ -174,10 +336,15 @@ def use_resource_lease(lease: ResourceLease | None) -> Iterator[None]:
 def carry_resource_lease[T](call: Callable[[], T]) -> Callable[[], T]:
     """Carry the same grant to the runner's worker thread."""
     lease = current_resource_lease()
+    resources = _TASK_RESOURCES.get()
 
     def run() -> T:
-        with use_resource_lease(lease):
-            return call()
+        token = _TASK_RESOURCES.set(resources)
+        try:
+            with use_resource_lease(lease):
+                return call()
+        finally:
+            _TASK_RESOURCES.reset(token)
 
     return run
 

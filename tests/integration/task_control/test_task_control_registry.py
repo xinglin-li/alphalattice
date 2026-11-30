@@ -5,7 +5,7 @@ import multiprocessing
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -69,7 +69,14 @@ from alphalattice.interface.local_application.dispatcher import (
     LocalBackgroundDispatcher,
     TaskVersionMovedError,
 )
-from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    register_task_resource,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests.workspace_task_runner.task_control_support import (
     FixtureTaskAdapter as _FixtureTaskAdapter,
 )
@@ -928,6 +935,201 @@ def test_runner_preserves_typed_failure_class_from_verification(tmp_path: Path) 
     assert failed.failure_code == "AUTHORITY_FAILURE:FIXTURE_EVIDENCE_AUTHORITY_INVALID"
 
 
+@pytest.mark.proves("task_control.task_success_waits_for_resources")
+@pytest.mark.parametrize(
+    "scenario", ["run", "recover", "alone", "overlap", "join-timeout", "cancel-during-join"]
+)
+def test_runner_returns_resources_before_publishing_success(
+    tmp_path: Path,
+    scenario: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Task proves teardown and resolves cancellation before sealing success."""
+    if scenario not in {"run", "recover"}:
+        _check_fold_settlement(tmp_path, scenario, monkeypatch)
+        return
+    recover = scenario == "recover"
+    now = datetime(2026, 8, 13, 18, tzinfo=UTC)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="leaked-resource")
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+    closed = []
+
+    class LeakingAdapter(_FixtureTaskAdapter):
+        interrupted = False
+
+        def verify_stage(self, *, task, execution, work_item, evidence):
+            if work_item.stage_id == "publish_result":
+                if recover and not self.interrupted:
+                    self.interrupted = True
+                    raise RuntimeError("simulated process interruption")
+                register_task_resource("connection", lambda: closed.append("connection"))
+            return evidence
+
+    adapter = LeakingAdapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: now + timedelta(seconds=1),
+        heartbeat_seconds=0.01,
+    )
+    lease = ResourceLease(task.task_id, ResourceAmounts(cpu=1, workers=1))
+    try:
+        if recover:
+            with pytest.raises(RuntimeError, match="simulated process interruption"):
+                runner.run_next()
+        run = partial(runner.recover, task.task_id) if recover else runner.run_next
+        with (
+            pytest.raises(ResourceLeftOpen, match=r"host\.resource_left_open: connection"),
+            use_resource_lease(lease),
+            task_resource_lifetime(strict=True),
+        ):
+            run()
+    finally:
+        runner.close()
+
+    failed = registry.task(task.task_id)
+    assert failed.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert failed.failure_code == "host.resource_left_open"
+    assert closed == ["connection"]
+    assert [receipt.stage_id for receipt in registry.stage_receipts(task.task_id)] == [
+        "resolve_inputs"
+    ]
+
+
+def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from joblib.externals import loky
+
+    from alphalattice.kernel.execution import pool as execution_pool
+
+    class Workers:
+        def __init__(self, **_options):
+            self._flags = SimpleNamespace(shutdown=False, flag_as_shutting_down=self.stop)
+            self._executor_manager_thread = self
+            self._executor_manager_thread_wakeup = None
+            self.running = True
+            self.kill = False
+
+        def stop(self, kill: bool) -> None:
+            self.kill = kill
+
+        def join(self, *, timeout: float) -> None:
+            self.running = not join_processes(self, kill=self.kill)
+
+        def is_alive(self) -> bool:
+            return self.running
+
+        def shutdown(self, *, wait: bool, kill_workers: bool) -> None:
+            assert wait and not self.running
+            self._flags.shutdown = True
+
+    now = datetime(2026, 8, 13, 18, tzinfo=UTC)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt=scenario)
+    task_id = registry.admit(
+        input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+    ).record.task_id
+    port = execution_pool.ExecutionPool()
+    events: list[str] = []
+    disposable = scenario != "alone"
+    peers: list[Workers] = []
+
+    def open_folds() -> Workers:
+        backend = port._loky_backend(name="settlement-test")
+        backend.configure(2, SimpleNamespace(_id=uuid4().hex), temp_folder=str(tmp_path))
+        workers = backend._workers
+        backend.completed = True
+        backend.terminate()
+        return workers
+
+    def join_processes(workers: Workers, *, kill: bool) -> bool:
+        if workers in peers:
+            return True
+        events.append("abort" if kill else "join")
+        if events == ["join"] and scenario == "join-timeout":
+            return False
+        if events == ["join"] and scenario == "cancel-during-join":
+            current = registry.task(task_id)
+            requested, _ = registry.request_cancel(
+                task_id=task_id, expected_task_hash=current.record_hash, observed_at=now
+            )
+            assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
+            events.append("accepted")
+        return True
+
+    class Adapter(_FixtureTaskAdapter):
+        def verify_stage(self, *, task, execution, work_item, evidence):
+            if work_item.stage_id == "publish_result":
+                open_folds()
+            return evidence
+
+    verify = registry.verify_work_item
+
+    def observe_receipt(receipt):
+        if receipt.stage_id == "publish_result":
+            assert port._idle_loky is None, "the primary pool stays with its Task until commit"
+        result = verify(receipt)
+        if result.lifecycle is TaskLifecycle.SUCCEEDED:
+            events.append("success")
+        return result
+
+    @contextmanager
+    def scope(task):
+        with (
+            use_resource_lease(ResourceLease(task.task_id, ResourceAmounts(cpu=2, workers=2))),
+            task_resource_lifetime(strict=True),
+        ):
+            yield
+
+    monkeypatch.setattr(loky, "ProcessPoolExecutor", Workers)
+    monkeypatch.setattr(registry, "verify_work_item", observe_receipt)
+    adapter = Adapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        task_scope=scope,
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: now,
+    )
+    try:
+        with scope(SimpleNamespace(task_id=uuid4())) if disposable else nullcontext():
+            if disposable:
+                peers.append(open_folds())
+            expected = {
+                "alone": (TaskLifecycle.SUCCEEDED, ["success"]),
+                "overlap": (TaskLifecycle.SUCCEEDED, ["join", "success"]),
+                "join-timeout": (TaskLifecycle.RECOVERY_REQUIRED, ["join", "abort"]),
+                "cancel-during-join": (TaskLifecycle.CANCELLED, ["join", "accepted"]),
+            }
+            lifecycle, order = expected[scenario]
+            if scenario == "join-timeout":
+                with pytest.raises(
+                    ResourceLeftOpen, match=r"host\.resource_left_open.*process-pool"
+                ):
+                    runner.run_next()
+            else:
+                runner.run_next()
+            held = registry.task(task_id)
+            assert (held.lifecycle, events) == (lifecycle, order)
+            if scenario == "join-timeout":
+                assert held.failure_code == "host.resource_left_open"
+            assert (port._idle_loky is not None) == (scenario == "alone")
+            receipts = [receipt.stage_id for receipt in registry.stage_receipts(task_id)]
+            assert receipts == (
+                ["publish_result", "resolve_inputs"]
+                if lifecycle is TaskLifecycle.SUCCEEDED
+                else ["resolve_inputs"]
+            )
+    finally:
+        runner.close()
+        port.close()
+
+
 @pytest.mark.parametrize("ready", [False, True])
 def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
     tmp_path: Path,
@@ -987,10 +1189,13 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
     assert adapter.executed == (["resolve_inputs"] if ready else [])
 
 
+@pytest.mark.parametrize("boundary", ["claim", "final-receipt"])
 def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_claim(
     tmp_path: Path,
+    boundary: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: Claim races cancel."""
+    """A cancel accepted before the stage claim or final receipt wins that transition."""
 
     now = datetime(2026, 8, 10, 18, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
@@ -1000,21 +1205,29 @@ def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_clai
     registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now)
     adapter = _FixtureTaskAdapter()
     original_begin = registry.begin_work_item
-    claims: list[str] = []
+    original_verify = registry.verify_work_item
+
+    def accept_cancel(task_id):
+        current = registry.task(task_id)
+        requested, _ = registry.request_cancel(
+            task_id=task_id,
+            expected_task_hash=current.record_hash,
+            observed_at=now + timedelta(seconds=2),
+        )
+        assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
 
     def cancel_then_begin(**values):
-        # The cancel lands after the runner read RUNNING and before the claim.
-        claims.append(values["stage_id"])
-        if len(claims) == 1:
-            current = registry.task(values["task_id"])
-            registry.request_cancel(
-                task_id=values["task_id"],
-                expected_task_hash=current.record_hash,
-                observed_at=now + timedelta(seconds=1),
-            )
+        if boundary == "claim":
+            accept_cancel(values["task_id"])
         return original_begin(**values)
 
-    registry.begin_work_item = cancel_then_begin  # type: ignore[method-assign]
+    def cancel_then_verify(receipt):
+        if boundary == "final-receipt" and receipt.stage_id == "publish_result":
+            accept_cancel(receipt.task_id)
+        return original_verify(receipt)
+
+    monkeypatch.setattr(registry, "begin_work_item", cancel_then_begin)
+    monkeypatch.setattr(registry, "verify_work_item", cancel_then_verify)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1028,7 +1241,8 @@ def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_clai
         runner.close()
     assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
     assert result.failure_code != "TASK_EXECUTION_INTERRUPTED"
-    assert claims == ["resolve_inputs"] and adapter.executed == []
+    expected = [] if boundary == "claim" else ["resolve_inputs"]
+    assert [receipt.stage_id for receipt in registry.stage_receipts(result.task_id)] == expected
 
 
 def _accepted_commands(task_id: UUID) -> int:

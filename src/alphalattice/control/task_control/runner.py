@@ -41,7 +41,11 @@ from alphalattice.kernel.execution import (
     stop_reason,
 )
 from alphalattice.kernel.resources import (
+    ResourceLeftOpen,
+    active_task_resources,
     carry_resource_lease,
+    check_task_resources,
+    finish_task_resources,
     worker_width,
 )
 
@@ -326,9 +330,16 @@ class _WorkPool:
         return sorted(finished, key=lambda value: self._ordinals[value[0].stage_id])
 
     def close(self) -> None:
-        self.drain()
-        if self._executor is not None:
-            self._executor.shutdown(wait=True)
+        try:
+            self.drain()
+        finally:
+            try:
+                if self._executor is not None:
+                    self._executor.shutdown(wait=True)
+            finally:
+                for digests in self.digests.values():
+                    digests.close()
+                self.digests.clear()
 
 
 @dataclass(frozen=True)
@@ -590,6 +601,7 @@ class TaskControlRunner:
         verify_prefix: bool,
     ) -> TaskRecord:
         pool: _WorkPool | None = None
+        task_id = task.task_id
         try:
             if verify_prefix:
                 if self.registry.task(task.task_id).lifecycle is TaskLifecycle.CANCEL_REQUESTED:
@@ -622,7 +634,9 @@ class TaskControlRunner:
                         raise _RecoveryEvidenceError(
                             f"recovery_prefix_invalid:{item.stage_id}"
                         ) from error
-                self._keep_stored_evidence(task, execution, adapter, definitions)
+                final_receipt = self._keep_stored_evidence(task, execution, adapter, definitions)
+                if final_receipt is not None:
+                    return self._finish_task(final_receipt)
             pool = _WorkPool(
                 _declared_width(adapter, task, self.width),
                 {item.stage_id: ordinal for ordinal, item in enumerate(task.plan.work_items)},
@@ -634,14 +648,16 @@ class TaskControlRunner:
             # record it writes or reads again in this execution is not hashed again.
             try:
                 with stage_digests():
-                    while self._step(task.task_id, execution.execution_id, context):
+                    while (step := self._step(task_id, execution.execution_id, context)) is True:
                         pass
-                    return self.registry.task(task.task_id)
             except BaseException:
                 pool.drain()
                 raise
             finally:
                 pool.close()
+            if isinstance(step, TaskStageReceipt):
+                return self._finish_task(step)
+            return self.registry.task(task.task_id)
         except HostStopping:
             stopped = self.registry.mark_recovery_required(
                 task_id=task.task_id, failure_code="HOST_STOP_REQUESTED", observed_at=self._now()
@@ -663,6 +679,7 @@ class TaskControlRunner:
                 current = self.registry.task(task.task_id)
                 if current.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
                     stop_task_workers()
+                    finish_task_resources()
                     stopped = self.registry.apply_cancel(
                         task_id=task.task_id, observed_at=self._now()
                     )
@@ -683,6 +700,10 @@ class TaskControlRunner:
                 if isinstance(declared_class, str) and declared_class
                 else "TASK_EXECUTION_INTERRUPTED"
             )
+            if declared_class == ResourceLeftOpen.failure_class:
+                if self.registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED:
+                    raise  # The receipt committed before a transfer could report a failure.
+                failure_code = ResourceLeftOpen.failure_class
             self.registry.mark_recovery_required(
                 task_id=task.task_id,
                 failure_code=failure_code,
@@ -768,7 +789,9 @@ class TaskControlRunner:
             raise ValueError("task runner clock must return a timezone-aware value")
         return value.astimezone(UTC)
 
-    def _step(self, task_id: UUID, execution_id: UUID, context: _RunnerContext) -> bool:
+    def _step(
+        self, task_id: UUID, execution_id: UUID, context: _RunnerContext
+    ) -> bool | TaskStageReceipt:
         """One step of the work board: claim what is ready, record what finished; go on or not."""
         registry = context.registry
         pool = context.pool
@@ -868,7 +891,16 @@ class TaskControlRunner:
             observed_at=self._now(),
         )
         if result.disposition is StageDisposition.READY:
-            completed = self._complete(context, task_id, execution, definition, result)
+            completed = self._complete(
+                context,
+                task_id,
+                execution,
+                definition,
+                result,
+                final=len(verified) + 1 == len(work_states),
+            )
+            if isinstance(completed, TaskStageReceipt):
+                return completed
             if isinstance(completed, TaskRecord):
                 return completed.lifecycle in {
                     TaskLifecycle.RUNNING,
@@ -913,13 +945,15 @@ class TaskControlRunner:
         execution: TaskExecution,
         adapter: TaskDomainAdapter,
         definitions: Mapping[str, WorkItemDefinition],
-    ) -> None:
+    ) -> TaskStageReceipt | None:
         """Seal what an interrupted execution stored before its receipt, where it verifies.
 
         The stage ran and stored its evidence, and the process stopped before the receipt: its
         own verifier decides, and only a stage whose evidence fails runs again (EV1).
         """
-        for item in self.registry.work_items(task.task_id):
+        items = self.registry.work_items(task.task_id)
+        remaining = sum(item.lifecycle is not WorkItemLifecycle.VERIFIED for item in items)
+        for item in items:
             if item.lifecycle is not WorkItemLifecycle.READY_FOR_VERIFICATION:
                 continue
             checkpoint()
@@ -947,27 +981,30 @@ class TaskControlRunner:
                 verified.disposition is StageDisposition.BLOCKED
             ):
                 self._block_stage(task.task_id, execution.execution_id, item.stage_id, verified)
-                return
+                return None
             if not isinstance(verified, tuple) or verified != item.evidence:
                 self.registry.return_to_pending(
                     task_id=task.task_id, stage_id=item.stage_id, observed_at=self._now()
                 )
                 continue
-            self.registry.verify_work_item(
-                TaskStageReceipt.from_identity(
-                    receipt_id=uuid4(),
-                    task_id=task.task_id,
-                    execution_id=execution.execution_id,
-                    stage_id=definition.stage_id,
-                    work_item_definition_hash=definition.definition_hash,
-                    verifier_id=definition.verifier_id,
-                    evidence=item.evidence,
-                    status="VERIFIED",
-                    failure_code=None,
-                    observed_at=self._now(),
-                )
+            receipt = TaskStageReceipt.from_identity(
+                receipt_id=uuid4(),
+                task_id=task.task_id,
+                execution_id=execution.execution_id,
+                stage_id=definition.stage_id,
+                work_item_definition_hash=definition.definition_hash,
+                verifier_id=definition.verifier_id,
+                evidence=item.evidence,
+                status="VERIFIED",
+                failure_code=None,
+                observed_at=self._now(),
             )
+            remaining -= 1
+            if remaining == 0:
+                return receipt
+            self.registry.verify_work_item(receipt)
         self._publish_projection(task.task_id)
+        return None
 
     def _complete(
         self,
@@ -976,7 +1013,9 @@ class TaskControlRunner:
         execution: TaskExecution,
         definition: WorkItemDefinition,
         result: StageExecutionResult,
-    ) -> TaskRecord | StageExecutionResult:
+        *,
+        final: bool = False,
+    ) -> TaskRecord | StageExecutionResult | TaskStageReceipt:
         registry = context.registry
         context.pool.failed_stage_id = definition.stage_id
         registry.mark_ready(
@@ -986,21 +1025,25 @@ class TaskControlRunner:
             evidence=result.evidence,
             observed_at=self._now(),
         )
-        verified = _spanned(
-            (self._runtime_path, self.clock),
-            task_id,
-            execution.execution_id,
-            definition.stage_id,
-            "verify",
-            partial(
-                context.adapter.verify_stage,
-                task=registry.task(task_id),
-                execution=execution,
-                work_item=definition,
-                evidence=result.evidence,
-            ),
-            context.pool.digests.pop(definition.stage_id),
-        )
+        digests = context.pool.digests.pop(definition.stage_id)
+        try:
+            verified = _spanned(
+                (self._runtime_path, self.clock),
+                task_id,
+                execution.execution_id,
+                definition.stage_id,
+                "verify",
+                partial(
+                    context.adapter.verify_stage,
+                    task=registry.task(task_id),
+                    execution=execution,
+                    work_item=definition,
+                    evidence=result.evidence,
+                ),
+                digests,
+            )
+        finally:
+            digests.close()
         if isinstance(verified, StageExecutionResult) and (
             verified.disposition is StageDisposition.BLOCKED
         ):
@@ -1008,22 +1051,35 @@ class TaskControlRunner:
             return verified
         if not isinstance(verified, tuple) or verified != result.evidence:
             raise RuntimeError("stage verifier changed the proposed evidence identity")
-        task = registry.verify_work_item(
-            TaskStageReceipt.from_identity(
-                receipt_id=uuid4(),
-                task_id=task_id,
-                execution_id=execution.execution_id,
-                stage_id=definition.stage_id,
-                work_item_definition_hash=definition.definition_hash,
-                verifier_id=definition.verifier_id,
-                evidence=verified,
-                status="VERIFIED",
-                failure_code=None,
-                observed_at=self._now(),
-            )
+        receipt = TaskStageReceipt.from_identity(
+            receipt_id=uuid4(),
+            task_id=task_id,
+            execution_id=execution.execution_id,
+            stage_id=definition.stage_id,
+            work_item_definition_hash=definition.definition_hash,
+            verifier_id=definition.verifier_id,
+            evidence=verified,
+            status="VERIFIED",
+            failure_code=None,
+            observed_at=self._now(),
         )
+        if final:
+            return receipt
+        task = registry.verify_work_item(receipt)
         context.pool.failed_stage_id = None
         self._publish_projection(task_id)
+        return task
+
+    def _finish_task(self, receipt: TaskStageReceipt) -> TaskRecord:
+        """Verify teardown and settle declared borrows according to the committed outcome."""
+        if active_task_resources():
+            stop_task_workers()
+            check_task_resources()
+        task = self.registry.verify_work_item(receipt)
+        if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
+            raise ExecutionStopped(CANCELLED)
+        finish_task_resources(succeeded=task.lifecycle is TaskLifecycle.SUCCEEDED)
+        self._publish_projection(receipt.task_id)
         return task
 
     def _publish_projection(self, task_id: UUID) -> None:

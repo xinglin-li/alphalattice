@@ -306,6 +306,7 @@ class WorkspaceActivity:
         self._wake_sender = execution_port().register_pool(
             ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="codex-wake"),
             name="codex-wake",
+            host_lifetime=True,
         )
         for held in registry.interrupt_wakes(observed_at=self.clock()):
             self._isolated(functools.partial(self._record_wake, held))

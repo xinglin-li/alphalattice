@@ -28,3 +28,29 @@ def test_a_recovery_execution_carries_nothing_from_the_interrupted_one() -> None
     other_task = carried_by(previous, _execution(uuid4()), list)
 
     assert (carried, recovered, other_task) == (["verified"], [], [])
+
+
+@pytest.mark.proves("task_control.task_resources_end_with_the_task")
+def test_a_task_cannot_leave_a_resource_open() -> None:
+    """Task-owned cleanup is reverse ordered and reports the opener at the task boundary."""
+    from alphalattice.kernel.resources import (
+        ResourceAmounts,
+        ResourceLease,
+        ResourceLeftOpen,
+        finish_task_resources,
+        register_task_resource,
+        task_resource_lifetime,
+        use_resource_lease,
+    )
+
+    task = uuid4()
+    lease = ResourceLease(task, ResourceAmounts(cpu=1, workers=1))
+    closed: list[str] = []
+
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        first = register_task_resource("first", lambda: closed.append("first"))
+        second = register_task_resource("second", lambda: closed.append("second"))
+        assert first is not None and second is not None
+        with pytest.raises(ResourceLeftOpen, match=rf"host\.resource_left_open: second.*{task}"):
+            finish_task_resources()
+        assert closed == ["second", "first"]

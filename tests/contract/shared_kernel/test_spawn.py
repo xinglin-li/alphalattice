@@ -31,6 +31,15 @@ from alphalattice.kernel.execution import (
     process_execution,
 )
 from alphalattice.kernel.execution import spawn as execution_spawn
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    current_resource_lease,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests._support.module_view import module_view
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
@@ -48,6 +57,22 @@ def test_registered_pools_keep_their_workers() -> None:
         assert {"first-test-pool", "second-test-pool"} <= set(owner.registered_pool_names())
         first.shutdown()
         assert second.submit(lambda: 1).result(timeout=1) == 1
+
+    task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with use_resource_lease(task), task_resource_lifetime(strict=True):
+        with owner.register_pool(ThreadPoolExecutor(1), name="returned") as returned:
+            assert returned.submit(lambda: 2).result(timeout=1) == 2
+            assert returned.submit(current_resource_lease).result(timeout=1) is task
+        leaked = owner.register_pool(ThreadPoolExecutor(1), name="scope-proof")
+        with pytest.raises(ResourceLeftOpen, match=r"executor:scope-proof at .*test_spawn\.py:"):
+            finish_task_resources()
+    other = ResourceLease(uuid4(), task.amounts)
+    with (
+        use_resource_lease(other),
+        task_resource_lifetime(strict=True),
+        pytest.raises(ResourceLeftOpen, match=str(task.holder)),
+    ):
+        leaked.submit(lambda: 3)
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -759,6 +784,17 @@ def test_an_interactive_session_names_its_stop_scope(monkeypatch):
     tree.child = Child()
     tree.stop()
     assert calls == [("group", 123), "wait"]
+
+    calls.clear()
+    monkeypatch.setattr(execution_spawn.subprocess, "Popen", lambda *_a, **_kw: Child())
+    lease = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        leaked = spawn.InteractiveSession(timeout=10, stop_scope="root")
+        child = leaked.start(["owned-child"])
+        assert child.poll() is None
+        with pytest.raises(ResourceLeftOpen, match=r"child at .*test_spawn\.py:"):
+            finish_task_resources()
+    assert child.poll() == 0 and calls == ["root"]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

@@ -1,15 +1,16 @@
 """Task execution, scheduling and cancellation."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 type ExecutionLane = Literal["interactive", "background"]
 type PublicationCheck = Callable[[], AbstractContextManager[bool]]
+type LokyCall[T] = tuple[Callable[..., T], tuple[Any, ...], dict[str, Any]]
 
 
 _SELECTED_TASK: ContextVar[UUID | None] = ContextVar("execution_selected_task", default=None)
@@ -63,6 +64,16 @@ class ExecutionPort(Protocol):
         """Stop the matching live execution after its authority accepts cancellation."""
         ...
 
-    def register_pool[T](self, pool: T, *, name: str) -> T:
-        """Register an existing pool with the owner for the pool's lifetime."""
+    def register_pool[T](self, pool: T, *, name: str, host_lifetime: bool = False) -> T:
+        """Register a pool and declare when its bounded workers live with the Host."""
+        ...
+
+    def loky_stream[T](
+        self, calls: Iterable[LokyCall[T]], *, workers: int, name: str
+    ) -> AbstractContextManager[Iterator[T]]:
+        """Stream a Task's memmapped fold results from its own processes."""
+        ...
+
+    def close_idle_loky(self) -> None:
+        """Close this Host's one idle fold executor during shutdown."""
         ...

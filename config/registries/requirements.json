@@ -3684,6 +3684,19 @@
       "layer": "integration",
       "seconds": 10
     },
+    "task_control.task_resources_end_with_the_task": {
+      "description": "The Host closes a Task's leaked resources in reverse order, names each opener and refuses reuse by a later Task.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.task_success_waits_for_resources": {
+      "description": "The Task runner returns its execution resources before publishing the last stage receipt, including on recovery.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Only the integrated runner and registry can prove the actual last receipt stays unpublished when execution or recovery leaks a resource."
+    },
     "testing.a_golden_builds_only_where_declared": {
       "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",
       "owner": "devtools.testing",

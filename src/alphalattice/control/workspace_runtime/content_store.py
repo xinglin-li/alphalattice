@@ -328,6 +328,7 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
                     thread_name_prefix="content-source-check",
                 ),
                 name="content-source-check",
+                host_lifetime=True,
             )
         pool = _VERIFIED_SOURCE_CHECK_POOL
     pending: list[Future[None]] = []

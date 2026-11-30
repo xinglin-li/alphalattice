@@ -2,24 +2,53 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import Context
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from threading import Condition, Event, Lock, Thread, local
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
-from .cancel import cancel_execution, execution_cancellation
-from .port import ExecutionHeartbeat, ExecutionLane, ExecutionPort, PublicationCheck
+from alphalattice.kernel.clock import wall_time
+from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.resources import TaskResource, carry_resource_lease, register_task_resource
+
+from .cancel import (
+    ExecutionStopped,
+    cancel_execution,
+    execution_cancellation,
+    interrupt_on_execution_stop,
+    stop_reason,
+)
+from .port import ExecutionHeartbeat, ExecutionLane, ExecutionPort, LokyCall, PublicationCheck
+from .spawn import REAP_TIMEOUT, TreeNotStopped
+from .timers import TIMERS
 
 _DEFAULT_EXECUTION_TIMEOUT_SECONDS = 24 * 60 * 60
+_LOKY_IDLE_SECONDS = 300  # Loky's existing idle allowance, also the Host slot's bound.
+_LOG = logging.getLogger(__name__)
 _POOLS: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
 _POOL_LOCK = Lock()
 _process_pool_owner: Callable[[ProcessPoolExecutor, str], None] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _IdleLoky:
+    key: tuple[object, ...]
+    workers: Any
+    expires: datetime
+
+
+def _wall_time() -> datetime:
+    return datetime.fromtimestamp(wall_time(), UTC)
 
 
 def install_process_pool_owner(owner: Callable[[ProcessPoolExecutor, str], None]) -> None:
@@ -38,6 +67,7 @@ class ExecutionPool:
         self._pool = self.register_pool(
             ThreadPoolExecutor(max_workers=sys.maxsize, thread_name_prefix="task-dispatch"),
             name="task-dispatch",
+            host_lifetime=True,  # the scheduler admits at most its configured running width
         )
         self._width = width
         self._condition = Condition()
@@ -48,19 +78,259 @@ class ExecutionPool:
         self._running = 0
         self._closing = False
         self._local = local()
+        self._loky_lock = Lock()
+        self._loky_borrowed = False
+        self._idle_loky: _IdleLoky | None = None
+        self._loky_timer = TIMERS.job("idle-panel-folds", _wall_time, self._queue_loky_expiry)
 
-    def register_pool[T](self, pool: T, *, name: str) -> T:
-        """Record a pool for its lifetime. Its caller owns its workers and shutdown."""
+    def register_pool[T](self, pool: T, *, name: str, host_lifetime: bool = False) -> T:
+        """Record the pool and enroll task-owned executors in their Task."""
         if isinstance(pool, ProcessPoolExecutor) and _process_pool_owner is not None:
             _process_pool_owner(pool, name)
         with _POOL_LOCK:
             _POOLS[pool] = name
+        if not host_lifetime and isinstance(pool, (ThreadPoolExecutor, ProcessPoolExecutor)):
+            caller = sys._getframe(1)
+            _own_task_executor(pool, name, (caller.f_code.co_filename, caller.f_lineno))
         return pool
 
     def registered_pool_names(self) -> tuple[str, ...]:
         """Return the names of the pools currently held in this process."""
         with _POOL_LOCK:
             return tuple(sorted(_POOLS.values()))
+
+    @contextmanager
+    def loky_stream[T](
+        self, calls: Iterable[LokyCall[T]], *, workers: int, name: str
+    ) -> Iterator[Iterator[T]]:
+        """Yield completed folds while holding only this Task's workers and mappings."""
+        from joblib import Parallel, parallel_config  # lazy: only a parallel fold uses joblib
+
+        backend = self._loky_backend(name=name)
+        with (
+            parallel_config(backend=backend, inner_max_num_threads=1),
+            Parallel(
+                n_jobs=workers,
+                pre_dispatch=workers,
+                max_nbytes="64M",
+                mmap_mode="r",
+                return_as="generator_unordered",
+            ) as parallel,
+        ):
+            with closing(parallel(calls)) as stream:
+                yield stream
+            backend.completed = True
+
+    def _borrow_loky(self, key: tuple[object, ...]) -> tuple[Any, bool]:
+        with self._loky_lock:
+            if self._closing or self._loky_borrowed:
+                return None, False  # An overlapping Task owns a disposable executor.
+            idle = self._idle_loky
+            if (
+                idle is not None
+                and idle.key == key
+                and idle.expires > _wall_time()
+                and not idle.workers._flags.shutdown
+            ):
+                self._loky_timer.arm(None)
+                self._idle_loky = None
+                self._loky_borrowed = True
+                return idle.workers, True
+            self._close_idle_loky()
+            self._loky_borrowed = True
+            return None, True
+
+    def _settle_loky(
+        self, workers: Any, key: tuple[object, ...], *, primary: bool, completed: bool
+    ) -> None:
+        with self._loky_lock:
+            if primary and completed and not self._closing:
+                expires = _wall_time() + timedelta(seconds=_LOKY_IDLE_SECONDS)
+                self._idle_loky = _IdleLoky(key, workers, expires)
+                try:
+                    self._loky_timer.arm(expires)
+                except BaseException:
+                    self._close_idle_loky()
+                    raise
+            elif workers is not None:
+                _shutdown_loky(workers, kill=not completed)
+            if primary:
+                self._loky_borrowed = False
+
+    def _queue_loky_expiry(self) -> None:
+        with self._loky_lock:
+            if (idle := self._idle_loky) is not None:
+                if idle.expires <= _wall_time():
+                    self._pool.submit(self._expire_loky, idle)
+                else:
+                    self._loky_timer.arm(idle.expires)
+
+    def _expire_loky(self, idle: _IdleLoky) -> None:
+        with self._loky_lock:
+            if self._idle_loky is idle:
+                try:
+                    self._close_idle_loky()
+                except Exception:
+                    _LOG.exception("The idle fold executor did not shut down")
+
+    def _close_idle_loky(self) -> None:
+        if (idle := self._idle_loky) is not None:
+            self._loky_timer.arm(None)
+            _shutdown_loky(idle.workers, kill=False)
+            self._idle_loky = None
+
+    def close_idle_loky(self) -> None:
+        """Close this Host's idle fold executor after its active Tasks have stopped."""
+        with self._loky_lock:
+            self._close_idle_loky()
+
+    def _loky_backend(self, *, name: str) -> Any:
+        from joblib._memmapping_reducer import (  # lazy: only the fold pool maps arrays
+            TemporaryResourcesManager,
+            get_memmapping_reducers,
+        )
+        from joblib.externals.loky import (  # lazy: the fold executor starts on demand
+            ProcessPoolExecutor as LokyExecutor,
+        )
+
+        if TYPE_CHECKING:
+            # The installed backend has no stubs. Declare the extension points used here.
+            class LokyBackend:
+                backend_kwargs: dict[str, Any]
+                parallel: Any
+
+                def configure(self, n_jobs: int = 1, parallel: Any = None, **settings: Any) -> int:
+                    raise NotImplementedError
+
+                def effective_n_jobs(self, n_jobs: int) -> int:
+                    raise NotImplementedError
+
+                def _prepare_worker_env(self, n_jobs: int) -> dict[str, str]:
+                    raise NotImplementedError
+
+                def reset_batch_stats(self) -> None:
+                    raise NotImplementedError
+        else:
+            from joblib._parallel_backends import LokyBackend  # lazy: parallel folds only
+
+        owner = self
+
+        class TaskLokyBackend(LokyBackend):
+            _workers: Any = None
+            _resource: TaskResource | None = None
+            _remove_interrupt: Callable[[], None] | None = None
+            _interrupted = False
+            _primary = False
+            _key: tuple[object, ...] = ()
+            completed = False
+
+            def configure(
+                self,
+                n_jobs: int = 1,
+                parallel: Any = None,
+                temp_folder: str | None = None,
+                **settings: Any,
+            ) -> int:
+                n_jobs = self.effective_n_jobs(n_jobs)
+                if n_jobs == 1:
+                    return super().configure(n_jobs=n_jobs, parallel=parallel)
+                if reason := stop_reason():
+                    raise ExecutionStopped(reason)
+                temp_folder = temp_folder or process_config().get("JOBLIB_TEMP_FOLDER")
+                env = self._prepare_worker_env(n_jobs=n_jobs)
+                self._key = (name, n_jobs, temp_folder, tuple(sorted(env.items())))
+                workers, self._primary = owner._borrow_loky(self._key)
+                try:
+                    if workers is None:
+                        manager = TemporaryResourcesManager(temp_folder, context_id=parallel._id)
+                        job, result = get_memmapping_reducers(
+                            unlink_on_gc_collect=True,
+                            temp_folder_resolver=manager.resolve_temp_folder_name,
+                            **(self.backend_kwargs | settings),
+                        )
+                        workers = owner.register_pool(
+                            LokyExecutor(
+                                max_workers=n_jobs,
+                                timeout=_LOKY_IDLE_SECONDS,
+                                env=env,
+                                job_reducers=job,
+                                result_reducers=result,
+                            ),
+                            name=name,
+                        )
+                        # Parallel's feeder selects its memmap directory during reduction.
+                        workers._temp_folder_manager = manager
+                    else:
+                        workers._temp_folder_manager.register_new_context(parallel._id)
+                except BaseException:
+                    owner._settle_loky(workers, self._key, primary=self._primary, completed=False)
+                    raise
+                self._workers = workers
+                self.parallel = parallel
+                self._resource = register_task_resource(
+                    "process-pool:" + name,
+                    self._close,
+                    settle_on_success=self._return,
+                    transfer_after_receipt=self._primary,
+                )
+                try:
+                    self._remove_interrupt = interrupt_on_execution_stop(self._interrupt)
+                    if reason := stop_reason():
+                        raise ExecutionStopped(reason)
+                except BaseException:
+                    self.abort_everything(ensure_ready=False)
+                    raise
+                return n_jobs
+
+            def _interrupt(self) -> None:
+                self._interrupted = True
+                _signal_loky_shutdown(self._workers, kill=True)
+
+            def _close(self) -> None:
+                self._settle(completed=False)
+
+            def _return(self) -> None:
+                self._settle(
+                    completed=self.completed and not self._interrupted and stop_reason() is None
+                )
+
+            def _settle(self, *, completed: bool) -> None:
+                if self._remove_interrupt is not None:
+                    self._remove_interrupt()
+                    self._remove_interrupt = None
+                owner._settle_loky(
+                    self._workers,
+                    self._key,
+                    primary=self._primary,
+                    completed=completed and not self._interrupted,
+                )
+                self._workers = None
+
+            def terminate(self) -> None:
+                self.reset_batch_stats()
+                if self._workers is None:
+                    return
+                if self.completed and not self._interrupted and stop_reason() is None:
+                    try:
+                        self._workers._temp_folder_manager._clean_temporary_resources(
+                            context_id=self.parallel._id, allow_non_empty=True
+                        )
+                    except BaseException:
+                        self.abort_everything(ensure_ready=False)
+                        raise
+                    if self._resource is None:
+                        self._return()
+                elif self._resource is None:
+                    self._close()
+                else:
+                    self._resource.close()
+
+            def abort_everything(self, ensure_ready: bool = True) -> None:
+                # A failed managed call will leave its Parallel context before it can run again.
+                self._interrupted = True
+                self.terminate()
+
+        return TaskLokyBackend()
 
     def submit[T](
         self, action: Callable[[], T], *, lane: ExecutionLane = "background"
@@ -151,11 +421,77 @@ class ExecutionPool:
         with self._condition:
             self._closing = True
             self._condition.wait_for(lambda: self._running == 0)
+        self.close_idle_loky()
         self._pool.shutdown()
 
 
 _PROCESS_LOCK = Lock()
 _PROCESS: ExecutionPool | None = None
+
+
+def _signal_loky_shutdown(workers: Any, *, kill: bool) -> None:
+    """Wake Loky's manager without discarding the thread handle needed to join it."""
+    workers._flags.flag_as_shutting_down(kill)
+    if (wakeup := workers._executor_manager_thread_wakeup) is not None:
+        wakeup.wakeup()
+
+
+def _shutdown_loky(workers: Any, *, kill: bool) -> None:
+    manager_thread = workers._executor_manager_thread
+    _signal_loky_shutdown(workers, kill=kill)
+    if manager_thread is not None:
+        manager_thread.join(timeout=REAP_TIMEOUT)
+        if manager_thread.is_alive():
+            raise TreeNotStopped("spawn.tree_not_stopped: fold executor manager still running")
+    workers.shutdown(wait=True, kill_workers=kill)
+    workers._temp_folder_manager._clean_temporary_resources(force=kill, allow_non_empty=True)
+
+
+def _own_task_executor(
+    pool: ThreadPoolExecutor | ProcessPoolExecutor, name: str, opener: tuple[str, int]
+) -> None:
+    native: Any = pool
+    submit, shutdown = pool.submit, pool.shutdown
+    retiring = None
+    resource: TaskResource | None = None
+
+    def end(*, wait: bool = True, cancel_futures: bool = False) -> None:
+        nonlocal retiring
+        if not wait:
+            # ProcessPoolExecutor clears the manager handle even on an asynchronous shutdown.
+            retiring = getattr(native, "_executor_manager_thread", None) or retiring
+        shutdown(wait=wait, cancel_futures=cancel_futures)
+        if not wait:
+            native.shutdown, native.submit = end, guarded
+            return
+        if retiring is not None:
+            retiring.join(timeout=REAP_TIMEOUT)
+            if retiring.is_alive():
+                raise TreeNotStopped("spawn.tree_not_stopped: executor manager still running")
+            retiring = None
+        if resource is not None:
+            resource.release()
+            vars(native).pop("shutdown", None)
+            native.submit = closed
+
+    def guarded[T](call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        assert resource is not None
+        resource.check_owner()
+        if isinstance(pool, ThreadPoolExecutor):
+            return submit(carry_resource_lease(partial(call, *args, **kwargs)))
+        return submit(call, *args, **kwargs)
+
+    def closed(*_args: Any, **_kwargs: Any) -> None:
+        assert resource is not None
+        resource.check_owner()
+
+    resource = register_task_resource(
+        ("process-pool:" if isinstance(pool, ProcessPoolExecutor) else "executor:") + name,
+        end,
+        opener=opener,
+    )
+    if resource is not None:
+        native.shutdown, native.submit = end, guarded
 
 
 def process_execution() -> ExecutionPool:

@@ -16,6 +16,7 @@ from uuid import uuid4
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     current_allowed_logical_processors,
     worker_processes,
@@ -64,6 +65,7 @@ from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.resources import task_resource_lifetime
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
@@ -312,6 +314,7 @@ class WorkspaceApplicationSession:
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
             TASK_LEASES.lease(task.task_id, cores, ceiling) as beside,
             below_normal_thread() if beside else nullcontext(False) as lowered,
+            task_resource_lifetime(strict=installation() == "checkout"),
         ):
             after_release.callback(_apply_task_reader_policy)
             reader_threads = _apply_task_reader_policy()

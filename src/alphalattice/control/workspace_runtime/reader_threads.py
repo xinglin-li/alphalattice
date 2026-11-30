@@ -113,12 +113,17 @@ to the instance for the rest of its life."""
 class _DuckDB:
     """The DuckDB driver the storage port opens every instance through (kernel.storage)."""
 
+    connection_type: type
+    relation_type: type
+
     def connect(
         self, target: str, *, read_only: bool, config: Mapping[str, object]
     ) -> duckdb.DuckDBPyConnection:
         """Open `target` with `config` and `MEMORY_LIMIT`; a file takes the applied threads."""
         import duckdb  # lazy: DuckDB loads at the first open, not at the driver's install
 
+        self.connection_type = duckdb.DuckDBPyConnection
+        self.relation_type = duckdb.DuckDBPyRelation
         held = {"memory_limit": MEMORY_LIMIT}
         connection = duckdb.connect(target, read_only=read_only, config={**held, **config})
         try:
@@ -142,6 +147,7 @@ def connect_duckdb(path: Path | str, *, read_only: bool) -> duckdb.DuckDBPyConne
     connection: duckdb.DuckDBPyConnection = storage.connect(
         str(path),
         read_only=read_only,
+        owner_lifetime=True,  # the workspace instance owner registers the borrowed handles
         config={
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,

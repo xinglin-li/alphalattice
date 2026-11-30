@@ -5414,6 +5414,7 @@
         "data_layer",
         "data_platform",
         "domain_contracts",
+        "execution",
         "feature_engine",
         "local_application",
         "market_data_ops",
@@ -5445,6 +5446,7 @@
         "data_layer",
         "domain_contracts",
         "egress",
+        "execution",
         "kernel_resources",
         "knowledge",
         "local_application",
@@ -5539,7 +5541,9 @@
           "submit(self, action: Callable[[], T], *, lane: ExecutionLane='background') -> Future[T]",
           "running(self, execution_id: UUID, timeout: float | None, heartbeat: ExecutionHeartbeat, *, publication_check: PublicationCheck | None=None) -> AbstractContextManager[None]",
           "cancel(self, execution_id: UUID | None) -> None",
-          "register_pool(self, pool: T, *, name: str) -> T"
+          "register_pool(self, pool: T, *, name: str, host_lifetime: bool=False) -> T",
+          "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
+          "close_idle_loky(self) -> None"
         ]
       },
       "stability": "internal"
@@ -5599,11 +5603,13 @@
         "data_layer",
         "data_platform",
         "domain_contracts",
+        "execution",
         "feature_engine",
         "local_application",
         "market_data_ops",
         "observation_runtime",
         "product_host",
+        "storage",
         "task_control",
         "workspace_runtime"
       ],
@@ -5681,6 +5687,7 @@
     "port:storage": {
       "conformance_suite": [],
       "consumers": [
+        "alternative_evidence",
         "data_layer",
         "feature_engine",
         "market_data_ops",
@@ -5703,7 +5710,8 @@
         "callables": {
           "attaching": "() -> 'Iterator[None]'",
           "close": "() -> 'None'",
-          "connect": "(target: 'str', *, read_only: 'bool' = False, config: 'Mapping[str, object] | None' = None) -> 'Any'",
+          "connect": "(target: 'str', *, read_only: 'bool' = False, config: 'Mapping[str, object] | None' = None, owner_lifetime: 'bool' = False) -> 'Any'",
+          "cursor": "(owner: 'Any', *, owner_lifetime: 'bool' = False) -> 'Any'",
           "first": "(result: 'Any') -> 'Any'",
           "install_driver": "(driver: 'Driver | None') -> 'Driver | None'",
           "memory": "(config: 'Mapping[str, object] | None' = None) -> 'Iterator[Any]'",
@@ -5711,6 +5719,7 @@
           "on_teardown": "(callback: 'Callable[[], None]') -> 'None'",
           "opens": "() -> 'dict[str, int]'",
           "outside": "(*paths: 'PathLike[str]', replacing: 'bool' = False) -> 'Iterator[None]'",
+          "raw_relation": "(value: 'Any') -> 'Any'",
           "schema": "(root: 'str', table: 'str | tuple[str, str]', revision: 'int', read: 'Callable[[], T]', *, installed_revision: 'Callable[[], int] | None' = None, recheck: 'Callable[[T], T] | None' = None) -> 'T'"
         }
       },

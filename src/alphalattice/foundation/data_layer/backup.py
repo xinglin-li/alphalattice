@@ -370,7 +370,7 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
     alias = f"backup_{uuid.uuid4().hex}"
     try:
         with closing(
-            owner.cursor()
+            storage.cursor(owner)
             if owner is not None
             else storage.connect(
                 storage.MEMORY,
