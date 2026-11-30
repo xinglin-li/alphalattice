@@ -252,8 +252,18 @@ def installed_authority(
         ValueError: A bound path escapes the workspace, names another authority, or fails readback.
         OSError: The bound artifact cannot be read.
     """
+    # The research installation, in order: a saved book names its own authority.
+    references = [
+        *(a for a in manifest.strategy_artifacts if a.artifact_key == ARTIFACT_KEY),
+        *(v.artifact for v in manifest.research_strategies or ()),
+    ]
     reference = next(
-        (a for a in manifest.strategy_artifacts if a.artifact_key == ARTIFACT_KEY), None
+        (
+            v
+            for v in references
+            if expected is not None and blake3_from_filename(Path(v.relative_path).stem) == expected
+        ),
+        next(iter(references), None),
     )
     if reference is None:
         return None
@@ -960,7 +970,18 @@ def _date_risk(
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
     session = positions.schedule.formation_session
-    installed = installed_authority(workspace, manifest)
+    # A drafted strategy's positions read its own authority's Risk; the installed books', the
+    # research slot's.
+    package = readback.get("strategy_package_id")
+    drafted = next(
+        (
+            blake3_from_filename(Path(v.artifact.relative_path).stem)
+            for v in manifest.research_strategies or ()
+            if v.strategy_id == package
+        ),
+        None,
+    )
+    installed = installed_authority(workspace, manifest, drafted)
     if installed is None:
         raise ValueError("risk_research.installed_risk_surface_absent")
     root, authority = installed

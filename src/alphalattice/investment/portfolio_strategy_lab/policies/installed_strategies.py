@@ -46,6 +46,7 @@ from alphalattice.investment.alpha_research.scores.heterogeneous_product import 
     HETEROGENEOUS_STRATEGY_ID,
     INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
     ComponentId,
+    HeterogeneousAlphaComponentRecipe,
     HeterogeneousChildModelIdentity,
     HeterogeneousModelSetAuthority,
     array_value_hash,
@@ -108,6 +109,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research 
     ARTIFACT_KEY as LIFECYCLE_RESEARCH_ARTIFACT_KEY,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
+    DRAFTED_STRATEGY_PREFIX,
     LifecycleResearchScoreSource,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
@@ -528,6 +530,17 @@ TREND_REBOUND_BOOK_RECIPE: Final = FrozenHistoricalBookRecipe(
 FROZEN_RESEARCH_BOOK_RECIPES: Final = (REBOUND_RETURN_BOOK_RECIPE, TREND_REBOUND_BOOK_RECIPE)
 
 
+def research_book_controls(strategy_id: str) -> FrozenHistoricalBookRecipe | None:
+    """A research book's frozen controls by its strategy id: an installed book's, or a book
+    drafted from a study, whose controls are the frozen defaults its drafting keeps."""
+    installed = next(
+        (v for v in FROZEN_RESEARCH_BOOK_RECIPES if v.strategy_id == strategy_id), None
+    )
+    if installed is not None or not strategy_id.startswith(DRAFTED_STRATEGY_PREFIX):
+        return installed
+    return FrozenHistoricalBookRecipe(strategy_id=strategy_id, components=())
+
+
 _BOOK_ROLE_KEYS: Final[dict[str, str]] = {
     HETEROGENEOUS_STRATEGY_ID: "four_component",
     REBOUND_RETURN_STRATEGY_ID: "rebound_return",
@@ -592,7 +605,28 @@ def _post_observed_package(
     return frozen_book_package(recipe=recipe, evidence_identity_hash=authority.authority_hash)
 
 
-def _historical_book_identities(recipe: FrozenHistoricalBookRecipe) -> tuple[str, str, str]:
+def _book_component(
+    component_id: str, study: HeterogeneousAlphaComponentRecipe | None
+) -> tuple[str, str, str]:
+    """A book component's research recipe, target and objective: a study's own, else installed."""
+    if study is not None and study.component_id == component_id:
+        return study.research_recipe_hash, study.target_recipe, study.objective
+    if component_id == TREND_CANDIDATE_COMPONENT_ID:
+        return (
+            _POST_OBSERVED_COMPONENT_ALPHA[component_id],
+            "T1_H3_PURE_TOTAL_RETURN_Z",
+            "FORMATION_CLOSE_RAW_12_1_TOP100_CANDIDATE_PERCENTILE",
+        )
+    return (
+        _POST_OBSERVED_COMPONENT_ALPHA[component_id],
+        "EXACT_FROZEN_G0_H1_WHOLE_UNIVERSE_TARGET",
+        "FULL_UNIVERSE_FAST_REBOUND_SCORE",
+    )
+
+
+def _historical_book_identities(
+    recipe: FrozenHistoricalBookRecipe, study: HeterogeneousAlphaComponentRecipe | None = None
+) -> tuple[str, str, str]:
     """A historical book's Alpha recipe, policy adapter binding and policy catalog hashes."""
     alpha_recipe_hash = canonical_hash(
         {
@@ -601,7 +635,7 @@ def _historical_book_identities(recipe: FrozenHistoricalBookRecipe) -> tuple[str
             "components": [
                 {
                     "allocation_basis_points": value.allocation_basis_points,
-                    "recipe_hash": _POST_OBSERVED_COMPONENT_ALPHA[value.component_id],
+                    "recipe_hash": _book_component(value.component_id, study)[0],
                 }
                 for value in recipe.components
             ],
@@ -635,34 +669,29 @@ def frozen_book_package(
     ),
     extra_claim_limits: tuple[str, ...] = (),
     model_lifecycle_hashes: Mapping[str, str] | None = None,
+    study: HeterogeneousAlphaComponentRecipe | None = None,
 ) -> FrozenStrategyPackage:
     """One frozen policy/control declaration; provenance belongs to the score source.
 
     `model_lifecycle_hashes` names the lifecycle of each component trained other than its full
-    one (the light default); a component it leaves out is bound to its full lifecycle.
+    one (the light default); a component it leaves out is bound to its full lifecycle. `study`
+    is the promoted study's own component a book drafted from it holds.
     """
     component_plan = tuple(
         ComponentPlanEntry(
             component_id=value.component_id,
             allocation_basis_points=value.allocation_basis_points,
             family_id=value.component_id,
-            recipe_hash=_POST_OBSERVED_COMPONENT_ALPHA[value.component_id],
-            target_recipe=(
-                "T1_H3_PURE_TOTAL_RETURN_Z"
-                if value.component_id == TREND_CANDIDATE_COMPONENT_ID
-                else "EXACT_FROZEN_G0_H1_WHOLE_UNIVERSE_TARGET"
-            ),
-            objective=(
-                "FORMATION_CLOSE_RAW_12_1_TOP100_CANDIDATE_PERCENTILE"
-                if value.component_id == TREND_CANDIDATE_COMPONENT_ID
-                else "FULL_UNIVERSE_FAST_REBOUND_SCORE"
-            ),
+            recipe_hash=recipe_hash,
+            target_recipe=target,
+            objective=objective,
             model_lifecycle_hash=(model_lifecycle_hashes or {}).get(value.component_id),
         )
         for value in recipe.components
+        for recipe_hash, target, objective in (_book_component(value.component_id, study),)
     )
     alpha_recipe_hash, policy_adapter_hash, policy_catalog_hash = _historical_book_identities(
-        recipe
+        recipe, study
     )
     weight_display = recipe.components[0].weight_rule
     return FrozenStrategyPackage.create(
@@ -1616,9 +1645,37 @@ STRATEGY_ARTIFACT_KEYS: Final[tuple[str, ...]] = (
 """Every artifact key an installation may name. Anything else is refused."""
 
 
+def _local_research_binding(
+    source: LifecycleResearchScoreSource, study: HeterogeneousAlphaComponentRecipe | None = None
+) -> InstalledPackageBinding:
+    """One book over a verified local lifecycle authority, with its complete QA outcomes."""
+    if source.manifest.qa_outcome is None:
+        raise StrategyPackageError("portfolio_application.full_local_qa_outcomes_required")
+    source.verify()
+    return InstalledPackageBinding(
+        package=frozen_book_package(
+            recipe=source.recipe,
+            evidence_identity_hash=source.evidence_identity_hash,
+            source_description=(
+                "Local frozen-recipe reconstruction from verified lifecycle "
+                "executions; not the original research results"
+            ),
+            extra_claim_limits=(
+                "LOCAL_FROZEN_RECIPE_RECONSTRUCTION_NOT_ORIGINAL_RESEARCH_RESULTS",
+                "POST_OBSERVED_LOCAL_QA_OUTCOMES_NOT_HOLDOUT_RELEASE",
+            ),
+            model_lifecycle_hashes=source.model_lifecycle_hashes,
+            study=study,
+        ),
+        sources={"HISTORICAL_ARRAY_REPLAY": source},
+        source_identity_hash=installed_strategy_source_hash(),
+    )
+
+
 def install_frozen_strategies(
     *,
     artifacts: Mapping[str, Path],
+    research_strategies: Mapping[str, Path] | None = None,
 ) -> tuple[InstalledPackageBinding, ...]:
     """Register the installed packages over the artifacts this desktop has.
 
@@ -1628,7 +1685,8 @@ def install_frozen_strategies(
     and current scoring only from a sealed local closure root whose manifest the
     reader verifies completely -- every pin, every file, every payload -- before
     the mode is declared. No closure root means no such capability; a named
-    root that does not verify is a configuration refusal, not a downgrade.
+    root that does not verify is a configuration refusal, not a downgrade. Each research
+    strategy drafted from a promoted study installs its one book, keyed by its minted id.
     """
     unknown = sorted(set(artifacts) - set(STRATEGY_ARTIFACT_KEYS))
     if unknown:
@@ -1637,7 +1695,7 @@ def install_frozen_strategies(
         )
     evidence_root = artifacts.get(PRODUCT_EVIDENCE_ROOT_KEY)
     local_research = artifacts.get(LIFECYCLE_RESEARCH_ARTIFACT_KEY)
-    if evidence_root is None and local_research is None:
+    if evidence_root is None and local_research is None and not research_strategies:
         raise StrategyPackageError(
             f"portfolio_application.installed_strategy_artifact_absent:{PRODUCT_EVIDENCE_ROOT_KEY}"
         )
@@ -1721,29 +1779,18 @@ def install_frozen_strategies(
             )
     if local_research is not None:
         for recipe in FROZEN_RESEARCH_BOOK_RECIPES:
-            source = LifecycleResearchScoreSource(manifest_path=local_research, recipe=recipe)
-            if source.manifest.qa_outcome is None:
-                raise StrategyPackageError("portfolio_application.full_local_qa_outcomes_required")
-            source.verify()
             bindings.append(
-                InstalledPackageBinding(
-                    package=frozen_book_package(
-                        recipe=recipe,
-                        evidence_identity_hash=source.evidence_identity_hash,
-                        source_description=(
-                            "Local frozen-recipe reconstruction from verified lifecycle "
-                            "executions; not the original research results"
-                        ),
-                        extra_claim_limits=(
-                            "LOCAL_FROZEN_RECIPE_RECONSTRUCTION_NOT_ORIGINAL_RESEARCH_RESULTS",
-                            "POST_OBSERVED_LOCAL_QA_OUTCOMES_NOT_HOLDOUT_RELEASE",
-                        ),
-                        model_lifecycle_hashes=source.model_lifecycle_hashes,
-                    ),
-                    sources={"HISTORICAL_ARRAY_REPLAY": source},
-                    source_identity_hash=installed_strategy_source_hash(),
+                _local_research_binding(
+                    LifecycleResearchScoreSource(manifest_path=local_research, recipe=recipe)
                 )
             )
+    for strategy_id, path in (research_strategies or {}).items():
+        source = LifecycleResearchScoreSource.drafted(manifest_path=path, strategy_id=strategy_id)
+        if source is None:
+            raise StrategyPackageError("portfolio_application.study_book_required")
+        bindings.append(
+            _local_research_binding(source, source.manifest.components[0].component_recipe)
+        )
     return tuple(bindings)
 
 
@@ -1784,4 +1831,5 @@ __all__ = [
     "installed_book_part_hash",
     "installed_strategy_source_hash",
     "product_evidence_closure_reader",
+    "research_book_controls",
 ]

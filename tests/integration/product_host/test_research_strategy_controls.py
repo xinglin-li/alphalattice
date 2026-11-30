@@ -97,14 +97,9 @@ def test_strategy_controls_offer_the_risk_study_until_one_covers_the_window(
     assert "risk" not in owner.controls()["next_requests"]
 
 
-def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """requirement (fewer agent steps): one completed study per component and one Risk study
-    covering the calibrated study's window, on one input, fill the plan's declaration
-    and let it seal its output directory."""
-    # The input's calendar and the Risk study's returns reach far enough before the first
-    # formation.
+def _history_covers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The input's calendar and the Risk study's returns reach far enough before the first
+    formation."""
     history = tuple(date(2015, 1, 1) + timedelta(days=day) for day in range(4300))
     monkeypatch.setattr(
         research_strategy, "read_factor_bundle", lambda *_args: SimpleNamespace(sessions=history)
@@ -113,6 +108,15 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
     monkeypatch.setattr(
         research_strategy.CausalRiskReturnReader, "available_sessions", lambda _self, axis: axis
     )
+
+
+def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement (fewer agent steps): one completed study per component and one Risk study
+    covering the calibrated study's window, on one input, fill the plan's declaration
+    and let it seal its output directory."""
+    _history_covers(tmp_path, monkeypatch)
     studies: list[dict[str, Any]] = []
     owner = _owner(tmp_path, studies)
     required = owner.controls()["required_components"]
@@ -141,3 +145,137 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
     assert plan is not None and answer["plan_hash"] == plan.plan_hash
     request_hex = canonical_hash(answer["declaration"]).split(":", 1)[1]
     assert plan.artifact_root_relative == f"artifacts/research-strategy-inputs/blake3-{request_hex}"
+
+
+FACTORS = ("mom_21", "vol_63")
+
+
+def _study(task: str, **changed: object) -> dict[str, object]:
+    """A completed, promoted model-development study as the listing records it."""
+    from alphalattice.investment.alpha_research.scores.product_recipe import (
+        PRODUCT_ESTIMATOR_POINT,
+    )
+
+    return {
+        "task_id": task,
+        "lifecycle": "SUCCEEDED",
+        "kind": "alpha.model-development",
+        "research_lane": "PROMOTION",
+        "program_hash": canonical_hash({"study": task}),
+        "model_adapter_id": "dynamic_panel_lightgbm",
+        "model_parameters": PRODUCT_ESTIMATOR_POINT.model_dump(exclude={"kind", "adapter_id"}),
+        "factor_ids": list(FACTORS),
+        "target_recipe_id": "CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+        **changed,
+    }
+
+
+@pytest.mark.proves("product_host.strategy_controls_offer_each_promoted_study")
+def test_strategy_controls_offer_each_promoted_study_as_a_strategy_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each promoted study is offered as its own strategy with its next request or its refusal's
+    words; the Risk request names each draft's window, and each book's plan takes the Risk study
+    covering its own parents' windows."""
+    from alphalattice.investment.alpha_research.scores.study_component import study_component_id
+
+    _history_covers(tmp_path, monkeypatch)
+    monkeypatch.setattr(research_strategy, "frozen_training_factor_ids", lambda: FACTORS)
+    own, other, explored, earlier = (str(UUID(int=index)) for index in (11, 12, 13, 14))
+    studies: list[dict[str, Any]] = [
+        _study(own),
+        _study(other, model_adapter_id="ridge"),
+        _study(explored, research_lane="EXPLORATION"),
+        _study(earlier),
+    ]
+    owner = _owner(tmp_path, studies)
+    component = study_component_id(str(studies[0]["program_hash"]))
+    earlier_component = study_component_id(str(studies[3]["program_hash"]))
+    offered = {v["study_task_id"]: v for v in owner.controls()["study_strategies"]}
+    assert set(offered) == {own, other, earlier}
+    assert offered[own] == {
+        "study_task_id": own,
+        "component_id": component,
+        "next_request": {
+            "operation": "MODEL_TRAINING_INPUT_PLAN",
+            "research_input_id": None,
+            "component_id": component,
+        },
+    }
+    assert offered[other]["refusal"].startswith("alpha_research.study_adapter_not_refittable")
+    assert "docs/public-source/extending.md" in offered[other]["detail"]
+    assert offered[other]["next_action"] == "EDIT_DECLARATION_AND_PLAN"
+    binding = canonical_hash({"input": "fixture"})
+    lifecycle, earlier_lifecycle, earlier_risk = (str(UUID(int=index)) for index in (21, 22, 23))
+    window = {"start": "2023-01-03", "end": "2026-06-30"}
+    studies.append(
+        _alpha(component, task_id=lifecycle, input_binding_hash=binding, sessions=window)
+    )
+    # An earlier study's window lies before the wide Risk study.
+    studies.append(
+        _alpha(
+            earlier_component,
+            task_id=earlier_lifecycle,
+            input_binding_hash=binding,
+            sessions={"start": "2017-06-01", "end": "2019-06-28"},
+        )
+    )
+    # Drafts alone and no Risk study: the Risk request's windows are each draft's own.
+    missing = owner.controls()
+    assert [v["alpha_task_id"] for v in missing["risk_windows"]] == [lifecycle, earlier_lifecycle]
+    risk_route = missing["next_requests"]["risk"]
+    assert risk_route["operation"] == "EXPERIMENT_CONTROLS"
+    assert all(
+        v["next_request"] == risk_route
+        for v in missing["study_strategies"]
+        if v["study_task_id"] in {own, earlier}
+    )
+    # The original book's parents on the wide Risk study, the earlier draft on its own.
+    required = missing["required_components"]
+    parents = [str(UUID(int=31 + index)) for index in range(len(required))]
+    studies.extend(
+        _alpha(c, task_id=task, input_binding_hash=binding, sessions=window)
+        for c, task in zip(required, parents, strict=True)
+    )
+    studies.append({**RISK, "task_id": RISK_TASK, "input_binding_hash": binding})
+    studies.append(
+        {
+            **RISK,
+            "task_id": earlier_risk,
+            "input_binding_hash": binding,
+            "sessions": {"start": "2016-01-04", "end": "2019-12-31"},
+        }
+    )
+    controls = owner.controls()
+    # The calibrated parents' windows, then each draft's.
+    named = [v["alpha_task_id"] for v in controls["risk_windows"]]
+    assert named[-2:] == [lifecycle, earlier_lifecycle] and named[:-2]
+    assert set(named[:-2]) <= set(parents)
+    assert controls["next_requests"]["plan"]["experiment_document"] == {
+        "input_binding_hash": binding,
+        "alpha_task_ids": parents,
+        "risk_task_id": RISK_TASK,
+    }
+    offered = {v["study_task_id"]: v for v in controls["study_strategies"]}
+    declaration = {
+        "input_binding_hash": binding,
+        "alpha_task_ids": [lifecycle],
+        "risk_task_id": RISK_TASK,
+    }
+    assert offered[own]["next_request"] == {
+        "operation": "RESEARCH_STRATEGY_PLAN",
+        "experiment_document": declaration,
+    }
+    assert offered[earlier]["next_request"] == {
+        "operation": "RESEARCH_STRATEGY_PLAN",
+        "experiment_document": {
+            "input_binding_hash": binding,
+            "alpha_task_ids": [earlier_lifecycle],
+            "risk_task_id": earlier_risk,
+        },
+    }
+    owner.session.task_control_registry = SimpleNamespace(
+        task=lambda _: SimpleNamespace(lifecycle=TaskLifecycle.SUCCEEDED),
+        tasks=lambda: (),
+    )
+    assert owner.plan(declaration)["status"] == "PLANNED"

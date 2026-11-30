@@ -95,6 +95,23 @@ class ResearchWorkspaceArtifact(_Contract):
         return self
 
 
+LEGACY_RESEARCH_STRATEGY_ID = "RESEARCH_" + "0" * 32
+"""The single research slot's key in the installation list: a manifest holds one slot, and a
+minted UUIDv7 is never all zeros."""
+
+
+class ResearchStrategyInstallation(_Contract):
+    """One installed research strategy, keyed by its minted id.
+
+    Its status is `INSTALLED`, `ACTIVE` while a person's activation binds its book, or
+    `RETIRED`, which is terminal: a retired strategy's book is no longer installed.
+    """
+
+    strategy_id: str = Field(pattern=r"^RESEARCH_[0-9A-F]{32}$")
+    artifact: ResearchWorkspaceArtifact
+    status: Literal["INSTALLED", "ACTIVE", "RETIRED"]
+
+
 class ResearchWorkspaceEvidenceReview(_Contract):
     """The optional Evidence/CRO authority package installed in this workspace."""
 
@@ -225,6 +242,9 @@ class ResearchWorkspaceManifest(_Contract):
     default_score_source_mode: ScoreSourceMode | None = None
     strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None
     strategy_artifacts: tuple[ResearchWorkspaceArtifact, ...]
+    research_strategies: tuple[ResearchStrategyInstallation, ...] | None = None
+    """The research strategies drafted from promoted studies, in installation order; the
+    installed books' authority stays in `strategy_artifacts`."""
     evidence_review: ResearchWorkspaceEvidenceReview | None = None
     data_update: WorkspaceDataUpdateBinding | None = None
     data_decision_rule: DataDecisionRule | None = Field(
@@ -262,6 +282,7 @@ class ResearchWorkspaceManifest(_Contract):
         model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None,
         strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None,
         data_root: str | None = None,
+        research_strategies: tuple[ResearchStrategyInstallation, ...] | None = None,
     ) -> Self:
         """Seal normalized workspace declarations with absent optional fields excluded.
 
@@ -282,6 +303,8 @@ class ResearchWorkspaceManifest(_Contract):
                 component/authority.
             strategy_installation: Optional explicit installation mode.
             data_root: Optional absolute launch location, outside the manifest hash.
+            research_strategies: Optional research strategies drafted from promoted studies;
+                each one's status follows the decision updates that bind its book.
 
         Returns:
             Validated manifest with canonical identity over its non-null fields.
@@ -324,6 +347,18 @@ class ResearchWorkspaceManifest(_Contract):
             )
         if strategy_installation is not None:
             values["strategy_installation"] = strategy_installation
+        if research_strategies:
+            bound = {v.strategy_package_id for v in decision_updates or ()}
+            values["research_strategies"] = tuple(
+                value
+                if value.status == "RETIRED"
+                else ResearchStrategyInstallation(
+                    strategy_id=value.strategy_id,
+                    artifact=value.artifact,
+                    status="ACTIVE" if value.strategy_id in bound else "INSTALLED",
+                )
+                for value in research_strategies
+            )
         identity = cls.model_construct(**values, manifest_hash="0" * 64).model_dump(
             mode="json", exclude={"manifest_hash"}, exclude_none=True
         )
@@ -347,6 +382,7 @@ class ResearchWorkspaceManifest(_Contract):
                 self.default_strategy_package_id is not None
                 or self.default_score_source_mode is not None
                 or self.strategy_artifacts
+                or self.research_strategies
                 or self.score_inputs
                 or self.calibration_inputs
                 or self.decision_updates
@@ -359,11 +395,17 @@ class ResearchWorkspaceManifest(_Contract):
 
             # A research installation has no default; its live bindings are a person's
             # activation of one of its books (LS1), so they may stand beside it.
+            # Its installed books' authority, its strategies drafted from studies, or both.
             if (
                 self.default_strategy_package_id is not None
                 or self.default_score_source_mode is not None
                 or tuple(v.artifact_key for v in self.strategy_artifacts)
-                != (lifecycle_research.ARTIFACT_KEY,)
+                not in {(lifecycle_research.ARTIFACT_KEY,), ()}
+                or not (self.strategy_artifacts or self.research_strategies)
+                or any(
+                    v.artifact.artifact_key != lifecycle_research.ARTIFACT_KEY
+                    for v in self.research_strategies or ()
+                )
             ):
                 raise ResearchWorkspaceError("research_workspace.non_default_research_conflict")
         elif self.default_strategy_package_id is None or self.default_score_source_mode is None:
@@ -389,6 +431,13 @@ class ResearchWorkspaceManifest(_Contract):
                 raise ResearchWorkspaceError(
                     "research_workspace.artifact_key_unknown:" + ",".join(unknown)
                 )
+        strategies = tuple(v.strategy_id for v in self.research_strategies or ())
+        bound = {v.strategy_package_id for v in self.decision_updates or ()}
+        if len(set(strategies)) != len(strategies) or any(
+            (v.status == "ACTIVE") != (v.strategy_id in bound)
+            for v in self.research_strategies or ()
+        ):
+            raise ResearchWorkspaceError("research_workspace.research_strategy_invalid")
         if self.data_root is not None:
             try:
                 absolute_recorded_data_root(self.data_root)
@@ -420,6 +469,31 @@ class ResearchWorkspaceManifest(_Contract):
             strategy_installation="NOT_INSTALLED",
             data_root=data_root,
         )
+
+    def research_installations(self) -> tuple[ResearchStrategyInstallation, ...]:
+        """The research installation as a list, in installation order.
+
+        A manifest sealed with the single research slot reads as a one-element list, keyed by
+        the one id no minted id takes, with no recovery.
+        """
+        legacy: tuple[ResearchStrategyInstallation, ...] = ()
+        if self.strategy_installation == "NON_DEFAULT_RESEARCH" and self.strategy_artifacts:
+            from ....investment.portfolio_strategy_lab.policies import (  # lazy: research mode
+                installed_strategies,
+            )
+
+            (artifact,) = self.strategy_artifacts
+            books = {v.strategy_id for v in installed_strategies.FROZEN_RESEARCH_BOOK_RECIPES}
+            legacy = (
+                ResearchStrategyInstallation(
+                    strategy_id=LEGACY_RESEARCH_STRATEGY_ID,
+                    artifact=artifact,
+                    status="ACTIVE"
+                    if any(v.strategy_package_id in books for v in self.decision_updates or ())
+                    else "INSTALLED",
+                ),
+            )
+        return (*legacy, *(self.research_strategies or ()))
 
     def with_bindings(self, **changes: Any) -> Self:
         """Preserve typed configuration when one owner replaces its bindings."""
@@ -770,14 +844,16 @@ def resolve_workspace_model_lifecycle(
 
 
 def install_frozen_strategies(
-    *, artifacts: Mapping[str, Path]
+    *, artifacts: Mapping[str, Path], research_strategies: Mapping[str, Path] | None = None
 ) -> tuple[InstalledPackageBinding, ...]:
     """Resolve an installed catalog through the existing strategy admission owner."""
     from ....investment.portfolio_strategy_lab.policies import (  # lazy: installed artifacts
         installed_strategies,
     )
 
-    return installed_strategies.install_frozen_strategies(artifacts=artifacts)
+    return installed_strategies.install_frozen_strategies(
+        artifacts=artifacts, research_strategies=research_strategies
+    )
 
 
 def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
@@ -786,8 +862,8 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
     manifest = read_research_workspace_manifest(root)
     if manifest.strategy_installation == "NOT_INSTALLED":
         return AdmittedResearchWorkspace(root=root, manifest=manifest, catalog=None)
-    artifacts: dict[str, Path] = {}
-    for binding in manifest.strategy_artifacts:
+
+    def confined_artifact(binding: ResearchWorkspaceArtifact) -> Path:
         resolved = (root / Path(*PurePosixPath(binding.relative_path).parts)).resolve()
         try:
             resolved.relative_to(root)
@@ -797,13 +873,21 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
             raise ResearchWorkspaceError(
                 f"research_workspace.artifact_unreadable:{binding.artifact_key}"
             )
-        artifacts[binding.artifact_key] = resolved
+        return resolved
+
+    artifacts = {v.artifact_key: confined_artifact(v) for v in manifest.strategy_artifacts}
+    # A retired strategy's book is no longer installed.
+    strategies = {
+        v.strategy_id: confined_artifact(v.artifact)
+        for v in manifest.research_strategies or ()
+        if v.status != "RETIRED"
+    }
     from ....investment.portfolio_strategy_lab.application import (  # lazy: installed catalog
         strategy_package,
     )
 
     try:
-        bindings = install_frozen_strategies(artifacts=artifacts)
+        bindings = install_frozen_strategies(artifacts=artifacts, research_strategies=strategies)
         catalog = strategy_package.InstalledFrozenStrategyCatalog(
             bindings, default_strategy_id=manifest.default_strategy_package_id
         )

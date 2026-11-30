@@ -122,6 +122,7 @@
     "src/alphalattice/control/product_host/research_authoring/lifecycle_handoff.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/model_extensions.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/model_training.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/research_authoring/study_components.py": {"kind": "COMPOSITION", "description": "Finds the listed study a component id names and builds its component through the Alpha owner."},
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_context.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_sources.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py": "COMPOSITION",

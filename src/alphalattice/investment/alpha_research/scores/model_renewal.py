@@ -73,6 +73,7 @@ from alphalattice.investment.alpha_research.scores.heterogeneous_product import 
     HeterogeneousAlphaComponentRecipe,
     component_recipe_is_current,
     is_installed_component,
+    is_study_component,
 )
 from alphalattice.investment.alpha_research.scores.heterogeneous_replay import (
     AlphaRuntimeHeterogeneousPredictionOwner,
@@ -714,13 +715,18 @@ class AlphaImportedChild(_LifecycleContract):
 
 @spanned("verify", "lifecycle_child")
 def read_lifecycle_child(
-    store: AlphaDevelopmentArtifactStore, child: AlphaRenewedChild | AlphaImportedChild
+    store: AlphaDevelopmentArtifactStore,
+    child: AlphaRenewedChild | AlphaImportedChild,
+    *,
+    component: HeterogeneousAlphaComponentRecipe | None = None,
 ) -> tuple[AlphaPreparedRefit, AlphaEstimatorContent]:
     """Read a retained imported or renewed model against its exact prepared fit authority.
 
     Args:
         store: Development artifact readback owner.
         child: Declared imported or renewed vintage/seed model record.
+        component: The component the caller's authority binds, read only when it is a study
+            component; an installed one is resolved from the installed strategy.
 
     Returns:
         Validated preparation and estimator content with matching feature/vintage/lifecycle lineage.
@@ -732,13 +738,14 @@ def read_lifecycle_child(
     prepared = store._load(
         "lifecycle-prepared-refits", child.prepared_hash, "content_hash", AlphaPreparedRefit
     )
-    return prepared, _read_lifecycle_estimator(store, child, prepared)
+    return prepared, _read_lifecycle_estimator(store, child, prepared, component)
 
 
 def _read_lifecycle_estimator(
     store: AlphaDevelopmentArtifactStore,
     child: AlphaRenewedChild | AlphaImportedChild,
     prepared: AlphaPreparedRefit,
+    study: HeterogeneousAlphaComponentRecipe | None = None,
 ) -> AlphaEstimatorContent:
     if isinstance(child, AlphaImportedChild):
         payload = store._frozen_payload("imported-models", child.payload_hash)
@@ -755,6 +762,13 @@ def _read_lifecycle_estimator(
             ),
             None,
         )
+        if (
+            component is None
+            and study is not None
+            and is_study_component(study)
+            and study.recipe_hash == prepared.plan.component_recipe_hash
+        ):
+            component = study
         if component is None:
             raise AlphaLifecycleError("alpha_research.lifecycle_component_not_installed")
         recipe = build_dynamic_panel_lightgbm_recipe(
@@ -1131,7 +1145,7 @@ def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetP
         return
     verified_inputs: set[str] = set()
     for child in value.children:
-        prepared, model = read_lifecycle_child(store, child)
+        prepared, model = read_lifecycle_child(store, child, component=value.component)
         if (
             prepared.plan.component_recipe_hash != value.component.recipe_hash
             or prepared.plan.lifecycle != value.lifecycle
@@ -1428,7 +1442,7 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
             for seed in self.lifecycle.seeds:
                 child = initial.get((vintage, seed))
                 if child is not None:
-                    read_lifecycle_child(store, child)
+                    read_lifecycle_child(store, child, component=self.component)
                     children.append(child)
                 else:
                     children.append(
@@ -1637,6 +1651,7 @@ class AdmittedRenewingInference:
         self.store, self.authority = AlphaCurrentArtifactStore(artifact_root), authority
         self.prediction_owner = AlphaRuntimeHeterogeneousPredictionOwner(
             component_ids=(authority.component.component_id,),
+            studies=(authority.component,) if is_study_component(authority.component) else (),
         )
         self.model_set_publication_hash: str | None = None
         self.fit_calls = 0
@@ -1745,7 +1760,9 @@ class AdmittedRenewingInference:
         self.model_set_publication_hash = publication.content_hash
         models = []
         for child in publication.children:
-            prepared, estimator = read_lifecycle_child(self.store, child)
+            prepared, estimator = read_lifecycle_child(
+                self.store, child, component=authority.component
+            )
             recipe = build_dynamic_panel_lightgbm_recipe(
                 authority.component.estimator_point.resolve(seed=child.seed)
             )
@@ -1814,7 +1831,9 @@ def read_lifecycle_admission(root: Path, *, expected_hash: str) -> AlphaModelLif
         authority = AlphaModelLifecycleAdmission.model_validate_json(payload)
         if authority.content_hash != expected_hash:
             raise AlphaLifecycleError("alpha_research.lifecycle_admission_binding_invalid")
-        if not is_installed_component(authority.component):
+        if not (
+            is_installed_component(authority.component) or is_study_component(authority.component)
+        ):
             raise AlphaLifecycleError("alpha_research.lifecycle_component_not_installed")
         return cast(AlphaModelLifecycleAdmission, authority)
 
@@ -1928,5 +1947,7 @@ def _verify_lifecycle_admission(
     for authority in authorities:
         proved_preparations = {item.content_hash: item for item in authority.prepared}
         for child in authority.initial_children:
-            _read_lifecycle_estimator(store, child, proved_preparations[child.prepared_hash])
+            _read_lifecycle_estimator(
+                store, child, proved_preparations[child.prepared_hash], authority.component
+            )
     return authorities

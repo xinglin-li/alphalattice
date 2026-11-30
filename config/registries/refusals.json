@@ -2765,6 +2765,21 @@
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
 },
+"alpha_research.study_adapter_not_refittable": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A study's model is refit in the lifecycle only for the dynamic-panel LightGBM adapter at a fixed-iteration point; another model needs a source checkout (docs/public-source/extending.md)."
+},
+"alpha_research.study_factor_not_in_training_axis": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A study's base factors must all be in the frozen training factor axis the lifecycle trains over."
+},
+"alpha_research.study_target_not_refittable": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The lifecycle compiles a study's target only for CROSS_SECTIONAL_TOTAL_RETURN_STD_Z; plan the study with that target to make it a strategy."
+},
 "alpha_research.lifecycle_declaration_invalid": {
 "owner": "alpha_research",
 "category": "INVALID_ARGUMENT"
@@ -11400,6 +11415,11 @@
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
 },
+"portfolio_application.study_book_required": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A research strategy in the installation list names an authority that holds no single study component, so no book is drafted from it."
+},
 "portfolio_application.study_window_axis_invalid": {
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
@@ -15904,6 +15924,16 @@
 "owner": "research_strategy",
 "category": "FAILED_PRECONDITION"
 },
+"research_strategy.drafted_strategy_active": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A person's activation binds the book of a strategy drafted earlier from the same study; deactivate it before installing the study's later strategy, which retires it."
+},
+"research_strategy.drafted_strategy_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "This authority was installed as a strategy that a later one from the same study retired; retired is terminal, so it is never installed again under any id."
+},
 "research_strategy.duplicate_parent": {
 "owner": "research_strategy",
 "category": "INVALID_ARGUMENT"
@@ -16347,6 +16377,11 @@
 "research_workspace.publication_readback_failed": {
 "owner": "research_workspace",
 "category": "INTERNAL"
+},
+"research_workspace.research_strategy_invalid": {
+"owner": "research_workspace",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The manifest's research strategies repeat an id, or one is ACTIVE without the decision update that binds its book, or bound while not ACTIVE; the manifest is refused as written."
 },
 "research_workspace.scoring_source_invalid": {
 "owner": "research_workspace",

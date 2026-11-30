@@ -672,22 +672,21 @@ def _prepared_rows(
         for i, name in enumerate(ordered_feature_ids)
         if name.startswith("ALPHA_DEVELOPMENT_CANDIDATE::") and "::C::" not in name
     )
-    if not stock_positions:
-        raise ValueError("need at least one array to stack")
     try:
         stock = [raw[ordered_feature_ids[i].rsplit("::", 1)[-1]] for i in stock_positions]
     except KeyError as error:
         raise PanelFeatureBoundaryError("alpha_research.frozen_feature_not_installed") from error
     del raw
-    write_alpha_stock_cross_section(
-        stock,
-        values,
-        stock_positions,
-        source=source,
-        sector_neutral=False,
-        reference_eligible=source.reference_eligible,
-        sessions=source.formation_sessions,
-    )
+    if stock:  # a study component reads formula factors alone
+        write_alpha_stock_cross_section(
+            stock,
+            values,
+            stock_positions,
+            source=source,
+            sector_neutral=False,
+            reference_eligible=source.reference_eligible,
+            sessions=source.formation_sessions,
+        )
     del stock
     remaining.difference_update(stock_positions)
 

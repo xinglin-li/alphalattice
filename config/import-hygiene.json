@@ -9,7 +9,6 @@
     "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioCostPolicy as Policy": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioPerSideCostAssumption as Side": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import PortfolioUpdatePublication as Publication": 1,
-    "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import FROZEN_RESEARCH_BOOK_RECIPES as RECIPES": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::holdings::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import PortfolioUpdatePublication as Publication": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::holdings::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import portfolio_update_positions": 1,
     "src/alphalattice/control/product_host/composition/decision_advancement.py::DecisionAdvancementApplication._execute::from alphalattice.control.product_host.composition.rolling_portfolio_report import publish_rolling_report_heads": 1,

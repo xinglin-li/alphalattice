@@ -56,6 +56,7 @@ from alphalattice.investment.alpha_research.scores.heterogeneous_product import 
     INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
     LIVE_MODEL_VINTAGES,
     ComponentId,
+    HeterogeneousAlphaComponentRecipe,
     HeterogeneousLaneValueBinding,
     HeterogeneousModelSetAuthority,
     HeterogeneousSurfaceBinding,
@@ -426,7 +427,8 @@ class AlphaRuntimeHeterogeneousPredictionOwner:
     def __init__(
         self,
         *,
-        component_ids: tuple[ComponentId, ...] = COMPONENT_IDS,
+        component_ids: tuple[str, ...] = COMPONENT_IDS,
+        studies: tuple[HeterogeneousAlphaComponentRecipe, ...] = (),
     ) -> None:
         """Admit unique component routes and one coherent installed numerical environment.
 
@@ -435,7 +437,9 @@ class AlphaRuntimeHeterogeneousPredictionOwner:
         authority.
 
         Args:
-            component_ids: Nonempty unique installed component identifiers admitted for prediction.
+            component_ids: Nonempty unique component identifiers admitted for prediction.
+            studies: The recipe of each study component among them; an installed id is read
+                from the installed strategy.
 
         Raises:
             HeterogeneousScoringError: Component routes are invalid or numerical environment
@@ -444,6 +448,14 @@ class AlphaRuntimeHeterogeneousPredictionOwner:
         if not component_ids or len(set(component_ids)) != len(component_ids):
             raise HeterogeneousScoringError("alpha_research.heterogeneous_live_component_invalid")
         self._component_ids = component_ids
+        named = {study.component_id: study for study in studies}
+
+        def recipe(component_id: str) -> HeterogeneousAlphaComponentRecipe:
+            return named.get(component_id) or INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(
+                cast(ComponentId, component_id)
+            )
+
+        self._recipe = recipe
         self._runtime = AlphaModelRuntimeService(
             AlphaModelCatalog((ALPHA_MODELS.load(DYNAMIC_PANEL_LIGHTGBM_ADAPTER_ID),))
         )
@@ -453,15 +465,13 @@ class AlphaRuntimeHeterogeneousPredictionOwner:
                 resolve_alpha_model_numerical_environment(
                     self._runtime.resolve_numerical_binding(
                         recipe=build_dynamic_panel_lightgbm_recipe(
-                            INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(
-                                component_id
-                            ).estimator_point.resolve(seed=seed)
+                            recipe(component_id).estimator_point.resolve(seed=seed)
                         ),
                         domain=self._domain,
                     )
                 ).environment_hash
                 for component_id in component_ids
-                for seed in INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(component_id).seeds
+                for seed in recipe(component_id).seeds
             }
         except (RuntimeError, ValueError) as error:
             raise HeterogeneousScoringError(
@@ -501,11 +511,8 @@ class AlphaRuntimeHeterogeneousPredictionOwner:
             raise HeterogeneousScoringError(
                 "alpha_research.heterogeneous_live_component_not_admitted"
             )
-        installed = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(
-            cast(ComponentId, component.component_id)
-        )
         recipe = build_dynamic_panel_lightgbm_recipe(
-            installed.estimator_point.resolve(seed=model.seed)
+            self._recipe(component.component_id).estimator_point.resolve(seed=model.seed)
         )
         if recipe.recipe_hash != model.recipe_hash:
             raise HeterogeneousScoringError(

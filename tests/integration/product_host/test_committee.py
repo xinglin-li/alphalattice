@@ -248,7 +248,8 @@ def risk_source(
     manifest = SimpleNamespace(
         strategy_artifacts=(
             SimpleNamespace(artifact_key=context.ARTIFACT_KEY, relative_path=relative_path),
-        )
+        ),
+        research_strategies=None,
     )
     state.producer = context.RiskSurfaceProducer()
     monkeypatch.setattr(context, "RiskSurfaceProducer", lambda: state.producer)

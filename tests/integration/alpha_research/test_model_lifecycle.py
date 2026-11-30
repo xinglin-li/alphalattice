@@ -598,11 +598,31 @@ def test_maturity_and_budget_refuse_before_fit(tmp_path: Path, monkeypatch, temp
         prepare_alpha_refit(store, plan=late_plan, observations=late, component=COMPONENT)
 
 
+def _study_component(source):
+    """A promoted study's own model over two base factors of the source, as a component."""
+    from alphalattice.investment.alpha_research.scores.product_recipe import (
+        PRODUCT_ESTIMATOR_POINT,
+    )
+    from alphalattice.investment.alpha_research.scores.study_component import study_component
+
+    factors = tuple(sorted(source.formula_values))
+    return study_component(
+        plan_hash=fixture_digest("study"),
+        model_adapter_id="dynamic_panel_lightgbm",
+        model_parameters=PRODUCT_ESTIMATOR_POINT.model_dump(exclude={"kind", "adapter_id"}),
+        base_factor_ids=factors,
+        target_recipe_id="CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+        training_factor_ids=factors,
+    )
+
+
 @pytest.mark.parametrize("temporal", (False, True), ids=["fixed", "temporal"])
+@pytest.mark.parametrize("own", (False, True), ids=["installed", "study"])
 def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
-    tmp_path, monkeypatch, temporal, kept_here
+    tmp_path, monkeypatch, temporal, own, kept_here
 ):
-    """Control: Monthly yaml runs and replays through existing workflow."""
+    """Control: Monthly yaml runs and replays through existing workflow, for an installed
+    component and for a promoted study's own model."""
     from alphalattice.control.research_program.authoring.dispatcher import (
         ResearchExperimentDispatcher,
     )
@@ -625,15 +645,25 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
 
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
     source = _source()
+    component = COMPONENT
+    if own:
+        rng = np.random.default_rng(31415)
+        source = replace(
+            source,
+            formula_values={
+                name: rng.normal(size=source.close.shape) for name in ("mom_21", "vol_63")
+            },
+        )
+        component = _study_component(source)
     store = AlphaCurrentArtifactStore(tmp_path / "source")
     eligible = np.ones(source.close.shape, dtype=np.bool_)
     if temporal:
         eligible[:190, -1] = False
         source = replace(source, reference_eligible=eligible)
     obs, _targets, labels = _training_inputs(store, source, eligible)
-    base = AlphaModelLifecycleRecipe.from_component(COMPONENT)
+    base = AlphaModelLifecycleRecipe.from_component(component)
     admission = AlphaModelLifecycleAdmission.create(
-        component=COMPONENT,
+        component=component,
         lifecycle=base,
         observations_hash=labels.content_hash,
         prepared=(),
@@ -643,26 +673,26 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
         maximum_fit_attempts=6,
         fit_vintages=("2025-07",),
         environment_hash=AlphaRuntimeHeterogeneousPredictionOwner(
-            component_ids=(COMPONENT.component_id,)
+            component_ids=(component.component_id,), studies=(component,) if own else ()
         ).environment_hash,
     )
     method = AlphaLifecycleExperiment(store, admission)
-    document = load_authoring_document("""
+    document = load_authoring_document(f"""
 experiment:
   kind: alpha.model-development
   schema_id: research-experiment-envelope
-  data_snapshot_handle: component-training.g6_r0_fast_rebound
+  data_snapshot_handle: component-training.{component.component_id.lower()}
   universe_handle: us-current-index-research
-  sessions: {start: 2025-07-02, end: 2025-07-02,
-             as_of: {session: 2025-07-02, phase: OFFICIAL_CLOSE}}
-  budget: {maximum_candidates: 20, maximum_numerical_calls: 100}
-  determinism: {seed: 1729, thread_limit: 1, network_disabled: true}
+  sessions: {{start: 2025-07-02, end: 2025-07-02,
+             as_of: {{session: 2025-07-02, phase: OFFICIAL_CLOSE}}}}
+  budget: {{maximum_candidates: 20, maximum_numerical_calls: 100}}
+  determinism: {{seed: 1729, thread_limit: 1, network_disabled: true}}
   output_workspace: output
 alpha:
   methodology_id: MODEL_LIFECYCLE_REPLAY
-  component_recipe_id: G6_R0_FAST_REBOUND
-  lifecycle: {month_interval: 1, training_window_sessions: 50, seeds: [1729],
-              vintage_weights: [1]}
+  component_recipe_id: {component.component_id}
+  lifecycle: {{month_interval: 1, training_window_sessions: 50, seeds: [1729],
+              vintage_weights: [1]}}
 """)
 
     class Authority:

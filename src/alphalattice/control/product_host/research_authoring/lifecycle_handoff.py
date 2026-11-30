@@ -41,9 +41,6 @@ from alphalattice.investment.alpha_research.experiments.lifecycle_authoring impo
     METHOD,
     AlphaLifecycleExperiment,
 )
-from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
-    INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
-)
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     DEFAULT_MODEL_LIFECYCLE,
     ModelLifecycle,
@@ -177,14 +174,12 @@ def lifecycle_controls(
 def _lifecycle_of(
     workspace: Path, source: ResearchWorkspaceModelTrainingInput
 ) -> ModelLifecycle | None:
-    """Which installed lifecycle a prepared training source's admission binds."""
+    """Which installed lifecycle a prepared training source's admission binds, for the component
+    the admission holds: an installed one or a promoted study's own."""
     _store, admission = resolve_workspace_model_lifecycle(
         workspace, component_id=source.component_id, training_authority_hash=source.authority_hash
     )
-    return model_lifecycle_of(
-        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(source.component_id),
-        admission.lifecycle.content_hash,
-    )
+    return model_lifecycle_of(admission.component, admission.lifecycle.content_hash)
 
 
 def lifecycle_workflow(

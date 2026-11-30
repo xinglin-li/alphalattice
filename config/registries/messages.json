@@ -1408,6 +1408,33 @@
         "en": "Positive direction out of sample, not confirmed",
         "zh-CN": "样本外方向为正，未经确认"
       }
+    },
+    "alpha_research.study_adapter_not_refittable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
+        "zh-CN": "这项研究的模型无法向前重新拟合，因此不能成为策略：生命周期只以固定迭代次数重新拟合动态面板 LightGBM 模型。请用该模型重新规划这项研究，或按 docs/public-source/extending.md 的说明在源码检出中加入你自己的模型。"
+      }
+    },
+    "research_strategy.drafted_strategy_active.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+        "zh-CN": "由这项研究较早起草的策略正在向前运行，因此较晚的策略没有安装：安装它会使正在运行的策略退役。请先询问用户是否停用正在运行的策略。"
+      }
+    },
+    "research_strategy.drafted_strategy_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
+        "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
+      }
     }
   }
 }

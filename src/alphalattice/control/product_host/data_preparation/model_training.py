@@ -29,6 +29,9 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.product_host.research_authoring.study_components import (
+    resolve_component,
+)
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.plan_previews import (
     PLAN_PREVIEWS_DIRECTORY,
@@ -59,7 +62,7 @@ from alphalattice.interface.local_application.dispatcher import (
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
-    INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    HeterogeneousAlphaComponentRecipe,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import read_lifecycle_admission
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
@@ -242,14 +245,23 @@ class ModelTrainingInputApplication:
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
 
-    def __init__(self, session: WorkspaceApplicationSession, *, clock: Callable[[], datetime]):
+    def __init__(
+        self,
+        session: WorkspaceApplicationSession,
+        *,
+        clock: Callable[[], datetime],
+        list_experiments: Callable[[], dict[str, Any]] | None = None,
+    ):
         """Wire retained task session, exact Alpha store and bounded input-plan previews.
 
         Args:
             session: Retained workspace writer/task session.
             clock: Explicit observed-time source.
+            list_experiments: The retained study listing, which names the promoted studies whose
+                own model a component id may select; without it only installed ones are.
         """
         self.session, self.clock = session, clock
+        self._list_experiments = list_experiments
         self.store = AlphaCurrentArtifactStore(session.workspace / "artifacts")
         # Every plan an answer named, by its hash, sealed on disk until it expires: a run
         # from any of them, after a restart too, reopens it and checks it again.
@@ -291,8 +303,7 @@ class ModelTrainingInputApplication:
             model_lifecycle_disclosure,
         )
 
-        if component_id not in {"G2_R0_TREND", "G6_R0_FAST_REBOUND"}:
-            raise ValueError("model_training.component_selection_invalid")
+        component = self.component(component_id)
         require_no_pending_cleanup(self.session.workspace)
         binding = ResearchInputRevisions(self.session).select(input_id, binding_hash)
         manifest = read_research_workspace_manifest(self.session.workspace)
@@ -316,9 +327,7 @@ class ModelTrainingInputApplication:
             model_lifecycle=model_lifecycle,
         )
         self._plans.remember(plan)
-        rule = AlphaModelLifecycleRecipe.named(
-            INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(component_id), model_lifecycle
-        )
+        rule = AlphaModelLifecycleRecipe.named(component, model_lifecycle)
         return {
             "status": "PLANNED",
             "plan_hash": plan.plan_hash,
@@ -339,6 +348,22 @@ class ModelTrainingInputApplication:
                 }
             },
         }
+
+    def component(self, component_id: str) -> HeterogeneousAlphaComponentRecipe:
+        """The component an id selects: an installed trained one, or a promoted study's own.
+
+        Raises:
+            ValueError: The id names neither, or the study's model cannot be refit.
+        """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            frozen_training_factor_ids,
+        )
+
+        return resolve_component(
+            component_id,
+            list_experiments=self._list_experiments,
+            training_factor_ids=frozen_training_factor_ids,
+        )
 
     def _of(self, task: TaskRecord) -> ModelTrainingInputPlan:
         plan: ModelTrainingInputPlan = ModelTrainingInputPlan.model_validate(
@@ -631,7 +656,7 @@ class ModelTrainingInputApplication:
                 receipt = prepare_component_training_inputs(
                     workspace=self.session.workspace,
                     input_binding_hash=plan.input_binding_hash,
-                    component_ids=plan.component_ids,
+                    components=tuple(self.component(name) for name in plan.component_ids),
                     observed_at=self.clock(),
                     cancelled=lambda: (
                         self.session.task_control_registry.task(task.task_id).lifecycle

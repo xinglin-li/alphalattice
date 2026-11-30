@@ -12,7 +12,7 @@ import json
 import re
 import sys
 from argparse import Namespace
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import contextmanager, nullcontext
@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event, get_ident
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -32,6 +33,9 @@ from alphalattice.control.product_host.composition import (
 )
 from alphalattice.control.product_host.composition.research_workspace import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    ResearchStrategyInstallation,
+    ResearchWorkspaceArtifact,
+    ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceError,
     ResearchWorkspaceEvidenceReview,
     ResearchWorkspaceExperimentInput,
@@ -39,12 +43,16 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
     create_research_workspace_manifest,
     manifest_fields_hash,
+    publish_research_workspace_manifest,
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
 from alphalattice.control.product_host.data_preparation import input_capture, research_strategy
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
+    LifecyclePortfolioAuthority,
+)
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
@@ -471,3 +479,253 @@ def test_a_research_installation_holds_a_persons_activation() -> None:
             strategy_artifacts=(artifact,),
             strategy_installation="NON_DEFAULT_RESEARCH",
         )
+
+
+def _drafted(
+    workspace: Path, name: str
+) -> tuple[LifecyclePortfolioAuthority, ResearchWorkspaceArtifact]:
+    """A sealed lifecycle authority for one promoted study's own component, and its binding."""
+    from datetime import date
+    from uuid import UUID
+
+    from alphalattice.capabilities.portfolio_backtesting.clocks import EveryFormationClock
+    from alphalattice.capabilities.portfolio_backtesting.contracts import (
+        PortfolioStateTransitionBinding,
+    )
+    from alphalattice.investment.alpha_research.scores.product_lifecycle import (
+        AlphaModelLifecycleRecipe,
+    )
+    from alphalattice.investment.alpha_research.scores.product_recipe import (
+        PRODUCT_ESTIMATOR_POINT,
+    )
+    from alphalattice.investment.alpha_research.scores.study_component import study_component
+    from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
+        ARTIFACT_KEY,
+        CATEGORY,
+        LifecycleScoreEvidence,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
+        PortfolioResearchArtifactStore,
+    )
+
+    study = study_component(
+        plan_hash=fixture_digest("a promoted study"),
+        model_adapter_id="dynamic_panel_lightgbm",
+        model_parameters=PRODUCT_ESTIMATOR_POINT.model_dump(exclude={"kind", "adapter_id"}),
+        base_factor_ids=("mom_21",),
+        target_recipe_id="CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+        training_factor_ids=("mom_21",),
+    )
+    digest = fixture_digest(name)
+    sessions = (date(2026, 1, 2), date(2026, 1, 5))
+    authority = LifecyclePortfolioAuthority.create(
+        input_binding_hash=digest,
+        preparation_request_hash=digest,
+        preparation_implementation_hash=digest,
+        components=(
+            LifecycleScoreEvidence(
+                component_id=study.component_id,
+                task_id=UUID(int=1),
+                program_hash=digest,
+                receipt_hash=digest,
+                component_recipe_hash=study.recipe_hash,
+                lifecycle_hash=AlphaModelLifecycleRecipe.from_component(study).content_hash,
+                formation_sessions=sessions,
+                scores_hash=digest,
+                component_recipe=study,
+            ),
+        ),
+        formation_sessions=sessions,
+        ordered_listing_ids=("listing-1",),
+        decision_hash=digest,
+        execution_hash=digest,
+        returns_hash=digest,
+        adv_hash=digest,
+        marks_hash=digest,
+        entry_sessions=(date(2026, 1, 5), date(2026, 1, 6)),
+        holding_end_sessions=(date(2026, 1, 6), date(2026, 1, 7)),
+        transition=PortfolioStateTransitionBinding.create(
+            transition_implementation_hash=digest,
+            rebalance_clock=EveryFormationClock().binding,
+            reference_mark_method="MARKED_TO_MARKET_AT_CLOSE_T",
+            mark_manifest_ref="drafted",
+            mark_surface_hash=digest,
+            mark_epoch_hash=digest,
+            mark_price_basis="close",
+            mark_source_watermark_hash=digest,
+            mark_availability_policy_hash=digest,
+            mark_availability_policy_id="drafted",
+        ),
+        tradability_decision_hash=digest,
+        outcome_snapshot_hash=digest,
+        risk_return_surface_hash=digest,
+        sector_map_hash=digest,
+        curve_hash=digest,
+        latest_calibration_hash=digest,
+        unavailable_return_policy="require_complete",
+    )
+    root = f"artifacts/research-strategy-inputs/{name}"
+    PortfolioResearchArtifactStore(workspace / root).publish(
+        category=CATEGORY, value=authority, identity_field="authority_hash"
+    )
+    relative = (
+        f"{root}/portfolio-strategy-lab/{CATEGORY}/{blake3_filename(authority.authority_hash)}.json"
+    )
+    return authority, ResearchWorkspaceArtifact(artifact_key=ARTIFACT_KEY, relative_path=relative)
+
+
+@pytest.mark.proves("product_host.the_research_installation_is_a_list_of_minted_strategies")
+def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A drafted strategy appends under its minted id beside the slot; a later one from its
+    study retires it for good or is refused while it is active, each reader reads its own
+    authority once, and the single slot reads as one element keeping its digest."""
+    from datetime import date
+
+    from alphalattice.control.product_host.composition import portfolio_result_context
+    from alphalattice.investment.portfolio_strategy_lab.policies import lifecycle_research
+
+    gate = WorkspaceMutationGate()
+    publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("ws"))
+    monkeypatch.setattr(research_strategy, "admit_research_workspace", lambda _workspace: None)
+    # The packages' own installation is proven with their lanes elsewhere.
+    monkeypatch.setattr(research_strategy, "install_frozen_strategies", lambda **_: ())
+    reads: list[str] = []
+
+    def counted(read: Callable[[Path], Any]) -> Callable[[Path], Any]:
+        def reading(path: Path) -> Any:
+            reads.append(Path(path).stem)
+            return read(path)
+
+        return reading
+
+    monkeypatch.setattr(
+        research_strategy, "lifecycle_authority", counted(research_strategy.lifecycle_authority)
+    )
+    owner = research_strategy.ResearchStrategyPreparation(
+        cast(Any, SimpleNamespace(workspace=tmp_path, mutation_gate=gate)),
+        clock=lambda: datetime(2026, 11, 30, tzinfo=UTC),
+        read_experiment=lambda _task: {},
+        list_experiments=lambda: {"experiments": []},
+    )
+
+    def plan() -> Any:
+        return SimpleNamespace(
+            workspace_manifest_hash=manifest_fields_hash(
+                read_research_workspace_manifest(tmp_path), research_strategy.PLAN_FIELDS
+            )
+        )
+
+    def install(
+        authority: LifecyclePortfolioAuthority, binding: ResearchWorkspaceArtifact
+    ) -> dict[str, object]:
+        current = read_research_workspace_manifest(tmp_path)
+        return owner._install_drafted(plan(), authority, current, binding)
+
+    def drafted() -> dict[str, str]:
+        held = read_research_workspace_manifest(tmp_path).research_strategies or ()
+        return {v.strategy_id: v.status for v in held}
+
+    def bound(updates: tuple[ResearchWorkspaceDecisionUpdate, ...] | None) -> None:
+        update_research_workspace_manifest(
+            tmp_path, lambda now: now.with_bindings(decision_updates=updates), gate=gate
+        )
+
+    one, one_binding = _drafted(tmp_path, "one")
+    assert install(one, one_binding)["status"] == "INSTALLED_NON_DEFAULT_RESEARCH"
+    (first,) = drafted()
+    assert drafted() == {first: "INSTALLED"}
+    # The installed books' slot installs beside a drafted strategy, which stays.
+    slot, slot_binding = _drafted(tmp_path, "slot")
+    current = read_research_workspace_manifest(tmp_path)
+    assert owner._install_slot(plan(), slot, current, slot_binding)["status"] == (
+        "INSTALLED_NON_DEFAULT_RESEARCH"
+    )
+    assert read_research_workspace_manifest(tmp_path).strategy_artifacts == (slot_binding,)
+    assert install(one, one_binding)["status"] == "REUSED_EXACT"
+    assert drafted() == {first: "INSTALLED"}
+    two, two_binding = _drafted(tmp_path, "two")
+    reads.clear()
+    answer = install(two, two_binding)
+    assert reads == [Path(one_binding.relative_path).stem]
+    assert answer["previous_non_default_authority_hash"] == one.authority_hash
+    second = next(key for key in drafted() if key != first)
+    assert drafted() == {first: "RETIRED", second: "INSTALLED"}
+    # Retrying the first resolves to its retained row: refused, no book changed.
+    with pytest.raises(ValueError, match=re.escape("research_strategy.drafted_strategy_retired")):
+        install(one, one_binding)
+    assert drafted() == {first: "RETIRED", second: "INSTALLED"}
+    assert read_research_workspace_manifest(tmp_path).strategy_artifacts == (slot_binding,)
+    bound(
+        (
+            ResearchWorkspaceDecisionUpdate(
+                strategy_package_id=second,
+                strategy_package_hash=fixture_digest("drafted package"),
+                checkpoint_hash=fixture_digest("drafted checkpoint"),
+            ),
+        )
+    )
+    assert drafted() == {first: "RETIRED", second: "ACTIVE"}
+    three, three_binding = _drafted(tmp_path, "three")
+    with pytest.raises(ValueError, match=re.escape("research_strategy.drafted_strategy_active")):
+        install(three, three_binding)
+    bound(None)
+    assert drafted() == {first: "RETIRED", second: "INSTALLED"}
+    # A drafted book's source reads its authority once; its dated Risk reads that authority.
+    source_reads: list[str] = []
+    monkeypatch.setattr(
+        lifecycle_research,
+        "lifecycle_authority",
+        counted(lifecycle_research.lifecycle_authority),
+    )
+    reads.clear()
+    assert lifecycle_research.LifecycleResearchScoreSource.drafted(
+        manifest_path=tmp_path / two_binding.relative_path, strategy_id=second
+    )
+    source_reads.extend(reads)
+    assert source_reads == [Path(two_binding.relative_path).stem]
+    named: list[str | None] = []
+    monkeypatch.setattr(
+        portfolio_result_context,
+        "installed_authority",
+        lambda _workspace, _manifest, expected=None: named.append(expected),
+    )
+    portfolio_result_context.date_risk(
+        tmp_path,
+        read_research_workspace_manifest(tmp_path),
+        {"strategy_package_id": second},
+        cast(Any, SimpleNamespace(schedule=SimpleNamespace(formation_session=date(2026, 1, 5)))),
+    )
+    assert named == [two.authority_hash]
+    tampered = read_research_workspace_manifest(tmp_path).model_dump(mode="json")
+    tampered["research_strategies"][1]["status"] = "ACTIVE"
+    with pytest.raises(ValueError, match=re.escape("research_workspace.research_strategy_invalid")):
+        ResearchWorkspaceManifest.model_validate(tampered)
+    with pytest.raises(
+        ValueError, match=re.escape("research_workspace.uninstalled_strategy_conflict")
+    ):
+        ResearchWorkspaceManifest.create(
+            workspace_id="ws",
+            default_strategy_package_id=None,
+            default_score_source_mode=None,
+            strategy_artifacts=(),
+            strategy_installation="NOT_INSTALLED",
+            research_strategies=(
+                ResearchStrategyInstallation(
+                    strategy_id=first, artifact=one_binding, status="INSTALLED"
+                ),
+            ),
+        )
+    single = ResearchWorkspaceManifest.create(
+        workspace_id="ws",
+        default_strategy_package_id=None,
+        default_score_source_mode=None,
+        strategy_artifacts=(one_binding,),
+        strategy_installation="NON_DEFAULT_RESEARCH",
+    )
+    assert "research_strategies" not in single.model_dump(mode="json", exclude_none=True)
+    ((legacy_id, legacy_status),) = (
+        (v.strategy_id, v.status) for v in single.research_installations()
+    )
+    assert legacy_id.startswith("RESEARCH_") and legacy_status == "INSTALLED"

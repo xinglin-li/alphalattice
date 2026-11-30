@@ -1264,8 +1264,8 @@ def _specialist_percentile(values: FloatArray) -> FloatArray:
 def _heterogeneous_candidate(
     component_id: str, *, eligible: BoolArray, momentum: FloatArray | None
 ) -> BoolArray:
-    if component_id in {"G0_IW184", "G6_R0_FAST_REBOUND"}:
-        return eligible.copy()
+    if component_id in {"G0_IW184", "G6_R0_FAST_REBOUND"} or component_id.startswith("STUDY_"):
+        return eligible.copy()  # a study component scores the whole eligible universe
     if momentum is None:
         raise HeterogeneousScoringError("alpha_research.heterogeneous_live_candidate_source_absent")
     live = np.flatnonzero(eligible & np.isfinite(momentum))

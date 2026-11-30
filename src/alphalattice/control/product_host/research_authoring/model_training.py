@@ -30,7 +30,8 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
-    INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    HeterogeneousAlphaComponentRecipe,
+    is_study_component,
 )
 from alphalattice.investment.alpha_research.scores.heterogeneous_replay import (
     AlphaRuntimeHeterogeneousPredictionOwner,
@@ -155,7 +156,7 @@ def prepare_component_training_inputs(
     *,
     workspace: Path,
     input_binding_hash: str,
-    component_ids: tuple[str, ...],
+    components: tuple[HeterogeneousAlphaComponentRecipe, ...],
     observed_at: datetime,
     cancelled: Callable[[], bool] = lambda: False,
     progress: Callable[[str], None] = lambda _message: None,
@@ -168,15 +169,9 @@ def prepare_component_training_inputs(
     selection. A leading interval may lack the frozen history requirement;
     a gap after scoring becomes supported refuses the whole preparation.
     """
-    if (
-        not component_ids
-        or len(set(component_ids)) != len(component_ids)
-        or set(component_ids) - {"G2_R0_TREND", "G6_R0_FAST_REBOUND"}
-    ):
+    names = [component.component_id for component in components]
+    if not names or len(set(names)) != len(names):
         raise ValueError("model_training.component_selection_invalid")
-    components = tuple(
-        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(name) for name in component_ids
-    )
     with span("verify", "factor_bundle"):
         bundle = read_factor_bundle(workspace, input_binding_hash)
     root, _ = factor_input_paths(workspace, input_binding_hash)
@@ -204,7 +199,8 @@ def prepare_component_training_inputs(
     if not store.root.is_relative_to(workspace.resolve()):
         raise ValueError("model_training.artifact_root_outside_workspace")
     environment = AlphaRuntimeHeterogeneousPredictionOwner(
-        component_ids=component_ids
+        component_ids=tuple(names),
+        studies=tuple(c for c in components if is_study_component(c)),
     ).environment_hash
     sessions, listing_ids = source.formation_sessions, source.ordered_listing_ids
     result = []

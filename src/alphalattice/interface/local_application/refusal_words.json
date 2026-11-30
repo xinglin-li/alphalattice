@@ -276,6 +276,11 @@
   "detail": "The study's fit, prediction and metric work exceeds its admitted budget; declare fewer folds, candidates or parameter values, or a budget within its bound, and the preview shows the work before it runs.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
+ "alpha_research.study_adapter_not_refittable": {
+  "message_id": "alpha_research.study_adapter_not_refittable.detail",
+  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
+  "next_action": "EDIT_DECLARATION_AND_PLAN"
+ },
  "alpha_research.factor_decision_selection_required": {
   "detail": "An Alpha study plans from a Factor study's recorded curation: give the Factor study's Task (`factor_task_id`) and its curation receipt (`curation_receipt_hash`), as the Factor study's handoff offers them.",
   "next_action": "PLAN_FROM_THE_FACTOR_HANDOFF"
@@ -915,6 +920,16 @@
  "research_strategy.execution_changed_replan": {
   "detail": "This release prepares strategies differently from the plan's, or the workspace's configuration changed since it, so nothing ran. Plan the strategy again.",
   "next_action": "PLAN_THE_STRATEGY_AGAIN"
+ },
+ "research_strategy.drafted_strategy_active": {
+  "message_id": "research_strategy.drafted_strategy_active.detail",
+  "detail": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
+ },
+ "research_strategy.drafted_strategy_retired": {
+  "message_id": "research_strategy.drafted_strategy_retired.detail",
+  "detail": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
+  "next_action": "RESEARCH_STRATEGY_CONTROLS"
  },
  "research_strategy.existing_installation_or_configuration_changed": {
   "detail": "The workspace's installed strategy or its configuration changed after this preparation was planned, so nothing was installed. Plan the strategy again.",

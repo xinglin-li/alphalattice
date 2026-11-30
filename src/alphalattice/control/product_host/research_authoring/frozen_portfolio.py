@@ -14,6 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory
+from alphalattice.control.product_host.composition.research_workspace import (
+    component_training_selection,
+    read_research_workspace_manifest,
+)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     _copy_input,
     confined,
@@ -55,7 +59,14 @@ from alphalattice.investment.alpha_research.experiments.lifecycle_authoring impo
     AlphaLifecycleResearchReceipt,
 )
 from alphalattice.investment.alpha_research.experiments.score_rows import DevelopmentScoreMatrix
-from alphalattice.investment.alpha_research.scores.model_renewal import read_lifecycle_projection
+from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
+    HeterogeneousAlphaComponentRecipe,
+    is_study_component,
+)
+from alphalattice.investment.alpha_research.scores.model_renewal import (
+    read_lifecycle_admission,
+    read_lifecycle_projection,
+)
 from alphalattice.investment.portfolio_strategy_lab.inputs.shared_lanes import outcome_returns
 from alphalattice.investment.portfolio_strategy_lab.policies.buffered_rank_return import (
     complete_matured_rank_curve,
@@ -71,6 +82,10 @@ from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research 
     LifecycleResearchScoreSource,
     LifecycleScoreEvidence,
     LocalQAOutcomeBinding,
+    study_book,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
+    FrozenHistoricalBookRecipe,
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
@@ -175,6 +190,36 @@ def risk_history_shortfall(
     return None
 
 
+def _study_component(
+    workspace: Path, body: dict[str, Any], component_id: str
+) -> HeterogeneousAlphaComponentRecipe:
+    """A lifecycle study's own component, from the training admission its handle names.
+
+    Raises:
+        ValueError: `frozen_portfolio.component_selection_invalid` unless the study trained a
+            promoted study's component under an admission this workspace binds.
+    """
+    selected, training_hash = component_training_selection(
+        str(body["document"]["experiment"].get("data_snapshot_handle", ""))
+    )
+    binding = next(
+        (
+            value
+            for value in read_research_workspace_manifest(workspace).model_training_inputs or ()
+            if value.component_id == component_id and value.authority_hash == training_hash
+        ),
+        None,
+    )
+    if selected != component_id or binding is None:
+        raise ValueError("frozen_portfolio.component_selection_invalid")
+    component = read_lifecycle_admission(
+        confined(workspace, binding.authority_relative_path), expected_hash=binding.authority_hash
+    ).component
+    if not is_study_component(component) or component.component_id != component_id:
+        raise ValueError("frozen_portfolio.component_selection_invalid")
+    return component
+
+
 def prepare_frozen_portfolio_authority(
     *,
     workspace: Path,
@@ -188,7 +233,8 @@ def prepare_frozen_portfolio_authority(
     """Prove parents and materialize small numeric lanes; no fit, book or activation.
 
     The caller owns Task admission and the output root. The installed immutable
-    recipes own the component set and the calibration method, not a CLI script.
+    recipes own the component set and the calibration method, not a CLI script; one lifecycle
+    study of a promoted study's own component prepares the one book drafted from it.
     """
     workspace = workspace.resolve()
     if not output_root.resolve().is_relative_to(workspace):
@@ -199,7 +245,7 @@ def prepare_frozen_portfolio_authority(
     panel_ref = resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
     panel = resolver.load_feature_panel_manifest(panel_ref)
     listings = tuple(FeaturePanelReader(resolver).listing_ids(panel_ref))
-    recipes = FROZEN_RESEARCH_BOOK_RECIPES
+    recipes: tuple[FrozenHistoricalBookRecipe, ...] = FROZEN_RESEARCH_BOOK_RECIPES
     required_components = {v.component_id for recipe in recipes for v in recipe.components}
     calibrated = {
         v.component_id for recipe in recipes for v in recipe.components if v.weight_rule == "mu.iv0"
@@ -234,7 +280,14 @@ def prepare_frozen_portfolio_authority(
             raise ValueError("frozen_portfolio.alpha_input_mismatch")
         receipt = AlphaLifecycleResearchReceipt.model_validate(body.get("lifecycle_research"))
         component_id = body["document"]["alpha"]["component_recipe_id"]
-        if component_id not in required_components or component_id in score_values:
+        study = (
+            _study_component(workspace, body, component_id)
+            if len(request.alpha_task_ids) == 1
+            else None
+        )
+        if (study is None and component_id not in required_components) or (
+            component_id in score_values
+        ):
             raise ValueError("frozen_portfolio.component_selection_invalid")
         alpha_store = AlphaDevelopmentArtifactStore(
             confined(workspace, body["document"]["experiment"]["output_workspace"])
@@ -257,8 +310,13 @@ def prepare_frozen_portfolio_authority(
                     date.fromisoformat(day) for day in receipt.formation_sessions
                 ),
                 scores_hash=lane(values, "<f8"),
+                component_recipe=study,
             )
         )
+    drafted = study_book(components[0].component_id, tuple(components))
+    if drafted is not None:
+        recipes, required_components = (drafted,), {components[0].component_id}
+        primary_id = components[0].component_id
     if {v.component_id for v in components} != required_components:
         raise ValueError("frozen_portfolio.complete_component_set_required")
     primary = next(v for v in components if v.component_id == primary_id)

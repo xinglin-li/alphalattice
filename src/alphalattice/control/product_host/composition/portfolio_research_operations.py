@@ -1085,7 +1085,9 @@ class PortfolioResearchOperations:
                     )
 
                     self._model_training_inputs = ModelTrainingInputApplication(
-                        self.workspace_session, clock=self.dispatcher.clock
+                        self.workspace_session,
+                        clock=self.dispatcher.clock,
+                        list_experiments=self.experiments.listing,
                     )
         return self._model_training_inputs
 

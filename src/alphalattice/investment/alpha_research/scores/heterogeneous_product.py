@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
-from typing import ClassVar, Final, Literal, Self, cast
+from typing import Annotated, ClassVar, Final, Literal, Self, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -51,6 +51,11 @@ ScoreAggregationSemantics = Literal[
     "PER_MODEL_PERCENTILE_0_1_THEN_EQUAL_SEED_MEAN_THEN_WEIGHTED_VINTAGE_MEAN",
     "EQUAL_RAW_SEED_MEAN_THEN_CANDIDATE_PERCENTILE_1_N_TO_1_THEN_WEIGHTED_VINTAGE_MEAN_WITH_OUTSIDER_MINUS_ONE",
 ]
+
+StudyComponentId = Annotated[str, Field(pattern=r"^STUDY_[0-9A-F]{12}$")]
+"""A component a promoted Alpha study's own model makes: `STUDY_` and the first twelve hex digits
+of the study's sealed program hash, in capitals. It is refit like an installed component, and is
+never one of them."""
 
 COMPONENT_IDS: Final[tuple[ComponentId, ...]] = (
     "G0_IW184",
@@ -270,7 +275,7 @@ class HeterogeneousAlphaComponentRecipe(_Contract):
     the target method and the parameters beside them (ID10)."""
 
     kind: Literal["HeterogeneousAlphaComponentRecipe"] = "HeterogeneousAlphaComponentRecipe"
-    component_id: ComponentId
+    component_id: ComponentId | StudyComponentId
     family_id: str = Field(min_length=2)
     parent_recipe_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     feature_axis_id: str = Field(min_length=1)
@@ -569,8 +574,17 @@ def installed_strategy_hash() -> str:
 
 def is_installed_component(component: HeterogeneousAlphaComponentRecipe) -> bool:
     """Whether a stored component recipe is the installed one: its content's identity (ID10)."""
+    if component.component_id not in COMPONENT_IDS:
+        return False
     installed = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(component.component_id)
     return recipe_identity(component, exclude=_RECIPE_SEAL) == installed.recipe_hash
+
+
+def is_study_component(component: HeterogeneousAlphaComponentRecipe) -> bool:
+    """Whether a stored component recipe is a promoted study's own model: a study id and the
+    study family. Its recipe seal is proved when it is read; the study it names is proved by the
+    Host that built it."""
+    return component.component_id.startswith("STUDY_") and component.family_id == "STUDY_MODEL"
 
 
 def component_recipe_is_current(component_id: str, recorded: str, installed: str) -> bool:

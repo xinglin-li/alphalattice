@@ -28,6 +28,12 @@
         "decided": "2026-11-17: granted: one unit function with two cases and no fixture world, which turns 11 of 11 planted alpha-max mutants red; it replaces fitted Host journeys of about 100 s each, so the suite's seconds fall while its lines rise"
       }
     },
+    "alpha_research.a_promoted_study_is_a_refittable_component": {
+      "description": "If a promoted model-development study could not become a component, a person on the wheel could not build a strategy on their own model; if any study could, a model the lifecycle cannot refit would reach a strategy.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.current_artifacts_full_proof_refuses_tamper": {
       "description": "If full proof passed an Alpha artifact changed under its name, or a first read passed Feature values their preparation does not declare, an export or the scrub would carry bytes its commitment no longer names.",
       "owner": "alphalattice.investment.alpha_research",
@@ -3172,6 +3178,12 @@
       "seconds": 1,
       "retired": "2026-11-27: the key reads declared input versions, the resolved as-of and the contract version, not the catalog snapshot, proved by plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog"
     },
+    "portfolio_strategy_lab.a_book_drafted_from_a_study_holds_its_own_model": {
+      "description": "If a study's book held another model's recipe, or evidence for a study's component were admitted without its own recipe, a second strategy would run on a model nobody chose.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_review_names_its_publication_apart_from_its_rendering": {
       "description": "If a re-render changed the name a review binds, every review of that publication would read as another, and a changed sealed field must name a new one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -3489,12 +3501,26 @@
       "layer": "integration",
       "seconds": 15
     },
+    "product_host.strategy_controls_offer_each_promoted_study": {
+      "description": "If the strategy controls did not offer each promoted study's own model and its next request, or the plan refused a lone study's lifecycle, a person on the wheel could not build a second strategy without changing source.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The controls and the plan read the workspace manifest and the plan previews the Host owns, which the layer contract keeps out of a unit test."
+    },
     "product_host.the_hosts_start_imports_no_adapter_module": {
       "description": "A fresh interpreter importing the Host's entry and its web session holds no module an adapter family's entry point names.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
+    },
+    "product_host.the_research_installation_is_a_list_of_minted_strategies": {
+      "description": "If installing a study's strategy replaced another, or a retired strategy came back, or an old single-slot manifest needed recovery, a second strategy would cost the first or a workspace would stop opening.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The install writes the real workspace manifest under its mutation gate and reopens a sealed lifecycle authority from its store."
     },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",

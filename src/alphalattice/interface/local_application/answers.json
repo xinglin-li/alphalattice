@@ -1393,7 +1393,7 @@
     "name": "component_ids",
     "kind": "array",
     "required": true,
-    "meaning": "The component the inputs are for, a list of one: `G2_R0_TREND` or `G6_R0_FAST_REBOUND`."
+    "meaning": "The component the inputs are for, a list of one: `G2_R0_TREND`, `G6_R0_FAST_REBOUND`, or a promoted study's own model as `STUDY_` and the first twelve characters of its plan hash."
    },
    {
     "name": "training_factor_axis_hash",
