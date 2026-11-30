@@ -530,10 +530,31 @@ class HostLog:
     def close(self) -> None:
         """Commit the open batch and release the data root's lock."""
         with self._lexical_guard, self._guard:
-            self._commit()
+            failure: BaseException | None = None
+            try:
+                self._commit()
+            except BaseException as error:
+                failure = error
+                if self._con.in_transaction:
+                    try:
+                        self._end("ROLLBACK")
+                    except BaseException as cleanup:
+                        failure.add_note(f"Rolling back the Host log: {cleanup}")
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            self._pending = 0  # a timer already waiting on the guard must not use the closed log
             self.knowledge_lexical = None
-            self._con.close()
-            self._lock_file.close()
+            for release in (self._con.close, self._lock_file.close):
+                try:
+                    release()
+                except BaseException as error:
+                    if failure is None:
+                        failure = error
+                    else:
+                        failure.add_note(f"Releasing the Host log: {error}")
+            if failure is not None:
+                raise failure
 
     def __enter__(self) -> HostLog:
         """The log itself; leaving the block closes it."""

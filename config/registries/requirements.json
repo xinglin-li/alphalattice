@@ -1614,6 +1614,12 @@
       "layer": "integration",
       "seconds": 2
     },
+    "domain_contracts.a_failed_memory_watch_releases_its_pipe": {
+      "description": "When a memory watch cannot start, both descriptors of its wake pipe close and the start failure remains the cause.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.a_kinds_installed_routes_enter_its_rule_closure": {
       "description": "A module declaring an adapter kind holds every module its installed routes select in its rule closure, and two ids trading targets move its digest.",
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -3600,6 +3606,12 @@
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 5
+    },
+    "task_control.a_failed_worker_stop_keeps_its_owner": {
+      "description": "One Task worker's stop failure leaves it owned and does not prevent the other Task workers from stopping.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_guarded_childs_result_counts_only_from_its_clean_exit": {
       "description": "If the Host accepted a guarded child's answer from a failed exit, an unbounded stream or an unregistered refusal, a failed plugin could commit its files or a verbose one exhaust the Host's memory.",

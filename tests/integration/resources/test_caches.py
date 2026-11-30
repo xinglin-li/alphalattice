@@ -42,6 +42,9 @@ _MODULE_STATE = {
     "src/alphalattice/control/task_control/child.py::_TASK_WORKERS": "a Task's live workers",
     "src/alphalattice/control/task_control/child.py::_BUSY": "each worker pool's running calls",
     "src/alphalattice/control/task_control/child.py::_IDLE": "each idle worker pool's retire time",
+    "src/alphalattice/control/task_control/scratch.py::_OPEN_SCOPES": (
+        "open Task scratch and its unsettled users"
+    ),
     "src/alphalattice/control/workspace_runtime/database.py::_INSTANCES": "open DuckDB instances",
     "src/alphalattice/control/workspace_runtime/database.py::_IDLE": "instances kept idle",
     "src/alphalattice/control/workspace_runtime/database.py::_CLOSING": "closes in flight",

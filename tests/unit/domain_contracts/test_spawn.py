@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import errno
+import threading
 import warnings
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -105,3 +107,38 @@ def test_session_input_close_confirms_the_stopped_child(
 
     assert caught is (error if refused else None)
     assert calls == ([] if phase == "absent" else ["close"])
+
+
+@pytest.mark.proves("domain_contracts.a_failed_memory_watch_releases_its_pipe")
+@pytest.mark.parametrize("fault", ["start", "stop"])
+def test_a_failed_memory_watch_start_closes_its_pipe(monkeypatch, fault) -> None:
+    """The watch releases its pipe at most once across start and stop refusals."""
+    closed, wake = [], Mock()
+    error = RuntimeError("watch_start_refused")
+    refused = execution_spawn.TreeNotStopped("watch_stop_unconfirmed")
+    os_view = SimpleNamespace(pipe=lambda: (21, 22), close=closed.append, write=wake)
+    thread = SimpleNamespace(
+        start=Mock(side_effect=error if fault == "start" else None),
+        join=Mock(),
+        is_alive=lambda: False,
+    )
+    threading_view = SimpleNamespace(
+        Event=threading.Event, RLock=threading.RLock, Thread=Mock(return_value=thread)
+    )
+    monkeypatch.setattr(execution_spawn, "os", os_view)
+    monkeypatch.setattr(execution_spawn, "threading", threading_view)
+    scope = SimpleNamespace(events=1, stop=Mock(side_effect=[refused, None]), close=Mock())
+    if fault == "start":
+        with pytest.raises(RuntimeError, match="watch_start_refused") as failure:
+            execution_spawn._PosixMemoryWatch(17, SimpleNamespace(), None, scope)
+        assert failure.value is error
+    else:
+        watch = execution_spawn._PosixMemoryWatch(17, SimpleNamespace(), None, scope)
+        with pytest.raises(execution_spawn.TreeNotStopped, match="watch_stop_unconfirmed"):
+            watch.close()
+        scope.close.assert_not_called()
+        watch.close()
+        assert scope.stop.call_count == 2
+        scope.close.assert_called_once_with()
+        wake.assert_called_once_with(22, b"1")
+    assert closed == [21, 22]

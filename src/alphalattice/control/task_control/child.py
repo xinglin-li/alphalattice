@@ -38,6 +38,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -95,7 +96,7 @@ from alphalattice.kernel.resources import (
     worker_width,
 )
 
-from .scratch import task_scratch_directory
+from .scratch import retain_task_scratch_until, task_scratch_directory
 
 if TYPE_CHECKING:  # the SDK is imported by a traced call alone
     from opentelemetry.sdk.trace import TracerProvider
@@ -345,7 +346,7 @@ class ChildCalls:
         self._made = 0
         self._pending: deque[_Submitted] = deque()
         self._folder = tempfile.TemporaryDirectory(
-            prefix="alphalattice-calls-", dir=task_scratch_directory()
+            prefix="alphalattice-calls-", dir=task_scratch_directory(), delete=False
         )
         self._shipped: dict[tuple[_WorkerKey, str], ProcessPoolExecutor] = {}
         self._flag = Path(self._folder.name) / "cancel"
@@ -391,14 +392,20 @@ class ChildCalls:
 
     def answer(self) -> Any:
         """The oldest unanswered call's answer, raising its failure as `run_in_child` does."""
-        submitted = self._pending.popleft()
-        with span("wait", "worker"):
-            answer = _waited(
-                submitted,
-                self._flag,
-                self._cancelled,
-                lambda: [item.pool for item in self._pending],
-            )
+        submitted = self._pending[0]
+        try:
+            with span("wait", "worker"):
+                answer = _waited(
+                    submitted,
+                    self._flag,
+                    self._cancelled,
+                    lambda: [item.pool for item in islice(self._pending, 1, None)],
+                )
+        except BaseException:
+            if submitted.settled():
+                self._pending.popleft()
+            raise
+        self._pending.popleft()
         absorb(answer.get("spans"))
         _traced(answer)
         if answer["status"] != "OK" or submitted.answer is None:
@@ -410,34 +417,87 @@ class ChildCalls:
 
     def close(self) -> None:
         """Withdraw the calls not started; tell the running ones to cancel and wait for them."""
-        pending, self._pending = self._pending, deque()
-        running = [item.future for item in pending if not item.future.cancel()]
+        failure: BaseException | None = None
+
+        def remember(error: BaseException, action: str) -> None:
+            nonlocal failure
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"{action}: {error}")
+
+        running = []
+        for item in self._pending:
+            try:
+                item.future.cancel()
+            except BaseException as error:
+                remember(error, "Cancelling a queued child call")
+            if not item.future.done():
+                running.append(item)
+        unconfirmed = set()
         if running:
-            _relay(self._flag, {item.pool for item in pending})
-            if stop_reason() is not None:
-                for pool in {item.pool for item in pending if _task_owns_pool(item.pool)}:
-                    spawn.stop_pool(pool)
-            futures.wait(running)
+            pools = dict.fromkeys(item.pool for item in running)
+            try:
+                _relay(self._flag, pools)
+            except BaseException as error:
+                remember(error, "Relaying child call cancellation")
+            if failure is not None or stop_reason() is not None:
+                for pool in pools:
+                    if _task_owns_pool(pool):
+                        try:
+                            spawn.stop_pool(pool)
+                        except BaseException as error:
+                            unconfirmed.add(pool)
+                            remember(error, "Stopping a child call pool")
+            draining = [item.future for item in running if item.pool not in unconfirmed]
+            if draining:
+                try:
+                    futures.wait(draining)
+                except BaseException as error:
+                    remember(error, "Draining child calls")
+        pending, self._pending = self._pending, deque()
         for item in pending:
-            if not item.future.cancelled() and isinstance(
-                item.future.exception(), BrokenProcessPool
-            ):
-                _retire_worker(item.worker, item.pool, wait_for_exit=True)
-        # Each worker these calls shipped to forgets them, after their calls, in its own order.
-        for worker in {worker for worker, _key in self._shipped}:
-            if _kept_workers().get(worker) in self._shipped.values():
-                # A worker that has ended took its holding with it.
-                with suppress(ChildInterrupted):
-                    _submitted(
-                        worker,
-                        f"{__name__}:_forget",
-                        {"call_set": self._folder.name},
-                        self._flag,
-                        threads=1,
-                        preload_models=self._preload_models,
-                        opens=(),
-                    )
-        self._folder.cleanup()
+            if item.settled():
+                continue
+            if item.pool not in unconfirmed and item.broken():
+                try:
+                    _retire_worker(item.worker, item.pool, wait_for_exit=True)
+                except BaseException as error:
+                    unconfirmed.add(item.pool)
+                    remember(error, "Retiring a broken child worker")
+            if not item.settled():
+                self._pending.append(item)
+        if self._pending:
+            unsettled = tuple(self._pending)
+            retain_task_scratch_until(lambda: all(item.settled() for item in unsettled))
+            if failure is not None:
+                raise failure
+            raise child_process.TreeNotStopped("spawn.tree_not_stopped: child call users remain")
+
+        # Forget uses the call-set name as a key, after the calls that use the answer files.
+        shipped, self._shipped = self._shipped, {}
+        for worker in {worker for worker, _key in shipped}:
+            if _kept_workers().get(worker) in shipped.values():
+                try:
+                    # A worker that has ended took its holding with it.
+                    with suppress(ChildInterrupted):
+                        _submitted(
+                            worker,
+                            f"{__name__}:_forget",
+                            {"call_set": self._folder.name},
+                            self._flag,
+                            threads=1,
+                            preload_models=self._preload_models,
+                            opens=(),
+                        )
+                except BaseException as error:
+                    remember(error, "Releasing shipped child call values")
+        try:
+            self._folder.cleanup()
+        except BaseException as error:
+            remember(error, "Removing the child call folder")
+        if failure is not None:
+            raise failure
 
 
 class _HostCalls:
@@ -514,7 +574,13 @@ def child_calls(
         )
     try:
         yield calls
-    finally:
+    except BaseException as error:
+        try:
+            calls.close()
+        except BaseException as cleanup:
+            error.add_note(f"Closing child calls: {cleanup}")
+        raise
+    else:
         calls.close()
 
 
@@ -527,6 +593,19 @@ class _Submitted:
     pool: ProcessPoolExecutor
     future: Future[dict[str, Any]]
     answer: Path | None = None
+
+    def broken(self) -> bool:
+        return (
+            self.future.done()
+            and not self.future.cancelled()
+            and isinstance(self.future.exception(), BrokenProcessPool)
+        )
+
+    def settled(self) -> bool:
+        """A lost reply leaves the exact pool responsible for proving its worker exited."""
+        return (self.future.done() and not self.broken()) or (
+            getattr(self.pool, "_task_child_joined", False) is True
+        )
 
 
 def _submitted(
@@ -851,14 +930,35 @@ def stop_task_workers() -> None:
     lease = current_resource_lease()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
-        pools = tuple(owned.pools.values()) if owned is not None else ()
-    for pool in pools:
-        _terminate_processes(pool)
-    for pool in pools:
-        pool.shutdown(wait=True, cancel_futures=True)
-    if owned is not None:
+        if owned is None:
+            return
+        pools = tuple(owned.pools.items())
+    failure: BaseException | None = None
+    stopped = []
+    for worker, pool in pools:
+        try:
+            _terminate_processes(pool)
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Stopping Task worker {worker}: {error}")
+        else:
+            stopped.append((worker, pool))
+    for worker, pool in stopped:
+        try:
+            _join_worker(pool, cancel_futures=True)
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Joining Task worker {worker}: {error}")
+            continue
         with _WORKER_LOCK:
-            owned.pools.clear()
+            if owned.pools.get(worker) is pool:
+                del owned.pools[worker]
+    if failure is not None:
+        raise failure
 
 
 def warm_task_workers() -> None:
@@ -891,15 +991,24 @@ def warm_child_workers(workers: int, *, modules: tuple[str, ...]) -> Iterator[Ca
         except (OSError, MemoryError) as error:
             raise ChildStartFailed(error) from error
 
+    owned = _TaskWorkers({}, start if workers else None)
     with _WORKER_LOCK:
-        _TASK_WORKERS[lease] = _TaskWorkers({}, start if workers else None)
+        _TASK_WORKERS[lease] = owned
+    failure: BaseException | None = None
     try:
         yield warm_task_workers
+    except BaseException as error:
+        failure = error
+        raise
     finally:
         try:
             stop_task_workers()
-        finally:
-            with _WORKER_LOCK:
+        except BaseException as error:
+            if failure is None:
+                raise
+            failure.add_note(f"Stopping kept Task workers: {error}")
+        with _WORKER_LOCK:
+            if _TASK_WORKERS.get(lease) is owned and not owned.pools:
                 del _TASK_WORKERS[lease]
 
 
@@ -940,7 +1049,7 @@ def _retire_worker(
     # On a broken or terminated pool the manager joins the process. The Task keeps
     # its grant until that exit completes, including when a call loses its reply.
     if wait_for_exit:
-        pool.shutdown(wait=True, cancel_futures=False)
+        _join_worker(pool, cancel_futures=False)
     with _WORKER_LOCK:
         workers = _kept_workers(worker)
         if workers.get(worker) is pool:
@@ -949,6 +1058,12 @@ def _retire_worker(
         _cancel_idle(pool)
     if not wait_for_exit:
         pool.shutdown(wait=False, cancel_futures=False)
+
+
+def _join_worker(pool: ProcessPoolExecutor, *, cancel_futures: bool) -> None:
+    """Keep a successful join on the executor that owned the worker."""
+    pool.shutdown(wait=True, cancel_futures=cancel_futures)
+    vars(pool)["_task_child_joined"] = True
 
 
 def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell) -> None:

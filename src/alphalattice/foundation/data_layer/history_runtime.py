@@ -607,18 +607,44 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
+        failure: BaseException | None = None
         try:
             yield folder
+        except BaseException as error:
+            failure = error
+            raise
         finally:
+            close_failure: BaseException | None = None
             with _lifecycle, _opening:
-                _close_history()
+                try:
+                    _close_history()
+                except BaseException as error:
+                    close_failure = error
                 with _lock:
                     _open.update(aside)
-                    settings.close()
-            with _catalog_lock:
-                surface = _catalog_surfaces.pop(folder.resolve(), None)
-            if surface is not None:
-                surface.close()
+                    try:
+                        settings.close()
+                    except BaseException as error:
+                        if close_failure is None:
+                            close_failure = error
+                        else:
+                            close_failure.add_note(f"Restoring the data root setting: {error}")
+            try:
+                with _catalog_lock:
+                    surface = _catalog_surfaces.pop(folder.resolve(), None)
+                if surface is not None:
+                    surface.close()
+            except BaseException as error:
+                if close_failure is None:
+                    close_failure = error
+                else:
+                    close_failure.add_note(f"Closing the borrowed catalog: {error}")
+            if close_failure is not None:
+                if failure is None:
+                    raise close_failure
+                failure.add_note(f"Closing the borrowed history: {close_failure}")
+                for note in getattr(close_failure, "__notes__", ()):
+                    failure.add_note(note)
 
 
 def release_history() -> None:
@@ -667,22 +693,35 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
-    if logger is not None:
-        logger.shutdown()
-    if provider is not None:
-        provider.shutdown()  # every span ended before the log closes
-    if catalog_reader is not None:
-        catalog_reader.close()
-    if port is not None:
-        port.close()
-    if duckdb is not None:
-        duckdb.close()
-    recall.close()
-    with _read_lock:
-        if reading is not None:
-            reading.close()
-    if log is not None:
-        log.close()
+
+    def close_reading() -> None:
+        with _read_lock:
+            if reading is not None:
+                reading.close()
+
+    failure: BaseException | None = None
+    # End every span before closing the log and releasing its root.
+    for close in (
+        logger.shutdown if logger is not None else None,
+        provider.shutdown if provider is not None else None,
+        catalog_reader.close if catalog_reader is not None else None,
+        port.close if port is not None else None,
+        duckdb.close if duckdb is not None else None,
+        recall.close,
+        close_reading,
+        log.close if log is not None else None,
+    ):
+        if close is None:
+            continue
+        try:
+            close()
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Closing a history resource: {error}")
+    if failure is not None:
+        raise failure
 
 
 def _hold_existing_result(log: HostLog, artifact: str) -> None:

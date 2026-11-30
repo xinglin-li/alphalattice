@@ -39,11 +39,13 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.reader_threads import reader_threads
 from alphalattice.evidence.alternative_evidence.runtime import execution
 from alphalattice.foundation.data_layer import (
+    arrays,
     encoders,
     experiences,
     history,
     history_runtime,
     history_startup,
+    kept_files,
     recall,
 )
 from alphalattice.foundation.data_layer.log import HostLog
@@ -608,11 +610,18 @@ def _proved(seen: list[tuple[Path, str]]):
 
 
 @pytest.mark.proves("data_layer.copy_carries_its_catalog_results")
+@pytest.mark.parametrize("path", ["copy", "kept-file-refused", "borrowed-close-failed"])
 def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ):
     """A carried result is admitted once its owner proves it, held and committed before its file
     goes, and a refusal releases only the refusing opening's history."""
+    if path == "kept-file-refused":
+        _check_refused_kept_file(tmp_path)
+        return
+    if path == "borrowed-close-failed":
+        _check_borrowed_root_close(tmp_path)
+        return
     workspace, source, results, (outcome, expected, held) = _carried_results(tmp_path)
     copy, target = tmp_path / "copy", tmp_path / "copy-root"
     copy.mkdir()
@@ -681,3 +690,63 @@ def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
         finally:
             history.release_history()
         assert history.holding() is None
+
+
+def _check_refused_kept_file(tmp_path: Path) -> None:
+    copy, root = tmp_path / "copy", tmp_path / "root"
+    index = copy / arrays.CARRIED / kept_files.CARRIED
+    index.parent.mkdir(parents=True)
+    index.write_text(json.dumps([["missing.txt", fixture_digest("a")]]), encoding="utf-8")
+    with history.own_root(root):
+        with pytest.raises(DataError, match=r"missing\.txt") as raised:
+            history.open_history("copy", "copy", copy)
+        assert raised.value.failure.code == "data_layer.kept_file_missing"
+        assert history.holding() is None and history.opened_log() is None
+
+
+def _check_borrowed_root_close(tmp_path: Path) -> None:
+    failure = RuntimeError("borrowed_work_failed")
+    prior, borrowed = tmp_path / "prior", tmp_path / "borrowed"
+    opened = []
+    rolled_back = []
+
+    def borrow():
+        with history.own_root(borrowed):
+            log = history_runtime.held()
+            name = history_runtime.workspace_on_log(tmp_path, "borrowed", root=borrowed)
+            with log.reading() as connection:
+                log.record(
+                    "workspace.opened",
+                    ("workspace", name),
+                    {"folder": str(tmp_path)},
+                    workspace=name,
+                    committed=rolled_back.append,
+                )
+                opened.append((log, connection))
+                connection.set_authorizer(
+                    lambda action, arg, *_: (
+                        sqlite3.SQLITE_DENY
+                        if action == sqlite3.SQLITE_TRANSACTION and arg == "COMMIT"
+                        else sqlite3.SQLITE_OK
+                    )
+                )
+            raise failure
+
+    with history.own_root(prior):
+        previous = history_runtime.held()
+        with pytest.raises(RuntimeError, match="borrowed_work_failed") as raised:
+            borrow()
+        log, connection = opened[0]
+        released = log._lock_file.closed
+        if not released:
+            connection.set_authorizer(None)
+            log.close()  # Release the orphan deliberately exercised on the base.
+        assert released
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+        with HostLog.open(borrowed) as replacement:
+            assert replacement is not log
+        assert raised.value is failure
+        assert history.holding() is previous and history.data_root() == prior
+        assert rolled_back == [False]
+        assert "not authorized" in raised.value.__notes__[0]

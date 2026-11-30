@@ -13,6 +13,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from importlib import metadata
@@ -1549,3 +1550,109 @@ def test_a_shared_argument_ships_once_to_each_worker_of_a_call_set() -> None:
             assert first.answer()["length"] == 1_000_000
             second.make({"value": value}, shared={"payload": ("payload-key", small)})
             assert second.answer()["length"] == 10
+
+
+@pytest.mark.proves("task_control.ahead_children_follow_their_owner")
+@pytest.mark.parametrize(
+    "fault", ["flag", "first-pool", "broken-before-close", "breaks-in-teardown"]
+)
+def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_path, fault):
+    """Closing keeps shared paths until both live call users have drained despite a stop error."""
+    from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
+
+    failure = OSError("cancel_failed")
+    task, epoch, next_epoch = uuid4(), str(uuid4()), str(uuid4())
+    can_join = False
+
+    class Pool:
+        """A distinct weak-referenceable pool identity."""
+
+        def shutdown(self, **_options):
+            if self is pool_a and fault == "broken-before-close" and not can_join:
+                raise failure
+            joined.append(self)
+
+    pool_a, pool_b = Pool(), Pool()
+    touch, wait = Path.touch, child.futures.wait
+    stopped, joined = [], []
+    first, second = Future(), Future()
+    assert first.set_running_or_notify_cancel() and second.set_running_or_notify_cancel()
+
+    def wait_for_users(pending):
+        for user in pending:
+            user.set_result(answer.read_bytes())  # A live user's last access precedes its result.
+        return wait(pending)
+
+    def signal(path, *args, **options):
+        if fault == "flag" and path == calls._flag:
+            raise failure
+        touch(path, *args, **options)
+
+    def stop(pool):
+        stopped.append(pool)
+        if pool is pool_a and not can_join and fault in {"first-pool", "breaks-in-teardown"}:
+            if fault == "breaks-in-teardown" and stopped.count(pool_a) == 2:
+                first.set_exception(BrokenProcessPool("worker lost its reply during teardown"))
+            raise failure
+
+    monkeypatch.setattr(Path, "touch", signal)
+    monkeypatch.setattr(spawn, "stop_pool", stop)
+    monkeypatch.setattr(child, "stop_reason", lambda: CANCELLED if fault != "flag" else None)
+    monkeypatch.setattr(child, "futures", SimpleNamespace(wait=wait_for_users))
+    lease = ResourceLease(task, ResourceAmounts(workers=2))
+    answer: Path
+    calls: child.ChildCalls | child._HostCalls
+
+    def unwind_calls():
+        nonlocal answer, calls
+        with (
+            own_task_scratch(tmp_path, task, epoch),
+            use_resource_lease(lease),
+            child.warm_child_workers(0, modules=()),
+            child_calls("unused:call", workers=1) as active,
+        ):
+            calls = active
+            answer = Path(calls._folder.name) / "answer"
+            answer.write_bytes(b"partial answer")
+            calls._pending.extend(
+                (child._Submitted(1, pool_a, first), child._Submitted(2, pool_b, second))
+            )
+            child._TASK_WORKERS[lease].pools.update({1: pool_a, 2: pool_b})
+            if fault == "broken-before-close":
+                first.set_exception(BrokenProcessPool("worker lost its reply before close"))
+
+    try:
+        with pytest.raises(OSError, match="cancel_failed") as raised:
+            unwind_calls()
+        assert raised.value is failure and second.result(timeout=10) == b"partial answer"
+        assert set(stopped) == {pool_a, pool_b}
+        if fault != "flag":
+            assert joined == [pool_b]
+            assert answer.is_file()
+            assert answer.read_bytes() == b"partial answer"
+            with (
+                pytest.raises(ValueError, match=r"task_scratch\.users_unsettled"),
+                own_task_scratch(tmp_path, task, epoch),
+            ):
+                pytest.fail("a live call still owns the original Task paths")
+            assert reclaim_task_scratch(tmp_path, next_epoch)["removed"] == []
+            assert calls._flag.is_file()
+            if fault == "first-pool":
+                assert not first.done()
+                first.set_result(answer.read_bytes())
+            else:
+                assert isinstance(first.exception(timeout=10), BrokenProcessPool)
+                can_join = True
+                with use_resource_lease(lease):
+                    child.stop_task_workers()
+                assert joined == [pool_b, pool_a]
+            if fault == "broken-before-close":
+                with own_task_scratch(tmp_path, task, epoch):
+                    assert not answer.parent.exists()
+            else:
+                assert reclaim_task_scratch(tmp_path, next_epoch)["removed"] == [str(task)]
+        else:
+            assert first.result(timeout=10) == b"partial answer"
+    finally:
+        child._TASK_WORKERS.pop(lease, None)
+    assert not answer.parent.exists()

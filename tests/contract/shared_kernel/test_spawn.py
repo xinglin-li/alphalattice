@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -799,6 +799,109 @@ def test_an_interactive_session_names_its_stop_scope(monkeypatch):
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
+def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
+    """An unjoined Job watch keeps its real native handles until it leaves the completion loop."""
+    winapi = execution_spawn._winapi
+    stopped = []
+
+    def exists(handle):
+        try:
+            return winapi.WaitForSingleObject(handle, 0) in {
+                winapi.WAIT_TIMEOUT,
+                winapi.WAIT_OBJECT_0,
+            }
+        except OSError as error:
+            if error.winerror != 6:  # ERROR_INVALID_HANDLE
+                raise
+            return False
+
+    job = execution_spawn.ChildJob()
+    handle = job.handle
+    port = job._memory_port = winapi.CreateEventW(0, True, False, None)
+    job.memory = SimpleNamespace(enforce=False)
+    job._memory_thread = SimpleNamespace(join=lambda **_: None, is_alive=lambda: True)
+    job.kernel = SimpleNamespace(
+        PostQueuedCompletionStatus=lambda *a: True,
+        GetQueuedCompletionStatus=lambda *a: exists(port) and exists(handle),
+    )
+    job.terminate = lambda: stopped.append(True)
+
+    try:
+        with pytest.raises(execution_spawn.TreeNotStopped, match="Job memory watch unconfirmed"):
+            job.close()
+        assert stopped == [True] and exists(port) and exists(handle)
+        job._read_job_memory(port)  # the existing sentinel ends the watch
+        assert (job._memory_port, job.handle) == (None, None)
+        assert not exists(port) and not exists(handle)
+        job.close()
+    finally:
+        for native in (port, handle):
+            if exists(native):
+                winapi.CloseHandle(native)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows detached breakaway")
+def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatch):
+    """A denied Job breakaway still reaps the child through its owned process handle."""
+    events = []
+    unconfirmed = "tree_stop_unconfirmed"
+
+    class Handle(int):
+        def Close(self):
+            events.append("close process")
+
+    child = SimpleNamespace(
+        pid=4567,
+        stdin=SimpleNamespace(close=lambda: events.append("close pipe")),
+        _handle=Handle(42),
+        poll=lambda: None,
+        kill=lambda: events.append("kill"),
+        wait=lambda **_: events.append("reap"),
+    )
+
+    def popen(*args, **kwargs):
+        assert os.get_handle_inheritable(ready_handle)
+        return child
+
+    def proof(_process, _job, inside):
+        inside._obj.value = 1
+        return True
+
+    monkeypatch.setattr(
+        execution_spawn,
+        "stop_tree",
+        MagicMock(side_effect=execution_spawn.TreeNotStopped(unconfirmed)),
+    )
+    monkeypatch.setattr(execution_spawn, "subprocess", module_view(subprocess, Popen=popen))
+    monkeypatch.setattr(
+        execution_spawn,
+        "ctypes",
+        module_view(
+            execution_spawn.ctypes, WinDLL=lambda *a, **k: SimpleNamespace(IsProcessInJob=proof)
+        ),
+    )
+    reader, writer = os.pipe()
+    try:
+        ready_handle = int(execution_spawn.descriptor_name(writer))
+        with pytest.raises(
+            (PermissionError, execution_spawn.TreeNotStopped),
+            match=r"^local_web\.detached_breakaway_denied|^tree_stop_unconfirmed",
+        ) as raised:
+            execution_spawn.detached(["child"], log=None, env={}, processes=None, inherit=writer)
+        assert not os.get_handle_inheritable(ready_handle)
+    finally:
+        os.close(writer)
+        os.close(reader)
+    assert isinstance(raised.value, PermissionError)
+    assert str(raised.value) == "local_web.detached_breakaway_denied"
+    assert raised.value.winerror == 0
+    assert unconfirmed in raised.value.__notes__[0]
+    assert events == ["kill", "reap", "close pipe", "close process"]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
 def test_a_job_stop_is_proved_when_a_member_joined_and_exited_after_its_capture():
     """A member that joins after the stop's first capture and exits before the next is counted
     in the Job's TotalProcesses but never captured; the Job's active count proves the stop."""
@@ -952,3 +1055,59 @@ def test_a_leased_tree_enforces_its_lease_whatever_the_operators_mode() -> None:
     assert declared.mode == "observe"
     with pytest.raises(ValueError, match=r"spawn.tree_memory_lease_mismatch"):
         spawn.tree_memory("plugin_child")
+
+
+@pytest.mark.proves("execution.registered_pools_keep_their_workers")
+def test_a_failed_pool_shutdown_still_closes_its_trees(monkeypatch):
+    """The pool owner releases its stop registration and both trees after a shutdown failure."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    failure = OSError("executor_shutdown_failed")
+    closed = []
+
+    def shutdown(**kwargs):
+        pool._shutdown_thread = True
+        raise failure
+
+    pool = SimpleNamespace(_initializer=None, _initargs=(), submit=MagicMock(), shutdown=shutdown)
+    names = ("first", "second")
+    trees = [SimpleNamespace(_stopped=False, close=partial(closed.append, name)) for name in names]
+    pool._owned_process_trees = trees
+    monkeypatch.setattr(execution_spawn, "own_pool_trees", lambda *a: None)
+    monkeypatch.setattr(
+        spawn, "interrupt_on_execution_stop", lambda _: lambda: closed.append("stop")
+    )
+    spawn._own_process_pool(pool, "causal-derivation")
+
+    with pytest.raises(OSError, match="executor_shutdown_failed") as raised:
+        pool.shutdown()
+    assert raised.value is failure
+    assert closed == ["stop", "first", "second"] and trees == []
+    assert {"submit", "shutdown"}.isdisjoint(vars(pool))
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_a_reap_timeout_keeps_the_childs_original_stop(monkeypatch):
+    """A secondary pipe-drain timeout keeps the original cancellation and closes both streams."""
+    failure = ExecutionStopped(CANCELLED)
+    attempts = []
+    child = SimpleNamespace(
+        pid=71,
+        stdin=None,
+        stdout=SimpleNamespace(close=lambda: attempts.append("stdout")),
+        stderr=SimpleNamespace(close=lambda: attempts.append("stderr")),
+        communicate=MagicMock(side_effect=[failure, subprocess.TimeoutExpired(["child"], 1)]),
+        kill=MagicMock(),
+        poll=MagicMock(return_value=None),
+    )
+    monkeypatch.setattr(execution_spawn, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(execution_spawn, "JobProcess", lambda *a, **k: child)
+    job = SimpleNamespace(terminate=lambda: attempts.append("tree"), close=lambda: None)
+    monkeypatch.setattr(execution_spawn, "ChildJob", lambda **_: job)
+    monkeypatch.setattr(execution_spawn, "interruptible", lambda _: nullcontext())
+
+    with pytest.raises((ExecutionStopped, subprocess.TimeoutExpired)) as raised:
+        execution_spawn.run(None, dict, ["child"], timeout=1)
+    assert raised.value is failure
+    assert attempts == ["tree", "stdout", "stderr"]
+    child.kill.assert_called_once_with()

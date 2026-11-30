@@ -866,9 +866,16 @@ class LocalPortfolioWebSession:
 
     def _suspend_workspace(self) -> None:
         kept, self._kept = self._kept, None
-        if kept is not None:
-            kept()
         assert self.session is not None
+        try:
+            if kept is not None:
+                kept()
+        except BaseException as error:
+            try:
+                self.session.close()
+            except BaseException as cleanup:
+                error.add_note(f"Releasing the suspended workspace writer: {cleanup}")
+            raise
         self.session.close()
 
     def _reopen_workspace(self) -> None:

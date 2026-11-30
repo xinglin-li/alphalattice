@@ -183,18 +183,33 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
                 raise ExecutionStopped(reason)
             return submit(call, *args, **kwargs)
 
+    def close_trees() -> None:
+        with admission:
+            child_process.close_pool_trees(pool)
+            # These wrappers close over the executor. Drop them once its owners have settled.
+            if native._shutdown_thread:
+                for wrapper in ("shutdown", "submit", "_spawn_process"):
+                    vars(native).pop(wrapper, None)
+
     def shutdown_owned(*, wait: bool = True, cancel_futures: bool = False) -> None:
+        failure: BaseException | None = None
         try:
             wait_for_tree = sys.platform != "win32" and not child_process.pool_trees_stopped(pool)
             shutdown(wait=wait or wait_for_tree, cancel_futures=cancel_futures)
-        finally:
-            if release is not None:
-                release()
-        child_process.close_pool_trees(pool)
-        # Each wrapper closes over the pool: once it is shut down they go, so its semaphores and
-        # pipes close when its last holder lets go, not at a later cycle collection.
-        for wrapper in ("shutdown", "submit", "_spawn_process"):
-            vars(native).pop(wrapper, None)
+        except BaseException as error:
+            failure = error
+        for cleanup in (release, close_trees):
+            if cleanup is None:
+                continue
+            try:
+                cleanup()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Closing an owned process pool: {error}")
+        if failure is not None:
+            raise failure
 
     if name == "causal-derivation":
         native.submit = submit_owned

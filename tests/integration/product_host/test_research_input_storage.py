@@ -1034,18 +1034,24 @@ def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
         task = uuid7()
         rerun = root / str(task)
-        payload = rerun / "payload"
+        payloads = (rerun / "first", rerun / "second")
+        busy = []
         unlink = Path.unlink
 
         def fail_payload_unlink(path: Path, missing_ok: bool = False) -> None:
-            if path == payload:
+            if path in payloads and not busy:
+                busy.append(path)
                 raise PermissionError("simulated busy scratch on scope exit")
             unlink(path, missing_ok=missing_ok)
 
         with monkeypatch.context() as patch:
             patch.setattr(Path, "unlink", fail_payload_unlink)
             with own_task_scratch(workspace, task, current):
-                payload.write_bytes(b"leftover")
+                for payload in payloads:
+                    payload.write_bytes(b"leftover")
+        assert len(busy) == 1
+        (payload,) = busy
+        assert all(not member.exists() for member in payloads if member != payload)
         assert payload.read_bytes() == b"leftover"
         with ExitStack() as reopened:
             try:

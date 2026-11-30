@@ -25,6 +25,7 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
+from functools import partial
 from sys import _getframe
 from typing import Any, Protocol, Self
 
@@ -300,10 +301,6 @@ def detached(
             pass_fds=() if inherit is None else (inherit,),
             **common,
         )
-    if inherit is not None:
-        handle = int(descriptor_name(inherit))
-        os.set_handle_inheritable(handle, True)
-        common["startupinfo"] = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]})
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.IsProcessInJob.argtypes = [
         ctypes.c_void_p,
@@ -317,21 +314,74 @@ def detached(
         | subprocess.CREATE_BREAKAWAY_FROM_JOB
     )
     common["stdin"] = subprocess.PIPE
-    child = subprocess.Popen(args, creationflags=flags, **common)
-    native: Any = child
-    proved = kernel32.IsProcessInJob(
-        ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
-    )
-    error_code = ctypes.get_last_error() if not proved else 0
-    if not proved or in_job.value:
-        stop_tree(child.pid, processes=processes)
-        child.wait(timeout=REAP_TIMEOUT)
-        error = PermissionError("local_web.detached_breakaway_denied")
-        error.winerror = error_code
-        raise error
-    if child.stdin is not None:
-        child.stdin.close()  # Release a detached Host only after ambient breakaway is proved.
+    handle = None if inherit is None else int(descriptor_name(inherit))
+    inheritable = False if handle is None else os.get_handle_inheritable(handle)
+    if handle is not None:
+        common["startupinfo"] = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]})
+        if not inheritable:
+            os.set_handle_inheritable(handle, True)
+    child = None
+    try:
+        try:
+            child = subprocess.Popen(args, creationflags=flags, **common)
+        except BaseException as error:
+            if handle is not None and not inheritable:
+                try:
+                    os.set_handle_inheritable(handle, False)
+                except OSError as cleanup:
+                    error.add_note(f"Restoring the inherited descriptor: {cleanup}")
+            raise
+        if handle is not None and not inheritable:
+            os.set_handle_inheritable(handle, False)
+        native: Any = child
+        proved = kernel32.IsProcessInJob(
+            ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
+        )
+        if not proved or in_job.value:
+            denied = PermissionError("local_web.detached_breakaway_denied")
+            denied.winerror = ctypes.get_last_error() if not proved else 0
+            raise denied
+        if child.stdin is not None:
+            if handle is not None:
+                # A Host with a ready descriptor needs an affirmative release. EOF alone can
+                # also come from a refused launch whose process stop could not be confirmed.
+                os.write(child.stdin.fileno(), b"1")
+            child.stdin.close()
+    except BaseException as error:
+        if child is not None:
+            _close_refused_detached(child, processes, error)
+        raise
     return child
+
+
+def _close_refused_detached(
+    child: subprocess.Popen[bytes], processes: ProcessObservations, failure: BaseException
+) -> None:
+    """Keep the original admission failure while settling the gated child and its pipe."""
+    try:
+        if child.poll() is None:
+            stop_tree(child.pid, processes=processes, stop_root=child.kill)
+    except BaseException as error:
+        failure.add_note(f"Stopping the refused child tree: {error}")
+    reaped = False
+    try:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=REAP_TIMEOUT)
+        reaped = True
+    except BaseException as error:
+        failure.add_note(f"Reaping the refused child: {error}")
+    try:
+        if child.stdin is not None:
+            child.stdin.close()
+    except BaseException as error:
+        failure.add_note(f"Closing the refused child's input: {error}")
+    if reaped:
+        native: Any = child
+        try:
+            native._handle.Close()
+        except BaseException as error:
+            failure.add_note(f"Closing the refused process handle: {error}")
 
 
 def stop_tree(
@@ -547,14 +597,27 @@ class _PosixMemoryWatch:
         self._ending = threading.Event()
         self._stopped = False
         self._lock = threading.RLock()
+        self._closing = threading.RLock()
         self._members: list[Any] = []
         self._failure: BaseException | None = None
         self._wake = os.pipe() if scope is not None and scope.events is not None else None
         if self._wake is None:
             with suppress(processes.NoSuchProcess):
                 self._members.append(processes.Process(pid))
-        self._thread = threading.Thread(target=self._watch, name="spawn-tree-memory", daemon=True)
-        self._thread.start()
+        try:
+            self._thread = threading.Thread(
+                target=self._watch, name="spawn-tree-memory", daemon=True
+            )
+            self._thread.start()
+        except BaseException as error:
+            if self._wake is not None:
+                for descriptor in self._wake:
+                    try:
+                        os.close(descriptor)
+                    except OSError as cleanup:
+                        error.add_note(f"Closing the memory watch pipe: {cleanup}")
+                self._wake = None
+            raise
 
     def _sample(self) -> int:
         with self._lock:
@@ -674,34 +737,67 @@ class _PosixMemoryWatch:
 
     def close(self, *, finish_host_report: bool = False) -> None:
         """End the scope and keep the observed peak before handing back its result."""
+        with self._closing:
+            self._close(finish_host_report=finish_host_report)
+
+    def _close(self, *, finish_host_report: bool) -> None:
+        failure: BaseException | None = None
+
+        def attempt(release: Callable[[], object], resource: str) -> bool:
+            nonlocal failure
+            try:
+                release()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Closing {resource}: {error}")
+                return False
+            return True
+
         self._ending.set()
-        if self._wake is not None:
-            os.write(self._wake[1], b"1")
-        try:
-            self._thread.join(timeout=REAP_TIMEOUT + 1.0)
-            if not self.current:
-                if finish_host_report and not self._stopped:
+        if (wake := self._wake) is not None:
+            attempt(lambda: os.write(wake[1], b"1"), "memory watch signal")
+        attempt(lambda: self._thread.join(timeout=REAP_TIMEOUT + 1.0), "memory watch thread")
+        if self._thread.is_alive():
+            raise failure or TreeNotStopped("spawn.tree_not_stopped: memory watch unconfirmed")
+
+        if not self.current and not self._stopped:
+            if finish_host_report:
+
+                def finish_report() -> None:
                     reporters = [
                         member
                         for member in self.processes.process_iter()
                         if _in_group(member, self.pid) and is_host_observer(member.pid)
                     ]
                     self.processes.wait_procs(reporters, timeout=REAP_TIMEOUT + 1.0)
-                self._stop()
-            if self.memory is not None:
-                self.memory.finish()
-            if self._thread.is_alive() or self._failure is not None:
-                raise TreeNotStopped("spawn.tree_not_stopped: memory watch unconfirmed") from (
-                    self._failure
-                )
-        finally:
-            if self.scope is not None:
-                self.scope.close()
-            if isinstance(self._pool_child, GuardedWorker):
-                self._pool_child.close_control()
-            if self._wake is not None:
-                for descriptor in self._wake:
-                    os.close(descriptor)
+
+                attempt(finish_report, "Host memory report")
+            attempt(self._stop, "process tree")
+        if wake is not None:
+            self._wake = None  # a closed descriptor number may immediately belong to another owner
+            for descriptor in wake:
+                attempt(partial(os.close, descriptor), "memory watch pipe")
+
+        if self.current or self._stopped:
+            if self.scope is not None and attempt(self.scope.close, "memory scope"):
+                self.scope = None
+            if isinstance(self._pool_child, GuardedWorker) and attempt(
+                self._pool_child.close_control, "worker guardian channel"
+            ):
+                self._pool_child = None
+            if self.memory is not None and attempt(self.memory.finish, "memory report"):
+                self.memory = None
+            watch_failure, self._failure = self._failure, None
+            if watch_failure is not None:
+                if failure is None:
+                    raise TreeNotStopped(
+                        "spawn.tree_not_stopped: memory watch unconfirmed"
+                    ) from watch_failure
+                failure.add_note(f"Reading tree memory: {watch_failure}")
+        if failure is not None:
+            raise failure
 
 
 def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory) -> None:
@@ -746,10 +842,21 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
 
 def close_pool_trees(pool: Any) -> None:
     """Collect the retained POSIX trees after their executor joined the workers."""
-    for owner in getattr(pool, "_owned_process_trees", ()):
-        owner.close()
-    if hasattr(pool, "_owned_process_trees"):
-        pool._owned_process_trees.clear()
+    if not (owners := getattr(pool, "_owned_process_trees", None)):
+        return
+    failure: BaseException | None = None
+    for owner in owners.copy():
+        try:
+            owner.close()
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Closing a pool worker tree: {error}")
+        else:
+            owners.remove(owner)
+    if failure is not None:
+        raise failure
 
 
 def _start_posix(
@@ -1160,9 +1267,12 @@ def run(
             process = JobProcess(
                 job, default_environment, args, creationflags=creationflags, **kwargs
             )
-    except BaseException:
+    except BaseException as error:
         if job is not None:
-            job.close()
+            try:
+                job.close()
+            except BaseException as cleanup:
+                error.add_note(f"Closing the failed child start: {cleanup}")
         raise
 
     group_stopped = False
@@ -1192,9 +1302,18 @@ def run(
             stop_group()
 
     def close_streams() -> None:
+        failure: BaseException | None = None
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
-                stream.close()
+                try:
+                    stream.close()
+                except BaseException as error:
+                    if failure is None:
+                        failure = error
+                    else:
+                        failure.add_note(f"Closing a child stream: {error}")
+        if failure is not None:
+            raise failure
 
     def close_abandoned_child() -> None:
         try:
@@ -1213,6 +1332,7 @@ def run(
         "child", close_abandoned_child, opener=(caller.f_code.co_filename, caller.f_lineno)
     )
     ended_normally = False
+    failure: BaseException | None = None
     try:
         with interruptible(request_stop):
             if (reason := stop_reason()) is not None:
@@ -1222,16 +1342,23 @@ def run(
             raise ExecutionStopped(reason)
         ended_normally = True
     except BaseException as error:
+        failure = error
         try:
             request_stop()
-        finally:
+        except BaseException as cleanup:
+            error.add_note(f"Stopping the child tree: {cleanup}")
+        try:
             if process.poll() is None:
                 process.kill()
             stdout, stderr = process.communicate(timeout=REAP_TIMEOUT)
-        if isinstance(error, subprocess.TimeoutExpired):
-            error.output, error.stderr = stdout, stderr
+        except BaseException as cleanup:
+            error.add_note(f"Reaping the child and draining its streams: {cleanup}")
+        else:
+            if isinstance(error, subprocess.TimeoutExpired):
+                error.output, error.stderr = stdout, stderr
         raise
     finally:
+        cleanup_failure: BaseException | None = None
         try:
             end_owned_tree(
                 finish_host_report=(
@@ -1241,9 +1368,22 @@ def run(
                     and memory.kind == "attached_retrieval_host_child"
                 )
             )
-        finally:
+        except BaseException as error:
+            cleanup_failure = error
+        try:
             close_streams()
-        if resource is not None and process.poll() is not None:
+        except BaseException as error:
+            if cleanup_failure is None:
+                cleanup_failure = error
+            else:
+                cleanup_failure.add_note(f"Closing child streams: {error}")
+        if cleanup_failure is not None:
+            if failure is None:
+                raise cleanup_failure
+            failure.add_note(f"Closing the owned child: {cleanup_failure}")
+            for note in getattr(cleanup_failure, "__notes__", ()):
+                failure.add_note(note)
+        elif resource is not None and process.poll() is not None:
             resource.release()
     result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
     if memory is not None:
@@ -1621,6 +1761,8 @@ class ChildJob:
         self._memory_port: int | None = None
         self._memory_thread: threading.Thread | None = None
         self._memory_failure: OSError | None = None
+        self._memory_done = False
+        self._close_after_watch: BaseException | None = None
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self.kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         self.kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -1675,11 +1817,11 @@ class ChildJob:
                 raise OSError("owned Job limit unavailable")
             if memory is not None and memory.budget_bytes is not None:
                 self._watch_job_memory(memory.budget_bytes, enforce=memory.enforce)
-        except BaseException:
-            if self._memory_port is not None:
-                _winapi.CloseHandle(self._memory_port)
-            _winapi.CloseHandle(self.handle)
-            self.handle = None
+        except BaseException as error:
+            try:
+                self._close_handles()
+            except BaseException as cleanup:
+                error.add_note(f"Closing the failed Job start: {cleanup}")
             raise
 
     def _watch_job_memory(self, budget: int, *, enforce: bool) -> None:
@@ -1753,6 +1895,15 @@ class ChildJob:
             if memory.enforce:
                 with suppress(OSError, TreeNotStopped):
                     self.terminate()
+        finally:
+            with self._lock:
+                self._memory_done = True
+                if (failure := self._close_after_watch) is not None:
+                    self._close_after_watch = None
+                    try:
+                        self._close_handles()
+                    except BaseException as error:
+                        failure.add_note(f"Closing the Job after its memory watch: {error}")
 
     def assign(self, process: int) -> None:
         """Assign the caller-owned process handle to this Job."""
@@ -1866,23 +2017,59 @@ class ChildJob:
                 raise TreeNotStopped("spawn.tree_not_stopped: Job memory watch unconfirmed")
             self._memory_thread = None
         if self._memory_port is not None:
-            _winapi.CloseHandle(self._memory_port)
-            self._memory_port = None
+            port, self._memory_port = self._memory_port, None
+            _winapi.CloseHandle(port)
         if self.memory is not None:
             self.memory.observe(self._job_peak())
             self.memory.finish()
         if self._memory_failure is not None:
             raise self._memory_failure
 
-    def close(self) -> None:
-        """Stop the Job before releasing its handle."""
-        if not self.handle:
-            return
+    def _close_handles(self) -> None:
+        """Release the native handles after the memory watch has finished using them."""
+        port, self._memory_port = self._memory_port, None
+        handle, self.handle = self.handle, None
         try:
-            self.finish_memory()
-            self.terminate()
-        finally:
-            if self._memory_port is not None:
-                _winapi.CloseHandle(self._memory_port)
-            _winapi.CloseHandle(self.handle)
-            self.handle = None
+            if port is not None:
+                _winapi.CloseHandle(port)
+        except BaseException as error:
+            if handle is not None:
+                try:
+                    _winapi.CloseHandle(handle)
+                except BaseException as cleanup:
+                    error.add_note(f"Closing the Job handle: {cleanup}")
+            raise
+        else:
+            if handle is not None:
+                _winapi.CloseHandle(handle)
+
+    def close(self) -> None:
+        """Stop the Job and release its handles once the memory watch no longer uses them."""
+        with self._lock:
+            if not self.handle:
+                return
+            if self._close_after_watch is not None:
+                raise self._close_after_watch
+        failure: BaseException | None = None
+        for stop in (self.finish_memory, self.terminate):
+            try:
+                stop()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Stopping the Job: {error}")
+        try:
+            with self._lock:
+                if self._memory_thread is not None and not self._memory_done:
+                    # An unjoined watcher owns both handles until its final native access.
+                    assert failure is not None
+                    self._close_after_watch = failure
+                else:
+                    self._close_handles()
+        except BaseException as error:
+            if failure is None:
+                raise
+            failure.add_note(f"Closing Job handles: {error}")
+        if failure is not None:
+            raise failure

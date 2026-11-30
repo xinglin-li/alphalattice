@@ -39,7 +39,7 @@ from contextlib import contextmanager, suppress
 from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -328,6 +328,45 @@ def detached_refusal(workspace: Path, *, stop_on_stdin: bool) -> int | None:
     return _workspace_refusal(workspace)
 
 
+def _open_launch_log(path: Path) -> BinaryIO:
+    """Allow the launcher to retire a refused log while its inherited handle closes."""
+    if sys.platform != "win32":
+        return path.open("wb")
+    import _winapi  # lazy: constants and handle cleanup for the Windows log
+    import ctypes  # lazy: native sharing mode for the Windows log
+    import msvcrt  # lazy: hand the Windows log handle to Python's file owner
+    from ctypes import wintypes  # lazy: native argument and handle types for the Windows log
+
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    create.restype = wintypes.HANDLE
+    share = 0x7  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    handle = create(str(path), _winapi.GENERIC_WRITE, share, None, _winapi.OPEN_EXISTING, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    descriptor = None
+    try:
+        descriptor = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+        return os.fdopen(descriptor, "wb")
+    except BaseException as error:
+        try:
+            if descriptor is None:
+                _winapi.CloseHandle(handle)
+            else:
+                os.close(descriptor)
+        except OSError as cleanup:
+            error.add_note(f"Closing the detached launch log: {cleanup}")
+        raise
+
+
 def _detach(
     arguments: argparse.Namespace, host_interpreter: Path | None = None, new_research: bool = False
 ) -> int:
@@ -360,7 +399,7 @@ def _detach(
     ]
     reader, writer = os.pipe()
     try:
-        with log_path.open("wb") as log:
+        with _open_launch_log(log_path) as log:
             host = _spawn_detached(command, log, key, writer)
     except PermissionError as error:
         os.close(reader)
@@ -740,7 +779,9 @@ def main(
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
             # The detached launcher verifies it escaped its caller's Job before
             # we enter the serving process's own Job.
-            sys.stdin.read()
+            released = sys.stdin.read()
+            if process_config().secret(READY_VARIABLE) is not None and released != "1":
+                return 2
         with served_process():
             return _serve(arguments)
     return _serve(arguments)

@@ -995,13 +995,15 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
     """
     from alphalattice.control.product_host.composition import web_launcher
 
-    record = SimpleNamespace(spawned=[], flags=[], fault_handlers=[])
+    record = SimpleNamespace(spawned=[], flags=[], fault_handlers=[], outputs=None)
 
     def spawn(native, *args, **kwargs):
         if web_launcher.LAUNCH_KEY_VARIABLE not in kwargs.get("env", {}):
             return native(*args, **kwargs)  # any other child runs as it would
         if "alphalattice.control.product_host.composition.web_launcher" in args[0]:
             record.fault_handlers.append(kwargs["env"].get("PYTHONFAULTHANDLER"))
+        if record.outputs is not None:
+            record.outputs.callback(os.close, os.dup(kwargs["stdout"].fileno()))
         record.flags.append(kwargs.get("creationflags", 0))
         if real:
             # Started without breakaway: a runner whose Job forbids it still owns the child.
@@ -1217,7 +1219,14 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         )
         assert web_launcher._workspace_refusal(taken) is None
     (taken / "research-workspace.json").write_text("not a manifest", encoding="utf-8")
-    assert main(launch, serve=web_launcher.main) == 2
+    with contextlib.ExitStack() as outputs:
+        if sys.platform == "win32" and (escape, lang, panel_host) == ("denied", "en", None):
+            spawns.outputs = outputs
+            outputs.callback(setattr, spawns, "outputs", None)
+        try:
+            assert main(launch, serve=web_launcher.main) == 2
+        except PermissionError as failure:
+            pytest.fail(f"The refused launch obscured its answer: {failure}", pytrace=False)
     exited = json.loads(capsys.readouterr().out)
     if escape == "escaped" or os.name != "nt":
         assert exited["failure_code"] == "local_web.detached_host_exited"
@@ -1231,6 +1240,22 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 child = web_launcher._spawn_detached([_PYTHON, "-c", host], written, "k")
             assert child.wait(timeout=60) == 0
             assert log.read_text(encoding="utf-8").split() == ["False"]
+            from alphalattice.kernel.config import Change, override
+
+            def premature():
+                raise AssertionError("The gated child entered serving after EOF")
+
+            handoff = dict.fromkeys(
+                (web_launcher.LAUNCH_KEY_VARIABLE, web_launcher.READY_VARIABLE), "73"
+            )
+            with override(Change("detached-child", handoff)), monkeypatch.context() as patch:
+                patch.setattr(web_launcher, "served_process", premature)
+                patch.setattr(sys, "stdin", StringIO(""))
+                args = ["--workspace", str(taken)]
+                status = web_launcher.main(
+                    args, own_process_tree=True, native_threads_prepared=True
+                )
+                assert status == 2
     else:
         assert exited["failure_code"] == "local_web.detached_breakaway_denied"
         assert exited["launch_context"] == {
