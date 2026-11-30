@@ -1450,11 +1450,15 @@ def _feature_rows(workspace: Path, catalog) -> dict[tuple[str, date], dict[str, 
         item.listing_id
         for item in market.load_universe_manifest(readiness.active_manifest_id).listings
     )
-    rows = FeatureStateRepository(workspace, installed_catalog=catalog).feature_rows(
-        listing_ids=listings,
-        catalog_hash=catalog.binding.catalog_hash,
-        start=HISTORY_START,
-        end=NOW.date(),
+    rows = (
+        FeatureStateRepository(workspace, installed_catalog=catalog)
+        .feature_rows(
+            listing_ids=listings,
+            catalog_hash=catalog.binding.catalog_hash,
+            start=HISTORY_START,
+            end=NOW.date(),
+        )
+        .to_pylist()
     )
     assert isinstance(rows, list)
     return {(str(row["listing_id"]), row["session_date"]): row for row in rows}

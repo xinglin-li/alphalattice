@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -83,17 +84,19 @@ def _rows(sessions, members_by_session, *, offset: float = 0.0):
     return rows
 
 
-def _availability(sessions, *, binding_hash: str) -> list[dict[str, object]]:
-    return [
+def _availability(sessions: tuple[date, ...], *, binding_hash: str) -> pa.Table:
+    return pa.table(
         {
-            "session_date": session.isoformat(),
-            "factor_id": factor_id,
-            "availability_hash": canonical_hash([session.isoformat(), factor_id]),
-            "panel_binding_hash": binding_hash,
+            "session_date": [session for session in sessions for _ in FACTORS],
+            "factor_id": FACTORS * len(sessions),
+            "availability_hash": [
+                canonical_hash([session.isoformat(), factor_id])
+                for session in sessions
+                for factor_id in FACTORS
+            ],
+            "panel_binding_hash": [binding_hash] * (len(sessions) * len(FACTORS)),
         }
-        for session in sessions
-        for factor_id in FACTORS
-    ]
+    )
 
 
 def _manifest(composition: PreparedPanelComposition, *, spy_revision: str) -> dict[str, object]:
@@ -215,15 +218,13 @@ def test_membership_change_moves_only_the_sessions_from_its_effective_one(
         factor_ids=FACTORS,
         materialization_receipt_hash="blake3:" + "b" * 64,
     )
-    availability = [
-        {
-            **item,
-            "panel_binding_hash": "blake3:" + "6" * 64
-            if item["session_date"] >= entry.isoformat()
-            else "blake3:" + "5" * 64,
-        }
-        for item in _availability(sessions, binding_hash="blake3:" + "5" * 64)
-    ]
+    entry_index = sessions.index(entry)
+    availability = pa.concat_tables(
+        [
+            _availability(sessions[:entry_index], binding_hash="blake3:" + "5" * 64),
+            _availability(sessions[entry_index:], binding_hash="blake3:" + "6" * 64),
+        ]
+    )
     day_two = second.finalize(availability=availability)
     assert (day_two.reused_chunk_count, day_two.written_chunk_count) == (1, 1)
     assert day_two.chunks[0] == day_one.chunks[0]
@@ -272,17 +273,7 @@ def test_membership_change_moves_only_the_sessions_from_its_effective_one(
     assert third.base_compatible
     assert third.reusable_years() == (2025, 2026)
     assert third.unreusable_sessions() == ()
-    day_three = third.finalize(
-        availability=[
-            {
-                **item,
-                "panel_binding_hash": "blake3:" + "5" * 64
-                if item["session_date"] < entry.isoformat()
-                else "blake3:" + "6" * 64,
-            }
-            for item in availability
-        ]
-    )
+    day_three = third.finalize(availability=availability)
     assert (day_three.reused_chunk_count, day_three.written_chunk_count) == (2, 0)
     assert [chunk.chunk_hash for chunk in day_three.chunks] == [
         chunk.chunk_hash for chunk in day_two.chunks

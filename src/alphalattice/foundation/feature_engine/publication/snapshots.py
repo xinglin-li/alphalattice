@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from typing import Protocol, cast
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.sector_treatment import sector_treatment
@@ -162,7 +164,7 @@ class _FeaturePanelSnapshotSource:
     listing_ids: tuple[str, ...]
     chunks: tuple[FeaturePanelChunk, ...]
     schema_hash: str
-    availability: list[dict[str, object]]
+    availability: pa.Table
     # binding -> {spy_revision, materialization_receipt_hash, and under the
     # cross-section rule manifest_revision, sector_revision} for every build
     # whose cells the Panel holds; None when re-sourcing a manifest that
@@ -379,6 +381,9 @@ class FeaturePanelSnapshotPublisher:
         preprocessing_lineage = resolve_panel_preprocessing_lineage(
             self.resolver, panel_content_hash=content.panel_content_hash
         )
+        history_eligibility = derive_feature_panel_history_eligibility(
+            availability, factor_ids=self.catalog.factor_ids
+        )
         factor_summary = _factor_summary(
             availability,
             factor_ids=self.catalog.factor_ids,
@@ -393,10 +398,6 @@ class FeaturePanelSnapshotPublisher:
                 for factor_id, clock in self.catalog.clocks_by_factor.items()
             },
             source_authority_ids=self.catalog.formula_source_authorities,
-        )
-        history_eligibility = derive_feature_panel_history_eligibility(
-            availability,
-            factor_ids=self.catalog.factor_ids,
         )
         temporal_payload = {
             **asdict(temporal_risk),
@@ -523,7 +524,14 @@ class FeaturePanelSnapshotPublisher:
             MarketDataRepository(self.panel_state.database),
             manifest_revision=str(active["manifest_revision"]),
             listing_ids=listing_ids,
-            sessions=tuple(sorted({cast(date, row["session_date"]) for row in availability})),
+            sessions=tuple(
+                sorted(
+                    availability["session_date"]
+                    .unique()
+                    .to_numpy(zero_copy_only=False)
+                    .astype(object)
+                )
+            ),
         )
         if observation is not None:
             safe_summary["market_observation"] = observation.to_payload()
@@ -1029,7 +1037,9 @@ def _listing_axis_from_chunks(
             uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
         )
         table = pq.read_table(path, columns=["listing_id"])
-        listing_ids.update(str(value) for value in table.column("listing_id").to_pylist())
+        listing_ids.update(
+            str(value) for value in table["listing_id"].unique().to_numpy(zero_copy_only=False)
+        )
     axis = tuple(sorted(listing_ids))
     if canonical_hash(axis) != str(payload["listing_set_hash"]):
         raise ValueError("feature Panel snapshot listing axis differs from its rows")
@@ -1086,7 +1096,7 @@ def _feature_panel_chunk(payload: object) -> FeaturePanelChunk:
 
 
 def _factor_summary(
-    availability: list[dict[str, object]],
+    availability: pa.Table,
     *,
     factor_ids: tuple[str, ...],
     implementation_hashes: Mapping[str, str],
@@ -1094,22 +1104,48 @@ def _factor_summary(
     observation_clock_hashes: Mapping[str, str],
     source_authority_ids: Mapping[str, tuple[str, ...]],
 ) -> dict[str, dict[str, object]]:
+    values = {
+        "denominator": availability["universe_size"],
+        "computed": availability["computed_count"],
+        "available": pc.equal(availability["status"], "available"),
+        "zero_mad": pc.is_in(
+            availability["reason"], value_set=pa.array(["feature_mad_zero", "residual_mad_zero"])
+        ),
+        "coverage_failure": pc.equal(availability["reason"], "coverage_below_98_percent"),
+        "sector_warning": availability["small_sector_warning"],
+    }
+    counts = pa.table(
+        {
+            "factor_id": availability["factor_id"],
+            **{name: pc.fill_null(pc.cast(value, pa.int64()), 0) for name, value in values.items()},
+        }
+    )
+    totals = counts.group_by("factor_id", use_threads=False).aggregate(
+        [*((name, "sum") for name in values), ("factor_id", "count")]
+    )
+    by_factor = dict(
+        zip(
+            totals["factor_id"].to_numpy(zero_copy_only=False),
+            zip(
+                *(totals[f"{name}_sum"].to_numpy() for name in values),
+                totals["factor_id_count"].to_numpy(),
+                strict=True,
+            ),
+            strict=True,
+        )
+    )
     result: dict[str, dict[str, object]] = {}
     for factor_id in factor_ids:
-        items = [item for item in availability if str(item["factor_id"]) == factor_id]
-        denominator = sum(int(item["universe_size"]) for item in items)
-        computed = sum(int(item["computed_count"]) for item in items)
+        denominator, computed, available, zero_mad, coverage_failure, sector_warning, total = map(
+            int, by_factor.get(factor_id, (0, 0, 0, 0, 0, 0, 0))
+        )
         result[factor_id] = {
-            "available_session_count": sum(item["status"] == "available" for item in items),
-            "unavailable_session_count": sum(item["status"] != "available" for item in items),
+            "available_session_count": available,
+            "unavailable_session_count": total - available,
             "null_ratio": 1.0 - (computed / denominator) if denominator else 1.0,
-            "zero_mad_count": sum(
-                item["reason"] in {"feature_mad_zero", "residual_mad_zero"} for item in items
-            ),
-            "coverage_failure_count": sum(
-                item["reason"] == "coverage_below_98_percent" for item in items
-            ),
-            "small_sector_warning_count": sum(bool(item["small_sector_warning"]) for item in items),
+            "zero_mad_count": zero_mad,
+            "coverage_failure_count": coverage_failure,
+            "small_sector_warning_count": sector_warning,
             # Which code computed this factor, not merely which ID it answers to.
             # Written by this publisher onward; panels published before it read
             # back unchanged under their own schema, so every consumer treats

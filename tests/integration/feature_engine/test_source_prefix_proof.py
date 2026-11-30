@@ -228,32 +228,29 @@ def _assert_batch_matches_original(feature, catalog, **request):
 def test_feature_prefix_detects_value_tamper_without_row_hash_or_revision_change(feature_source):
     feature, catalog = feature_source
     before = _proof(feature, catalog)
-    rows = feature.feature_rows(
+    selection = dict(
         listing_ids=SCOPE,
         catalog_hash=catalog.binding.catalog_hash,
         start=DAYS[0],
         end=DAYS[1],
         include_values=False,
     )
+    rows = feature.feature_rows(**selection)
+    assert isinstance(rows, pa.Table)
     revisions = tuple(feature.feature_revision_count(listing) for listing in SCOPE)
     with feature.database.read_transaction() as connection:
         assert _proof(feature, catalog, connection=connection) == before
+        held = pa.Table.from_batches(
+            feature.feature_rows(stream=True, **selection, _connection=connection)
+        )
+        assert held.equals(rows)
     factor = catalog.factor_ids[0]
     with feature.database.connect(read_only=False) as connection:
         connection.execute(
             f'UPDATE feature_daily_current SET "{factor}" = "{factor}" + 1 WHERE session_date = ?',
             [DAYS[0]],
         )
-    assert (
-        feature.feature_rows(
-            listing_ids=SCOPE,
-            catalog_hash=catalog.binding.catalog_hash,
-            start=DAYS[0],
-            end=DAYS[1],
-            include_values=False,
-        )
-        == rows
-    )
+    assert feature.feature_rows(**selection).equals(rows)
     assert tuple(feature.feature_revision_count(listing) for listing in SCOPE) == revisions
     assert _proof(feature, catalog) != before
 
@@ -277,7 +274,7 @@ def test_feature_prefix_binds_actual_source_and_verification_lineage(feature_sou
         end=DAYS[1],
         factor_ids=catalog.factor_ids[:3],
         include_lineage=False,
-    )
+    ).to_pylist()
     with feature.database.connect(read_only=False) as connection:
         connection.execute(f"UPDATE feature_daily_current SET {column} = ?", ["f" * 64])
     assert (
@@ -288,7 +285,7 @@ def test_feature_prefix_binds_actual_source_and_verification_lineage(feature_sou
             end=DAYS[1],
             factor_ids=catalog.factor_ids[:3],
             include_lineage=False,
-        )
+        ).to_pylist()
         == values
     )
     assert _proof(feature, catalog) != before
@@ -371,7 +368,7 @@ def test_feature_prefix_keeps_null_nan_negative_zero_and_absent_rows_distinct(fe
             start=DAYS[0],
             end=DAYS[0],
             factor_ids=(factors[0],),
-        )[0][factors[0]]
+        ).to_pylist()[0][factors[0]]
         assert struct.pack("!d", actual) == struct.pack("!d", value)
         if stage == "positive":
             positive_zero = _proof(feature, catalog)
@@ -636,7 +633,7 @@ def test_feature_prefix_batch_refuses_invalid_requests(feature_source, case):
     assert str(seen.value) == "feature.source_prefix_request_invalid"
 
 
-def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_source):
+def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_source, monkeypatch):
     feature, catalog = feature_source
     with pytest.raises(ValueError, match="feature row projection contains an unknown factor"):
         _batch_proofs(feature, catalog, factors=("unadmitted-factor",))
@@ -648,6 +645,13 @@ def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_sou
             ends=DAYS,
             factor_ids=catalog.factor_ids[:3],
         )
+    catalog_hash = catalog.binding.catalog_hash
+    monkeypatch.setitem(feature._feature_factor_ids_by_catalog, catalog_hash, ())
+    with (
+        feature.database.read_transaction() as connection,
+        pytest.raises(ValueError, match=r"^feature\.source_prefix_catalog_empty$"),
+    ):
+        feature._feature_year_digest(connection, catalog_hash, DAYS[0].year)
 
 
 @pytest.mark.parametrize("writable_retention", (False, True))

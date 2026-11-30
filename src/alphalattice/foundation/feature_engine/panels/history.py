@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import cast
+from typing import TYPE_CHECKING
 
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 @dataclass(frozen=True)
@@ -34,46 +35,54 @@ class FeaturePanelHistoryEligibility:
         }
 
 
+def _history_from_columns(
+    availability: pa.Table, factor_ids: tuple[str, ...]
+) -> tuple[date, date, int, int]:
+    """Count usable cells in each session after proving each session/factor key is unique."""
+    import numpy as np  # lazy: group the encoded session keys
+    import pyarrow as pa  # lazy: the stored availability is columnar here
+    import pyarrow.compute as pc  # lazy: evaluate status and coverage as columns
+
+    if not availability.num_rows:
+        raise ValueError("feature panel eligibility has no admitted sessions")
+    scoped = availability.select(["session_date", "factor_id", "status", "coverage"])
+    factor_positions = pc.index_in(scoped["factor_id"], value_set=pa.array(factor_ids))
+    if factor_positions.null_count:
+        expected = pc.is_valid(factor_positions)
+        scoped = scoped.filter(expected)
+        factor_positions = pc.filter(factor_positions, expected)
+        if not scoped.num_rows:
+            raise ValueError("feature panel eligibility has no admitted sessions")
+    dates = pc.cast(scoped["session_date"], pa.date32())
+    if dates.null_count:
+        raise ValueError("feature panel eligibility session date is missing")
+    sessions, days = np.unique(dates.to_numpy(), return_inverse=True)
+    keys = days * len(factor_ids) + factor_positions.to_numpy()
+    if np.unique(keys).size != keys.size:
+        raise ValueError("feature panel eligibility contains duplicate availability")
+    usable = pc.fill_null(
+        pc.and_(pc.equal(scoped["status"], "available"), pc.greater(scoped["coverage"], 0.0)),
+        False,
+    ).to_numpy(zero_copy_only=False)
+    counts = np.bincount(days[usable], minlength=len(sessions))
+    complete = np.flatnonzero(counts == len(factor_ids))
+    if not len(complete):
+        raise ValueError("feature panel has no model-eligible complete-factor session")
+    index = int(complete[0])
+    return sessions[0].item(), sessions[index].item(), index, len(sessions)
+
+
 def derive_feature_panel_history_eligibility(
-    availability: Sequence[Mapping[str, object]],
+    availability: pa.Table,
     *,
     factor_ids: tuple[str, ...],
 ) -> FeaturePanelHistoryEligibility:
     """Return the first session with a usable value surface for every factor."""
-    expected = set(factor_ids)
-    if not expected or len(expected) != len(factor_ids):
+    if not factor_ids or len(set(factor_ids)) != len(factor_ids):
         raise ValueError("feature panel eligibility factor axis is invalid")
-    by_session: dict[date, dict[str, Mapping[str, object]]] = defaultdict(dict)
-    for item in availability:
-        raw_session = item.get("session_date")
-        session = (
-            raw_session if isinstance(raw_session, date) else date.fromisoformat(str(raw_session))
-        )
-        factor_id = str(item.get("factor_id"))
-        if factor_id not in expected:
-            continue
-        if factor_id in by_session[session]:
-            raise ValueError("feature panel eligibility contains duplicate availability")
-        by_session[session][factor_id] = item
-    sessions = tuple(sorted(by_session))
-    if not sessions:
-        raise ValueError("feature panel eligibility has no admitted sessions")
-    eligible = tuple(
-        session
-        for session in sessions
-        if set(by_session[session]) == expected
-        and all(
-            item.get("status") == "available"
-            and float(cast(float | int | str, item.get("coverage", 0.0))) > 0.0
-            for item in by_session[session].values()
-        )
+    panel_history_start, first, warmup_session_count, observed_session_count = (
+        _history_from_columns(availability, factor_ids)
     )
-    if not eligible:
-        raise ValueError("feature panel has no model-eligible complete-factor session")
-    first = eligible[0]
-    panel_history_start = sessions[0]
-    warmup_session_count = sum(session < first for session in sessions)
-    observed_session_count = len(sessions)
     factor_count = len(factor_ids)
     values = {
         "panel_history_start": panel_history_start,

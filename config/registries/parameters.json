@@ -1,9 +1,9 @@
 {
 "entries": {
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_FRAME_READ_ROWS::65536": {
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_READ_BATCH_ROWS::65536": {
 "class": "LIMIT",
 "count": 1,
-"description": "Limit converted Feature reader frames to 65536 rows while filling strategy arrays by listing and session."
+"description": "Cap a batch of stored Feature cells or sector revisions."
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_BAR_READ_ROWS::4096": {
 "class": "LIMIT",

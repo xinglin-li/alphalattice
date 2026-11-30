@@ -605,45 +605,38 @@ def _fill_feature_values(
     end: date,
     factor_ids: tuple[str, ...],
     targets: Mapping[str, FloatArray],
-    positions: Mapping[date, int],
-    listings: Mapping[str, int],
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
     connection: object = None,
 ) -> None:
-    """Fill the arrays by session and listing for each history read."""
+    """Fill the arrays from bounded Arrow batches keyed by session and listing."""
+    import pyarrow as pa  # lazy: only a stored Feature read needs these arrays
+    import pyarrow.compute as pc  # lazy: align the streamed Feature batches to the strategy axes
+
+    session_axis = pa.array(sessions, pa.date32())
+    listing_axis = pa.array(listings, pa.string())
     extra = {} if connection is None else {"_connection": connection}
     for ids, start in reads:
-        frames = cast(
-            "Iterator[pd.DataFrame]",
-            feature.feature_rows(
-                listing_ids=ids,
-                catalog_hash=catalog,
-                start=start,
-                end=end,
-                factor_ids=factor_ids,
-                include_lineage=False,
-                as_frame="batches",
-                **extra,
-            ),
-        )
-        for rows in frames:
-            _fill(targets, rows, positions, listings)
-
-
-def _fill(
-    values: Mapping[str, FloatArray],
-    rows: pd.DataFrame,
-    positions: Mapping[date, int],
-    listings: Mapping[str, int],
-) -> None:
-    """Write each row's values at its session and listing, a missing value as NaN."""
-    if rows.empty:
-        return
-    at = rows["session_date"].map(positions)
-    kept = at.notna().to_numpy()
-    row: IntArray = at.to_numpy()[kept].astype(np.int64)
-    column: IntArray = rows["listing_id"].map(listings).to_numpy()[kept].astype(np.int64)
-    for name, target in values.items():
-        target[row, column] = rows[name].to_numpy(dtype=np.float64, na_value=np.nan)[kept]
+        for batch in feature.feature_rows(
+            stream=True,
+            listing_ids=ids,
+            catalog_hash=catalog,
+            start=start,
+            end=end,
+            factor_ids=factor_ids,
+            include_lineage=False,
+            _order_rows=False,
+            **extra,
+        ):
+            at = pc.index_in(batch["session_date"], value_set=session_axis)
+            if at.null_count:
+                kept = pc.is_valid(at)
+                batch = batch.filter(kept)
+                at = pc.filter(at, kept)
+            row = at.to_numpy()
+            column = pc.index_in(batch["listing_id"], value_set=listing_axis).to_numpy()
+            for name, target in targets.items():
+                target[row, column] = batch[name].to_numpy(zero_copy_only=False)
 
 
 def _rebuild_listings(
@@ -1096,8 +1089,8 @@ def _read_workspace_component_inputs(
                     formation,
                     ("dist_52w_high", "dist_52w_low"),
                     observed,
-                    positions,
-                    listing_positions,
+                    sessions,
+                    listings,
                     connection,
                 )
     else:
@@ -1222,8 +1215,8 @@ def _read_workspace_component_inputs(
                     formation,
                     stored,
                     formula_values,
-                    positions,
-                    listing_positions,
+                    sessions,
+                    listings,
                 )
             frame_columns = {
                 "session_date": np.repeat(np.asarray(sessions, dtype=object), len(listings)),

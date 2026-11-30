@@ -360,7 +360,7 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
         return table.column(factor)[0].as_py(), target.feature_state.feature_rows(
             listing_ids=(listing,), catalog_hash=service.catalog.binding.catalog_hash,
             start=day, end=day, factor_ids=(factor,),
-        )[0][factor]  # fmt: skip
+        ).to_pylist()[0][factor]  # fmt: skip
 
     expected, expected_feature = value(cold, fresh)
     assert not np.isclose(value(space, held)[0], expected, rtol=2e-6, atol=1e-12)

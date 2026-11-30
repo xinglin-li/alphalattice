@@ -348,15 +348,6 @@ def test_verified_feature_source_window_reuses_exact_inputs_and_invalidates_othe
     with store.feature_build_connection() as connection:
         receipt = persistence.persist_batch((write,), connection=connection)[0]
     head = ledger.require_head(catalog.binding.catalog_hash)
-    rows = store.feature_rows(
-        listing_ids=("listing-a",),
-        catalog_hash=catalog.binding.catalog_hash,
-        start=day,
-        end=day,
-        include_values=False,
-        include_verification=True,
-    )
-    assert rows[0]["source_verification_receipt_hash"] == receipt
     assert (
         store.materialization_source_windows(
             listing_id="listing-a",
@@ -367,13 +358,18 @@ def test_verified_feature_source_window_reuses_exact_inputs_and_invalidates_othe
     )
     owner = object.__new__(FeatureFoundationService)
     owner.catalog, owner.feature_state, owner._bounded_warmup_sessions = catalog, store, 2
+    with store.feature_build_connection() as connection:
+        prepared = owner._prepared_rows(
+            {"listing-a": (day,)}, catalog_hash=catalog.binding.catalog_hash, connection=connection
+        )["listing-a"]
+    assert prepared == [(day, receipt)]
 
     def reusable(stock, reference, *, calendar=None):
         with store.feature_build_connection() as connection:
             return owner._verified_source_sessions(
                 listing_id="listing-a",
                 catalog_hash=catalog.binding.catalog_hash,
-                prepared=rows,
+                prepared=prepared,
                 frame=stock,
                 market_frame=reference,
                 calendar=tuple(stock.session_date) if calendar is None else calendar,
@@ -419,7 +415,7 @@ def test_verified_feature_source_window_reuses_exact_inputs_and_invalidates_othe
             end=day,
             include_values=False,
             include_verification=True,
-        )[0]["source_verification_receipt_hash"]
+        ).to_pylist()[0]["source_verification_receipt_hash"]
         is None
     )
     with store.feature_build_connection() as connection:

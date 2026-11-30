@@ -8093,9 +8093,17 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _run_cycle; repair/setup/replan before retry. EXCEPT (ValueError, OSError)"
 },
+"feature.source_prefix_catalog_empty": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
+},
 "feature.source_prefix_request_invalid": {
 "owner": "feature",
 "category": "INVALID_ARGUMENT"
+},
+"feature.source_prefix_session_axis_invalid": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
 },
 "feature.source_session_outside_calendar": {
 "owner": "feature",

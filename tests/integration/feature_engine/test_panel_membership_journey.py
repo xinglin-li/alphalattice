@@ -180,7 +180,7 @@ def test_members_join_and_leave_from_their_effective_session_and_the_rest_is_reu
         start=SESSIONS[0],
         end=t1,
         include_lineage=False,
-    )
+    ).to_pylist()
     assert len(base_rows) > 100
     # Availability counts members, and a finite value for a non-member is not a row.
     availability = workspace.panel_state.panel_availability_rows(
@@ -194,7 +194,13 @@ def test_members_join_and_leave_from_their_effective_session_and_the_rest_is_reu
         start=t0,
         end=t1,
     )
-    sizes = {str(item["session_date"]): int(item["universe_size"]) for item in availability}
+    sizes = dict(
+        zip(
+            (str(day) for day in availability.column("session_date").to_pylist()),
+            availability.column("universe_size").to_pylist(),
+            strict=True,
+        )
+    )
     assert sizes == {t0.isoformat(): 11, t1.isoformat(): 12}
 
     # Day three: the first name leaves at T2 and keeps every earlier row.

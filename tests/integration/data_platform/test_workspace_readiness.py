@@ -962,6 +962,8 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
     """Universe and benchmark divergence preflight combines qualified inputs through the Host
     without changing either lane."""
 
+    import pyarrow as pa
+
     import alphalattice.control.data_platform.preflight as readiness
 
     formations = (date(2026, 1, 5), date(2026, 1, 6))
@@ -988,21 +990,19 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
 
         def projected_feature_frames(self, manifest, listing_ids, *, through, start):
             del manifest, through, start
-            return {
-                listing_id: (
-                    [
+            for listing_id in listing_ids:
+                yield (
+                    listing_id,
+                    pa.table(
                         {
-                            "session_date": session,
-                            "open_split_adjusted": open_paths[listing_id][index],
-                            "cash_dividend": 0.0,
+                            "session_date": axis,
+                            "open_split_adjusted": open_paths[listing_id],
+                            "cash_dividend": (0.0,) * len(axis),
                         }
-                        for index, session in enumerate(axis)
-                    ],
+                    ),
                     f"raw-{listing_id}",
                     f"action-{listing_id}",
                 )
-                for listing_id in listing_ids
-            }
 
     # Two seams, because preflight uses two owners: Market Data answers for the
     # frozen manifest, and the Feature state answers for the projected frame.

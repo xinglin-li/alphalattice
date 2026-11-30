@@ -12,6 +12,7 @@ from uuid import uuid4
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 import pytest
@@ -190,7 +191,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         start=SESSIONS[0],
         end=as_of,
         include_lineage=False,
-    )
+    ).to_pylist()
     extended, layer, column, spec = extended_formula_layer(shipped)
     assert layer.base.binding.catalog_hash == shipped.binding.catalog_hash
     source = FeatureClosureSourceRepository(held.market_data.database.path)
@@ -251,7 +252,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
             start=SESSIONS[0],
             end=as_of,
             include_lineage=False,
-        )
+        ).to_pylist()
     }
     assert len(after) == len(before)
     for row in before:
@@ -406,7 +407,7 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
             catalog_hash=column_hash,
             start=SESSIONS[0],
             end=as_of,
-        )
+        ).to_pylist()
         return {(row["listing_id"], row["session_date"]): str(row["row_hash"]) for row in rows}
 
     def interrupted(self, catalog_hashes, *, connection):
@@ -774,23 +775,13 @@ def test_current_feature_storage_rejects_duplicate_axis() -> None:
 
 def test_panel_history_eligibility_exposes_warmup_without_dropping_partial_history() -> None:
     factor_ids = ("factor-a", "factor-b")
-    availability = [
+    availability = pa.table(
         {
-            "session_date": "2024-01-02",
-            "factor_id": factor_id,
-            "status": "unavailable",
-            "coverage": 0.0,
+            "session_date": [date(2024, 1, 2)] * 2 + [date(2024, 1, 3)] * 2,
+            "factor_id": factor_ids * 2,
+            "status": ["unavailable", "unavailable", "available", "available"],
+            "coverage": [0.0, 0.0, 1.0, 1.0],
         }
-        for factor_id in factor_ids
-    ]
-    availability.extend(
-        {
-            "session_date": "2024-01-03",
-            "factor_id": factor_id,
-            "status": "available",
-            "coverage": 1.0,
-        }
-        for factor_id in factor_ids
     )
 
     eligibility = derive_feature_panel_history_eligibility(
@@ -803,6 +794,9 @@ def test_panel_history_eligibility_exposes_warmup_without_dropping_partial_histo
     assert eligibility.warmup_session_count == 1
     assert eligibility.observed_session_count == 2
     assert eligibility.safe_summary()["eligibility_hash"] == eligibility.eligibility_hash
+    duplicate = pa.concat_tables([availability, availability.slice(0, 1)])
+    with pytest.raises(ValueError, match="contains duplicate availability"):
+        derive_feature_panel_history_eligibility(duplicate, factor_ids=factor_ids)
 
 
 class FailingFixturePanelRecoveryBinding:

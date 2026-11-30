@@ -602,7 +602,7 @@ class PanelCompositionSession:
     def finalize(
         self,
         *,
-        availability: Sequence[Mapping[str, object]],
+        availability: pa.Table,
         progress: Callable[[int, int, int], object] | None = None,
     ) -> PreparedPanelComposition:
         """Seal annual chunks and publish the prepared composition."""
@@ -665,12 +665,7 @@ class PanelCompositionSession:
             binding=self.binding,
             chunks=prepared,
             load_table=self._identity_table,
-            availability=pa.table(
-                {
-                    name: [row.get(name) for row in availability]
-                    for name in ("session_date", "factor_id", "availability_hash")
-                }
-            ),
+            availability=availability,
         )
         self._identity_tables.clear()
         origins = self._partition_origins(prepared, availability)
@@ -705,7 +700,7 @@ class PanelCompositionSession:
     def _partition_origins(
         self,
         chunks: Sequence[PreparedPanelChunk],
-        availability: Sequence[Mapping[str, object]],
+        availability: pa.Table,
     ) -> dict[str, PanelPartitionOriginRecord]:
         """Resolve every binding whose cells the composition holds to its inputs.
 
@@ -718,10 +713,14 @@ class PanelCompositionSession:
         present: set[str] = {
             chunk.origin_binding_hash for chunk in chunks if chunk.origin_binding_hash is not None
         }
-        for item in availability:
-            binding_hash = item.get("panel_binding_hash")
-            if binding_hash:
-                present.add(str(binding_hash))
+        if "panel_binding_hash" in availability.column_names:
+            present.update(
+                str(value)
+                for value in pc.unique(availability["panel_binding_hash"]).to_numpy(
+                    zero_copy_only=False
+                )
+                if value
+            )
         base_origins = (
             manifest_partition_origins(self.base_manifest)
             if self.base_manifest is not None and self.base_compatible
@@ -1247,7 +1246,9 @@ def panel_content_identity(
 
 def _session_axis(table: pa.Table) -> tuple[date, ...]:
     """The distinct sessions of a Panel table, in calendar order."""
-    return tuple(sorted(cast(list[date], pc.unique(table.column("session_date")).to_pylist())))
+    return tuple(
+        sorted(pc.unique(table["session_date"]).to_numpy(zero_copy_only=False).astype(object))
+    )
 
 
 def _identity_by_session(

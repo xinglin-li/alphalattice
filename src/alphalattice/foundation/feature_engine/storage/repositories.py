@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload, runtime_checkable
 
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
@@ -70,6 +70,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     DailyPriceBasis,
     FeatureAdmissionBlocked,
+    ProjectedBar,
     project_as_traded_series,
     project_research_series,
     provider_adjusted_ratio_diagnostics,
@@ -110,8 +111,6 @@ if TYPE_CHECKING:
     import numpy as np
     import pandas as pd
     import pyarrow as pa
-
-_FEATURE_FRAME_READ_ROWS = 65_536
 
 
 class _FeatureInputAdmissionLike(Protocol):
@@ -396,20 +395,28 @@ def projected_feature_frames(
     *,
     through: date,
     start: date,
-) -> dict[str, tuple[list[dict[str, object]], str, str]]:
-    """``FeatureStateRepository.projected_feature_frame`` of many listings, from one read per
-    table (``feature_source_inputs_by_listing``); a listing that read leaves out is read, or
-    refused by name, by its own."""
+) -> Iterator[tuple[str, pa.Table, str, str]]:
+    """Yield each listing's projected return inputs from one read per source table."""
+    import pyarrow as pa  # lazy: preflight consumes only its projected Arrow columns
+
     held = feature.feature_source_inputs_by_listing(
         {listing_id: (manifest, start) for listing_id in listing_ids}, through=through
     )
-    frames = {}
-    for listing_id in listing_ids:
-        inputs = held.get(listing_id) or feature.feature_source_inputs(
+    for listing_id in dict.fromkeys(listing_ids):
+        inputs = held.pop(listing_id, None) or feature.feature_source_inputs(
             manifest, listing_id=listing_id, through=through, start=start
         )
-        frames[listing_id] = (projected_feature_rows(inputs), inputs.raw_hash, inputs.action_hash)
-    return frames
+        projected, _adjusted = _projected_feature_values(inputs, raw_bars_from_table(inputs.bars))
+        returns = pa.table(
+            {
+                "session_date": pa.array([item.session_date for item in projected], pa.date32()),
+                "open_split_adjusted": [item.open_split_adjusted for item in projected],
+                "cash_dividend": [item.cash_dividend for item in projected],
+            }
+        )
+        raw_hash, action_hash = inputs.raw_hash, inputs.action_hash
+        del projected, _adjusted, inputs
+        yield listing_id, returns, raw_hash, action_hash
 
 
 def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object]]:
@@ -427,6 +434,39 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
         ValueError: The provider's adjusted series does not cover the bars' sessions.
     """
     bars = raw_bars_from_table(inputs.bars)
+    projected, adjusted_close = _projected_feature_values(inputs, bars)
+    traded = (
+        {
+            item.session_date: item
+            for item in project_as_traded_series(
+                bars, inputs.actions, daily_price_basis=inputs.daily_price_basis
+            )
+        }
+        if inputs.as_traded
+        else {}
+    )
+    payload = []
+    for item, adjusted in zip(projected, adjusted_close, strict=True):
+        row = item.__dict__.copy()
+        row["provider_adjusted_close"] = float(adjusted)
+        if inputs.as_traded:
+            row.update(
+                {
+                    key: value
+                    for key, value in traded[item.session_date].__dict__.items()
+                    if key != "session_date"
+                }
+            )
+        payload.append(row)
+    return payload
+
+
+def _projected_feature_values(
+    inputs: FeatureSourceInputs, bars: Sequence[RawDailyBar]
+) -> tuple[tuple[ProjectedBar, ...], np.ndarray]:
+    """Project the trading series and prove the provider's adjusted-close coverage."""
+    import numpy as np  # lazy: align the provider's date axis only during projection
+
     scoped_actions = tuple(
         item
         for item in inputs.actions
@@ -438,43 +478,27 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
         daily_price_basis=inputs.daily_price_basis,
         action_digest=inputs.action_hash if len(scoped_actions) == len(inputs.actions) else None,
     )
-    traded = (
-        {
-            item.session_date: item
-            for item in project_as_traded_series(
-                bars, inputs.actions, daily_price_basis=inputs.daily_price_basis
-            )
-        }
-        if inputs.as_traded
-        else {}
-    )
-    adjusted_by_session = {
-        session: float(value)
-        for session, value in zip(
-            inputs.adjusted_close.column("session_date").to_pylist(),
-            inputs.adjusted_close.column("adjusted_close").to_pylist(),
-            strict=True,
-        )
-    }
-    raw_sessions = {item.session_date for item in projected}
-    if set(adjusted_by_session) - raw_sessions or (
-        not inputs.allow_missing_adjusted and raw_sessions - set(adjusted_by_session)
+    raw_sessions = np.sort(inputs.bars["session_date"].to_numpy())
+    adjusted_sessions = inputs.adjusted_close["session_date"].to_numpy()
+    adjusted_values = inputs.adjusted_close["adjusted_close"]
+    if adjusted_values.null_count:
+        raise ValueError("provider adjusted series contains a null close")
+    adjusted_close = adjusted_values.to_numpy()
+    if np.array_equal(raw_sessions, adjusted_sessions):
+        return projected, adjusted_close
+    positions = np.searchsorted(raw_sessions, adjusted_sessions)
+    if (positions == len(raw_sessions)).any() or not np.array_equal(
+        raw_sessions[positions], adjusted_sessions
     ):
         raise ValueError("provider adjusted series does not cover the feature input sessions")
-    payload = []
-    for item in projected:
-        row = item.__dict__.copy()
-        row["provider_adjusted_close"] = adjusted_by_session.get(item.session_date, math.nan)
-        if inputs.as_traded:
-            row.update(
-                {
-                    key: value
-                    for key, value in traded[item.session_date].__dict__.items()
-                    if key != "session_date"
-                }
-            )
-        payload.append(row)
-    return payload
+    aligned = np.full(len(projected), np.nan)
+    aligned[positions] = adjusted_close
+    if not inputs.allow_missing_adjusted and len(np.unique(positions)) != len(raw_sessions):
+        raise ValueError("provider adjusted series does not cover the feature input sessions")
+    return projected, aligned
+
+
+_FEATURE_READ_BATCH_ROWS = 65_536
 
 
 class FeatureStateRepository(WorkspaceRepository):
@@ -960,6 +984,7 @@ class FeatureStateRepository(WorkspaceRepository):
         its start, or no provider mapping, is left out: its own read refuses it by name.
         """
         import pyarrow as pa  # lazy: this query reads and selects Arrow source rows
+        import pyarrow.compute as pc  # lazy: the listing axis stays in Arrow
 
         market = self._market_data
         for listing_id, (manifest, _start) in starts.items():
@@ -995,13 +1020,24 @@ class FeatureStateRepository(WorkspaceRepository):
                 pa.Table,
                 reading.sql(
                     f"""
-                    SELECT listing_id, provider, session_date, adjusted_close
-                    FROM {named["adjusted"]}
-                    WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))
-                      AND session_date BETWEEN ? AND ?
-                    ORDER BY listing_id, session_date
+                    SELECT adjusted.listing_id, adjusted.session_date, adjusted.adjusted_close
+                    FROM {named["adjusted"]} AS adjusted
+                    JOIN (
+                        SELECT unnest(?::VARCHAR[]) AS listing_id,
+                               unnest(?::VARCHAR[]) AS provider,
+                               unnest(?::DATE[]) AS first_session
+                    ) AS scope USING (listing_id, provider)
+                    WHERE adjusted.session_date BETWEEN ? AND ?
+                      AND adjusted.session_date >= scope.first_session
+                    ORDER BY adjusted.listing_id, adjusted.session_date
                     """,
-                    params=[held, min(firsts.values()), through],
+                    params=[
+                        held,
+                        [providers[listing] for listing in held],
+                        [firsts[listing] for listing in held],
+                        min(firsts.values()),
+                        through,
+                    ],
                 ).to_arrow_table(),
             )
         connection = _connection or market._connect(read_only=True)
@@ -1016,24 +1052,18 @@ class FeatureStateRepository(WorkspaceRepository):
         finally:
             if _connection is None:
                 connection.close()
-        listings = adjusted.column("listing_id").to_pylist()
-        selected = [
-            index
-            for index, (listing, provider, session) in enumerate(
-                zip(
-                    listings,
-                    adjusted.column("provider").to_pylist(),
-                    adjusted.column("session_date").to_pylist(),
-                    strict=True,
-                )
-            )
-            if provider == providers[listing] and session >= firsts[listing]
-        ]
-        kept = adjusted.take(pa.array(selected, type=pa.int64()))
-        kept_listings = [listings[index] for index in selected]
         bounds: dict[str, tuple[int, int]] = {}
-        for index, listing in enumerate(kept_listings):
-            bounds[listing] = (bounds.get(listing, (index, index))[0], index + 1)
+        offset = 0
+        for chunk in pc.run_end_encode(adjusted.column("listing_id")).chunks:
+            start = offset
+            for listing, end in zip(
+                chunk.values.to_pylist(), chunk.run_ends.to_pylist(), strict=True
+            ):
+                stop = offset + end
+                bounds[listing] = (bounds[listing][0] if listing in bounds else start, stop)
+                start = stop
+            offset += len(chunk)
+        adjusted_values = adjusted.select(["session_date", "adjusted_close"])
         out: dict[str, FeatureSourceInputs] = {}
         for listing in held:
             first, last = bounds.get(listing, (0, 0))
@@ -1042,9 +1072,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 listing_id=listing,
                 bars=tables[listing],
                 actions=actions[listing],
-                adjusted_close=kept.slice(first, last - first).select(
-                    ["session_date", "adjusted_close"]
-                ),
+                adjusted_close=adjusted_values.slice(first, last - first),
                 daily_price_basis=manifest.profile.daily_price_basis,
                 allow_missing_adjusted=allow_missing_adjusted,
                 as_traded=as_traded,
@@ -1992,7 +2020,34 @@ class FeatureStateRepository(WorkspaceRepository):
             connection.close()
         return tuple(FeatureIneligibilityRun(*row) for row in rows)
 
+    @overload
+    def feature_rows(self, *, stream: Literal[False] = False, **selection: Any) -> pa.Table: ...
+
+    @overload
     def feature_rows(
+        self, *, stream: Literal[True], **selection: Any
+    ) -> Iterator[pa.RecordBatch]: ...
+
+    def feature_rows(
+        self, *, stream: bool = False, **selection: Any
+    ) -> pa.Table | Iterator[pa.RecordBatch]:
+        """Read the Feature projection as a table or a bounded stream of batches."""
+        import pyarrow as pa  # lazy: only an empty read needs a table constructor
+
+        if stream:
+            return self._feature_row_batches(**selection)
+        with self._feature_row_query(**selection) as relation:
+            return pa.table({}) if relation is None else relation.to_arrow_table()
+
+    def _feature_row_batches(self, **selection: Any) -> Iterator[pa.RecordBatch]:
+        """Stream the same ordered projection with the query connection held for the read."""
+        with self._feature_row_query(**selection) as relation:
+            if relation is not None:
+                with relation.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as reader:
+                    yield from reader
+
+    @contextmanager
+    def _feature_row_query(
         self,
         *,
         listing_ids: Sequence[str],
@@ -2003,65 +2058,13 @@ class FeatureStateRepository(WorkspaceRepository):
         include_lineage: bool = True,
         include_values: bool = True,
         include_verification: bool = False,
-        as_frame: bool | Literal["batches"] = False,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> list[dict[str, object]] | pd.DataFrame | Iterator[pd.DataFrame]:
-        """Read Feature rows. Batches yield bounded frames with no order guarantee."""
+        _order_rows: bool = True,
+    ) -> Iterator[duckdb.DuckDBPyRelation | None]:
+        """The trusted read-back projection and the lifetime of its connection."""
         if not listing_ids:
-            return iter(()) if as_frame == "batches" else []
-        read = self._feature_row_read(
-            listing_ids,
-            catalog_hash,
-            start,
-            end,
-            factor_ids,
-            include_lineage=include_lineage,
-            include_values=include_values,
-            include_verification=include_verification,
-            order_rows=as_frame != "batches",
-            connection=_connection,
-        )
-        if as_frame == "batches":
-            return self._feature_frames(read)
-        with read as (connection, query, params):
-            if as_frame:
-                with interruptible(connection.interrupt):
-                    return connection.sql(query, params=params).to_arrow_table().to_pandas()
-            result = connection.execute(query, params)
-            names = [column[0] for column in result.description]
-            return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-
-    @staticmethod
-    def _feature_frames(
-        read: AbstractContextManager[tuple[duckdb.DuckDBPyConnection, str, list[object]]],
-    ) -> Iterator[pd.DataFrame]:
-        """Yield Feature values keyed by listing and session in bounded frames."""
-        with (
-            read as (connection, query, params),
-            interruptible(connection.interrupt),
-            connection.sql(query, params=params).to_arrow_reader(
-                _FEATURE_FRAME_READ_ROWS
-            ) as reader,
-        ):
-            for batch in reader:
-                yield batch.to_pandas()
-
-    @contextmanager
-    def _feature_row_read(
-        self,
-        listing_ids: Sequence[str],
-        catalog_hash: str,
-        start: date,
-        end: date,
-        factor_ids: Sequence[str] | None,
-        *,
-        include_lineage: bool,
-        include_values: bool,
-        include_verification: bool,
-        order_rows: bool,
-        connection: duckdb.DuckDBPyConnection | None,
-    ) -> Iterator[tuple[duckdb.DuckDBPyConnection, str, list[object]]]:
-        """Hold the connection and declare the one Feature row selection both readers use."""
+            yield None
+            return
         catalog_factors = self._feature_factor_ids(catalog_hash)
         factors = tuple(factor_ids) if factor_ids is not None else catalog_factors
         if not factors or not set(factors).issubset(catalog_factors):
@@ -2076,11 +2079,12 @@ class FeatureStateRepository(WorkspaceRepository):
             else "listing_id, session_date"
         )
         marks = ", ".join("?" for _ in listing_ids)
-        ordering = "ORDER BY session_date, listing_id" if order_rows else ""
+        ordering = "ORDER BY session_date, listing_id" if _order_rows else ""
         with (
-            nullcontext(connection)
-            if connection is not None
-            else self._connect(read_only=True) as connection
+            nullcontext(_connection)
+            if _connection is not None
+            else self._connect(read_only=True) as connection,
+            interruptible(connection.interrupt),
         ):
             if include_verification:
                 names = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
@@ -2097,7 +2101,7 @@ class FeatureStateRepository(WorkspaceRepository):
                   AND session_date BETWEEN ? AND ?
                 {ordering}
                 """
-            yield connection, query, [*listing_ids, catalog_hash, start, end]
+            yield connection.sql(query, params=[*listing_ids, catalog_hash, start, end])
 
     def feature_source_prefix_proof(
         self,
@@ -2235,6 +2239,8 @@ class FeatureStateRepository(WorkspaceRepository):
 
         Parameters: the scope (when ``scoped``), the catalog, the first and the last session.
         """
+        if not factors:
+            raise ValueError("feature.source_prefix_catalog_empty")
         projection = ", ".join(
             f'COALESCE("{factor}", 0::DOUBLE) AS value_{index}, "{factor}" IS NULL AS null_{index}'
             for index, factor in enumerate(factors)
@@ -2289,12 +2295,16 @@ class FeatureStateRepository(WorkspaceRepository):
         latest = max(ends)
         rows = connection.sql(statement, params=[*leading, start, latest]).to_arrow_table()
         multiple_chunks = any(column.num_chunks > 1 for column in rows.columns)
-        session_axis = rows.column("session_date").to_numpy(zero_copy_only=False)
+        session_axis = None
+        if multiple_chunks:
+            session_axis = rows.column("session_date").to_numpy(zero_copy_only=False)
+            if not np.issubdtype(session_axis.dtype, np.datetime64):
+                raise ValueError("feature.source_prefix_session_axis_invalid")
         hashes: dict[date, str] = {}
         for end in dict.fromkeys(ends):
             if end == latest:
                 prefix = rows
-            elif multiple_chunks:
+            elif session_axis is not None:
                 stop = int(np.searchsorted(session_axis, np.datetime64(end), side="right"))
                 bounded = rows.slice(0, stop)
                 if all(column.num_chunks > 1 for column in bounded.columns):
@@ -3537,65 +3547,71 @@ class FeatureStateRepository(WorkspaceRepository):
         Returns:
             The history, or None when the manifest has no complete current classification.
         """
-        state = self.current_sector_state(manifest, cutoff_us=cutoff_us)
-        if state is None:
-            return None
-        current = dict(state.sector_by_listing_id)
-        missing = [listing_id for listing_id in listing_ids if listing_id not in current]
-        if missing:
-            current.update(self.sector_classifications(missing, cutoff_us=cutoff_us))
-        with world_reads.reading(self.path) as cursor:
-            if cursor is not None:
-                cutoff = world_reads.LATEST if cutoff_us is None else cutoff_us
-                if (
-                    world.sector_map(
-                        tuple(current), session=date.max, cutoff_us=cutoff, cursor=cursor
-                    )
-                    == current
-                ):
-                    transitions = world.sector_transitions(
-                        tuple(current), cutoff_us=cutoff, cursor=cursor
-                    )
-                    return SectorHistory(
-                        current_revision=state.sector_revision,
-                        current=current,
-                        reclassifications=transitions,
-                    )
         connection = self._connect(read_only=True)
         try:
+            state = self.current_sector_state(manifest, _connection=connection, cutoff_us=cutoff_us)
+            if state is None:
+                return None
+            current = dict(state.sector_by_listing_id)
+            missing = [listing_id for listing_id in listing_ids if listing_id not in current]
+            if missing:
+                current.update(self.sector_classifications(missing, cutoff_us=cutoff_us))
+            with world_reads.reading(self.path) as cursor:
+                if cursor is not None:
+                    cutoff = world_reads.LATEST if cutoff_us is None else cutoff_us
+                    if (
+                        world.sector_map(
+                            tuple(current), session=date.max, cutoff_us=cutoff, cursor=cursor
+                        )
+                        == current
+                    ):
+                        transitions = world.sector_transitions(
+                            tuple(current), cutoff_us=cutoff, cursor=cursor
+                        )
+                        return SectorHistory(
+                            current_revision=state.sector_revision,
+                            current=current,
+                            reclassifications=transitions,
+                        )
             # A store sealed before the forward rule (a research input's read-only copy) lacks
             # the columns its writer adds on open; it holds no forward reclassification, as a
             # row written before the rule does (LS1's acceptance).
             columns = {
                 name for name, _ in table_columns(connection, "sector_classification_revision")
             }
-            rows = (
-                connection.execute(
-                    """
+            reclassifications: tuple[SectorReclassification, ...] = ()
+            if current and {"effective_session", "prior_sector_name", "sector_name"} <= columns:
+                marks = ", ".join("?" for _ in current)
+                result = connection.sql(
+                    f"""
                     SELECT listing_id, effective_session, prior_sector_name, sector_name
                     FROM sector_classification_revision
                     WHERE effective_session IS NOT NULL
+                      AND listing_id IN ({marks})
                     ORDER BY effective_session, listing_id, retrieved_at
-                    """
-                ).fetchall()
-                if {"effective_session", "prior_sector_name", "sector_name"} <= columns
-                else []
-            )
+                    """,
+                    params=list(current),
+                )
+                with result.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as batches:
+                    reclassifications = tuple(
+                        SectorReclassification(
+                            listing_id=str(listing),
+                            effective_session=cast(date, effective.item()),
+                            prior_sector=str(prior),
+                            sector=str(sector),
+                        )
+                        for batch in batches
+                        for listing, effective, prior, sector in zip(
+                            *(column.to_numpy(zero_copy_only=False) for column in batch.columns),
+                            strict=True,
+                        )
+                    )
         finally:
             connection.close()
         return SectorHistory(
             current_revision=state.sector_revision,
             current=current,
-            reclassifications=tuple(
-                SectorReclassification(
-                    listing_id=str(row[0]),
-                    effective_session=row[1],
-                    prior_sector=str(row[2]),
-                    sector=str(row[3]),
-                )
-                for row in rows
-                if str(row[0]) in current
-            ),
+            reclassifications=reclassifications,
         )
 
     def sector_classifications(
@@ -3883,7 +3899,7 @@ class PanelStateRepository(WorkspaceRepository):
         manifest_revision: str | None = None,
         sector_revision: str | None = None,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> list[dict[str, object]]:
+    ) -> pa.Table:
         """Availability rows of one Panel, under the key its rows were computed with.
 
         ``cross_sections`` names, per range of sessions, the cross-section
@@ -3892,6 +3908,8 @@ class PanelStateRepository(WorkspaceRepository):
         passes its manifest and sector revisions instead and reads the table
         it recorded into. Exactly one key is accepted.
         """
+        import pyarrow as pa  # lazy: Panel availability leaves the connection as columns
+
         by_cross_section = cross_sections is not None
         by_binding = manifest_revision is not None or sector_revision is not None
         if by_cross_section == by_binding:
@@ -3901,7 +3919,7 @@ class PanelStateRepository(WorkspaceRepository):
         try:
             if cross_sections is not None:
                 if not cross_sections:
-                    return []
+                    return pa.table({})
                 predicate = " OR ".join(
                     "(cross_section_identity = ? AND session_date BETWEEN ? AND ?)"
                     for _ in cross_sections
@@ -3911,7 +3929,7 @@ class PanelStateRepository(WorkspaceRepository):
                     parameters.extend(
                         [item.cross_section_identity, item.first_session, item.last_session]
                     )
-                result = connection.execute(
+                result = connection.sql(
                     f"""
                     SELECT session_date, factor_id, universe_size, computed_count, coverage,
                            sector_counts_json, status, reason, small_sector_warning,
@@ -3923,12 +3941,12 @@ class PanelStateRepository(WorkspaceRepository):
                       AND session_date BETWEEN ? AND ? AND ({predicate})
                     ORDER BY session_date, factor_id
                     """,
-                    parameters,
+                    params=parameters,
                 )
             else:
                 if manifest_revision is None or sector_revision is None:
                     raise ValueError("binding-keyed Panel availability needs both revisions")
-                result = connection.execute(
+                result = connection.sql(
                     """
                     SELECT session_date, factor_id, universe_size, computed_count, coverage,
                            sector_counts_json, status, reason, small_sector_warning,
@@ -3939,10 +3957,16 @@ class PanelStateRepository(WorkspaceRepository):
                       AND policy_hash = ? AND session_date BETWEEN ? AND ?
                     ORDER BY session_date, factor_id
                     """,
-                    [manifest_revision, sector_revision, catalog_hash, policy_hash, start, end],
+                    params=[
+                        manifest_revision,
+                        sector_revision,
+                        catalog_hash,
+                        policy_hash,
+                        start,
+                        end,
+                    ],
                 )
-            names = [column[0] for column in result.description]
-            return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            return result.to_arrow_table()
         finally:
             if owns_connection:
                 connection.close()

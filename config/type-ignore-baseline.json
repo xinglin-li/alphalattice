@@ -198,7 +198,6 @@
     "src/alphalattice/foundation/feature_engine/catalog/research_values.py::type-ignore[untyped-decorator]": 3,
     "src/alphalattice/foundation/feature_engine/inputs/gateway.py::type-ignore[arg-type]": 2,
     "src/alphalattice/foundation/feature_engine/inputs/gateway.py::type-ignore[union-attr]": 4,
-    "src/alphalattice/foundation/feature_engine/inputs/quality.py::type-ignore[arg-type]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure_contracts.py::type-ignore[misc]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure_contracts.py::type-ignore[untyped-decorator]": 9,
     "src/alphalattice/foundation/feature_engine/panels/development_input.py::type-ignore[misc]": 1,

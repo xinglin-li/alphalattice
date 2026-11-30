@@ -2000,7 +2000,8 @@ def test_materialized_qualification_is_scoped_and_requires_real_unavailability_e
         materialization_receipt_hash="d" * 64,
         updated_at=NOW,
     )
-    inputs = dict(session=session, catalog_hash=catalog, listing_ids=("A", "B", "C"), rows=rows)
+    table = pa.Table.from_pylist(rows)
+    inputs = dict(session=session, catalog_hash=catalog, listing_ids=("A", "B", "C"), rows=table)
     prices = qualify_materialized_features(**inputs, factor_ids=("price",), ineligibility=())
     assert prices.eligible_listing_ids == ("A", "B")
     assert prices.pending_listing_ids == ("C",) and not prices.exclusions
@@ -2013,6 +2014,20 @@ def test_materialized_qualification_is_scoped_and_requires_real_unavailability_e
     assert mixed.pending_listing_ids == ("C",)
     assert mixed.exclusions == (("B", (("volume_formula", "zero_denominator"),)),)
     assert mixed.summary()["nominal_count"] == 3 and mixed.evidence_hash != prices.evidence_hash
+    for undefined in (float("nan"), float("inf"), float("-inf")):
+        values = table.set_column(
+            table.schema.get_field_index("volume_formula"),
+            "volume_formula",
+            pa.array([0.0, undefined]),
+        )
+        assert (
+            qualify_materialized_features(
+                **(inputs | {"rows": values}),
+                factor_ids=("price", "volume_formula"),
+                ineligibility=(reason,),
+            )
+            == mixed
+        )
     with pytest.raises(ValueError, match="qualification_unavailability_undocumented"):
         qualify_materialized_features(
             **inputs,

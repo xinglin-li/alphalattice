@@ -168,6 +168,7 @@ from alphalattice.kernel.resources import (
 
 if TYPE_CHECKING:
     import pandas as pd
+    import pyarrow as pa
 
 _PANEL_CONNECTION_SESSION_BUDGET = 630
 # The sufficient development preparation has 17 candidates and two years of history.
@@ -226,27 +227,43 @@ def feature_source_frame(
 def _preserve_unaffected_feature_values(
     rows: pd.DataFrame,
     target_factors: dict[date, tuple[str, ...]],
-    existing_by_session: dict[str, dict[str, object]],
+    existing: pa.Table,
     catalog: FeatureCatalog,
 ) -> None:
     """Merge the stored factor values and cutoffs the writer read for this listing."""
+    if not existing.num_rows:
+        return
+    existing_by_session = {
+        str(session): index
+        for index, session in enumerate(existing["session_date"].to_numpy(zero_copy_only=False))
+    }
+    cutoff_column = existing["input_cutoffs_json"].to_numpy(zero_copy_only=False)
+    retained = []
     for row_index in rows.index:
-        session = rows.at[row_index, "session_date"]
-        existing = existing_by_session.get(str(session))
-        if existing is None:
+        session = cast(date, rows.at[row_index, "session_date"])
+        existing_index = existing_by_session.get(str(session))
+        if existing_index is None:
             continue
         selected = set(target_factors[session])
-        for factor_id in catalog.factor_ids:
-            if factor_id not in selected:
-                rows.at[row_index, factor_id] = existing[factor_id]
+        retained.append((row_index, existing_index, selected))
         current_cutoffs = json.loads(str(rows.at[row_index, "input_cutoffs_json"]))
-        prior_cutoffs = json.loads(str(existing["input_cutoffs_json"]))
+        prior_cutoffs = json.loads(str(cutoff_column[existing_index]))
         for factor_id in catalog.factor_ids:
             if factor_id not in selected:
                 current_cutoffs[factor_id] = prior_cutoffs[factor_id]
         rows.at[row_index, "input_cutoffs_json"] = json.dumps(
             current_cutoffs, sort_keys=True, separators=(",", ":")
         )
+    for factor_id in catalog.factor_ids:
+        kept = [
+            (row_index, existing_index)
+            for row_index, existing_index, selected in retained
+            if factor_id not in selected
+        ]
+        if kept:
+            targets, sources = zip(*kept, strict=True)
+            values = existing[factor_id].to_numpy(zero_copy_only=False)
+            rows.loc[list(targets), factor_id] = values[list(sources)]
 
 
 def materialize_listing_rows(
@@ -260,7 +277,7 @@ def materialize_listing_rows(
     source_sessions: tuple[date, ...] | None,
     market_bars: pd.DataFrame,
     sessions: tuple[date, ...],
-    preserved_rows: tuple[dict[date, tuple[str, ...]], dict[str, dict[str, object]]] | None,
+    preserved_rows: tuple[dict[date, tuple[str, ...]], pa.Table] | None,
     cancelled: Callable[[], bool],
     kernel_source_proofs: SourceSyntaxProofs | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...], str]:
@@ -292,8 +309,8 @@ def materialize_listing_rows(
         )
     rows = block.values
     if preserved_rows is not None:
-        target_factors, existing_by_session = preserved_rows
-        _preserve_unaffected_feature_values(rows, target_factors, existing_by_session, catalog)
+        target_factors, existing = preserved_rows
+        _preserve_unaffected_feature_values(rows, target_factors, existing, catalog)
     with span("hash", "row_identities"):
         identities = feature_row_identities(
             rows,
@@ -360,11 +377,14 @@ class _ListingPlan(NamedTuple):
     input_start: date
 
 
+_PreparedFeatureRows = list[tuple[date, str | None]]
+
+
 class _HeldInputs(NamedTuple):
     """A listing's stored inputs and each held part's rows at its targets, from its chunk's read."""
 
     inputs: FeatureSourceInputs | None
-    rows: dict[str, list[dict[str, object]]]
+    rows: dict[str, _PreparedFeatureRows]
 
 
 _SET_READ_LISTINGS = 25
@@ -975,11 +995,7 @@ class FeatureFoundationService:
                                         end=selected_sessions[-1],
                                         _connection=base_connection,
                                     )
-                                assert isinstance(existing, list)
-                                preserved_rows = (
-                                    target_factors,
-                                    {str(row["session_date"]): row for row in existing},
-                                )
+                                preserved_rows = (target_factors, existing)
                             calls.make(
                                 {
                                     "kernel_registry": shipped_kernels,
@@ -1512,9 +1528,8 @@ class FeatureFoundationService:
                                         end=run_sessions[-1],
                                         factor_ids=factor_ids,
                                         include_lineage=False,
-                                        as_frame=True,
                                         _connection=panel_connection,
-                                    ),
+                                    ).to_pandas(),
                                     "active_listing_ids": axis_listing_ids,
                                     "active_listing_ids_hash": axis_listing_ids_hash,
                                     "manifest_revision": self.manifest.revision_sha256,
@@ -1606,10 +1621,25 @@ class FeatureFoundationService:
             start=request.as_of_session,
             end=request.as_of_session,
         )
+        import pyarrow.compute as pc  # lazy: build the as-of factor admission after materialization
+
+        # Admission consumes the single as-of record per factor.
+        fields = ("session_date", "factor_id", "status", "reason", "small_sector_warning")
+        admission_rows = (
+            [
+                dict(zip(fields, values, strict=True))
+                for values in zip(
+                    *(as_of_availability[name].to_numpy(zero_copy_only=False) for name in fields),
+                    strict=True,
+                )
+            ]
+            if as_of_availability.num_rows
+            else []
+        )
         admission = PanelAdmissionSummary.evaluate(
             as_of_session=request.as_of_session,
             factor_ids=self.catalog.factor_ids,
-            availability=as_of_availability,
+            availability=admission_rows,
             sector_distribution=sector.sector_distribution,
         )
         panel_elapsed = time.perf_counter() - panel_started
@@ -1651,8 +1681,12 @@ class FeatureFoundationService:
             "membership": membership.summary_payload(),
             "temporal_risk": asdict(risk),
             "unavailable_factors_at_as_of": tuple(
-                item["factor_id"] for item in as_of_availability if item["status"] != "available"
-            ),
+                as_of_availability["factor_id"]
+                .filter(pc.fill_null(pc.not_equal(as_of_availability["status"], "available"), True))
+                .to_numpy(zero_copy_only=False)
+            )
+            if as_of_availability.num_rows
+            else (),
             "base_ineligibility_runs_at_as_of": len(
                 self.ineligibility.find_runs(
                     listing_ids=active_listing_ids,
@@ -1902,7 +1936,7 @@ class FeatureFoundationService:
         parts_holding_rows: frozenset[str],
         through: date,
         connection: Any,
-    ) -> tuple[dict[str, FeatureSourceInputs], dict[tuple[str, str], list[dict[str, object]]]]:
+    ) -> tuple[dict[str, FeatureSourceInputs], dict[tuple[str, str], _PreparedFeatureRows]]:
         """The planned listings' stored inputs, and each held part's rows at its targets, read
         once for these listings, each from its own input start.
 
@@ -1920,7 +1954,7 @@ class FeatureFoundationService:
             as_traded=catalog_reads_as_traded(self.catalog),
             _connection=connection,
         )
-        rows: dict[tuple[str, str], list[dict[str, object]]] = {}
+        rows: dict[tuple[str, str], _PreparedFeatureRows] = {}
         for part_hash in parts_holding_rows:
             selected = {
                 listing: tuple(sorted(targets))
@@ -1936,9 +1970,10 @@ class FeatureFoundationService:
 
     def _prepared_rows(
         self, selected: Mapping[str, tuple[date, ...]], *, catalog_hash: str, connection: Any
-    ) -> dict[str, list[dict[str, object]]]:
+    ) -> dict[str, _PreparedFeatureRows]:
         """Each listing's stored rows at its selected sessions, as a held part's reuse reads."""
         prepared = self.feature_state.feature_rows(
+            stream=True,
             listing_ids=tuple(selected),
             catalog_hash=catalog_hash,
             start=min(sessions[0] for sessions in selected.values()),
@@ -1948,13 +1983,17 @@ class FeatureFoundationService:
             include_verification=True,
             _connection=connection,
         )
-        assert isinstance(prepared, list)
         wanted = {listing: set(sessions) for listing, sessions in selected.items()}
-        out: dict[str, list[dict[str, object]]] = {listing: [] for listing in selected}
-        for row in prepared:
-            listing = str(row["listing_id"])
-            if row["session_date"] in wanted[listing]:
-                out[listing].append(row)
+        out: dict[str, _PreparedFeatureRows] = {listing: [] for listing in selected}
+        for batch in prepared:
+            for listing, day, receipt in zip(
+                batch["listing_id"].to_numpy(zero_copy_only=False),
+                batch["session_date"].to_numpy(zero_copy_only=False).astype(object),
+                batch["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
+                strict=True,
+            ):
+                if day in wanted[listing]:
+                    out[listing].append((day, receipt))
         return out
 
     def _source_sessions(self, calendar: Sequence[date], start: date) -> tuple[date, ...] | None:
@@ -1969,7 +2008,7 @@ class FeatureFoundationService:
         *,
         listing_id: str,
         catalog_hash: str,
-        prepared: list[dict[str, object]],
+        prepared: _PreparedFeatureRows,
         frame: pd.DataFrame,
         market_frame: pd.DataFrame,
         calendar: Sequence[date],
@@ -1978,15 +2017,7 @@ class FeatureFoundationService:
         market_input_hashes: dict[date, str],
     ) -> set[date]:
         """Reuse a computed row only under the same verified numerical inputs."""
-        identities = tuple(
-            sorted(
-                {
-                    str(row["source_verification_receipt_hash"])
-                    for row in prepared
-                    if row.get("source_verification_receipt_hash") is not None
-                }
-            )
-        )
+        identities = tuple(sorted({receipt for _, receipt in prepared if receipt is not None}))
         windows = self.feature_state.materialization_source_windows(
             listing_id=listing_id,
             catalog_hash=catalog_hash,
@@ -2005,15 +2036,10 @@ class FeatureFoundationService:
             ):
                 verified.add(identity)
         result: set[date] = set()
-        for row in prepared:
-            identity = row.get("source_verification_receipt_hash")
-            if identity is None or str(identity) not in verified:
+        for day, identity in prepared:
+            if identity is None or identity not in verified:
                 continue
-            day = row["session_date"]
-            if (
-                not isinstance(day, date)
-                or not windows[str(identity)][1] <= day <= windows[str(identity)][2]
-            ):
+            if not isinstance(day, date) or not windows[identity][1] <= day <= windows[identity][2]:
                 raise ValueError("feature.source_verification_row_outside_receipt")
             result.add(day)
         return result
@@ -2092,8 +2118,6 @@ class FeatureFoundationService:
         row before reusing it and the judgement after the build sees the
         recomputed ones.
         """
-        import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
         catalog_hash = self.catalog.binding.catalog_hash
         rows = self.feature_state.feature_rows(
             listing_ids=listing_ids,
@@ -2103,7 +2127,6 @@ class FeatureFoundationService:
             end=as_of_session,
             include_verification=require_current_source,
         )
-        assert isinstance(rows, list)
         runs = self.ineligibility.find_runs(
             listing_ids=listing_ids,
             factor_ids=factor_ids,
@@ -2111,13 +2134,13 @@ class FeatureFoundationService:
             end=as_of_session,
         )
 
-        def judged(admitted_rows: list[dict[str, object]]) -> MaterializedFeatureQualification:
+        def judged(selected: pa.Table) -> MaterializedFeatureQualification:
             return qualify_materialized_features(
                 session=as_of_session,
                 catalog_hash=catalog_hash,
                 factor_ids=factor_ids,
                 listing_ids=listing_ids,
-                rows=admitted_rows,
+                rows=selected,
                 ineligibility=runs,
                 factor_catalogs=self.layer.factor_parts() if self.layer.layered else None,
             )
@@ -2125,7 +2148,16 @@ class FeatureFoundationService:
         qualification = judged(rows)
         if not require_current_source or not qualification.exclusions:
             return qualification
-        rows_by_listing = {str(row["listing_id"]): row for row in rows}
+
+        import pandas as pd  # lazy: only source verification needs the market frame
+
+        receipts = dict(
+            zip(
+                rows["listing_id"].to_numpy(zero_copy_only=False),
+                rows["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
+                strict=True,
+            )
+        )
         observed = self.market_data.raw_bar_sessions_by_listing(
             [listing_id for listing_id, _reasons in qualification.exclusions],
             through=as_of_session,
@@ -2141,7 +2173,7 @@ class FeatureFoundationService:
                 market_frame = pd.DataFrame(payload)
             if not self._exclusion_source_current(
                 listing_id=listing_id,
-                row=rows_by_listing[listing_id],
+                receipt_hash=receipts[listing_id],
                 missing_factor_ids=tuple(factor for factor, _reason in reasons),
                 runs=runs,
                 as_of_session=as_of_session,
@@ -2152,13 +2184,18 @@ class FeatureFoundationService:
                 unproven.append(listing_id)
         if not unproven:
             return qualification
-        return judged([row for row in rows if str(row["listing_id"]) not in unproven])
+        import pyarrow as pa  # lazy: only the filtered rejudgement needs a lookup set
+        import pyarrow.compute as pc  # lazy: filter only when an exclusion becomes pending
+
+        return judged(
+            rows.filter(pc.invert(pc.is_in(rows["listing_id"], value_set=pa.array(unproven))))
+        )
 
     def _exclusion_source_current(
         self,
         *,
         listing_id: str,
-        row: Mapping[str, object],
+        receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
         runs: Sequence[FeatureIneligibilityRun],
         as_of_session: date,
@@ -2178,7 +2215,7 @@ class FeatureFoundationService:
             return self._exclusion_proved(
                 listing_id=listing_id,
                 catalog_hash=self.catalog.binding.catalog_hash,
-                row=row,
+                receipt_hash=receipt_hash,
                 missing_factor_ids=missing_factor_ids,
                 runs=runs,
                 as_of_session=as_of_session,
@@ -2197,11 +2234,10 @@ class FeatureFoundationService:
                 include_lineage=False,
                 include_verification=True,
             )
-            assert isinstance(part_rows, list)
-            if len(part_rows) != 1 or not self._exclusion_proved(
+            if part_rows.num_rows != 1 or not self._exclusion_proved(
                 listing_id=listing_id,
                 catalog_hash=part_hash,
-                row=part_rows[0],
+                receipt_hash=part_rows["source_verification_receipt_hash"][0].as_py(),
                 missing_factor_ids=tuple(
                     factor_id for factor_id in missing_factor_ids if owners[factor_id] == part_hash
                 ),
@@ -2219,7 +2255,7 @@ class FeatureFoundationService:
         *,
         listing_id: str,
         catalog_hash: str,
-        row: Mapping[str, object],
+        receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
         runs: Sequence[FeatureIneligibilityRun],
         as_of_session: date,
@@ -2229,10 +2265,8 @@ class FeatureFoundationService:
     ) -> bool:
         """Whether the materialization that computed one catalog's row still applies, given the
         listing's observed sessions through ``as_of_session``."""
-        receipt = row.get("source_verification_receipt_hash")
-        if receipt is None:
+        if receipt_hash is None:
             return False
-        receipt_hash = str(receipt)
         if any(
             run.materialization_receipt_hash != receipt_hash
             for run in runs
@@ -2332,18 +2366,22 @@ class FeatureFoundationService:
         )
         cells_by_year: dict[int, int] = {}
         receipts_by_year: dict[int, set[str]] = {}
-        for item in rows:
-            session = date.fromisoformat(str(item["session_date"]))
-            if session in pending or str(item["factor_id"]) not in held_factors:
-                continue
-            year = session.year
-            cells_by_year[year] = cells_by_year.get(year, 0) + 1
-            binding_hash = item.get("panel_binding_hash")
-            receipt = item.get("materialization_receipt_hash")
-            if not binding_hash or not receipt or str(binding_hash) not in known_bindings:
-                forced_years.add(year)
-                continue
-            receipts_by_year.setdefault(year, set()).add(str(receipt))
+        for batch in rows.to_batches():
+            for session, factor, binding_hash, receipt in zip(
+                batch.column("session_date").to_numpy(zero_copy_only=False).astype(object),
+                batch.column("factor_id").to_numpy(zero_copy_only=False),
+                batch.column("panel_binding_hash").to_numpy(zero_copy_only=False),
+                batch.column("materialization_receipt_hash").to_numpy(zero_copy_only=False),
+                strict=True,
+            ):
+                if session in pending or str(factor) not in held_factors:
+                    continue
+                year = session.year
+                cells_by_year[year] = cells_by_year.get(year, 0) + 1
+                if not binding_hash or not receipt or str(binding_hash) not in known_bindings:
+                    forced_years.add(year)
+                    continue
+                receipts_by_year.setdefault(year, set()).add(str(receipt))
         sessions_by_year: dict[int, int] = {}
         for session in calendar:
             if session <= request.as_of_session and session not in pending:
@@ -2368,7 +2406,7 @@ class FeatureFoundationService:
 
     def _clipping_evidence(
         self,
-        availability: Sequence[dict[str, object]],
+        availability: pa.Table,
         records: dict[str, PanelClipObservationRecord],
         *,
         panel_binding_hash: str,
@@ -2382,14 +2420,32 @@ class FeatureFoundationService:
         one was forced into this build's plan). The fold owner joins each
         cell of the Panel's calendar to the record that observed it.
         """
-        owned: dict[tuple[str, str], set[str]] = {}
-        for item in availability:
-            receipt = item.get("materialization_receipt_hash")
-            if not receipt:
+        import numpy as np  # lazy: group the encoded receipt and factor positions
+        import pyarrow.compute as pc  # lazy: format the dated cells before grouping
+
+        owned: dict[tuple[str, str], frozenset[str]] = {}
+        if availability.num_rows:
+            receipts = availability["materialization_receipt_hash"]
+            if receipts.null_count or pc.any(pc.equal(receipts, "")).as_py():
                 raise ValueError("feature.panel_clip_observation_missing")
-            owned.setdefault((str(receipt), str(item["factor_id"])), set()).add(
-                date.fromisoformat(str(item["session_date"])).isoformat()
+            receipt_keys = pc.dictionary_encode(receipts).combine_chunks()
+            factor_keys = pc.dictionary_encode(availability["factor_id"]).combine_chunks()
+            receipt_axis = receipt_keys.dictionary.to_numpy(zero_copy_only=False)
+            factor_axis = factor_keys.dictionary.to_numpy(zero_copy_only=False)
+            width = len(factor_axis)
+            keys = (
+                receipt_keys.indices.to_numpy().astype(np.int64) * width
+                + factor_keys.indices.to_numpy()
             )
+            layout = np.argsort(keys, kind="stable")
+            ordered = keys[layout]
+            days = pc.cast(availability["session_date"], "string").to_numpy()[layout]
+            boundaries = np.flatnonzero(ordered[1:] != ordered[:-1]) + 1
+            start = 0
+            for stop in (*boundaries, len(layout)):
+                receipt, factor = divmod(int(ordered[start]), width)
+                owned[(receipt_axis[receipt], factor_axis[factor])] = frozenset(days[start:stop])
+                start = stop
         resolver = self.panel_artifacts.resolver
         for receipt, _factor_id in owned:
             if receipt in records:
@@ -2401,7 +2457,7 @@ class FeatureFoundationService:
         return self.panel.clipping_evidence_from_records(
             tuple(records.values()),
             panel_binding_hash=panel_binding_hash,
-            owned={key: frozenset(value) for key, value in owned.items()},
+            owned=owned,
             sessions=tuple(session.isoformat() for session in sessions),
         )
 

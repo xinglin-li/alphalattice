@@ -122,16 +122,19 @@ def _binding(*, as_of_session: date) -> PanelCompositionBinding:
     )
 
 
-def _availability(sessions: tuple[date, ...]) -> list[dict[str, object]]:
-    return [
+def _availability(sessions: tuple[date, ...], *, binding_hash: str | None = None) -> pa.Table:
+    return pa.table(
         {
-            "session_date": session.isoformat(),
-            "factor_id": factor_id,
-            "availability_hash": fixture_digest((session, factor_id)),
+            "session_date": [session for session in sessions for _ in range(2)],
+            "factor_id": ("factor_a", "factor_b") * len(sessions),
+            "availability_hash": [
+                fixture_digest((session, factor_id))
+                for session in sessions
+                for factor_id in ("factor_a", "factor_b")
+            ],
+            "panel_binding_hash": pa.array([binding_hash] * (len(sessions) * 2), type=pa.string()),
         }
-        for session in sessions
-        for factor_id in ("factor_a", "factor_b")
-    ]
+    )
 
 
 def _manifest(composition) -> dict[str, object]:
@@ -417,15 +420,12 @@ def test_a_compatible_base_under_a_new_binding_reuses_closed_years_by_origin(
         factor_ids=("factor_a", "factor_b"),
         materialization_receipt_hash=_REVISED_RECEIPT,
     )
-    day_two_availability = [
-        {
-            **item,
-            "panel_binding_hash": _ORIGINAL_BINDING
-            if item["session_date"] < "2026-01-05"
-            else _REVISED_BINDING,
-        }
-        for item in _availability(day_two)
-    ]
+    day_two_availability = pa.concat_tables(
+        [
+            _availability(day_two[:-1], binding_hash=_ORIGINAL_BINDING),
+            _availability(day_two[-1:], binding_hash=_REVISED_BINDING),
+        ]
+    )
     day_two_panel = second.finalize(availability=day_two_availability)
     assert (day_two_panel.reused_chunk_count, day_two_panel.written_chunk_count) == (1, 1)
     assert day_two_panel.reused_years == (2025,)
@@ -467,10 +467,7 @@ def test_a_compatible_base_under_a_new_binding_reuses_closed_years_by_origin(
     )
     with pytest.raises(ValueError, match="cannot resolve the origin"):
         third.finalize(
-            availability=[
-                {**item, "panel_binding_hash": fixture_digest("unrelated-binding")}
-                for item in _availability(day_two)
-            ]
+            availability=_availability(day_two, binding_hash=fixture_digest("unrelated-binding"))
         )
 
     # Another membership: not compatible, nothing reusable, every session forced.
@@ -574,11 +571,7 @@ def test_a_partition_under_another_calendar_is_recomputed_not_reused(
         factor_ids=("factor_a", "factor_b"),
         materialization_receipt_hash=_REVISED_RECEIPT,
     )
-    composed = second.finalize(
-        availability=[
-            {**item, "panel_binding_hash": _REVISED_BINDING} for item in _availability(requested)
-        ]
-    )
+    composed = second.finalize(availability=_availability(requested, binding_hash=_REVISED_BINDING))
     assert (composed.reused_chunk_count, composed.written_chunk_count) == (0, 1)
     assert composed.chunks[0].chunk_hash != base_panel.chunks[0].chunk_hash
     path = resolver.resolve_feature_panel_chunk_ref(
