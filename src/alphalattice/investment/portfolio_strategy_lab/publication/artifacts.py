@@ -353,9 +353,9 @@ class PortfolioResearchArtifactStore:
         """Read one table's flat columns and prove they are the ones that were asked for."""
         return cast(dict[str, Any], self._lane(category, content_hash, packed=False))
 
-    def load_packed_bytes(self, *, category: str, content_hash: str) -> bytes:
+    def load_packed_bytes(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Read one lane's packed bytes and prove they are the ones that were asked for."""
-        return cast(bytes, self._lane(category, content_hash, packed=True))
+        return cast(bytes | memoryview, self._lane(category, content_hash, packed=True))
 
     def _lane(self, category: str, content_hash: str, *, packed: bool) -> Any:
 

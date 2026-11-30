@@ -35,7 +35,7 @@ from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from types import CodeType, MappingProxyType
-from typing import Any, cast
+from typing import Any, Final, cast
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -578,7 +578,7 @@ def _remember_process_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) 
 
 
 def verified_npz_arrays(
-    payload: bytes, *, identity: tuple[object, ...]
+    payload: bytes | memoryview, *, identity: tuple[object, ...]
 ) -> dict[str, npt.NDArray[Any]]:
     """Reuse a sealed NPZ decode in its request, or in the process memo for a top-level owner.
 
@@ -591,37 +591,59 @@ def verified_npz_arrays(
     """
 
     def build_arrays() -> tuple[tuple[str, npt.NDArray[Any]], ...]:
-        with (
-            span("serialize", "npz_decode"),
-            np.load(BytesIO(payload), allow_pickle=False) as archive,
-        ):
-            values: list[tuple[str, npt.NDArray[Any]]] = []
-            for name in archive.files:
-                array = archive[name]
-                values.append(
-                    (
-                        name,
-                        np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(
-                            array.shape
-                        ),
-                    )
-                )
-        return tuple(values)
+        with span("serialize", "npz_decode"):
+            return immutable_npz_arrays(payload)
 
     nested = _VERIFIED_SOURCE_BUILD.get()
-    # Another source owner in this request can share this decode. Its actual immutable
-    # bytes distinguish replacement or restore even when the caller supplies the same name.
-    # The enclosing source remains the only process owner of its result.
-    key = (_REQUEST_ONLY_NPZ, *identity, payload) if nested else ("npz-arrays", *identity)
+    # Another source owner in this request can share this decode. The BLAKE3 of its bytes
+    # distinguishes replacement or restore even when the caller supplies the same name, and the
+    # key holds no copy of them. The enclosing source remains the only process owner of its result.
+    key = (
+        (_REQUEST_ONLY_NPZ, *identity, tagged_blake3(integrity_blake3(payload)))
+        if nested
+        else ("npz-arrays", *identity)
+    )
     cached = verified_request_value(
         key,
         build_arrays,
-        nbytes=lambda values: (
-            (len(payload) if nested else 0) + sum(array.nbytes for _, array in values)
-        ),
+        nbytes=lambda values: sum(array.nbytes for _, array in values),
         _request_only=nested,
     )
     return dict(cached)
+
+
+def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+    """An NPZ's arrays in its order, each backed by immutable ``bytes``: numpy opens the archive
+    over the caller's buffer, each member is read once from its zip, CRC checked, and viewed past
+    its ``.npy`` header. A member the view cannot hold in C order (Fortran order, a later header
+    form) is decoded by numpy and copied once; numpy's refusals stand (an object array without
+    pickle, a short body)."""
+    values: list[tuple[str, npt.NDArray[Any]]] = []
+    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+        for member in archive.zip.infolist():
+            if not member.filename.endswith(".npy"):
+                raise ValueError(f"{member.filename} is not an array")
+            data = archive.zip.read(member)
+            header = BytesIO(data)
+            read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+            shape, fortran, dtype = (
+                read_header(header) if read_header is not None else ((), True, None)
+            )
+            if dtype is None or dtype.hasobject or (fortran and len(shape) > 1):
+                decoded = np.lib.format.read_array(BytesIO(data), allow_pickle=False)
+                shape, dtype, data = decoded.shape, decoded.dtype, decoded.tobytes(order="C")
+                header = BytesIO()
+            count = int(np.prod(shape, dtype=np.int64))
+            array = np.frombuffer(data, dtype=dtype, count=count, offset=header.tell())
+            values.append((member.filename.removesuffix(".npy"), array.reshape(shape)))
+    return tuple(values)
+
+
+_NPY_HEADERS: Final = {
+    (1, 0): np.lib.format.read_array_header_1_0,
+    (2, 0): np.lib.format.read_array_header_2_0,
+}
+"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 @contextmanager
@@ -1380,6 +1402,7 @@ __all__ = [
     "columns_digest",
     "full_content_proof",
     "full_proof",
+    "immutable_npz_arrays",
     "verified_array_read_scope",
     "verified_model_read_scope",
     "verified_npz_arrays",

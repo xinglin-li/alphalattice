@@ -88,7 +88,7 @@ def test_full_proof_rehashes_bytes_even_when_mtime_is_restored(tmp_path):
         model_renewal._arrays(store, identity)
         damaged = bytearray(payload)
         damaged[len(damaged) // 2] ^= 0x01
-        path.write_bytes(arrays._packed_body(bytes(damaged)))
+        path.write_bytes(arrays.describe_packed(bytes(damaged)).body())
         os.utime(path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
         with (
             content_store.full_content_proof(),
@@ -322,7 +322,7 @@ def test_discard_only_npz_proof_rehashes_and_binds_each_store(tmp_path, monkeypa
     before = path.stat()
     damaged = bytearray(payload)
     damaged[len(damaged) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(damaged)))
+    path.write_bytes(arrays.describe_packed(bytes(damaged)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with (
         content_store.full_content_proof(),
@@ -400,7 +400,7 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
     before = path.stat()
     payload = bytearray(history.read_alpha_part(identity, "current/lifecycle-arrays"))
     payload[len(payload) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(payload)))
+    path.write_bytes(arrays.describe_packed(bytes(payload)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with (
         content_store.full_content_proof(),

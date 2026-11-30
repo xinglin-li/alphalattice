@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:349335d0194792f09c2968075da868646cde90e0eccbf22846d307a5381b28a0",
+   "successor": "blake3:bb02a2cda13b63aacc65ffc0c409eac35cb23f666d9949b63361c7e98be9d915",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:551c00941e70819f9ab1677b29aba64a75fb05d0205cd38e5e36ba149d1d9623",
+   "successor": "blake3:0f5de9a99efd6f82894eff514ac624804c00743b471aafb2b6db3744038448d9",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3a8ab4bbeae1b3954820dd57228d0a88def5aa8b0e8321abaeee4dbef0f92914",
+   "successor": "blake3:01d0da4cf38ca4ac404d0093c91257f1180030dec4c140bb31336c42dc82781f",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:66bcf385fdb0bd9a2b9e408e42f7f06914c42acde21af3b2fee4455174885bf2",
+   "successor": "blake3:71dcbe4bf42fed1681169f5c2529c2337de8fc564b3cf20ca0064220ad154fbc",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a3a997262ba83799626222f5f561eb0d5091343a8708421365586bdc6a9512c1",
+   "successor": "blake3:85b023e6f2b889e756a30f49c0d2908415ea47b994896a47bb671d703204d7f7",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:89c786b2950c8e367044c1b536280b66ef587a3cf244ed06ee2bac807eae1cf9",
+   "successor": "blake3:0f26df1ebff91b5fc072c22b7d24268fe2b6eaba2ed89d2a677e93935e1fde31",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:01b006f215458de01921a779fd8b8cdbb31b144f03e6b9322250f3bdcd0390bb",
+   "successor": "blake3:233c99c72a9ac62380298a3ddc05fa40c683fe7a35010178db1ad1a9cc33dba3",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0d0b3c6618728f8afd767f8e14a6ff35172b382042b9af6b13d39c94d19301df",
+   "successor": "blake3:93ca5d52b5e3500136c3748033e3dbeacff0e5b8ff1dbf03b0471e431cea9dc8",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ad52ca598b568494668e5ff7ae31e185cc30ea882aafa622e9757814f5477096",
+   "successor": "blake3:bbbe63a29256c524574de3ac9c89ff429e182c2e21a3135aa210d04170389e4d",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:a4a3160be8da9b71b6cf9e99ebfe6a822a4e6a13ead813590219db209c970667",
+   "successor": "blake3:91aec9204d7fd1d31260d8395354c3d412ffa859f70ca7005c2c9b9acc5a1625",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:a4a3160be8da9b71b6cf9e99ebfe6a822a4e6a13ead813590219db209c970667",
+   "successor": "blake3:91aec9204d7fd1d31260d8395354c3d412ffa859f70ca7005c2c9b9acc5a1625",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:9a131a1fb28fcc392e225901374c104323583c999983886db9fe5992c3b469bb",
+   "successor": "blake3:941f29e3e62f0897713cadba95a4250050ae27fa14d6a212e9a38073ae3fa035",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:beb010c558a8a3b77308d145a7614d0537d0fcdddc0325dc531860fdbc0c9385",
+   "successor": "blake3:b21ca6ef61a9bf6495b56fb2ea4037199e5069e294376f7a48168b0b58cc1b5d",
+   "change": "Research arrays are written and read without extra memory copies",
+   "reason": "13 code identity roles move because their modules now read array bodies as views and write them from the caller's buffer; every digest is unchanged, the replay is ALL EQUAL, and 0.2.10 opens only fresh data roots"
+  }
+ ]
+}

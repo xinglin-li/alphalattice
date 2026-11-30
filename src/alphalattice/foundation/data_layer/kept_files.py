@@ -48,9 +48,12 @@ def digest_of(read: Read, workspace_id: str, name: str) -> str | None:
 
 
 def read(root: Path, query: Read, workspace_id: str, name: str) -> bytes | None:
-    """The file's bytes, proved against their digest by the door, or None when it is not kept."""
+    """The file's bytes, proved against their digest by the door, or None when it is not kept: a
+    kept file is a small document its reader decodes, and JSON decodes only bytes."""
     digest = digest_of(query, workspace_id, name)
-    return None if digest is None else arrays.read_packed(root, query, digest, packed_only=True)
+    if digest is None:
+        return None
+    return arrays.read_packed(root, query, digest, packed_only=True).tobytes()
 
 
 def names(query: Read, workspace_id: str, folder: str, *, by_write: bool = False) -> list[str]:

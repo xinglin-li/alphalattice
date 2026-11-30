@@ -315,8 +315,8 @@ def project_dated_position(
     ledger: PortfolioExecutionLedger,
     economics: PortfolioEconomicLedger,
     formation_row: int,
-    executed_weights: bytes,
-    target_weights: bytes | None,
+    executed_weights: bytes | memoryview,
+    target_weights: bytes | memoryview | None,
     opening_reference: npt.NDArray[np.float64],
 ) -> PortfolioDatedPosition:
     """Reuse the report's book/change owner; never round or rerun the path."""

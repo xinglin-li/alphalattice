@@ -42,7 +42,9 @@ def configure_chunk_proof_memo(*, capacity: int | None = None) -> None:
 _VERIFIED_CHUNK_LOCK = Lock()
 
 
-def _verified_content_hash(raw: bytes, table: pa.Table, identity: dict[str, object]) -> str:
+def _verified_content_hash(
+    raw: bytes | memoryview, table: pa.Table, identity: dict[str, object]
+) -> str:
     """The chunk's content hash, derived in full the first time this process reads its bytes."""
 
     key = (tagged_blake3(integrity_blake3(raw)), str(canonical_hash(identity)))

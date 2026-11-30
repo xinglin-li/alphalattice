@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import numpy as np
@@ -53,17 +53,22 @@ def _packed(columns: dict[str, Any]) -> bytes:
 @pytest.mark.parametrize("kind", list(KINDS), ids=list(KINDS))
 def test_every_lane_kind_reads_back_bit_exact(tmp_path: Path, kind: str) -> None:
     """Columns keep their dtype and bits, NaN payloads and signed zeros included, under the digest
-    a document cites, read back flat as columns and whole as packed bytes."""
+    a document cites, read back flat as columns and whole as packed bytes, a read-only view; the
+    body written to its file is the body made in memory."""
     columns = KINDS[kind]
     array = arrays.describe(columns)
     packed = _packed(columns)
     assert array.content_digest == "blake3:" + blake3(packed).hexdigest()
-    _path, read = _kept(tmp_path, array)
+    path, read = _kept(tmp_path, array)
+    written = tmp_path / "written"
+    assert array.write(written) == path.stat().st_size
+    assert written.read_bytes() == path.read_bytes()
     back = arrays.read_columns(tmp_path, read, array.content_digest)
     assert {name: (v.dtype.str, v.tobytes()) for name, v in back.items()} == {
         name: (v.dtype.str, v.tobytes()) for name, v in columns.items()
     }
-    assert arrays.read_packed(tmp_path, read, array.content_digest) == packed
+    view = arrays.read_packed(tmp_path, read, array.content_digest)
+    assert view == packed and view.readonly
     with pytest.raises(DataError) as refused:
         arrays.read_packed(tmp_path, read, array.content_digest, packed_only=True)
     assert refused.value.failure.code == "data_layer.array_profile_mismatch"
@@ -72,9 +77,13 @@ def test_every_lane_kind_reads_back_bit_exact(tmp_path: Path, kind: str) -> None
 @pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
 def test_a_legacy_packed_lane_reads_back_as_its_bytes_alone(tmp_path: Path) -> None:
     """A lane known only by its packed bytes reads back as those bytes, never as columns."""
-    array = arrays.describe_packed(b"\x00\x01legacy lane")
-    _path, read = _kept(tmp_path, array)
-    assert arrays.read_packed(tmp_path, read, array.content_digest) == b"\x00\x01legacy lane"
+    array = arrays.describe_packed(memoryview(b"\x00\x01legacy lane"))
+    path, read = _kept(tmp_path, array)
+    written = tmp_path / "written"
+    assert array.write(written) == path.stat().st_size
+    assert written.read_bytes() == path.read_bytes()
+    view = arrays.read_packed(tmp_path, read, array.content_digest)
+    assert view == b"\x00\x01legacy lane" and view.readonly
     assert (
         arrays.read_packed(tmp_path, read, array.content_digest, packed_only=True)
         == b"\x00\x01legacy lane"
@@ -171,6 +180,31 @@ def test_a_lane_file_read_in_place_proves_its_name(tmp_path: Path, suffix: str) 
     with pytest.raises(DataError) as refused:
         arrays.read_file(path)
     assert refused.value.failure.code == "data_layer.array_tampered"
+
+
+@pytest.mark.proves("data_layer.array_start_places_only_a_committed_staged_body")
+def test_a_body_its_capacity_refuses_leaves_nothing_staged(tmp_path: Path) -> None:
+    """requirement: a body's exact size is admitted before any of it is written, so a capacity
+    refusal stages nothing, charges no disk and records no profile."""
+    (tmp_path / "blobs").mkdir()
+    payload = b"\x00\x01a lane its budget refuses"
+    admitted: list[tuple[int, list[Path]]] = []
+
+    def refuse(size: int) -> None:
+        admitted.append((size, list((tmp_path / "blobs").iterdir())))
+        raise DataError("over budget", code="storage.managed_capacity_exceeded")
+
+    class Log:
+        def read(self, _sql: str, _args: tuple[Any, ...]) -> list[Any]:
+            return []
+
+        def record(self, *_args: Any, **_kwargs: Any) -> None:
+            raise AssertionError("a refused body records no profile")
+
+    with pytest.raises(DataError, match="over budget"):
+        arrays.keep_packed(tmp_path, cast(Any, Log()), payload, workspace=None, capacity=refuse)
+    assert admitted == [(len(arrays.describe_packed(payload).body()), [])]
+    assert list((tmp_path / "blobs").iterdir()) == []
 
 
 @pytest.mark.proves("data_layer.array_start_places_only_a_committed_staged_body")

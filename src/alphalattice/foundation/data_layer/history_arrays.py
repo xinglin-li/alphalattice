@@ -20,7 +20,7 @@ from alphalattice.foundation.data_layer.root import (
 def keep_array(
     columns: Mapping[str, Any] | None = None,
     *,
-    packed: bytes | None = None,
+    packed: bytes | memoryview | None = None,
     durable: bool = True,
 ) -> str:
     """Keep one array through the door (`arrays`) and return the digest a document cites: in a

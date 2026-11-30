@@ -608,7 +608,7 @@ def test_full_proof_refuses_a_kept_payload_tampered_with_restored_mtime(kind, cu
     damaged = None
     for offset in range(len(packed)):
         packed[offset] ^= 0x01
-        candidate = arrays._packed_body(bytes(packed))
+        candidate = arrays.describe_packed(bytes(packed)).body()
         packed[offset] ^= 0x01
         if len(candidate) == len(original):
             damaged = candidate

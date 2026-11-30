@@ -94,7 +94,7 @@ def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
     )
 
 
-def packed_digest(payload: bytes) -> str:
+def packed_digest(payload: bytes | memoryview) -> str:
     """Name packed bytes without constructing an array."""
     return _cited([memoryview(payload)])
 
@@ -128,13 +128,14 @@ def keep(
 def keep_packed(
     root: Path,
     log: HostLog,
-    payload: bytes,
+    payload: bytes | memoryview,
     *,
     workspace: str | None,
     durable: bool = True,
     capacity: Callable[[int], None] | None = None,
 ) -> str:
-    """Keep a lane's packed bytes and return their BLAKE3 digest."""
+    """Keep a lane's packed bytes and return their BLAKE3 digest. `capacity` admits the body's
+    exact size before any of it is written."""
     return _keep(root, log, describe_packed(payload), workspace, durable, capacity)
 
 
@@ -146,8 +147,33 @@ class Described:
     """Its kind, shape and each column's name and dtype."""
     content_digest: str
     artifact_id: str
-    body: Callable[[], bytes]
-    """Its Parquet body, made when written."""
+    table: Callable[[], Any]
+    """Its Parquet table, over the caller's own buffers: made when written, never copied."""
+
+    def write(self, path: Path) -> int:
+        """Write the Parquet body to `path` as it is encoded; returns its size."""
+        with pa.OSFile(str(path), mode="w") as sink:
+            self._encode(sink)
+            return int(sink.tell())
+
+    def size(self) -> int:
+        """The Parquet body's size, encoded into a stream that counts it and keeps nothing."""
+        sink = pa.MockOutputStream()
+        self._encode(sink)
+        return int(sink.size())
+
+    def body(self) -> memoryview:
+        """The Parquet body in memory, for a caller that keeps it as another array's bytes."""
+        sink = pa.BufferOutputStream()
+        self._encode(sink)
+        return memoryview(sink.getvalue()).cast("B").toreadonly()
+
+    def _encode(self, sink: Any) -> None:
+        """Plain-encoded, never a dictionary. A packed body carries no column statistics: its one
+        value's min and max would copy it twice, a reader proves it by its BLAKE3 instead, and
+        Parquet drops them past 4 KiB."""
+        statistics = self.profile["kind"] != PACKED
+        pq.write_table(self.table(), sink, use_dictionary=False, write_statistics=statistics)
 
 
 def describe(columns: Mapping[str, npt.NDArray[Any]]) -> Described:
@@ -165,20 +191,20 @@ def describe(columns: Mapping[str, npt.NDArray[Any]]) -> Described:
         "columns": [[name, array.dtype.str] for name, array in arrays.items()],
     }
     buffers = [memoryview(array).cast("B") for array in arrays.values()]
-    return _described(described, buffers, lambda: _columns_body(arrays, described))
+    return _described(described, buffers, lambda: _columns_table(arrays, described))
 
 
-def describe_packed(payload: bytes) -> Described:
+def describe_packed(payload: bytes | memoryview) -> Described:
     """A lane known by its packed bytes, as `describe` names an array."""
     described = {"kind": PACKED, "shape": [len(payload)], "columns": [[PACKED, "bytes"]]}
-    return _described(described, [memoryview(payload)], lambda: _packed_body(payload))
+    return _described(described, [memoryview(payload)], lambda: _packed_table(payload))
 
 
 def _described(
-    described: dict[str, Any], buffers: list[memoryview], body: Callable[[], bytes]
+    described: dict[str, Any], buffers: list[memoryview], table: Callable[[], Any]
 ) -> Described:
     cited = _cited(buffers)
-    return Described(described, cited, _named(described, cited, buffers).hexdigest(), body)
+    return Described(described, cited, _named(described, cited, buffers).hexdigest(), table)
 
 
 def profile(read: Read, content_digest: str) -> dict[str, Any] | None:
@@ -204,8 +230,18 @@ def read_columns(root: Path, read: Read, content_digest: str) -> dict[str, npt.N
     return columns
 
 
-def read_packed(root: Path, read: Read, content_digest: str, *, packed_only: bool = False) -> bytes:
-    """The bytes a digest names: the array's columns' C-order bytes, in order, proved."""
+def read_packed(
+    root: Path, read: Read, content_digest: str, *, packed_only: bool = False
+) -> memoryview:
+    """The bytes a digest names, proved: a read-only view of the decoded body, the array's
+    columns' C-order bytes in order (joined once only when it has more than one column)."""
+    buffers = _proved_buffers(root, read, content_digest, packed_only=packed_only)
+    return buffers[0] if len(buffers) == 1 else memoryview(b"".join(buffers))
+
+
+def _proved_buffers(
+    root: Path, read: Read, content_digest: str, *, packed_only: bool = False
+) -> list[memoryview]:
     known, table = _body(root, read, content_digest)
     if known["kind"] == PACKED:
         if table.num_rows != 1 or table.column_names != [PACKED]:
@@ -213,14 +249,14 @@ def read_packed(root: Path, read: Read, content_digest: str, *, packed_only: boo
         payload = table.column(PACKED)[0].as_buffer()
         if payload is None or len(payload) != known["shape"][0]:
             raise _mismatch(content_digest, "its size")
-        _prove(known, [memoryview(payload)], content_digest)
-        return payload.to_pybytes()
-    if packed_only:
+        buffers = [memoryview(payload).cast("B").toreadonly()]
+    elif packed_only:
         raise _mismatch(content_digest, "its kind: it is not packed")
-    columns = _columns(known, table, content_digest)
-    buffers = [memoryview(values).cast("B") for values in columns.values()]
+    else:
+        columns = _columns(known, table, content_digest)
+        buffers = [memoryview(values).cast("B").toreadonly() for values in columns.values()]
     _prove(known, buffers, content_digest)
-    return b"".join(buffers)
+    return buffers
 
 
 def verify(root: Path, read: Read, content_digest: str, artifact_id: str) -> None:
@@ -228,8 +264,7 @@ def verify(root: Path, read: Read, content_digest: str, artifact_id: str) -> Non
     known = profile(read, content_digest)
     if known is None or known["artifact_id"] != artifact_id:
         raise _tampered(content_digest)
-    body = read_packed(root, read, content_digest)
-    if _cited([memoryview(body)]) != content_digest:
+    if _cited(_proved_buffers(root, read, content_digest)) != content_digest:
         raise _tampered(content_digest)
 
 
@@ -371,7 +406,6 @@ def _keep(
     capacity: Callable[[int], None] | None = None,
 ) -> str:
     described, content_digest, artifact = array.profile, array.content_digest, array.artifact_id
-    body = array.body
     target = root / "blobs" / artifact
     with _writing:
         known = profile(log.read, content_digest)
@@ -386,18 +420,12 @@ def _keep(
                     f"the array {content_digest} was collected", code="data_layer.array_collected"
                 )
             if target not in _unplaced and not target.is_file():
-                payload = body()
-                if capacity is not None:
-                    capacity(len(payload))
-                _place(target, payload)  # its committed profile's body a crash left staged
+                staged, _size = _write_staged(target, array, capacity)
+                os.replace(staged, target)  # its committed profile's body a crash left staged
                 record_sealed(target, _artifact_seal(artifact))
             _hold(log, artifact, workspace)
         else:
-            payload = body()
-            if capacity is not None:
-                capacity(len(payload))
-            staged = _staged(target)
-            staged.write_bytes(payload)
+            staged, size = _write_staged(target, array, capacity)
             _unplaced[target] = staged
             current = log.read(
                 "SELECT version FROM definition_current"
@@ -411,7 +439,7 @@ def _keep(
                 "storage": "blob",
                 "meaning": MEANING,
                 "shape": described,
-                "size_bytes": len(payload),
+                "size_bytes": size,
                 "content_digest": content_digest,
                 "held": workspace is not None,
             }
@@ -446,6 +474,23 @@ def _staged(target: Path) -> Path:
     return target.with_name(f".{target.name}.{os.getpid()}{STAGED}")
 
 
+def _write_staged(
+    target: Path, array: Described, capacity: Callable[[int], None] | None
+) -> tuple[Path, int]:
+    """Write a body beside its place as it is encoded. `capacity` admits its exact size before a
+    byte is written, so a refusal stages nothing and charges no disk; a write that fails leaves
+    nothing staged."""
+    if capacity is not None:
+        capacity(array.size())
+    staged = _staged(target)
+    try:
+        size = array.write(staged)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    return staged, size
+
+
 def _settled(target: Path, staged: Path, *, seal: str, committed: bool) -> None:
     """A body into place once its profile has committed. A body whose event rolled back, or whose
     rename failed, is this process's no longer: it stays staged for start's `settle`, which
@@ -475,25 +520,24 @@ def _read(root: Path, artifact: str) -> bytes:
         return target.read_bytes()
 
 
-def _place(target: Path, payload: bytes) -> None:
+def _place(target: Path, payload: bytes | memoryview) -> None:
     staged = _staged(target)
     staged.write_bytes(payload)
     os.replace(staged, target)
 
 
-def _columns_body(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> bytes:
+def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> Any:
+    """The columns as one table over their own buffers: Arrow wraps a contiguous numeric array."""
     table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
-    table = table.replace_schema_metadata({"shape": json.dumps(described["shape"])})
-    sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, use_dictionary=False)
-    return sink.getvalue().to_pybytes()
+    return table.replace_schema_metadata({"shape": json.dumps(described["shape"])})
 
 
-def _packed_body(payload: bytes) -> bytes:
-    table = pa.table({PACKED: pa.array([payload], type=pa.large_binary())})
-    sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, use_dictionary=False)
-    return sink.getvalue().to_pybytes()
+def _packed_table(payload: bytes | memoryview) -> Any:
+    """The packed bytes as one large-binary value over the caller's buffer: two int64 offsets
+    beside it, the bytes never copied."""
+    offsets = pa.py_buffer(np.array([0, len(payload)], dtype="<i8"))
+    values = pa.Array.from_buffers(pa.large_binary(), 1, [None, offsets, pa.py_buffer(payload)])
+    return pa.table({PACKED: values})
 
 
 def _body(root: Path, read: Read, content_digest: str) -> tuple[dict[str, Any], Any]:

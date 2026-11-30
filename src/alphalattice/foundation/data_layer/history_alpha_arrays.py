@@ -93,13 +93,13 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
         flush()
 
 
-def _read_collected_alpha_part(digest: str, path: Path) -> bytes:
+def _read_collected_alpha_part(digest: str, path: Path) -> memoryview:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
     payload = path.read_bytes()
     if arrays.packed_digest(payload) != digest:
         raise DataError("the staged Alpha part body changed", code="data_layer.part_invalid")
-    return payload
+    return memoryview(payload)
 
 
 def _collect_alpha_part(
@@ -107,7 +107,7 @@ def _collect_alpha_part(
     parts: AlphaParts,
     content_hash: str,
     layout: str,
-    payload: bytes,
+    payload: bytes | memoryview,
     capacity: Callable[[int], None] | None,
 ) -> str:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
@@ -132,7 +132,7 @@ def _collect_alpha_part(
 def keep_alpha_part(
     content_hash: str,
     layout: str,
-    payload: bytes,
+    payload: bytes | memoryview,
     *,
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
@@ -215,7 +215,7 @@ def keep_alpha_part(
         return digest
 
 
-def read_alpha_part(content_hash: str, layout: str) -> bytes:
+def read_alpha_part(content_hash: str, layout: str) -> memoryview:
     """Resolve the typed Alpha part relation and read its verified packed body."""
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:

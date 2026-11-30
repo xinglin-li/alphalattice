@@ -847,7 +847,7 @@ class PortfolioLedgerPort(Protocol):
         """Open the execution ledger by hash."""
         ...
 
-    def load_lane(self, *, category: str, content_hash: str) -> bytes:
+    def load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Read one categorized content-addressed lane."""
         ...
 

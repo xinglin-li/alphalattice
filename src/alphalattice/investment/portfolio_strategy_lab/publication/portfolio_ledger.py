@@ -1044,7 +1044,7 @@ class PortfolioLedgerStore(ObservationStore):
         """
         return self.content.publish_columns(category=f"lanes/{category}", columns={"value": values})
 
-    def load_lane(self, *, category: str, content_hash: str) -> bytes:
+    def load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Reopen exact packed numerical lane bytes.
 
         Args:

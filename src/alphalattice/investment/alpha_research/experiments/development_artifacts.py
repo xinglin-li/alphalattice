@@ -424,7 +424,7 @@ class AlphaDevelopmentArtifactStore:
         ).encode("utf-8")
 
     @staticmethod
-    def _atomic_write(target: Path, content: bytes) -> None:
+    def _atomic_write(target: Path, content: bytes | memoryview) -> None:
         with span("write", "alpha_artifact"):
             target.parent.mkdir(parents=True, exist_ok=True)
             staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
@@ -484,7 +484,9 @@ class AlphaDevelopmentArtifactStore:
         self._write_document(target, serialized)
         return self.uri(category, content_hash)
 
-    def _publish_packed_bytes(self, *, category: str, payload: bytes, durable: bool = True) -> str:
+    def _publish_packed_bytes(
+        self, *, category: str, payload: bytes | memoryview, durable: bool = True
+    ) -> str:
         with span("hash", "alpha_packed"):
             content_hash = tagged_blake3(integrity_blake3(payload))
         if category.startswith("current/") and self._packed_is_door(
@@ -556,20 +558,23 @@ class AlphaDevelopmentArtifactStore:
         )
         return cast(str, described.content_digest)
 
-    def _load_lane(self, *, category: str, content_hash: str) -> bytes:
+    def _load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
 
         self._lanes.require_hash(content_hash)
         try:
             layout = category + "/parquet"
             if history.alpha_part_body_digest(content_hash, layout) is None:
                 layout = category + "/bin"  # contract: pre-Parquet lanes retire at row U
-            payload = cast(bytes, history.read_alpha_part(content_hash, layout))
+            payload = cast(memoryview, history.read_alpha_part(content_hash, layout))
             if layout.endswith("/parquet"):
                 table = pq.ParquetFile(pa.BufferReader(payload)).read()
-                payload = b"".join(
-                    np.ascontiguousarray(table.column(name).to_numpy()).tobytes()
+                lanes = [
+                    memoryview(np.ascontiguousarray(table.column(name).to_numpy()))
+                    .cast("B")
+                    .toreadonly()
                     for name in table.column_names
-                )
+                ]
+                payload = lanes[0] if len(lanes) == 1 else memoryview(b"".join(lanes))
             if arrays.packed_digest(payload) != content_hash:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
             return payload
@@ -581,10 +586,10 @@ class AlphaDevelopmentArtifactStore:
             )
             raise ContentAddressedStoreError(f"{code}: {content_hash}") from error
 
-    def _score_body(self, content_hash: str, layout: str, kind: str) -> bytes:
+    def _score_body(self, content_hash: str, layout: str, kind: str) -> memoryview:
 
         try:
-            return cast(bytes, history.read_alpha_part(content_hash, layout))
+            return cast(memoryview, history.read_alpha_part(content_hash, layout))
         except DataError as error:
             if error.failure.code == "data_layer.part_missing":
                 raise FileNotFoundError(f"{kind} is missing") from error
@@ -603,14 +608,14 @@ class AlphaDevelopmentArtifactStore:
                 raise FileNotFoundError(f"alpha array is missing: {content_hash}") from error
             raise
 
-    def _frozen_payload(self, category: str, content_hash: str) -> bytes:
+    def _frozen_payload(self, category: str, content_hash: str) -> bytes | memoryview:
         """Read immutable model/input bytes; this grants no current-pointer authority."""
         payload, _ = self._frozen_payload_with_identity(category, content_hash)
         return payload
 
     def _frozen_payload_with_identity(
         self, category: str, content_hash: str
-    ) -> tuple[bytes, tuple[str, ...]]:
+    ) -> tuple[bytes | memoryview, tuple[str, ...]]:
         """Return a sealed payload's bytes without retaining a second packed-byte cache.
 
         The bytes are taken at their content-addressed name; full proof (an export, a stage's
@@ -621,7 +626,9 @@ class AlphaDevelopmentArtifactStore:
         if self._packed_is_door(category):
             try:
                 before = path.stat()
-                payload = history.read_alpha_part(content_hash, "current/" + category)
+                payload: bytes | memoryview = history.read_alpha_part(
+                    content_hash, "current/" + category
+                )
                 after = path.stat()
             except DataError as error:
                 if error.failure.code in {
@@ -1340,7 +1347,7 @@ class AlphaDevelopmentArtifactStore:
             identity_field="receipt_hash",
         )
 
-    def load_fixed_alpha_row_axis_lane(self, content_hash: str) -> bytes:
+    def load_fixed_alpha_row_axis_lane(self, content_hash: str) -> bytes | memoryview:
         """Read one exact packed listing-position lane by content hash."""
 
         try:
@@ -2721,7 +2728,9 @@ class AlphaDevelopmentArtifactStore:
             derived = _chunk_content_hash(table, identity)
         else:
             if category in {"development-score-chunks", "numerical-development-score-chunks"}:
-                raw = self._score_body(content_hash, "current/" + category, kind)
+                raw: bytes | memoryview = self._score_body(
+                    content_hash, "current/" + category, kind
+                )
             else:
                 raw = self._path(f"current/{category}", content_hash, "parquet").read_bytes()
             parquet = pq.ParquetFile(pa.BufferReader(raw))

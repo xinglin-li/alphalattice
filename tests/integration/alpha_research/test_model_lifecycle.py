@@ -260,8 +260,9 @@ def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
                 active -= 1
 
     def counted_load(stream, *args, **kwargs):
+        identity = blake3_digest(stream.read())
+        stream.seek(0)
         archive = load(stream, *args, **kwargs)
-        identity = blake3_digest(stream.getvalue())
         return checked_archive(archive, identity) if identity in hashes else archive
 
     monkeypatch.setattr(Path, "open", counted_open)
@@ -355,7 +356,7 @@ def test_admission_refuses_array_tamper_before_reading_initial_children(
     before = path.stat()
     payload = bytearray(history.read_alpha_part(identity, "current/" + category))
     payload[len(payload) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(payload)))
+    path.write_bytes(arrays.describe_packed(bytes(payload)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     reads, checks, completed = [], Counter(), Counter()
     rendezvous, lock = Barrier(2), Lock()
@@ -398,8 +399,9 @@ def test_admission_refuses_array_tamper_before_reading_initial_children(
                 active -= 1
 
     def counted_load(stream, *args, **kwargs):
+        identity = blake3_digest(stream.read())
+        stream.seek(0)
         archive = load(stream, *args, **kwargs)
-        identity = blake3_digest(stream.getvalue())
         return checked_archive(archive, identity) if identity in hashes else archive
 
     monkeypatch.setattr(Path, "open", counted_open)

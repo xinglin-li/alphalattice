@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
+    immutable_npz_arrays,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_value,
@@ -121,10 +122,12 @@ class _Earlier:
 
 
 def _close(
-    content: bytes, payload: Mapping[str, npt.NDArray[Any]], agreement: tuple[float, float]
+    content: bytes | memoryview,
+    payload: Mapping[str, npt.NDArray[Any]],
+    agreement: tuple[float, float],
 ) -> bool:
     """Whether a stored block holds these columns, its floats within the rule's agreement."""
-    with np.load(BytesIO(content), allow_pickle=False) as stored:
+    with np.load(pa.BufferReader(content), allow_pickle=False) as stored:
         if set(stored.files) != set(payload):
             return False
         for name, values in payload.items():
@@ -497,14 +500,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         are backed by immutable bytes, as the cached decode's are, so a verification cohort
         shares a block within its request. The Work Census counts each decode (CALL_INPUTS)."""
         payload = self._frozen_payload("frozen-observation-arrays", content_hash)
-        with np.load(BytesIO(payload), allow_pickle=False) as archive:
-            parts = ((name, archive[name]) for name in archive.files)
-            return {
-                name: np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(
-                    array.shape
-                )
-                for name, array in parts
-            }
+        return dict(immutable_npz_arrays(payload))
 
     @staticmethod
     def _frozen_blocks(
@@ -687,7 +683,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     def _frozen_feature_surfaces(
         self,
         result: FrozenFeaturePreparation,
-        payload: bytes,
+        payload: bytes | memoryview,
         result_file_identity: tuple[object, ...],
         file_identity: tuple[object, ...],
     ) -> tuple[HeterogeneousVintageFeatureSurface, ...]:

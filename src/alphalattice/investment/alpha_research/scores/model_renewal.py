@@ -19,6 +19,7 @@ from typing import Literal, Self, cast
 
 import numpy as np
 import numpy.typing as npt
+import pyarrow as pa
 from pydantic import Field, model_validator
 
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (
@@ -167,7 +168,7 @@ def _arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> dict[str, Fl
 def _array_values(
     store: AlphaDevelopmentArtifactStore,
     identity: str,
-    payload: bytes,
+    payload: bytes | memoryview,
     file_identity: tuple[object, ...],
 ) -> dict[str, FloatArray]:
     values = verified_npz_arrays(
@@ -190,7 +191,7 @@ def _verify_arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> None:
         payload, file_identity = store._frozen_payload_with_identity("lifecycle-arrays", identity)
 
         def decode() -> None:
-            with np.load(BytesIO(payload), allow_pickle=False) as archive:
+            with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
                 for name in archive.files:
                     _ = archive[name]  # Decode every member, including CRC and no-pickle checks.
 
