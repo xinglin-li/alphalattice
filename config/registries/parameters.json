@@ -1328,7 +1328,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::1024": {
 "class": "LIMIT",
-"count": 2
+"count": 3
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::12": {
 "class": "LIMIT",
@@ -1388,7 +1388,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::32": {
 "class": "LIMIT",
-"count": 21
+"count": 23
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::4": {
 "class": "LIMIT",
@@ -1432,7 +1432,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::80": {
 "class": "LIMIT",
-"count": 16
+"count": 17
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::96": {
 "class": "LIMIT",
@@ -1526,9 +1526,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/analysis/matters.py::core::2": {
+"src/alphalattice/evidence/alternative_evidence/analysis/matters.py::core_priorities::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Treat region openings and named matter openings as the core evidence for a reference."
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/matters.py::current_lead::80": {
 "class": "METHOD",
@@ -1659,13 +1660,14 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/analysis/packet.py::litigation_matter_summary::4": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/evidence/alternative_evidence/analysis/packet.py::middle::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/evidence/alternative_evidence/analysis/packet.py::need_summary_limit::4": {
+"class": "METHOD",
+"count": 1,
+"description": "Bound each need summary to four times the number of next reads shown."
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/packet.py::ratio::4": {
 "class": "METHOD",

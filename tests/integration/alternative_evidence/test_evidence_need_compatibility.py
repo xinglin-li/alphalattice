@@ -14,6 +14,7 @@ unqualified identities."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,11 @@ from tests.alternative_evidence_desk.document_intelligence_support import (
     _document_with_text as _document,
 )
 from tests.alternative_evidence_desk.document_intelligence_support import _open_recorded
-from tests.alternative_evidence_desk.litigation_support import _matters_filing
+from tests.alternative_evidence_desk.litigation_support import (
+    GENERIC_ONLY,
+    _filing,
+    _matters_filing,
+)
 
 FIXTURE = (
     resolve_playpen_root(Path(__file__))
@@ -54,11 +59,17 @@ def historical_serialization(record: LitigationMatterRecord) -> dict[str, Any]:
 
 def test_a_historical_candidate_record_reads_unchanged_and_is_never_completed_or_continued(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A historical candidate record reads unchanged and is never completed or continued."""
 
     runtime, request, _registry, _snapshot, document_set, generation = _open_recorded(
-        tmp_path, entities=("AAPL",), documents=(_document("AAPL", text=_matters_filing()),)
+        tmp_path,
+        entities=("AAPL", "MSFT"),
+        documents=(
+            _document("AAPL", text=_matters_filing()),
+            _document("MSFT", text=_filing(note_lines=[GENERIC_ONLY])),
+        ),
     )
     try:
         # The current writer is the integrated selection's.
@@ -188,6 +199,65 @@ def test_a_historical_candidate_record_reads_unchanged_and_is_never_completed_or
                 session_limit=3,
                 window_limit=192,
             )
+
+        build_needs = packet_module.document_needs
+
+        def with_invalid_need(*args: Any, **kwargs: Any) -> Any:
+            document = build_needs(*args, **kwargs)
+            if document.issuer != "AAPL" or kwargs.get("family", "LITIGATION") != "LITIGATION":
+                return document
+            bad = next((need for need in document.needs if need.kind == "REGION_STATEMENT"), None)
+            if bad is None:
+                return document
+            return replace(
+                document,
+                needs=(
+                    replace(bad, kind="CONTINUATION", priority=1),
+                    *(need for need in document.needs if need.priority == 0),
+                ),
+            )
+
+        monkeypatch.setattr(packet_module, "document_needs", with_invalid_need)
+        monkeypatch.setattr(packet_module, "MAXIMUM_ISSUED_MATTER_WINDOWS", 1)
+        session = runtime.open_session(
+            document_set=document_set, generation=generation, evidence_as_of=request.evidence_as_of
+        )
+        try:
+            repaired = packet_module.select_routed_evidence(
+                session=session,
+                entity_ids=request.ordered_entity_ids,
+                table_share=0,
+                comparisons=runtime.sealed_comparisons,
+            )
+        finally:
+            session.close()
+        (refusal,) = repaired.matters.need_refusals
+        assert refusal.document_handle.startswith("DOC-AAPL-")
+        assert refusal.invariant == "matter_required"
+        (window,) = (window for window in repaired.matters.windows if window.status == "READ")
+        assert window.document_handle.startswith("DOC-MSFT-")
+        assert all(
+            (item.document_handle, item.character_start, item.character_end)
+            != (refusal.document_handle, refusal.character_start, refusal.character_end)
+            for item in repaired.matters.windows
+        )
+        companion = tuple(
+            need
+            for need in repaired.matters.needs
+            if need.document_handle == window.document_handle
+        )
+        assert any(
+            need.kind == "REGION_STATEMENT"
+            and need.status == "PROVIDED"
+            and need.span_handle == window.span_handle
+            for need in companion
+        )
+        assert any(
+            need.kind == "REGION_STATEMENT"
+            and need.status == "PENDING_ALLOWANCE"
+            and need.span_handle is None
+            for need in companion
+        )
     finally:
         runtime.close()
 

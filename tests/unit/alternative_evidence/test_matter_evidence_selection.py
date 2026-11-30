@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from alphalattice.evidence.alternative_evidence.analysis.contracts import EvidenceNeedRecord
 from alphalattice.evidence.alternative_evidence.analysis.matters import (
     MATTER_INVENTORY_RULES_ID,
     MATTER_SEGMENTATION_RULES_ID,
@@ -20,11 +21,14 @@ from alphalattice.evidence.alternative_evidence.analysis.matters import (
     Allocation,
     DocumentNeeds,
     EvidenceNeed,
+    ReferenceTarget,
     allocate_windows,
     cross_references,
     document_needs,
     matter_inventory,
+    reference_target_state,
     region_statements,
+    required_reference_needs,
     resolve_reference,
 )
 from alphalattice.evidence.alternative_evidence.documents.structure import DocumentStructure
@@ -163,6 +167,49 @@ def test_needs_are_dealt_in_the_sealed_service_order_and_adjacent_needs_share_a_
     generic = {n.character_start: n for n in needs_b.needs if n.kind == "REGION_STATEMENT"}
     assert generic[generic_text.index(GENERIC_ONLY)].priority == 1
     assert needs_b.statements[0].position == "WHOLE"
+    for count, words in ((1, 10), (2, 55), (3, 90)):
+        text = _filing(note_lines=[GENERIC_ONLY + " " + "material " * words])
+        structure = DocumentStructure(text, document_type="10-Q")
+        inventory = matter_inventory(
+            text, structure, document_id="D-SPAN", rules=MATTER_SEGMENTATION_RULES_ID
+        )
+        statement = document_needs(
+            text,
+            structure,
+            inventory,
+            document_key="d-span",
+            issuer="MSFT",
+            window_bytes=400,
+            overlap_bytes=40,
+        )
+        parts = [n for n in statement.needs if n.disclosure == f"S:{text.index(GENERIC_ONLY)}"]
+        assert [(n.kind, n.matter_handle, n.part, n.part_count) for n in parts] == [
+            ("REGION_STATEMENT", None, part, count) for part in range(1, count + 1)
+        ]
+        records = [
+            EvidenceNeedRecord(
+                document_handle="DOC-MSFT-001",
+                kind=need.kind,
+                matter_handle=need.matter_handle,
+                part=need.part,
+                status="PENDING_ALLOWANCE",
+                character_start=need.character_start,
+                character_end=need.character_end,
+            )
+            for need in parts
+        ]
+        assert [record.part for record in records] == list(range(1, count + 1))
+        assert "part" not in records[0].model_dump()
+        required = required_reference_needs(
+            ReferenceTarget(kind="REGION", label=parts[0].region_heading), statement.needs
+        )
+        first_window = parts[0].window
+        assert first_window is not None
+        assert required == tuple(parts)
+        assert reference_target_state(required, (first_window,)) == (
+            "DELIVERED" if count == 1 else "PARTIALLY_READ",
+            1,
+        )
     kinds_a = [need.kind for need in needs_a.needs]
     assert kinds_a.count("LEAD") == len(needs_a.named_matters) == 18
     assert "QUALIFICATION" in kinds_a and "REFERENCE" in kinds_a and "REGION_STATEMENT" in kinds_a
@@ -197,6 +244,7 @@ def test_needs_are_dealt_in_the_sealed_service_order_and_adjacent_needs_share_a_
     # before the statement between the matters, and its parts stay in order.
     dealt = [need.kind for need in allocation.admitted]
     assert "CONTINUATION" in dealt
+    assert all(need.matter_handle for need in allocation.admitted if need.kind == "CONTINUATION")
     lane_a = [need for need in allocation.admitted if need.document_key == "d-a"]
     assert lane_a[0].kind == "LEAD" and lane_a[1].priority == 1 and lane_a[1].part == 1, (
         "a region's qualification follows the region's first opening in its lane"

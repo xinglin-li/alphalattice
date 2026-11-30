@@ -579,7 +579,7 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
     """One required litigation-region reading and its delivery.
 
     LEAD and CONTINUATION cover a matter's opening and remaining text;
-    REGION_STATEMENT covers region-level text without a matter handle;
+    REGION_STATEMENT covers each part of region-level text without a matter handle;
     QUALIFICATION applies a region statement to a matter; REFERENCE names
     another location. PROVIDED and PROVIDED_SHARED name delivering spans,
     with shared ranges retaining one excerpt. PENDING_ALLOWANCE is unread;
@@ -594,6 +594,8 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
         exclude_if=lambda value: value is None,
     )
     kind: str = Field(pattern=r"^(LEAD|CONTINUATION|REGION_STATEMENT|QUALIFICATION|REFERENCE)$")
+    part: int = Field(default=1, ge=1, exclude_if=lambda value: value == 1)
+    """Later region statement and qualification windows carry their part."""
     status: str = Field(pattern=r"^(PROVIDED|PROVIDED_SHARED|PENDING_ALLOWANCE|UNRESOLVED)$")
     character_start: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     character_end: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
@@ -660,6 +662,21 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
         if self.kind == "REGION_STATEMENT" and self.matter_handle is not None:
             raise _NeedInvariantError("region_statement_has_no_matter")
         return self
+
+
+class EvidenceNeedRefusalRecord(AlternativeEvidenceContract):
+    """One invalid need identified without claiming it was delivered."""
+
+    document_handle: str = Field(pattern=r"^DOC-[A-Z0-9-]{1,48}$")
+    issuer: str = Field(min_length=1, max_length=32)
+    kind: str = Field(max_length=32)
+    part: int
+    character_start: int | None
+    character_end: int | None
+    code: Literal["alternative_evidence.evidence_need_invalid"] = (
+        "alternative_evidence.evidence_need_invalid"
+    )
+    invariant: str = Field(min_length=1, max_length=80)
 
 
 def _earlier_series(handle: str, session_index: int) -> bool:
@@ -750,6 +767,9 @@ class LitigationMatterRecord(AlternativeEvidenceContract):
     """Every need the candidate allocation identified, with its status: what
     was provided, shared, left by the allowance, or could not be resolved.
     Empty on the production plan."""
+    need_refusals: tuple[EvidenceNeedRefusalRecord, ...] = Field(
+        default=(), max_length=1024, exclude_if=lambda value: value == ()
+    )
 
     @property
     def series(self) -> str:
