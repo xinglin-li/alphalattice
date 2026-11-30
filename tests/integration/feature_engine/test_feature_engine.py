@@ -1724,6 +1724,9 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
         # The 15 candidates fit the source check, but this fixture has more than two years
         # of history. The Feature owner must start the held workers before materialization.
         warmed = []
+        stopped = []
+        stop_workers = feature_service.stop_task_workers
+        seal_years = feature_state.seal_closed_feature_years
         lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
         with (
             use_resource_lease(lease),
@@ -1736,7 +1739,17 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
                 start()
                 warmed.append(True)
 
+            def stop_before_seal(stop=stop_workers, stopped=stopped):
+                stop()
+                stopped.append(True)
+
+            def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
+                assert stopped == [True]
+                return seal(*args, **kwargs)
+
             patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
+            patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
+            patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
             service.build(request, observed_at=NOW, refresh_sector=False)
         assert warmed == ([True] if workers == 3 else [])
         budget = math.ceil(len(listed) / 25)

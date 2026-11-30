@@ -65,6 +65,7 @@ from alphalattice.interface.local_application.thin_cli import (
     configured_residency,
     connect_current_host,
     connection_path,
+    ended_path,
     matches_host_build,
     resident_host,
 )
@@ -710,7 +711,7 @@ def prepare_native_threads(workspace: Path) -> None:
 
 
 @contextmanager
-def served_process() -> Iterator[None]:
+def served_process(*, ended: Path | None = None) -> Iterator[None]:
     """Serve in the Host's own process tree, then hand its stopped heap to the process's end.
 
     Once the serving returns, every close has, so the interpreter's finalizing collections
@@ -720,7 +721,7 @@ def served_process() -> Iterator[None]:
     process that ends next serves in it: a frozen heap is never collected again.
     """
     raise_open_file_limit()
-    with spawn.current_tree("host"):
+    with spawn.current_tree("host", ended=ended):
         yield
     gc.freeze()
 
@@ -782,7 +783,7 @@ def main(
             released = sys.stdin.read()
             if process_config().secret(READY_VARIABLE) is not None and released != "1":
                 return 2
-        with served_process():
+        with served_process(ended=ended_path(arguments.workspace.resolve())):
             return _serve(arguments)
     return _serve(arguments)
 

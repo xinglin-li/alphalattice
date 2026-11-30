@@ -223,9 +223,16 @@ def test_a_prepared_read_reuses_the_capture_world_only_at_its_formation(
 
 
 def test_inference_selects_the_same_context_bytes_as_complete_training(
-    input_workspace, input_features
+    input_workspace, input_features, monkeypatch
 ):
     """requirement: selecting inference lanes preserves the full owner's saved observations."""
+    append = strategy_score_inputs.append_session_observation_values
+
+    def append_declared(source, specification, **kwargs):
+        assert set(source.columns) == {"session_date", "listing_id", *specification.required_fields}
+        return append(source, specification, **kwargs)
+
+    monkeypatch.setattr(strategy_score_inputs, "append_session_observation_values", append_declared)
     training_ids = tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
     publisher = AlphaCurrentArtifactStore(input_workspace / "artifacts")
     request = dict(
@@ -241,6 +248,12 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
             input_workspace, formation=day, **request
         )
         assert training is not None and absent is None
+        for index, factor in enumerate(training_ids):
+            lane = training.raw_formula_values[:, :, index]
+            complete_lane = complete.formula_values[factor]
+            assert not lane.flags.writeable and not complete_lane.flags.writeable
+            assert np.shares_memory(lane, complete_lane)
+            assert lane.tobytes() == complete_lane[: len(lane)].tobytes()
         assert training.market_context_values.shape[1] == 17
         assert training.sector_context_values.shape[2] == 5
         for name in ("market_context_values", "sector_trend_values"):

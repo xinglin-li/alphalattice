@@ -1497,10 +1497,6 @@
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
     },
-    "src/alphalattice/foundation/data_layer/inputs.py::file_digest::file-verification": {
-      "count": 1,
-      "reason": "the Factor input binder seals the file it binds, read once by mmap: a seal at write, not a verify"
-    },
     "src/alphalattice/foundation/data_layer/inputs.py::manifest_held::file-verification": {
       "count": 2,
       "reason": "proves a binding document against the member seal the log's relation holds, in memory"
@@ -1538,10 +1534,6 @@
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/foundation/market_data_ops/publication/projection.py::<module>::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/publication/projection.py::_canonical_hash::canonical-json": {
       "count": 1,
       "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },

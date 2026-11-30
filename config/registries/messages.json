@@ -85,6 +85,24 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This workspace's endpoint record names another workspace's Host: stop that Host, then start this workspace's Host, which replaces the record.", "zh-CN": "此工作区的端点记录指向另一个工作区的 Host：请先停止那个 Host，再启动此工作区的 Host，新 Host 会替换该记录。"}
     },
+    "spawn.tree_memory_limit.delivery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host reached its memory budget and was ended with the work it was running; nothing it had not recorded was kept. Its Task stops with this code when the Host is served again: read that Task before sending the work again.",
+        "zh-CN": "Host 达到内存上限并被终止，正在运行的工作也已停止，未记录的内容没有保留。Host 重新启动后，该任务会以此代码标记为停止。再次发送工作前，请先查看该任务。"
+      }
+    },
+    "spawn.tree_memory_limit.recovery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host reached its memory budget and was ended while this Task ran, so the stage it was in was not recorded. Its verified stages are kept; read this Task's recovery view before resuming it.",
+        "zh-CN": "此任务运行时，Host 达到内存上限并被终止，因此当时正在运行的阶段未记录。已验证的阶段仍会保留。恢复前请查看此任务的恢复视图。"
+      }
+    },
     "activity.storage_unavailable": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This Host's history is not recording, so it records no events and answers no activity; the Host that alphalattice serve starts records its history or refuses to start.", "zh-CN": "这个 Host 的历史没有在记录，因此不记录事件，也不回答活动；alphalattice serve 启动的 Host 会记录它的历史，否则拒绝启动。"}

@@ -25,6 +25,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.kernel.resources import logical_cpu_count
 
 DIMENSION: Final = 512
+_PASSAGE_BATCH: Final = 128
 SHORTLIST: Final = 20
 PAIR_TOKENS: Final = 256
 DEADLINE_SECONDS: Final = 1.0
@@ -107,7 +108,7 @@ def head(
 
 
 class StaticEncoder:
-    """bekko-static 512 int8: one padded batch in, unit-length float32 rows out."""
+    """bekko-static 512 int8: bound each CPU run and return ordered unit-length float32 rows."""
 
     def __init__(self, pack: Path) -> None:
         """Load the pack's graph and tokenizer; the pack's files are verified by its installer."""
@@ -122,9 +123,21 @@ class StaticEncoder:
         with self._lock:
             encoded = self._tokenizer.encode_batch(list(texts), add_special_tokens=False)
             ids, mask = _padded(encoded, 0)
-            (values,) = self._session.run(
-                ["sentence_embedding"], {"input_ids": ids, "attention_mask": mask}
-            )
+            options = None
+            if len(encoded) > _PASSAGE_BATCH:
+                runtime = importlib.import_module("onnxruntime")  # lazy: the semantic extra
+                options = runtime.RunOptions()
+                options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+            batches = []
+            for start in range(0, len(encoded), _PASSAGE_BATCH):
+                stop = start + _PASSAGE_BATCH
+                (batch,) = self._session.run(
+                    ["sentence_embedding"],
+                    {"input_ids": ids[start:stop], "attention_mask": mask[start:stop]},
+                    options,
+                )
+                batches.append(batch)
+            values = batches[0] if len(batches) == 1 else np.concatenate(batches, axis=0)
         values = np.asarray(values, dtype=np.float32)
         norms = np.linalg.norm(values, axis=1, keepdims=True)
         if values.shape != (len(texts), DIMENSION) or not (np.isfinite(norms) & (norms > 0)).all():

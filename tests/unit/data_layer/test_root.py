@@ -11,7 +11,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays, backup, inputs, root
 from alphalattice.foundation.data_layer.log import envelope
-from alphalattice.foundation.data_layer.root import bound_reads, sql_path
+from alphalattice.foundation.data_layer.root import bound_reads, configure_read_cache, sql_path
 from alphalattice.kernel.identity import blake3_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/root.py"
@@ -128,6 +128,22 @@ def test_a_lake_session_reads_ahead_no_scan_job():
 
     bound_reads(Session())
     assert run == ["SET read_ahead_depth = 0"]
+
+
+@pytest.mark.proves("data_layer.local_parquet_reads_leave_no_engine_block_cache")
+def test_a_local_parquet_reader_keeps_only_metadata_in_the_engine():
+    statements = []
+
+    class Session:
+        def execute(self, statement):
+            statements.append(statement)
+            return self
+
+        def complete(self):
+            return None
+
+    configure_read_cache(Session())
+    assert statements == ["SET parquet_metadata_cache = true"]
 
 
 @pytest.mark.proves("data_layer.extension_refusal_offers_the_installations_repair")

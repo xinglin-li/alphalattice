@@ -35,7 +35,7 @@
     "src/alphalattice/foundation/market_data_ops/sources/providers.py::row-conversion[per-row-object]": 4,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[fetchone-in-loop]": 1,
-    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[per-row-object]": 17,
+    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[per-row-object]": 16,
     "src/alphalattice/foundation/market_data_ops/storage/rebase.py::row-conversion[per-row-object]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/universe_workspace.py::row-conversion[per-row-object]": 2,
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-conversion[execute-iteration]": 1,

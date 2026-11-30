@@ -279,6 +279,22 @@ def test_listing_set_reads_answer_each_listings_own_reads(market_source):
             listing: market.raw_bars(listing, start=start, through=through) for listing in SCOPE
         }
     assert market.raw_bars_by_listing(("missing",)) == {"missing": ()}
+    requested = {
+        SCOPE[0]: ("fixture", DAYS[1], DAYS[1]),
+        SCOPE[1]: ("provider-without-data", DAYS[0], DAYS[-1]),
+        "missing": ("fixture", DAYS[0], DAYS[-1]),
+    }
+    sessions: dict[str, set[date]] = {}
+    with market.database.read_transaction() as connection:
+        assert market._raw_evidence_hashes(connection, requested, sessions=sessions) == (
+            market._raw_evidence_hashes(connection, requested)
+        )
+    assert sessions == {SCOPE[0]: {DAYS[1]}, SCOPE[1]: set(), "missing": set()}
+    requested = ("missing", *reversed(SCOPE))
+    expected = {listing: market.raw_bars(listing) for listing in requested}
+    actual = list(market.raw_bars_by_listing(requested, as_iterator=True))
+    assert actual == [(listing, expected[listing]) for listing in (*sorted(SCOPE), "missing")]
+    assert list(market.raw_bars_by_listing(requested).items()) == list(expected.items())
     assert market.actions_by_listing(tuple(reversed(SCOPE))) == {
         listing: market.actions(listing) for listing in SCOPE
     }

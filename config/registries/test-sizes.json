@@ -1504,7 +1504,8 @@
     {
       "pattern": "tests/unit/market_data_ops/test_data_remediation_receipt.py*",
       "owner": "tests.workspace_maintenance",
-      "size": "medium"
+      "size": "medium",
+      "reason": "Checks that sealed Data remediation receipts bind the selected option and policy decision and refuse mismatched or tampered submissions."
     },
     {
       "pattern": "tests/integration/workspace_runtime/test_database_retention.py*",
@@ -1637,6 +1638,12 @@
       "size": "medium"
     },
     {
+      "pattern": "tests/unit/data_layer/test_inputs.py::test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_paths[[]multiple-mappings[]]",
+      "owner": "tests",
+      "size": "medium",
+      "reason": "Crossing the 64 MiB production mapping window used 67,108,869 temporary bytes and took 0.176 seconds in Windows Workshop."
+    },
+    {
       "pattern": "tests/integration/product_host/test_native_session_binding.py::test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said[[]*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium",
@@ -1755,6 +1762,13 @@
     }
   ],
   "large": [
+    {
+      "pattern": "tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
+      "owner": "tests.workspace_task_runner",
+      "reason": "Runs each real preparation Task twice in one Host using the 120-listing offline readiness shape, preserving its installed Factor and training history floors.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-11-29: one first-use and training-input pair took 189 seconds on the main PC. The nightly runs two pairs to detect retained Task allocations."
+    },
     {
       "pattern": "tests/integration/data_layer/test_knowledge.py::test_recall_answers_within_a_second_at_100k_chunks",
       "owner": "tests",
@@ -2113,6 +2127,11 @@
     }
   ],
   "budget_admissions": [
+    {
+      "budget": "large:tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
+      "value": 900,
+      "admitted": "2026-11-29: the nightly runs the two-kind retention guard above the commit-stage bound. The local two-pair guard took 437.22 seconds with setup, below the Large hang limit."
+    },
     {
       "budget": "large:tests/integration/feature_engine/test_real_workspace.py::test_a_golden_that_disagrees_with_its_sidecar_is_refused_not_repaired*",
       "value": 5400,

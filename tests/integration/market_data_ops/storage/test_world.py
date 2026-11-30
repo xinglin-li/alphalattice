@@ -1892,6 +1892,7 @@ def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path
             reader.execute(f"ATTACH '{path.as_posix()}' AS sealed (READ_ONLY)")
             return market_snapshots.content_hash(reader, "sealed", scratch=tmp_path)
 
+    rows += rows[:40]  # rows equal in every column, so ties stand in the sort
     one = written("one", "", None, [rows])
     two = written(
         "two",
@@ -1900,7 +1901,15 @@ def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path
         [rows[1500:][::-1], rows[:1500]],
     )
     zero = written("zero", "", None, [[(0, *rows[0][1:]), *rows[1:]]])
+    gapped = written("gapped", "", None, [[(-1, *row[1:]) for row in rows[:700]], rows])
+    with duckdb.connect(str(gapped)) as writer:  # deleted rows leave gaps in the row ids
+        writer.execute("DELETE FROM t WHERE a = -1")
 
     assert one.read_bytes() != two.read_bytes()
-    assert hashed(one) == hashed(one) == hashed(two)
+    # Pinned from the pre-streaming encoder over the same fixtures.
+    expected = "blake3:76c014457b3de012c9c6ae2900c529b89a05c1e5c85bb47da2c799436d20a370"
+    assert hashed(one) == hashed(one) == hashed(two) == hashed(gapped) == expected
     assert rows[0][0] is None and hashed(zero) != hashed(one)
+    large = written("large", "", None, [rows * 11])
+    expected_large = "blake3:6200b2ab395c16fb30d74706f8c5ec10c79f47b293e5ca38d85013ad3b2625d0"
+    assert hashed(large) == expected_large

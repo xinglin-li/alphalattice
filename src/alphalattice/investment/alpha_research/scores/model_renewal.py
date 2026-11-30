@@ -50,12 +50,12 @@ from alphalattice.investment.alpha_research.experiments.development_artifacts im
 )
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
-    apply_frozen_price_volume_scale,
     prepare_frozen_price_volume_history,
 )
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (
     _fit_temporal_scale,
-    preflight_panel_feature_plan,
+    apply_frozen_temporal_scale,
+    preflight_panel_training_support,
 )
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     PanelFeatureSourceArrays,
@@ -209,16 +209,23 @@ def _verify_arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> None:
 
 
 def read_training_prices(
-    store: AlphaDevelopmentArtifactStore, observation_hash: str
+    store: AlphaDevelopmentArtifactStore,
+    observation_hash: str,
+    *,
+    formula_ids: frozenset[str] | None = None,
 ) -> FrozenPriceVolumeInputs:
     """Resolve immutable observation values without exposing current publication operations."""
-    return AlphaCurrentArtifactStore(store.root.parent).load_frozen_observations(observation_hash)
+    return AlphaCurrentArtifactStore(store.root.parent).load_frozen_observations(
+        observation_hash, formula_ids=formula_ids
+    )
 
 
 def copy_training_observations(
     source: AlphaDevelopmentArtifactStore,
     target: AlphaDevelopmentArtifactStore,
     observations: AlphaTrainingObservations,
+    *,
+    formula_ids: frozenset[str],
 ) -> FrozenPriceVolumeInputs:
     """Copy retained observation/label payloads and metadata into another lifecycle store.
 
@@ -227,12 +234,15 @@ def copy_training_observations(
             arrays.
         target: Caller-owned destination store for exact imported records/payloads.
         observations: Declared lifecycle training-observation record to import.
+        formula_ids: Formula columns the caller keeps in memory. The imported arrays are complete.
 
     Returns:
         Model-validated original price/volume inputs read back before copying.
     """
     current = AlphaCurrentArtifactStore(source.root.parent)
-    snapshot, original = current.load_frozen_observation(observations.observation_hash)
+    snapshot, original = current.load_frozen_observation(
+        observations.observation_hash, formula_ids=formula_ids
+    )
     target._publish("frozen-observation-snapshots", snapshot, "snapshot_hash")
     for category, identity in (
         *(("frozen-observation-arrays", block) for block in snapshot.array_files),
@@ -376,11 +386,7 @@ def publish_component_training_observations(
         )
     ):
         raise AlphaLifecycleError("alpha_research.training_source_axes_disagree")
-    support = preflight_panel_feature_plan(
-        source=training,
-        selected_method_ids=("SPARSE_SESSION_AMPLITUDE",),
-        maximum_aggregation_span=1,
-    )
+    support, common_rows = preflight_panel_training_support(training)
     # The caller's targets, when it compiled the component's own method over these inputs.
     values, ends = compiled or compile_frozen_component_training_targets(
         source=source,
@@ -399,9 +405,9 @@ def publish_component_training_observations(
     shape = (len(source.formation_sessions), len(source.ordered_listing_ids))
     targets: FloatArray = np.full(shape, np.nan, dtype=np.float64)
     eligible: npt.NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
-    targets[:n], eligible[:n] = values, support.common_row_mask
+    targets[:n], eligible[:n] = values, common_rows
     snapshot = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
-    store._publish("lifecycle-training-support", support.preflight, "preflight_hash")
+    store._publish("lifecycle-training-support", support, "preflight_hash")
     return _training_observations(
         store,
         (snapshot.snapshot_hash, source),
@@ -412,7 +418,7 @@ def publish_component_training_observations(
         label_available_sessions=(*ends, *((None,) * (shape[0] - n))),
         targets=targets,
         eligible=eligible,
-        training_support_hash=support.preflight.preflight_hash,
+        training_support_hash=support.preflight_hash,
     )
 
 
@@ -485,7 +491,9 @@ def read_alpha_refit_prices(
 ) -> AlphaRefitPrices:
     """The training prices of ``observations`` and their history through ``through``."""
     with span("read", "training_prices"):
-        source = read_training_prices(store, observations.observation_hash)
+        source = read_training_prices(
+            store, observations.observation_hash, formula_ids=refit_formula_ids(ordered_feature_ids)
+        )
     with span("features", "price_volume_history"):
         history = prepare_frozen_price_volume_history(
             source, ordered_feature_ids=ordered_feature_ids, through=through
@@ -496,6 +504,22 @@ def read_alpha_refit_prices(
         through=through,
         source=source,
         history=history,
+    )
+
+
+def refit_formula_ids(ordered_feature_ids: tuple[str, ...]) -> frozenset[str]:
+    """Formula inputs used by the component feature history and its momentum."""
+    return frozenset(
+        {
+            "mom_252_21",
+            *(
+                name.split("::")[1]
+                for name in ordered_feature_ids
+                if name.startswith(
+                    ("RELATIVE_STOCK_CROSS_SECTION::", "NON_NEUTRAL_STOCK_CROSS_SECTION::")
+                )
+            ),
+        }
     )
 
 
@@ -554,9 +578,11 @@ def prepare_alpha_refit(
     )
     if expected != plan or observations.target_method_id != component.target_recipe:
         raise AlphaLifecycleError("alpha_research.refit_input_binding_invalid")
-    positions: npt.NDArray[np.int64] = np.asarray(
-        [source.formation_sessions.index(day) for day in plan.training_sessions], dtype=np.int64
-    )
+    # The resolved plan above selects one contiguous source window.
+    start = source.formation_sessions.index(plan.training_sessions[0])
+    stop = start + len(plan.training_sessions)
+    training = slice(start, stop)
+    positions: npt.NDArray[np.int64] = np.arange(start, stop, dtype=np.int64)
     if len(observations.label_available_sessions) != len(source.formation_sessions) or any(
         (end := observations.label_available_sessions[int(position)]) is None
         or end >= plan.first_formation
@@ -585,13 +611,20 @@ def prepare_alpha_refit(
         center=params["center"],
         scale=params["scale"],
     )
-    features = apply_frozen_price_volume_scale(
-        history[positions].reshape(-1, len(plan.ordered_feature_ids)),
-        ordered_feature_ids=plan.ordered_feature_ids,
-        market_center=scale.center,
-        market_scale=scale.scale,
+    features = history[training].reshape(-1, len(plan.ordered_feature_ids))
+    market_positions = [
+        index
+        for index, name in enumerate(plan.ordered_feature_ids)
+        if name.startswith("MARKET_CONTEXT::")
+    ]
+    scaled_market = (
+        apply_frozen_temporal_scale(
+            features[:, market_positions], center=scale.center, scale=scale.scale
+        )
+        if market_positions
+        else None
     )
-    targets = labels["targets"][positions].reshape(-1)
+    targets = labels["targets"][training].reshape(-1)
     momentum = source.formula_values.get("mom_252_21")
     candidate = np.stack(
         [
@@ -607,8 +640,16 @@ def prepare_alpha_refit(
             for position in positions
         ]
     )
-    supported = candidate.reshape(-1) & np.isfinite(targets) & np.isfinite(features).all(axis=1)
+    # Check Market support after applying admitted scales, then copy only rows
+    # that will actually be published.
+    finite_features = np.isfinite(features)
+    if scaled_market is not None:
+        finite_features[:, market_positions] = np.isfinite(scaled_market)
+    supported = candidate.reshape(-1) & np.isfinite(targets) & finite_features.all(axis=1)
+    del finite_features
     features = np.ascontiguousarray(features[supported])
+    if scaled_market is not None:
+        features[:, market_positions] = scaled_market[supported]
     targets = np.ascontiguousarray(targets[supported])
     if len(targets) <= len(plan.ordered_feature_ids):
         raise AlphaLifecycleError("alpha_research.refit_training_support_insufficient")

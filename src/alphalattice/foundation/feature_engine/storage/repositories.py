@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -102,6 +102,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
+from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.identity import is_blake3
 
 if TYPE_CHECKING:
@@ -109,6 +110,8 @@ if TYPE_CHECKING:
     import numpy as np
     import pandas as pd
     import pyarrow as pa
+
+_FEATURE_FRAME_READ_ROWS = 65_536
 
 
 class _FeatureInputAdmissionLike(Protocol):
@@ -2000,12 +2003,65 @@ class FeatureStateRepository(WorkspaceRepository):
         include_lineage: bool = True,
         include_values: bool = True,
         include_verification: bool = False,
-        as_frame: bool = False,
+        as_frame: bool | Literal["batches"] = False,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> list[dict[str, object]] | pd.DataFrame:
-        """Trusted engine read-back; UI and agents never receive this payload."""
+    ) -> list[dict[str, object]] | pd.DataFrame | Iterator[pd.DataFrame]:
+        """Read Feature rows. Batches yield bounded frames with no order guarantee."""
         if not listing_ids:
-            return []
+            return iter(()) if as_frame == "batches" else []
+        read = self._feature_row_read(
+            listing_ids,
+            catalog_hash,
+            start,
+            end,
+            factor_ids,
+            include_lineage=include_lineage,
+            include_values=include_values,
+            include_verification=include_verification,
+            order_rows=as_frame != "batches",
+            connection=_connection,
+        )
+        if as_frame == "batches":
+            return self._feature_frames(read)
+        with read as (connection, query, params):
+            if as_frame:
+                with interruptible(connection.interrupt):
+                    return connection.sql(query, params=params).to_arrow_table().to_pandas()
+            result = connection.execute(query, params)
+            names = [column[0] for column in result.description]
+            return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+
+    @staticmethod
+    def _feature_frames(
+        read: AbstractContextManager[tuple[duckdb.DuckDBPyConnection, str, list[object]]],
+    ) -> Iterator[pd.DataFrame]:
+        """Yield Feature values keyed by listing and session in bounded frames."""
+        with (
+            read as (connection, query, params),
+            interruptible(connection.interrupt),
+            connection.sql(query, params=params).to_arrow_reader(
+                _FEATURE_FRAME_READ_ROWS
+            ) as reader,
+        ):
+            for batch in reader:
+                yield batch.to_pandas()
+
+    @contextmanager
+    def _feature_row_read(
+        self,
+        listing_ids: Sequence[str],
+        catalog_hash: str,
+        start: date,
+        end: date,
+        factor_ids: Sequence[str] | None,
+        *,
+        include_lineage: bool,
+        include_values: bool,
+        include_verification: bool,
+        order_rows: bool,
+        connection: duckdb.DuckDBPyConnection | None,
+    ) -> Iterator[tuple[duckdb.DuckDBPyConnection, str, list[object]]]:
+        """Hold the connection and declare the one Feature row selection both readers use."""
         catalog_factors = self._feature_factor_ids(catalog_hash)
         factors = tuple(factor_ids) if factor_ids is not None else catalog_factors
         if not factors or not set(factors).issubset(catalog_factors):
@@ -2020,9 +2076,12 @@ class FeatureStateRepository(WorkspaceRepository):
             else "listing_id, session_date"
         )
         marks = ", ".join("?" for _ in listing_ids)
-        connection = _connection or self._connect(read_only=True)
-        owns_connection = _connection is None
-        try:
+        ordering = "ORDER BY session_date, listing_id" if order_rows else ""
+        with (
+            nullcontext(connection)
+            if connection is not None
+            else self._connect(read_only=True) as connection
+        ):
             if include_verification:
                 names = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
                 verification = (
@@ -2031,25 +2090,14 @@ class FeatureStateRepository(WorkspaceRepository):
                     else "NULL"
                 )
                 leading_columns += f", {verification} AS source_verification_receipt_hash"
-            statement = f"""
+            query = f"""
                 SELECT {leading_columns}{(", " + columns) if columns else ""}
                 FROM feature_daily_runtime
                 WHERE listing_id IN ({marks}) AND catalog_hash = ?
                   AND session_date BETWEEN ? AND ?
-                ORDER BY session_date, listing_id
+                {ordering}
                 """
-            parameters = [*listing_ids, catalog_hash, start, end]
-            if as_frame:
-                relation = connection.sql(statement, params=parameters)
-                rows = relation.to_arrow_table().to_pandas()
-            else:
-                result = connection.execute(statement, parameters)
-                names = [column[0] for column in result.description]
-                rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-        finally:
-            if owns_connection:
-                connection.close()
-        return rows
+            yield connection, query, [*listing_ids, catalog_hash, start, end]
 
     def feature_source_prefix_proof(
         self,
@@ -2300,10 +2348,13 @@ class FeatureStateRepository(WorkspaceRepository):
         a rebuild, never pass unseen.
         """
         factors = tuple(sorted(self._feature_factor_ids(catalog_hash)))
-        rows = connection.sql(
-            self._feature_prefix_statement(connection, factors, scoped=False),
-            params=[catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)],
-        ).to_arrow_table()
+        statement = self._feature_prefix_statement(connection, factors, scoped=False)
+        params = [catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)]
+        with (
+            interruptible(connection.interrupt),
+            connection.sql(statement, params=params).to_arrow_reader() as reader,
+        ):
+            rows = reader.read_all()
         return _source_prefix_arrow_hash(rows)
 
     def seal_closed_feature_years(

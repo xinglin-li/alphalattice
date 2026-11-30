@@ -803,6 +803,7 @@ def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
     """An unjoined Job watch keeps its real native handles until it leaves the completion loop."""
     winapi = execution_spawn._winapi
     stopped = []
+    released = []
 
     def exists(handle):
         try:
@@ -820,8 +821,10 @@ def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
     port = job._memory_port = winapi.CreateEventW(0, True, False, None)
     job.memory = SimpleNamespace(enforce=False)
     job._memory_thread = SimpleNamespace(join=lambda **_: None, is_alive=lambda: True)
+    job._memory_reserve = 17
     job.kernel = SimpleNamespace(
         PostQueuedCompletionStatus=lambda *a: True,
+        VirtualFree=lambda reserve, *_: released.append(reserve),
         GetQueuedCompletionStatus=lambda *a: exists(port) and exists(handle),
     )
     job.terminate = lambda: stopped.append(True)
@@ -830,10 +833,12 @@ def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
         with pytest.raises(execution_spawn.TreeNotStopped, match="Job memory watch unconfirmed"):
             job.close()
         assert stopped == [True] and exists(port) and exists(handle)
+        assert not released
         job._read_job_memory(port)  # the existing sentinel ends the watch
         assert (job._memory_port, job.handle) == (None, None)
         assert not exists(port) and not exists(handle)
         job.close()
+        assert job._memory_reserve is None and released == [17]
     finally:
         for native in (port, handle):
             if exists(native):
@@ -1044,15 +1049,18 @@ def test_a_subreaper_launcher_reaps_an_adopted_orphan_as_it_ends():
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
-def test_a_leased_tree_enforces_its_lease_whatever_the_operators_mode() -> None:
-    """A plugin child's memory lease is enforced even where the operator observes trees."""
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_tree_memory_enforcement_belongs_to_the_budget_owner(mode: str) -> None:
+    """The attached launch observes the serving Host budget and a plugin enforces its lease."""
     from alphalattice.capabilities.domain_contracts import spawn
 
-    with override(Change("test-observed-trees", {"ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"})):
+    with override(Change("test-tree-mode", {"ALPHALATTICE_PROCESS_MEMORY_MODE": mode})):
         leased = spawn.tree_memory("plugin_child", 1 << 20)
-        declared = spawn.tree_memory("host")
+        host = spawn.tree_memory("host")
+        attached = spawn.tree_memory("attached_retrieval_host_child")
     assert (leased.budget_bytes, leased.enforce) == (1 << 20, True)
-    assert declared.mode == "observe"
+    assert host.mode == mode
+    assert (attached.budget_bytes, attached.enforce) == (host.budget_bytes, False)
     with pytest.raises(ValueError, match=r"spawn.tree_memory_lease_mismatch"):
         spawn.tree_memory("plugin_child")
 

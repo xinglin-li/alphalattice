@@ -36,6 +36,7 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
     publish_lifecycle_projection,
     read_lifecycle_projection,
     read_training_prices,
+    refit_formula_ids,
     reuse_refit_child,
     verified_lifecycle_admissions,
     verified_prepared_values,
@@ -274,6 +275,7 @@ class AlphaLifecycleExperiment:
         output_workspace: Path,
         recorder: NumericalCallRecorder | None = None,
     ) -> DeskExecutionResult:
+        """Replay the sealed lifecycle and publish each formation's model and scores."""
         envelope = ResearchExperimentEnvelope.create(**document["experiment"])
         compilation = self.compile_desk_program(
             envelope=envelope, document=document, authority=authority
@@ -295,7 +297,12 @@ class AlphaLifecycleExperiment:
             "content_hash",
             AlphaTrainingObservations,
         )
-        original = copy_training_observations(self.store, store, observations)
+        original = copy_training_observations(
+            self.store,
+            store,
+            observations,
+            formula_ids=refit_formula_ids(self.admission.component.ordered_feature_ids),
+        )
         copied_sources = {observations.content_hash}
         prepared_values = []
         retained = {item.plan.content_hash: item for item in self.admission.prepared}
@@ -309,7 +316,9 @@ class AlphaLifecycleExperiment:
                 AlphaTrainingObservations,
             )
             if period_source.content_hash not in copied_sources:
-                copy_training_observations(self.store, store, period_source)
+                copy_training_observations(
+                    self.store, store, period_source, formula_ids=frozenset()
+                )
                 copied_sources.add(period_source.content_hash)
             item = retained.get(plan.content_hash)
             if item is not None:

@@ -7,7 +7,7 @@ projection, fold fitting and immutable model matrices.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
@@ -57,7 +57,7 @@ from alphalattice.investment.alpha_research.inputs.preprocessing.sector_context 
     SectorListingSessionScaleResult,
     scale_mapped_sector_context_by_listing_session,
 )
-from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.identity import canonical_json, identity_blake3, is_blake3, tagged_blake3
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,16 +223,45 @@ def _causal_availability(finite_source: BoolArray, transform_id: FeatureTransfor
     return cast(BoolArray, _readonly(result, dtype=np.dtype(np.bool_)))
 
 
-def _formula_surface(source: PanelFeatureSourceArrays) -> FloatArray:
-    result = np.full(source.raw_formula_values.shape, np.nan, dtype=np.float64)
+def _formula_lanes(source: PanelFeatureSourceArrays) -> Iterator[tuple[str, FloatArray]]:
     for factor_position, factor_id in enumerate(source.ordered_factor_ids):
         descriptor = formula_pretransform_descriptor(factor_id)
         if descriptor["owner"] != "feature_engine.formula":
             raise PanelFeatureBoundaryError("alpha_research.formula_pretransform_owner_invalid")
-        result[:, :, factor_position] = formula_pretransform(
-            factor_id, source.raw_formula_values[:, :, factor_position]
+        yield (
+            factor_id,
+            formula_pretransform(factor_id, source.raw_formula_values[:, :, factor_position]),
         )
+
+
+def _formula_surface(source: PanelFeatureSourceArrays) -> FloatArray:
+    result = np.empty(source.raw_formula_values.shape, dtype=np.float64)
+    for position, (_, values) in enumerate(_formula_lanes(source)):
+        result[:, :, position] = values
     return cast(FloatArray, _readonly(result, dtype=np.dtype(np.float64)))
+
+
+def _formula_availability_reader(
+    source: PanelFeatureSourceArrays, formula: FloatArray | None
+) -> Callable[[str], BoolArray]:
+    """Read one lane's availability from fit values or from packed preflight masks."""
+    if formula is not None:
+        positions = {factor_id: i for i, factor_id in enumerate(source.ordered_factor_ids)}
+        return lambda factor_id: np.isfinite(formula[:, :, positions[factor_id]])
+
+    sessions, listings = source.raw_formula_values.shape[:2]
+    packed = {
+        factor_id: np.packbits(np.isfinite(values)) for factor_id, values in _formula_lanes(source)
+    }
+
+    def read(factor_id: str) -> BoolArray:
+        return (
+            np.unpackbits(packed[factor_id], count=sessions * listings)
+            .view(np.bool_)
+            .reshape(sessions, listings)
+        )
+
+    return read
 
 
 def _stock_role_formula_values(
@@ -443,6 +472,43 @@ class _RunSectorAxis:
         return self.mapping
 
 
+_STOCK_SCALE_COLUMNS = 16
+_STOCK_SCALE_BATCH_CELLS = 1_048_576
+
+
+def write_alpha_stock_cross_section(
+    columns: list[FloatArray],
+    output: FloatArray,
+    positions: tuple[int, ...],
+    *,
+    source: ListingSectorAxis,
+    sector_neutral: bool,
+    reference_eligible: npt.NDArray[np.bool_] | None,
+    sessions: Sequence[date],
+) -> None:
+    """Write scaled columns to their final positions without stacking a full history."""
+    cuts = sector_slices(source.sector_by_listing_id, sessions) if sector_neutral else ()
+    runs: tuple[tuple[slice, ListingSectorAxis], ...] = (
+        tuple((rows, _RunSectorAxis(source, mapping)) for rows, mapping in cuts)
+        if len(cuts) > 1
+        else ((slice(0, len(sessions)), source),)
+    )
+    width = max(1, output.shape[1] * len(positions))
+    batch = max(1, _STOCK_SCALE_BATCH_CELLS // width)
+    for run, axis in runs:
+        first, end = run.start or 0, run.stop
+        for start in range(first, end, batch):
+            rows = slice(start, min(start + batch, end))
+            block = np.stack([column[rows] for column in columns], axis=-1)
+            output[rows][..., positions] = _scale_cross_section(
+                block,
+                source=axis,
+                sector_neutral=sector_neutral,
+                reference_eligible=None if reference_eligible is None else reference_eligible[rows],
+            )
+            del block
+
+
 def _scale_cross_section(
     values: FloatArray,
     *,
@@ -459,6 +525,28 @@ def _scale_cross_section(
         raise PanelFeatureBoundaryError("alpha_research.cross_section_reference_axis_invalid")
     output = np.full(values.shape, np.nan, dtype=np.float64)
     sector_axes = _sector_positions(source) if sector_neutral else ()
+    cells = max(1, listings * min(columns, _STOCK_SCALE_COLUMNS))
+    batch = max(1, _STOCK_SCALE_BATCH_CELLS // cells)
+    for start in range(0, sessions, batch):
+        rows = slice(start, start + batch)
+        _scale_cross_section_rows(
+            values[rows],
+            output[rows],
+            sector_axes=sector_axes,
+            reference_eligible=None if reference_eligible is None else reference_eligible[rows],
+        )
+    return cast(FloatArray, _readonly(output, dtype=np.dtype(np.float64)))
+
+
+def _scale_cross_section_rows(
+    values: FloatArray,
+    output: FloatArray,
+    *,
+    sector_axes: tuple[IntArray, ...],
+    reference_eligible: npt.NDArray[np.bool_] | None,
+) -> None:
+    """Fit each independent session over its original reference listings."""
+    sessions, listings, columns = values.shape
     # Fit compact reference populations, never zero-pad them with query names.
     # C-ordered reference reductions make future membership/group boundaries
     # irrelevant to earlier results. None retains the frozen legacy layout.
@@ -468,8 +556,8 @@ def _scale_cross_section(
         groups = tuple(
             (np.flatnonzero(inverse == i), np.flatnonzero(mask)) for i, mask in enumerate(masks)
         )
-    for start in range(0, columns, 16):
-        stop = min(columns, start + 16)
+    for start in range(0, columns, _STOCK_SCALE_COLUMNS):
+        stop = min(columns, start + _STOCK_SCALE_COLUMNS)
         if groups is None:
             rows = values[:, :, start:stop].transpose(0, 2, 1).reshape(-1, listings)
             scaled = _scale_stock_rows(rows, sector_axes=sector_axes)
@@ -493,7 +581,6 @@ def _scale_cross_section(
             output[days, :, start:stop] = scaled.reshape(
                 len(days), stop - start, listings
             ).transpose(0, 2, 1)
-    return cast(FloatArray, _readonly(output, dtype=np.dtype(np.float64)))
 
 
 def _scale_stock_rows(
@@ -818,7 +905,7 @@ def _role_availability(
     *,
     role: FeatureRoleSelection,
     source: PanelFeatureSourceArrays,
-    formula: FloatArray,
+    finite_formula: Callable[[str], BoolArray],
     latest_matured: IntArray,
 ) -> BoolArray:
     """Preflight exact finite-row availability without a full transformed cube."""
@@ -837,16 +924,13 @@ def _role_availability(
     if role.role_id == "SECTOR_CATEGORY":
         return cast(BoolArray, _readonly(complete, dtype=np.dtype(np.bool_)))
 
+    source_finite: Iterable[BoolArray]
     if role.role_id in {
         "RELATIVE_STOCK_CROSS_SECTION",
         "NON_NEUTRAL_STOCK_CROSS_SECTION",
         "ABSOLUTE_STOCK_TIME_SERIES_STATE",
     }:
-        selected_formula = _stock_role_formula_values(role=role, source=source, formula=formula)
-        source_finite = tuple(
-            np.isfinite(selected_formula[:, :, position])
-            for position in range(len(role.source_ids))
-        )
+        source_finite = (finite_formula(factor_id) for factor_id in role.source_ids)
     elif role.role_id == "MATURED_STOCK_OUTCOME_HISTORY":
         matured_target: BoolArray = np.zeros((session_count, listing_count), dtype=np.bool_)
         matured_raw = np.zeros_like(matured_target)
@@ -906,29 +990,41 @@ def _role_availability(
 
 
 def _listing_row_axis(
-    source: PanelFeatureSourceArrays, mask: BoolArray
+    source: PanelFeatureSourceArrays, mask: BoolArray, *, include_keys: bool = True
 ) -> tuple[tuple[date, ...], tuple[str, ...], str]:
-    if mask.shape != (
-        len(source.formation_sessions),
-        len(source.ordered_listing_ids),
-    ):
+    """Seal ordered row identities, returning the full keys only for materialization."""
+    sessions, listings = source.formation_sessions, source.ordered_listing_ids
+    if mask.shape != (len(sessions), len(listings)):
         raise PanelFeatureBoundaryError("alpha_research.feature_row_axis_shape_invalid")
+
+    def digest(_axis: object) -> str:
+        hashed = identity_blake3(b"[")
+        separator = b""
+        for session, selected in zip(sessions, mask, strict=True):
+            positions = np.flatnonzero(selected)
+            if not positions.size:
+                continue
+            day = session.isoformat()
+            pairs = [(day, listings[position]) for position in positions]
+            hashed.update(separator)
+            hashed.update(canonical_json(pairs)[1:-1].encode("utf-8"))
+            separator = b","
+        hashed.update(b"]")
+        return tagged_blake3(hashed)
+
+    # Keep only the exact ordered axes and a bitmap, rather than Python tuples for every row.
+    sealed = stage_digest(
+        ("listing-row-axis", int(np.count_nonzero(mask))),
+        (sessions, listings, np.packbits(mask).tobytes()),
+        digest,
+    )
+    if not include_keys:
+        return (), (), sealed
     session_positions, listing_positions = np.nonzero(mask)
-    selected_sessions = tuple(
-        source.formation_sessions[int(position)] for position in session_positions
-    )
-    selected_listings = tuple(
-        source.ordered_listing_ids[int(position)] for position in listing_positions
-    )
-    pairs = [
-        (session.isoformat(), listing)
-        for session, listing in zip(selected_sessions, selected_listings, strict=True)
-    ]
-    # Roles that select the same rows share one axis identity in the stage.
     return (
-        selected_sessions,
-        selected_listings,
-        stage_digest(("listing-row-axis", len(pairs)), pairs, canonical_hash),
+        tuple(sessions[int(position)] for position in session_positions),
+        tuple(listings[int(position)] for position in listing_positions),
+        sealed,
     )
 
 
@@ -939,6 +1035,39 @@ def preflight_panel_feature_plan(
     maximum_aggregation_span: int,
 ) -> PanelFeaturePlan:
     """Construct every common axis and retention count without fitting a scaler."""
+    return cast(
+        PanelFeaturePlan,
+        _preflight_panel_features(
+            source=source,
+            selected_method_ids=selected_method_ids,
+            maximum_aggregation_span=maximum_aggregation_span,
+            retain_formula=True,
+        ),
+    )
+
+
+def preflight_panel_training_support(
+    source: PanelFeatureSourceArrays,
+) -> tuple[PanelFeaturePreflight, BoolArray]:
+    """Read the frozen training view's evidence and row mask without a fit surface."""
+    return cast(
+        "tuple[PanelFeaturePreflight, BoolArray]",
+        _preflight_panel_features(
+            source=source,
+            selected_method_ids=("SPARSE_SESSION_AMPLITUDE",),
+            maximum_aggregation_span=1,
+            retain_formula=False,
+        ),
+    )
+
+
+def _preflight_panel_features(
+    *,
+    source: PanelFeatureSourceArrays,
+    selected_method_ids: tuple[InstalledPanelViewId, ...],
+    maximum_aggregation_span: int,
+    retain_formula: bool,
+) -> PanelFeaturePlan | tuple[PanelFeaturePreflight, BoolArray]:
     if selected_method_ids != tuple(dict.fromkeys(selected_method_ids)):
         raise PanelFeatureBoundaryError("alpha_research.feature_view_selection_duplicated")
     if maximum_aggregation_span not in {1, 21, 42, 63}:
@@ -955,7 +1084,8 @@ def preflight_panel_feature_plan(
         sector_ids=source.ordered_sector_ids,
     )
     methods = tuple(catalog.resolve(value) for value in selected_method_ids)
-    formula = _formula_surface(source)
+    formula = _formula_surface(source) if retain_formula else None
+    finite_formula = _formula_availability_reader(source, formula)
     latest = _latest_matured_positions(source)
     descriptors: dict[str, RoleSurfaceDescriptor] = {}
     completeness_by_selection_hash: dict[str, BoolArray] = {}
@@ -967,7 +1097,7 @@ def preflight_panel_feature_plan(
             complete = _role_availability(
                 role=role,
                 source=source,
-                formula=formula,
+                finite_formula=finite_formula,
                 latest_matured=latest,
             )
             completeness_by_selection_hash[role.selection_hash] = cast(
@@ -1015,7 +1145,6 @@ def preflight_panel_feature_plan(
         method_masks[method.method_id] = mask
         excluded["SCORE_FILTER_ROW_AXIS"] = 0
         excluded_sessions["SCORE_FILTER_ROW_AXIS"] = 0
-        axis = _listing_row_axis(source, mask)
         retained = int(np.sum(mask))
         retention.append(
             ViewRetentionEvidence(
@@ -1025,7 +1154,7 @@ def preflight_panel_feature_plan(
                 retained_fraction=retained / total_rows,
                 excluded_by_role=excluded,
                 excluded_session_count_by_role=excluded_sessions,
-                row_axis_hash=axis[2],
+                row_axis_hash=_listing_row_axis(source, mask, include_keys=False)[2],
             )
         )
     common = np.array(target_complete, copy=True, dtype=np.bool_)
@@ -1033,8 +1162,13 @@ def preflight_panel_feature_plan(
         common &= mask
     common.setflags(write=False)
     aggregation_common = cast(BoolArray, common)
-    common_axis = _listing_row_axis(source, aggregation_common)
-    common_sessions = tuple(sorted(set(common_axis[0])))
+    common_sessions = tuple(
+        day
+        for day, retained in zip(
+            source.formation_sessions, aggregation_common.any(axis=1), strict=True
+        )
+        if retained
+    )
     preflight = PanelFeaturePreflight.create(
         selected_method_ids=selected_method_ids,
         feature_count_by_method={
@@ -1060,13 +1194,15 @@ def preflight_panel_feature_plan(
             for method in methods
         },
         common_row_retention_by_method=tuple(retention),
-        common_row_axis_hash=common_axis[2],
+        common_row_axis_hash=_listing_row_axis(source, aggregation_common, include_keys=False)[2],
         common_session_axis_hash=str(
             canonical_hash([value.isoformat() for value in common_sessions])
         ),
         maximum_lookback_sessions=maximum_lookback,
         maximum_aggregation_span=maximum_aggregation_span,
     )
+    if formula is None:
+        return preflight, common
     return PanelFeaturePlan(
         source=source,
         catalog=catalog,

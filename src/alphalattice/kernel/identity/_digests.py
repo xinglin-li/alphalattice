@@ -113,15 +113,19 @@ def change_xxh3_128_hex(data: Buffer) -> str:
 # ``json.dumps`` with these options builds a new encoder on every call; the
 # encoder is stateless, so one instance encodes every value to the same bytes.
 _CANONICAL_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), default=str)
+_UTF8_CANONICAL_ENCODER = json.JSONEncoder(
+    ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+)
 
 
-def canonical_json(value: object) -> str:
+def canonical_json(value: object, *, ensure_ascii: bool = True) -> str:
     """The canonical text whose UTF-8 BLAKE3 digest is ``canonical_hash``.
 
     Exposed for an owner that streams a large payload through the digest in
-    pieces; the pieces must concatenate to exactly this text.
+    pieces; the pieces must concatenate to exactly this text. An existing wire that spells
+    Unicode directly uses ``ensure_ascii=False`` to keep its recorded bytes.
     """
-    return _CANONICAL_ENCODER.encode(value)
+    return (_CANONICAL_ENCODER if ensure_ascii else _UTF8_CANONICAL_ENCODER).encode(value)
 
 
 def canonical_hash(value: object) -> str:

@@ -640,11 +640,15 @@ def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_pl
         )
     assert registry.queued_task() == registry.task(admitted[1].task_id)  # the queue's head
 
-    # The Host that held the first Task stopped; the next one finds it owed a recovery.
+    # The next writer keeps the cause that stopped its predecessor.
+    failure_code = "spawn.tree_memory_limit"
     (interrupted,) = registry.reconcile_after_writer_acquisition(
-        observed_at=now + timedelta(seconds=5)
+        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code
     )
-    assert interrupted.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert (interrupted.lifecycle, interrupted.failure_code) == (
+        TaskLifecycle.RECOVERY_REQUIRED,
+        failure_code,
+    )
     second = registry.start_next(
         compatibility=compatibility(contracts[1][2]),
         worker_instance_id=uuid4(),
@@ -1633,8 +1637,16 @@ def test_deferred_stage_can_recover_without_leaving_a_blocked_work_item(
     )
 
 
+@pytest.mark.parametrize(
+    "interrupted_by",
+    [
+        pytest.param("fixture.interrupted", id="ordinary interruption"),
+        pytest.param("spawn.tree_memory_limit", id="memory limit requires explicit recovery"),
+    ],
+)
 def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_running(
     tmp_path: Path,
+    interrupted_by: str,
 ) -> None:
     """Control: Held recoveries read queued; stopped admissions never read running."""
 
@@ -1671,7 +1683,7 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
             runner.close()
         recovering = registry.mark_recovery_required(
             task_id=admitted("recovering").task_id,
-            failure_code="fixture.interrupted",
+            failure_code=interrupted_by,
             observed_at=now,
         )
 
@@ -1693,7 +1705,20 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
 
         dispatcher = LocalBackgroundDispatcher(registry)
         try:
-            dispatcher.submit(Found(recovering, hold=True))
+            command = Found(recovering, hold=True)
+            if interrupted_by == "spawn.tree_memory_limit":
+                commands = {"factor_research": command}
+                assert dispatcher.resume(commands) == ()
+                assert registry.task(recovering.task_id).failure_code == interrupted_by
+                assert (
+                    dispatcher.status(recovering.task_id).lifecycle
+                    is TaskLifecycle.RECOVERY_REQUIRED
+                )
+                assert dispatcher.resume(commands, only_task_id=recovering.task_id) == (
+                    recovering.task_id,
+                )
+            else:
+                dispatcher.submit(command)
             assert held.wait(10)
             assert dispatcher.status(recovering.task_id).lifecycle is TaskLifecycle.QUEUED
             dispatcher.submit(Found(stopped, hold=False))

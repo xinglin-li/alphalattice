@@ -1,5 +1,5 @@
 {
-  "note": "What the product may leave on the person's machine, by process kind. The runtime reads tree_memory_bytes as the aggregate process-tree memory limit, or observes an undeclared tree. The hygiene gate separately reads idle process, commit, CPU, teardown, console and file settings.",
+  "note": "What the product may leave on the person's machine, by process kind. The runtime reads tree_memory_bytes as the aggregate process-tree limit. A budget_ref observes the named owner's budget while that owner enforces it. The hygiene gate separately reads idle process, commit, CPU, teardown, console and file settings.",
   "kinds": {
     "host": {
       "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
@@ -549,7 +549,6 @@
       }
     },
     "attached_retrieval_host_child": {
-      "tree_memory_bytes": "undeclared",
       "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
       "owner_package": "alphalattice.control.product_host.composition",
       "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::attached_child",
@@ -572,7 +571,7 @@
           "scope": "lifetime ownership, not a resource quota; parent is the only Job handle owner"
         }
       ],
-      "note": "Attached retrieval-environment Host child. Existing Host budgets apply. POSIX retains subprocess.call behavior; detached launch bypasses this boundary. Process creation precedes assignment, so parent loss during that interval can leave a suspended child; no Host work starts before assignment."
+      "note": "The attached retrieval launch observes the serving Host's tree against the Host budget. The serving Host owns enforcement and writes the breach receipt before exit. Detached launch bypasses this boundary. On Windows, creation precedes Job assignment. The child stays suspended until assignment."
     }
   },
   "console_windows": 0,

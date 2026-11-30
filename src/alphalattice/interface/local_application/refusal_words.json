@@ -1160,6 +1160,11 @@
   "detail": "The workspace's data is not ready to score on ({subject}): a provider's deferral or a data case holds it, an update of it has not finished, or its features are being built. The Task that holds it goes on by its own way, a deferral once its retry time has passed; with none, a data update settles it (`alphalattice data-update plan`, then run its plan) and its read names any data case. Then plan again.",
   "next_action": "SETTLE_THE_WORKSPACE_DATA"
  },
+ "spawn.tree_memory_limit": {
+  "message_id": "spawn.tree_memory_limit.recovery",
+  "detail": "spawn.tree_memory_limit.recovery",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
  "task_control.child_start_failed": {
   "detail": "The operating system could not start the Task's child process. Free system resources (including commit memory on Windows), then inspect this Task's recovery view and resume it there; its verified stages are kept.",
   "next_action": "FREE_SYSTEM_RESOURCES_AND_READ_TASK_RECOVERY"

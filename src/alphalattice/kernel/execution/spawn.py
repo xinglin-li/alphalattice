@@ -10,6 +10,7 @@ from __future__ import annotations
 import codecs
 import ctypes
 import errno
+import json
 import logging
 import math
 import multiprocessing
@@ -26,6 +27,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
 from functools import partial
+from pathlib import Path
 from sys import _getframe
 from typing import Any, Protocol, Self
 
@@ -60,6 +62,11 @@ class TreeMemoryLimit(RuntimeError):
     failure_class = "spawn.tree_memory_limit"
 
 
+TREE_MEMORY_EXIT_CODE = 137
+"""The exit code of a Windows tree its memory budget ended, as a POSIX shell reports a tree ended
+by SIGKILL: an ended Host never exits 0."""
+
+
 class TreeMemory:
     """Track one owned tree's aggregate peak and apply its declared policy."""
 
@@ -71,6 +78,9 @@ class TreeMemory:
         self.peak_bytes = 0
         self.breached = False
         self.unproved: str | None = None
+        self.ended: tuple[Path, dict[str, str]] | None = None
+        """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
+        a tree that holds its own process (the Host's) can answer nothing once ended."""
 
     @property
     def enforce(self) -> bool:
@@ -96,7 +106,27 @@ class TreeMemory:
         if not self.breached:
             self.breached = True
             _LOG.warning("spawn.tree_memory_limit: %s", self._details())
+            if self.enforce:
+                self._record_end()
         return self.enforce
+
+    def _record_end(self) -> None:
+        """Write the breach where `ended` names, whole or not at all; a failed write never
+        delays the end."""
+        if self.ended is None:
+            return
+        with suppress(OSError, MemoryError):
+            path, fields = self.ended
+            body = {
+                "failure_code": TreeMemoryLimit.failure_class,
+                "kind": self.kind,
+                "budget_bytes": self.budget_bytes,
+                "peak_bytes": self.peak_bytes,
+                **fields,
+            }
+            temporary = path.with_name(f"{path.name}.{os.getpid()}.partial")
+            temporary.write_text(json.dumps(body), encoding="utf-8")
+            os.replace(temporary, path)
 
     def finish(self) -> None:
         """Record the measured peak and policy at the tree's end."""
@@ -176,10 +206,9 @@ def attached(
     job_factory: Any,
     processes: ProcessObservations,
     default_environment: Callable[[], dict[str, str]],
-    timeout: float = DEFAULT_TIMEOUT,
     memory: TreeMemory | None = None,
 ) -> int:
-    """Run an interactive child with its caller's streams and owned lifetime."""
+    """Serve an attached Host until its process exits, with bounded exit checks."""
     args = _command(args)
     if sys.platform != "win32":
         return run(
@@ -188,7 +217,7 @@ def attached(
             args,
             env=env,
             stdin=sys.stdin,
-            timeout=timeout,
+            _attached_lifetime=True,
             memory=memory,
         ).returncode
     with (
@@ -226,8 +255,10 @@ def attached(
         )
         try:
             job.assign_and_resume(process, thread)
-            if _winapi.WaitForSingleObject(process, int(timeout * 1000)) == _winapi.WAIT_TIMEOUT:
-                raise subprocess.TimeoutExpired(args, timeout)
+            wait_ms = int(DEFAULT_TIMEOUT * 1000)
+            while _winapi.WaitForSingleObject(process, wait_ms) == _winapi.WAIT_TIMEOUT:
+                if (reason := stop_reason()) is not None:
+                    raise ExecutionStopped(reason)
             result = int(_winapi.GetExitCodeProcess(process))
         except BaseException:
             stop_tree(pid, processes=processes)
@@ -702,7 +733,9 @@ class _PosixMemoryWatch:
                     if member.pid != self.pid:
                         with suppress(self.processes.NoSuchProcess):
                             member.kill()
-                os._exit(1)
+                os._exit(
+                    TREE_MEMORY_EXIT_CODE if self.memory is not None and self.memory.breached else 1
+                )
             else:
                 _stop_group(
                     self.pid,
@@ -1198,6 +1231,8 @@ def run(
     default_environment: Callable[[], dict[str, str]],
     /,
     args: Any,
+    *,
+    _attached_lifetime: bool = False,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Run one child until it exits or its finite deadline ends its tree."""
@@ -1337,7 +1372,16 @@ def run(
         with interruptible(request_stop):
             if (reason := stop_reason()) is not None:
                 raise ExecutionStopped(reason)
-            stdout, stderr = process.communicate(input=input, timeout=timeout)
+            if _attached_lifetime:
+                while process.poll() is None:
+                    try:
+                        process.wait(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        if (reason := stop_reason()) is not None:
+                            raise ExecutionStopped(reason) from None
+                stdout = stderr = None
+            else:
+                stdout, stderr = process.communicate(input=input, timeout=timeout)
         if (reason := stop_reason()) is not None:
             raise ExecutionStopped(reason)
         ended_normally = True
@@ -1715,6 +1759,7 @@ _JOB_MEMORY_LIMIT = 0x200
 _JOB_MEMORY_MESSAGE = 10
 _JOB_NOTIFICATION_MESSAGE = 11
 _JOB_COMPLETION_KEY = 1
+_HOST_BREACH_RESERVE_BYTES = 1_048_576
 
 
 class ChildJob:
@@ -1761,6 +1806,7 @@ class ChildJob:
         self._memory_port: int | None = None
         self._memory_thread: threading.Thread | None = None
         self._memory_failure: OSError | None = None
+        self._memory_reserve: int | None = None
         self._memory_done = False
         self._close_after_watch: BaseException | None = None
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1860,9 +1906,31 @@ class ChildJob:
                 self.handle, 12, ctypes.byref(notice), ctypes.sizeof(notice)
             ):
                 raise OSError("spawn.job_memory_unavailable: set notification limit")
+        if enforce and self.memory is not None and self.memory.ended is not None:
+            # The serving process is in its own hard-limit Job. Commit space
+            # now so it can open the breach receipt after the Job refuses growth.
+            self.kernel.VirtualAlloc.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+                wintypes.DWORD,
+                wintypes.DWORD,
+            ]
+            self.kernel.VirtualAlloc.restype = ctypes.c_void_p
+            self.kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]
+            self.kernel.VirtualFree.restype = wintypes.BOOL
+            self._memory_reserve = self.kernel.VirtualAlloc(
+                None, _HOST_BREACH_RESERVE_BYTES, 0x3000, 0x04
+            )
+            if self._memory_reserve is None:
+                raise OSError("spawn.job_memory_unavailable: reserve breach receipt memory")
         watch = threading.Thread(target=self._read_job_memory, args=(port,), daemon=True)
         watch.start()
         self._memory_thread = watch
+
+    def _release_memory_reserve(self) -> None:
+        reserve, self._memory_reserve = self._memory_reserve, None
+        if reserve is not None:
+            self.kernel.VirtualFree(reserve, 0, 0x8000)  # MEM_RELEASE
 
     def _job_peak(self) -> int:
         value = _ExtendedLimits()
@@ -1886,8 +1954,9 @@ class ChildJob:
                     _JOB_MEMORY_MESSAGE,
                     _JOB_NOTIFICATION_MESSAGE,
                 }:
+                    self._release_memory_reserve()
                     if memory.observe(self._job_peak(), limit_event=True):
-                        self.terminate()
+                        self.terminate(exit_code=TREE_MEMORY_EXIT_CODE)
                     return  # One breach verdict per tree.
             raise OSError("spawn.job_memory_unavailable: receive notification")
         except OSError as error:
@@ -2016,6 +2085,7 @@ class ChildJob:
             if self._memory_thread.is_alive():
                 raise TreeNotStopped("spawn.tree_not_stopped: Job memory watch unconfirmed")
             self._memory_thread = None
+        self._release_memory_reserve()
         if self._memory_port is not None:
             port, self._memory_port = self._memory_port, None
             _winapi.CloseHandle(port)
@@ -2026,7 +2096,8 @@ class ChildJob:
             raise self._memory_failure
 
     def _close_handles(self) -> None:
-        """Release the native handles after the memory watch has finished using them."""
+        """Release the Job resources after the memory watch has finished using them."""
+        self._release_memory_reserve()
         port, self._memory_port = self._memory_port, None
         handle, self.handle = self.handle, None
         try:

@@ -19,7 +19,12 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
     RawDailyBar,
 )
-from alphalattice.kernel.identity import identity_blake3, integrity_blake3, tagged_blake3
+from alphalattice.kernel.identity import (
+    canonical_json,
+    identity_blake3,
+    integrity_blake3,
+    tagged_blake3,
+)
 
 DailyPriceBasis = Literal["unadjusted", "split_adjusted"]
 _RAW_BAR_FIELDS: Final = tuple(item.name for item in fields(RawDailyBar))
@@ -92,10 +97,7 @@ class ProviderAdjustedRatioDiagnostic:
 
 
 def _canonical_hash(value: object) -> str:
-    payload = json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-    )
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return tagged_blake3(identity_blake3(canonical_json(value, ensure_ascii=False).encode("utf-8")))
 
 
 def _plain_number(value: object) -> str | None:

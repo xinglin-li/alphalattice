@@ -653,6 +653,10 @@ class WorkspaceConnection:
 
     # -- statements ------------------------------------------------------
 
+    def interrupt(self) -> None:
+        """Interrupt a running engine call without waiting for its result."""
+        self._raw.interrupt()
+
     def execute(self, query: Any, *args: Any, **kwargs: Any) -> WorkspaceConnection:
         """Execute one statement through the access-mode guard.
 
@@ -1166,12 +1170,14 @@ def _release_top_level(handle: WorkspaceConnection) -> tuple[bool, _Instance | N
         return True, kept
 
 
-def _let_go(path: Path) -> None:
+def _let_go(path: Path, *, unheld_only: bool = False) -> None:
     """Close the file's idle instance, if one is kept: the engine checkpoints and releases the
     file, and the close is counted as any other (`_closed`). A close of the file still in flight
     is waited for first, since it may yet keep its instance idle."""
     with _STATE:
         _STATE.wait_for(lambda: not _CLOSING.get(path))
+        if unheld_only and _HOLDS.get(path):
+            return
         idle = _IDLE.pop(path, None)
         if idle is None or idle.root is None:
             return
@@ -1674,12 +1680,17 @@ def keep_workspace_databases(writes: Iterable[Path] = ()) -> Callable[[], None]:
     return end
 
 
-def _let_go_every_file() -> None:
-    """The storage sessions' teardown: every kept instance closes, its file sealed."""
+def release_idle_workspace_databases() -> None:
+    """Release instances left idle by the Host's Tasks while preserving explicit unit holds."""
+    _let_go_every_file(unheld_only=True)
+
+
+def _let_go_every_file(*, unheld_only: bool = False) -> None:
+    """Close idle instances, including held ones only during storage teardown."""
     with _STATE:
-        idle = list(_IDLE)
+        idle = [path for path in _IDLE if not unheld_only or not _HOLDS.get(path)]
     for path in idle:
-        _let_go(path)
+        _let_go(path, unheld_only=unheld_only)
 
 
 storage.on_teardown(_let_go_every_file)
@@ -2044,6 +2055,7 @@ __all__ = [
     "keep_workspace_databases",
     "live_workspace_connections",
     "open_workspace_database",
+    "release_idle_workspace_databases",
     "release_workspace_database",
     "retain_workspace_database",
     "retained_workspace_database",

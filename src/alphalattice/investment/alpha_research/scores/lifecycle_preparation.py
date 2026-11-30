@@ -9,22 +9,17 @@ moved with MODEL_KERNEL's rotation after dead code was removed, so the domain mo
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
-    FrozenPriceVolumeInputs,
-)
-from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
-    PanelFeatureSourceArrays,
-)
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
     HeterogeneousAlphaComponentRecipe,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AlphaModelLifecycleAdmission,
+    AlphaTrainingObservations,
     prepare_alpha_refit,
-    publish_component_training_observations,
     read_alpha_refit_prices,
 )
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
@@ -38,14 +33,15 @@ def prepare_component_lifecycle(
     store: AlphaCurrentArtifactStore,
     *,
     component: HeterogeneousAlphaComponentRecipe,
-    source: FrozenPriceVolumeInputs,
-    training: PanelFeatureSourceArrays,
+    observations: AlphaTrainingObservations,
+    sessions: tuple[date, ...],
+    listing_ids: tuple[str, ...],
     environment_hash: str,
     cancelled: Callable[[], bool],
     progress: Callable[[str], None],
     lifecycle: ModelLifecycle,
 ) -> tuple[AlphaModelLifecycleAdmission, tuple[tuple[str, str], ...]]:
-    """Publish one component's training observations, refit plans and lifecycle admission.
+    """Publish one component's refit plans and admission from sealed training observations.
 
     Every training vintage the component's lifecycle needs over the source's formations is
     preflighted, with no fit; a vintage the source cannot support is set aside with its code,
@@ -54,8 +50,9 @@ def prepare_component_lifecycle(
     Args:
         store: The workspace's current Alpha artifacts.
         component: The installed component recipe.
-        source: The frozen price and volume inputs.
-        training: The component's training source arrays.
+        observations: The component's published observation and target authorities.
+        sessions: The ordered formation sessions of the published observations.
+        listing_ids: The ordered listings of the published observations.
         environment_hash: The prediction owner's environment the admission records.
         cancelled: Asked at each vintage's safe checkpoint.
         progress: Told each vintage it preflights.
@@ -69,17 +66,10 @@ def prepare_component_lifecycle(
         ValueError: Cancelled at a checkpoint, no complete model history, a gap inside the
             support, or a refit refusal other than a vintage's missing support.
     """
-    with span("materialize", "training_observations"):
-        observations = publish_component_training_observations(
-            store,
-            component=component,
-            source=source,
-            training=training,
-        )
     rule = AlphaModelLifecycleRecipe.named(component, lifecycle)
     prepared = []
     rejected: list[tuple[str, str]] = []
-    vintages = sorted({v for day in source.formation_sessions for v in rule.vintages(day)})
+    vintages = sorted({v for day in sessions for v in rule.vintages(day)})
     # The prices and their causal history are read and computed once, through the latest
     # vintage's last training session; each vintage reads its own rows from them.
     cutoffs = []
@@ -89,10 +79,10 @@ def prepare_component_lifecycle(
                 resolve_alpha_refit_plan(
                     lifecycle=rule,
                     vintage=vintage,
-                    sessions=source.formation_sessions,
+                    sessions=sessions,
                     component_recipe_hash=component.recipe_hash,
                     source_binding_hash=observations.content_hash,
-                    ordered_listing_ids=source.ordered_listing_ids,
+                    ordered_listing_ids=listing_ids,
                     ordered_feature_ids=component.ordered_feature_ids,
                 ).training_sessions[-1]
             )
@@ -116,10 +106,10 @@ def prepare_component_lifecycle(
             plan = resolve_alpha_refit_plan(
                 lifecycle=rule,
                 vintage=vintage,
-                sessions=source.formation_sessions,
+                sessions=sessions,
                 component_recipe_hash=component.recipe_hash,
                 source_binding_hash=observations.content_hash,
-                ordered_listing_ids=source.ordered_listing_ids,
+                ordered_listing_ids=listing_ids,
                 ordered_feature_ids=component.ordered_feature_ids,
             )
             with span("features", "refit_preparation"):
@@ -143,12 +133,10 @@ def prepare_component_lifecycle(
                 raise
             rejected.append((vintage, code))
     admitted_vintages = {value.plan.vintage for value in prepared}
-    supported = tuple(
-        day for day in source.formation_sessions if set(rule.vintages(day)) <= admitted_vintages
-    )
+    supported = tuple(day for day in sessions if set(rule.vintages(day)) <= admitted_vintages)
     if not supported:
         raise ValueError("model_training.complete_model_history_unavailable")
-    if supported != tuple(day for day in source.formation_sessions if day >= supported[0]):
+    if supported != tuple(day for day in sessions if day >= supported[0]):
         raise ValueError("model_training.interior_model_support_gap")
     required = {v for day in supported for v in rule.vintages(day)}
     used = tuple(value for value in prepared if value.plan.vintage in required)

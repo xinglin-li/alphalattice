@@ -305,7 +305,7 @@ def native_thread_settings() -> dict[str, str | None]:
 
 
 def bound_native_threads(requested: int) -> None:
-    """Publish the CPU ceiling before native libraries read their startup environment."""
+    """Publish thread ceilings and the Arrow pool before native libraries load."""
     ceiling = cpu_width(requested)
     widths = {}
     for name, value in native_thread_settings().items():
@@ -313,6 +313,8 @@ def bound_native_threads(requested: int) -> None:
         width = int(text) if text.isdecimal() else 0
         widths[name] = str(min(ceiling, width or ceiling))
     declare_native_startup(Change("native-thread-budget", widths))
+    arrow_pool = process_config().child_environment().get("ARROW_DEFAULT_MEMORY_POOL") or "system"
+    declare_native_startup(Change("native-memory-pool", {"ARROW_DEFAULT_MEMORY_POOL": arrow_pool}))
 
 
 def worker_resource_lease(threads: int | None) -> ResourceLease | None:

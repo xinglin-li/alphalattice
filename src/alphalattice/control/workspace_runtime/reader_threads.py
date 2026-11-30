@@ -16,10 +16,13 @@ The product's queries order their rows and sum no floating-point values, so no r
 the count (a fixed query set gave the same bytes at 1 and 8 threads, 2026-09-26).
 Every instance is created holding `MEMORY_LIMIT`: DuckDB keeps its memory limit per instance too, so
 its opener alone sets it, and no connection's `SET` changes it for the others.
+Each database spills to a stable folder outside the files it reads.
 """
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
@@ -57,6 +60,13 @@ def apply_reader_threads(threads: int) -> int:
 
         pa.set_cpu_count(threads)
     return threads
+
+
+def release_unused_reader_memory() -> None:
+    """Ask Arrow's allocator to return unused memory at Task completion."""
+    import pyarrow as pa  # lazy: Arrow loads with the reader's grant.
+
+    pa.default_memory_pool().release_unused()
 
 
 def configure_duckdb(connection: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
@@ -109,6 +119,22 @@ MEMORY_LIMIT = f"{MEMORY_LIMIT_BYTES}B"
 80% of the machine's memory; a connection's `SET memory_limit` would move it for every connection
 to the instance for the rest of its life."""
 
+SPILL_ROOT = Path(tempfile.gettempdir()) / "alphalattice-duckdb-spill"
+"""Where each instance spills: DuckDB's own default is beside its database, which adds a member
+to a sealed folder (a research input's file set) while the instance spills."""
+
+
+def _spill_directory(target: str) -> str:
+    """The database's spill folder under `SPILL_ROOT`, shared by opens across restarts.
+
+    DuckDB names files by process and instance and sweeps abandoned files on the first spill
+    into this directory.
+    """
+    SPILL_ROOT.mkdir(parents=True, exist_ok=True)
+    name = os.path.normcase(os.path.abspath(target.removeprefix("\\\\?\\")))
+    key = identity_blake3(name.encode("utf-8")).hexdigest()[:16]
+    return str(SPILL_ROOT / key)
+
 
 class _DuckDB:
     """The DuckDB driver the storage port opens every instance through (kernel.storage)."""
@@ -124,7 +150,7 @@ class _DuckDB:
 
         self.connection_type = duckdb.DuckDBPyConnection
         self.relation_type = duckdb.DuckDBPyRelation
-        held = {"memory_limit": MEMORY_LIMIT}
+        held = {"memory_limit": MEMORY_LIMIT, "temp_directory": _spill_directory(target)}
         connection = duckdb.connect(target, read_only=read_only, config={**held, **config})
         try:
             if target == storage.MEMORY:

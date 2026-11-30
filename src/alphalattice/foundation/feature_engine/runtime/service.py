@@ -7,6 +7,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from functools import partial
@@ -27,7 +28,12 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.observation_runtime.telemetry.process_metrics import worker_processes
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildStartFailed, child_calls, warm_task_workers
+from alphalattice.control.task_control.child import (
+    ChildStartFailed,
+    child_calls,
+    stop_task_workers,
+    warm_task_workers,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     MARKET_DEPENDENT_FACTOR_IDS,
@@ -719,14 +725,17 @@ class FeatureFoundationService:
             with (
                 self.mutation_gate.hold(),
                 self.feature_state.feature_build_connection() as base_connection,
-                child_calls(
-                    _LISTING_ROWS,
-                    workers=workers,
-                    preload_models=shipped_kernels is not None,
-                    opens=(),  # it computes on the inputs read here and opens no workspace file
-                    in_host=in_host,
-                ) as calls,
+                ExitStack() as listing_calls,
             ):
+                calls = listing_calls.enter_context(
+                    child_calls(
+                        _LISTING_ROWS,
+                        workers=workers,
+                        preload_models=shipped_kernels is not None,
+                        opens=(),  # it opens no workspace file
+                        in_host=in_host,
+                    )
+                )
                 self.feature_persistence.reconcile_pending(
                     self.catalog.binding.catalog_hash,
                     connection=base_connection,
@@ -1097,6 +1106,10 @@ class FeatureFoundationService:
                         )
                     completed_listing_count = work.index
                     read_ahead()
+                # Final writes and closed-year seals need only the Host connection.
+                listing_calls.close()
+                if not in_host:
+                    stop_task_workers()
                 for catalog_hash in pending_writes:
                     flush_feature_writes(base_connection, catalog_hash)
                 with span("write", "feature_finalize"):
@@ -1331,9 +1344,6 @@ class FeatureFoundationService:
             if current_snapshot is not None
             else None
         )
-        # One Panel build materializes in session batches; the clipping receipt
-        # describes the build, so the batches are collected and merged once.
-        panel_batches: list[PanelMaterialization] = []
         composition = self.panel_artifacts.begin(
             operation_id=request.request_hash,
             binding=PanelCompositionBinding(
@@ -1531,7 +1541,6 @@ class FeatureFoundationService:
                             )
                         for chunk_sessions, run_sessions, _run_sectors in block:
                             panel = cast(PanelMaterialization, panel_calls.answer())
-                            panel_batches.append(panel)
                             with span("write", "panel_patch"):
                                 composition.stage_patch(
                                     rows=panel.rows,
@@ -1696,7 +1705,7 @@ class FeatureFoundationService:
                 panel_binding_hash=panel_binding.panel_binding_hash,
                 sessions=panel_calendar,
             )
-            if panel_batches
+            if clip_records
             else None
         )
         preprocessing_binding = (

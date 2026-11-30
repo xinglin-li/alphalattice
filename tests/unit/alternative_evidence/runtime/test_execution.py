@@ -1,5 +1,7 @@
 import os
 import time
+from threading import Event, Thread
+from uuid import UUID
 
 import pytest
 
@@ -120,3 +122,80 @@ def test_resource_leases_keep_one_budget_and_reclaim_the_exact_holder(monkeypatc
         leases.release(first)
         leases.release(first)
     assert leases.available == budget
+
+
+@pytest.mark.proves("resources.arrow_returns_what_it_frees")
+@pytest.mark.parametrize(
+    ("operator", "pool"),
+    [({}, "system"), ({"ARROW_DEFAULT_MEMORY_POOL": "mimalloc"}, "mimalloc")],
+    ids=("by-default", "the-operator-chose"),
+)
+def test_arrow_allocates_from_the_system_unless_the_operator_chose(monkeypatch, operator, pool):
+    """A process's start names Arrow's allocator before Arrow loads: the system's, which returns
+    what Arrow frees, unless the operator named one; the bundled pool keeps freed pages, about
+    1.2 GiB of a strategy build's Host."""
+    from alphalattice.kernel import resources
+    from alphalattice.kernel.config import Config, using
+
+    monkeypatch.delenv("ARROW_DEFAULT_MEMORY_POOL", raising=False)
+    with using(Config(operator)):
+        resources.bound_native_threads(1)
+    assert os.environ["ARROW_DEFAULT_MEMORY_POOL"] == pool
+
+
+@pytest.mark.proves("alternative_evidence.task_cpu_leases_wait_within_budget")
+@pytest.mark.parametrize("shrink", [False, True])
+def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, shrink) -> None:
+    """Wait for a grant while it fits the current budget, then admit or refuse by name."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+    from alphalattice.kernel.resources import ResourceRefused
+
+    leases, taken, waiting, settled = TaskCpuLeases(), Event(), Event(), Event()
+    with (
+        pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
+        leases.lease(UUID(int=4), 5, 4),
+    ):
+        pass
+    first, second, third = UUID(int=1), UUID(int=2), UUID(int=3)
+    refused = []
+
+    def hold() -> None:
+        try:
+            with leases.lease(third, 2, 8):
+                taken.set()
+        except ResourceRefused as error:
+            refused.append(str(error))
+        finally:
+            settled.set()
+
+    wait_for = leases._turn.wait_for
+
+    def mark_wait(predicate):
+        waiting.set()
+        return wait_for(predicate)
+
+    with leases.lease(first, 4, 16), leases.lease(second, 4, 16) as beside:
+        monkeypatch.setattr(leases._turn, "wait_for", mark_wait)
+        waiter = Thread(target=hold)
+        waiter.start()
+        assert waiting.wait(5)
+        assert beside == 1 and not taken.is_set() and leases.widest() == 4
+        if shrink:
+            with (
+                pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
+                leases.lease(UUID(int=5), 2, 1),
+            ):
+                pass
+            settled_while_held = settled.wait(5)
+        else:
+            settled_while_held = settled.is_set()
+    # Reset the budget after the scenario to let even a faulty waiter exit cleanly.
+    with leases.lease(UUID(int=6), 1, 16):
+        pass
+    waiter.join(5)
+    assert not waiter.is_alive() and leases.holders() == ()
+    if shrink:
+        assert settled_while_held, "a smaller policy must wake the old grant waiter"
+        assert refused == ["resources.capacity_exceeded:cpu"] and not taken.is_set()
+    else:
+        assert not settled_while_held and taken.is_set() and not refused

@@ -28,12 +28,11 @@ CACHE = "market_selection"
 shared catalog costs about ten times one of a native table, in every statement
 (`bind_pending_reads`)."""
 _READ: BoundedMemo[tuple[str, object], dict[str, pa.Table]] = BoundedMemo(capacity=4)
-"""The published selections this process read from a catalog root, by what each is: its anchor
+"""Up to four published selections this process read from a catalog root, keyed by its anchor
 and its version index's rows. An instance's copy ends with the instance, and a Host reopens one
 around each byte proof of the store and opens each research input's copy of it, so a fresh
 instance of any file holding a selection already read fills its copy from here, with no catalog
-attached, and the Host reads each committed selection once. A moved anchor or index reads the
-catalog."""
+attached. A moved anchor or index reads the catalog, and an idle Host releases these tables."""
 DATES = {
     "raw_bar": "session_date",
     "corporate_action": "effective_date",
@@ -498,6 +497,11 @@ def _read_of(root: Path, selected: object) -> dict[str, pa.Table] | None:
     workspace file or research input copy of one it was read for."""
     read: dict[str, pa.Table] | None = _READ.get((str(root), selected))
     return read
+
+
+def release_selection_reads() -> None:
+    """Release readback tables once the Host has no Tasks using the selection cache."""
+    _READ.clear()
 
 
 def _copy_selection(connection: Any, attached: bool, root: Path) -> bool:

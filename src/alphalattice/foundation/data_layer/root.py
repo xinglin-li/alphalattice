@@ -344,9 +344,8 @@ def sqlite_read_only_uri(path: PurePath) -> str:
 
 
 def configure_read_cache(connection: Any) -> None:
-    """Keep local Parquet data and its metadata in DuckDB's own caches."""
+    """Keep Parquet metadata in DuckDB and reuse the OS cache for local file data."""
     connection.execute("SET parquet_metadata_cache = true").complete()
-    connection.execute("SET cache_local_files = true").complete()
 
 
 def lake_thread_config(threads: int | None = None) -> dict[str, int]:

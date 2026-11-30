@@ -11,6 +11,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext, supp
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from io import RawIOBase
+from itertools import chain, groupby
 from pathlib import Path
 from typing import Any, Final, Protocol, TypeVar, cast
 
@@ -18,7 +19,7 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests, stage_digest
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     WorkspaceDatabase,
@@ -99,7 +100,7 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time, utc_now
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
 
 
 def _evidence_number(value: float | None) -> object:
@@ -110,6 +111,9 @@ def _evidence_number(value: float | None) -> object:
 FeaturePersistenceTimingSink = Callable[[str, float], None]
 _ONBOARDING_BARS = ", ".join(item.name for item in fields(RawDailyBar))
 _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEvent))
+_RAW_BAR_READ_ROWS: Final = 4_096
+_RAW_EVIDENCE_STAGE_ENTRIES: Final = 64
+_RAW_EVIDENCE_WIRE_BYTES: Final = 32_768
 FeaturePersistenceSqlProfiler = Callable[
     [duckdb.DuckDBPyConnection, str], AbstractContextManager[None]
 ]
@@ -5157,6 +5161,7 @@ class MarketDataRepository(WorkspaceRepository):
         A listing's current payload hashes and bar revisions in its range, by session (and
         revisions by observation), under one provider: the evidence an action audit and a
         Feature write bind. ``ranges`` maps a listing to its provider and first and last session.
+        A stage can reuse a digest while the original canonical bytes still match.
         When sessions is supplied, return the observed dates there from the same bar rows.
         """
         if not ranges:
@@ -5164,41 +5169,80 @@ class MarketDataRepository(WorkspaceRepository):
         scope = sorted(ranges)
         low = min(start for _provider, start, _end in ranges.values())
         high = max(end for _provider, _start, end in ranges.values())
-        current: dict[str, list[tuple[date, str]]] = {listing: [] for listing in scope}
-        for listing, provider, day, payload_hash in connection.execute(
-            f"""
-            SELECT listing_id, provider, session_date, payload_hash FROM {tables["bars"]}
-            WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
-            ORDER BY listing_id, session_date
-            """,
-            [scope, low, high],
-        ).fetchall():
-            selected, start, end = ranges[listing]
-            if provider == selected and start <= day <= end:
-                current[listing].append((day, payload_hash))
+        prefix = b'{"current":['
+        stage = open_stage_digests()
+        wires: dict[str, bytearray] = {}
+        slots: dict[str, tuple[object, ...]] = {}
+        if stage is not None:
+            remaining = _RAW_EVIDENCE_STAGE_ENTRIES - len(stage)
+            for listing in scope:
+                slot = (self.path, "raw", listing, *ranges[listing])
+                if slot in stage or len(slots) < remaining:
+                    wires[listing] = bytearray(prefix)
+                    slots[listing] = slot
+        digests = {listing: identity_blake3(prefix) for listing in scope if listing not in wires}
+
+        def append(listing: str, piece: bytes) -> None:
+            wire = wires.get(listing)
+            if wire is not None:
+                if len(wire) + len(piece) <= _RAW_EVIDENCE_WIRE_BYTES:
+                    wire.extend(piece)
+                    return
+                digests[listing] = identity_blake3(wires.pop(listing))
+            digests[listing].update(piece)
+
         if sessions is not None:
-            sessions.update(
-                {listing: {day for day, _ in rows} for listing, rows in current.items()}
+            sessions.update((listing, set()) for listing in scope)
+        reads = (
+            (
+                f"""
+                SELECT listing_id, provider, session_date, payload_hash FROM {tables["bars"]}
+                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
+                ORDER BY listing_id, session_date
+                """,
+                b'],"revisions":[',
+                sessions,
+            ),
+            (
+                f"""
+                SELECT listing_id, provider, session_date, prior_payload_hash, next_payload_hash,
+                       observed_at
+                FROM {tables["bar_revisions"]}
+                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
+                ORDER BY listing_id, session_date, observed_at
+                """,
+                b"]}",
+                None,
+            ),
+        )
+        for query, suffix, observed_sessions in reads:
+            cursor = connection.execute(query, [scope, low, high])
+            rows = chain.from_iterable(
+                iter(functools.partial(cursor.fetchmany, _RAW_BAR_READ_ROWS), [])
             )
-        revisions: dict[str, list[tuple[object, ...]]] = {listing: [] for listing in scope}
-        for listing, provider, *row in connection.execute(
-            f"""
-            SELECT listing_id, provider, session_date, prior_payload_hash, next_payload_hash,
-                   observed_at
-            FROM {tables["bar_revisions"]}
-            WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
-            ORDER BY listing_id, session_date, observed_at
-            """,
-            [scope, low, high],
-        ).fetchall():
-            selected, start, end = ranges[listing]
-            if provider == selected and start <= row[0] <= end:
-                revisions[listing].append(tuple(row))
+            # The query orders by listing first. Feed the original canonical array bytes
+            # for that listing, apart from the brackets this hash already owns.
+            for listing, group in groupby(rows, key=lambda row: row[0]):
+                selected, start, end = ranges[listing]
+                matched = [
+                    tuple(row)
+                    for _, provider, *row in group
+                    if provider == selected and start <= row[0] <= end
+                ]
+                if observed_sessions is not None:
+                    observed_sessions[listing].update(day for day, _ in matched)
+                append(listing, canonical_json(matched, ensure_ascii=False)[1:-1].encode("utf-8"))
+            for listing in scope:
+                append(listing, suffix)
         return {
-            listing: stage_digest(
-                (self.path, "raw", listing, *ranges[listing]),
-                {"current": current[listing], "revisions": revisions[listing]},
-                _canonical_hash,
+            listing: (
+                stage_digest(
+                    slots[listing],
+                    bytes(wires[listing]),
+                    lambda wire: tagged_blake3(identity_blake3(wire)),
+                )
+                if listing in wires
+                else tagged_blake3(digests[listing])
             )
             for listing in scope
         }
@@ -7157,7 +7201,8 @@ class MarketDataRepository(WorkspaceRepository):
         start: date | None = None,
         through: date | None = None,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> dict[str, tuple[RawDailyBar, ...]]:
+        as_iterator: bool = False,
+    ) -> dict[str, tuple[RawDailyBar, ...]] | Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
         """``raw_bars`` of many listings in one read: each one's rows, filter and order.
 
         Args:
@@ -7165,10 +7210,28 @@ class MarketDataRepository(WorkspaceRepository):
             start: First included session, if bounded.
             through: Last included session, if bounded.
             _connection: Existing read connection for a larger transaction.
+            as_iterator: Read and yield one listing at a time.
 
         Returns:
             Each listing's bars in session order.
         """
+        rows = self._iter_raw_bars_by_listing(
+            listing_ids, start=start, through=through, _connection=_connection
+        )
+        if as_iterator:
+            return rows
+        groups = dict(rows)
+        return {listing_id: groups[listing_id] for listing_id in listing_ids}
+
+    def _iter_raw_bars_by_listing(
+        self,
+        listing_ids: Sequence[str],
+        *,
+        start: date | None = None,
+        through: date | None = None,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
+        """Read each listing's bars in session order, holding one decoded listing at a time."""
         sql = " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
         params: list[object] = [list(listing_ids)]
         if start is not None:
@@ -7177,16 +7240,22 @@ class MarketDataRepository(WorkspaceRepository):
         if through is not None:
             sql += " AND session_date <= ?"
             params.append(through)
+        observed = set()
         with self.market_reads(_connection, listings=listing_ids) as (connection, tables):
-            rows = connection.execute(
+            cursor = connection.execute(
                 f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {tables['bars']}{sql}"
                 " ORDER BY listing_id, session_date",
                 params,
-            ).fetchall()
-        bars: dict[str, list[RawDailyBar]] = {listing_id: [] for listing_id in listing_ids}
-        for row in rows:
-            bars[row[0]].append(RawDailyBar(*row))
-        return {listing_id: tuple(values) for listing_id, values in bars.items()}
+            )
+            rows = chain.from_iterable(
+                iter(functools.partial(cursor.fetchmany, _RAW_BAR_READ_ROWS), [])
+            )
+            for listing_id, group in groupby(rows, key=lambda row: row[0]):
+                observed.add(listing_id)
+                yield listing_id, tuple(RawDailyBar(*row) for row in group)
+        for listing_id in dict.fromkeys(listing_ids):
+            if listing_id not in observed:
+                yield listing_id, ()
 
     @staticmethod
     def _raw_bar_table(

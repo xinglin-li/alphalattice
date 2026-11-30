@@ -1193,9 +1193,13 @@ def assemble_panel_context_arrays(
     }
     groups: tuple[tuple[IntArray, IntArray], ...] = ()
     if reference_eligible is not None:
-        masks, inverse = np.unique(reference_eligible, axis=0, return_inverse=True)
+        # The packed rows retain listing order and keep the sort's working arrays narrow.
+        masks, inverse = np.unique(
+            np.packbits(reference_eligible, axis=1), axis=0, return_inverse=True
+        )
         groups = tuple(
-            (np.flatnonzero(inverse == i), np.flatnonzero(mask)) for i, mask in enumerate(masks)
+            (np.flatnonzero(inverse == i), np.flatnonzero(np.unpackbits(mask, count=listings)))
+            for i, mask in enumerate(masks)
         )
 
     def reduce_reference(

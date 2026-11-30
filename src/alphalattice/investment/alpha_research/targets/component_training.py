@@ -6,7 +6,6 @@ from datetime import date
 
 import numpy as np
 import numpy.typing as npt
-import pyarrow as pa
 
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (
     ListingSectorAxis,
@@ -15,8 +14,8 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_materialization
 
 from .execution_outcome import AlphaTargetBoundaryError
 from .total_return import (
+    _fit_total_return_targets,
     build_total_return_alpha_target_recipe,
-    compile_total_return_alpha_target_surface,
 )
 
 type FloatArray = npt.NDArray[np.float64]
@@ -78,41 +77,29 @@ def compile_frozen_component_training_targets(
         positions = [i for i, end in enumerate(holding_end_sessions) if end is not None]
         target: FloatArray = np.full(shape, np.nan, dtype=np.float64)
         if positions:
-            table = pa.table(
-                {
-                    "formation_session": [
-                        formation_sessions[i] for i in positions for _ in source.ordered_listing_ids
-                    ],
-                    "holding_end_session": [
-                        holding_end_sessions[i]
-                        for i in positions
-                        for _ in source.ordered_listing_ids
-                    ],
-                    "listing_id": list(source.ordered_listing_ids) * len(positions),
-                    "fit_target": raw_log_returns[positions].reshape(-1),
-                    "simple_economic_return": simple_returns[positions].reshape(-1),
-                }
-            )
-            surface = compile_total_return_alpha_target_surface(
-                source_table=table,
+            listings = source.ordered_listing_ids
+            if (
+                not listings
+                or not all(isinstance(listing, str) for listing in listings)
+                or listings != tuple(sorted(set(listings)))
+            ):
+                raise AlphaTargetBoundaryError(
+                    "alpha_research.component_target_listing_axis_invalid"
+                )
+            rows = slice(None) if len(positions) == shape[0] else positions
+            target[rows] = _fit_total_return_targets(
+                np.ascontiguousarray(raw_log_returns[rows], dtype=np.float64),
                 recipe=build_total_return_alpha_target_recipe(
                     execution_outcome_recipe_id="NEXT_OPEN_TO_OPEN_ONE_SESSION",
                     reference_coverage=reference_eligible is not None,
                 ),
                 reference_eligible=(
-                    reference_eligible[positions] if reference_eligible is not None else None
+                    reference_eligible[rows] if reference_eligible is not None else None
                 ),
-                nominal_member_count=(
-                    nominal_member_count[positions] if nominal_member_count is not None else None
-                ),
-            )
-            if surface.ordered_listing_ids != source.ordered_listing_ids:
-                raise AlphaTargetBoundaryError(
-                    "alpha_research.component_target_listing_axis_invalid"
-                )
-            target[positions] = (
-                surface.targets["fit_target"].to_numpy().reshape(len(positions), shape[1])
-            )
+                nominal_member_count=nominal_member_count[rows]
+                if nominal_member_count is not None
+                else None,
+            ).admitted
         ends = holding_end_sessions
     elif target_method_id == "T1_H3_PURE_TOTAL_RETURN_Z":
         raw: FloatArray = np.full(shape, np.nan, dtype=np.float64)

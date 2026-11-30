@@ -2980,6 +2980,13 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
     from alphalattice.kernel import resources
 
     order: list[str] = []
+    breach_paths: list[Path | None] = []
+
+    def current_tree(kind, *, ended=None):
+        assert kind == "host"
+        breach_paths.append(ended)
+        return nullcontext()
+
     limits = (256, hard) if hard is not None else None
     queried = []
 
@@ -3025,7 +3032,7 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
         local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: Session()
     )
     monkeypatch.setattr(web_launcher.gc, "freeze", lambda: order.append("frozen"))
-    monkeypatch.setattr(spawn, "current_tree", lambda _kind: nullcontext())
+    monkeypatch.setattr(spawn, "current_tree", current_tree)
     arguments = ["--workspace", str(tmp_path), "--no-browser"]
     launched = web_launcher.main(
         arguments, own_process_tree=own_process, native_threads_prepared=True
@@ -3033,3 +3040,4 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
     assert launched == 0
     assert queried == ([8] if own_process and hard is not None else [])
     assert order == (["stopped", "frozen"] if own_process else ["stopped"])
+    assert breach_paths == ([web_launcher.ended_path(tmp_path.resolve())] if own_process else [])

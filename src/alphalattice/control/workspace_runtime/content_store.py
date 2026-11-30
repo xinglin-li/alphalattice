@@ -199,10 +199,11 @@ def verified_source_value[T](
         *((os.fspath(path.absolute()), fact) for path, fact in zip(sources, facts, strict=True)),
     )
     proved = _FULL_PROOF.get()
+    kept_values = _proved_values(proved) if proved is not None else None
     mine: Future[None] | None = None  # this reader's build, once no other reader holds one
     while mine is None:
         with _VERIFIED_ARRAY_CACHE_LOCK:
-            held = proved.get(key, _ABSENT) if proved is not None else _ABSENT
+            held = kept_values.get(key) if kept_values is not None else _ABSENT
             if held is not _ABSENT:
                 return cast(T, held)
             cached = _VERIFIED_ARRAY_CACHE.get(key)
@@ -235,8 +236,8 @@ def verified_source_value[T](
             raise ValueError("content_store.verified_value_size_invalid")
         if size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES and _immutable_request_value(value):
             _remember_process_value(key, value, size)
-            if proved is not None:
-                proved[key] = value
+            if kept_values is not None:
+                kept_values.remember(key, value, size)
         return value
     except BaseException as error:
         pending.set_exception(error)
@@ -551,6 +552,41 @@ _ABSENT = object()
 """What a held store answers for a key it does not hold, apart from a held None."""
 
 
+class _ProvedValues:
+    """The values one full proof built, held to the request bound (`_remember_request_value`),
+    least recently read first out: a proof over a whole evidence tree reads more arrays than a
+    Host's memory holds (it kept 5.6 GiB). Its checks share it from two threads, so a lock holds
+    each lookup and each admission."""
+
+    def __init__(self) -> None:
+        self.values: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, key: _VERIFIED_ARRAY_KEY) -> object:
+        with self.lock:
+            held = self.values.get(key)
+            if held is None:
+                return _ABSENT
+            self.values.move_to_end(key)
+            return held[0]
+
+    def remember(self, key: _VERIFIED_ARRAY_KEY, value: object, size: int) -> None:
+        with self.lock:
+            _remember_request_value(self.values, key, value, size)
+
+
+_PROVED_VALUES: Final = ("request-values",)
+"""The proof's key for its `_ProvedValues`."""
+
+
+def _proved_values(proved: MutableMapping[tuple[object, ...], object]) -> _ProvedValues:
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        kept = proved.get(_PROVED_VALUES)
+        if kept is None:
+            kept = proved[_PROVED_VALUES] = _ProvedValues()
+        return cast(_ProvedValues, kept)
+
+
 def _proved_request_value[T](
     proved: MutableMapping[tuple[object, ...], object],
     key: tuple[object, ...],
@@ -559,8 +595,10 @@ def _proved_request_value[T](
     *,
     copy_mutable: bool,
 ) -> T:
-    """One full proof's value: built once inside it, never answered from what was kept before."""
-    held = proved.get(("request-value", key), _ABSENT)
+    """One full proof's value: built inside it, again after the proof's bound let it go, and
+    never answered from what was kept before."""
+    kept_values = _proved_values(proved)
+    held = kept_values.get(key)
     if held is not _ABSENT:
         return cast(T, _handed(held))
     value = builder()
@@ -576,7 +614,7 @@ def _proved_request_value[T](
         kept = _Copied(value)
     else:
         return value
-    proved["request-value", key] = kept
+    kept_values.remember(key, kept, size)
     return cast(T, _handed(kept))
 
 
@@ -614,6 +652,7 @@ def _remember_request_value(
 ) -> None:
     """Keep ``value`` in the request, evicting its oldest past the bound; the caller holds the
     cache lock, so two threads of the request never both count the same bytes."""
+    scope.pop(key, None)
     retained = sum(entry_size for _, entry_size in scope.values())
     while scope and retained + size > _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
         _, (_, evicted_size) = scope.popitem(last=False)

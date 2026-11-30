@@ -258,6 +258,12 @@
       "lower_layer": "The selection's cell allocation reads the spans a real review delivers from the Host's retrieval store over the development documents.",
       "seconds": 20
     },
+    "alternative_evidence.task_cpu_leases_wait_within_budget": {
+      "description": "Task CPU leases wait for unavailable cores and refuse a grant by name when a reduced budget makes it impossible.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.world_body_reads_refuse_by_name": {
       "description": "A world evidence body is returned only when its bytes match world's digest and size, and an unknown body is refused by name.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -546,6 +552,21 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
+    },
+    "composition.preparation_tasks_release_market_selection_tables": {
+      "description": "Repeated first-use and model-training input Tasks in one Host process release every nonempty market selection table at Task end, with no surviving table allowed.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 600,
+      "lower_layer": "The Host runs both admitted Tasks over the offline readiness fixture with real catalog readback and keeps only weak references to the Task-made tables.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "Two fresh first-use and training-input pairs need the installed Factor listing and history floors.",
+        "decided": "2026-11-29: the nightly runs the two-kind retention guard because its real preparation tasks exceed the commit-stage bound."
+      }
     },
     "composition.records_map_to_spans_and_log_records": {
       "description": "Each record the Host keeps is written whole into its history, an operation as one started-then-ended span and every other record as a fact, and each activity read is answered from it.",
@@ -1260,6 +1281,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.local_parquet_reads_leave_no_engine_block_cache": {
+      "description": "The data root's DuckDB read policy enables the Parquet metadata cache and leaves local file blocks to the OS cache.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.log_refuses_what_its_rules_forbid": {
       "description": "Each rule of the data root's event log refuses its breach by name and leaves the log unchanged.",
       "lower_layer": "The rules are SQLite triggers and constraints of log.sql; only a real database holds them.",
@@ -1539,6 +1566,12 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.static_encoder_bounds_inference_memory": {
+      "description": "The CPU passage encoder bounds ONNX work to 128 rows, asks the runtime to release idle arena chunks after each large-input batch, and preserves input order and padding.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.store_deletes_only_its_own_files": {
       "description": "StorePort refuses by name to delete anything outside the data root's staging, data and blobs folders, before touching the disk.",
@@ -1939,6 +1972,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "execution.an_ended_host_says_why_before_it_goes": {
+      "description": "A tree its memory budget ends records the breach, budget and peak before ending, so the next owner can explain the stop.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.cancellation_matches_one_execution": {
       "description": "A live cancellation reaches only the named execution and is scoped to that execution's lifetime.",
       "owner": "alphalattice.kernel.execution",
@@ -2245,6 +2284,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.an_ended_host_is_answered_by_its_breach": {
+      "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
+      "lower_layer": "The answer's envelope and words come from the installed answer and refusal tables, files a unit test may not read.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5
     },
     "local_application.an_invalid_data_root_is_refused_before_any_command": {
       "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",
@@ -3498,6 +3544,12 @@
       "seconds": 30,
       "lower_layer": "The real resolver reads the workspace's bound research data when it checks authority."
     },
+    "resources.arrow_returns_what_it_frees": {
+      "description": "If Arrow kept the bundled pool, every Host process would keep the pages Arrow freed and its tree would grow toward its memory budget; an operator's own choice of pool is kept.",
+      "owner": "alphalattice.kernel.resources",
+      "layer": "unit",
+      "seconds": 1
+    },
     "resources.every_cache_is_registered_with_a_bound": {
       "description": "A cache that names no bound, or that no register row names, holds memory no rule can see grow, until a long Daily runs out of it.",
       "owner": "alphalattice.kernel.resources",
@@ -4093,12 +4145,25 @@
       "seconds": 1,
       "retired": "2026-11-20: the opt-in derived Feature view is retired"
     },
+    "workspace_runtime.a_duckdb_instance_spills_past_its_limit_outside_its_folder": {
+      "description": "The DuckDB driver limits each instance and places its spill outside the database folder so a sealed directory keeps its declared members.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It opens a DuckDB instance and makes it spill, which the unit layer may not import."
+    },
     "workspace_runtime.a_failed_build_is_never_kept": {
       "description": "If a request value whose builder failed were kept, every later read would answer from that refusal instead of building again.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads through the process-wide request cache every test in the process shares, which a unit test may not reach."
+    },
+    "workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound": {
+      "description": "If a full proof kept every value it built, a proof over a whole evidence tree would hold every array it read and end the Host at its memory budget.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
     },
     "workspace_runtime.a_held_file_is_released_where_another_reader_needs_it": {
       "description": "A held file opens once in its declared mode and is let go only for a reader, replacement or call that needs it, by any spelling; device paths are refused, and a new Host waits out an ended one's workers.",

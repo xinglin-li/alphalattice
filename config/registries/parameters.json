@@ -1,5 +1,25 @@
 {
 "entries": {
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_FRAME_READ_ROWS::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit converted Feature reader frames to 65536 rows while filling strategy arrays by listing and session."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_BAR_READ_ROWS::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each DuckDB read block to 4096 decoded raw-bar or evidence rows while preserving listing order."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_STAGE_ENTRIES::64": {
+"class": "LIMIT",
+"count": 1,
+"description": "Admit original raw-evidence wires only while the stage digest holder has room below 64 entries."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_WIRE_BYTES::32768": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each retained canonical raw-evidence wire to 32768 bytes and stream larger wires into BLAKE3."
+},
 "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::_KEY_HASH_BATCH_ROWS::65536": {
 "class": "LIMIT",
 "count": 1,
@@ -144,6 +164,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The workspace selections one process keeps read, one per file and catalog root; a research input's sealed copy counts as one."
+},
+"src/alphalattice/kernel/execution/spawn.py::_HOST_BREACH_RESERVE_BYTES::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep one MiB within the Windows Host Job budget for recording a breach and ending the tree."
 },
 "src/alphalattice/control/data_platform/delegation.py::DataDecisionRule.max_cases::10": {
 "class": "METHOD",
@@ -3866,17 +3891,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::2": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::2": {
 "class": "METHOD",
-"count": 3
+"count": 3,
+"description": "Square the span and intraday return in the declared excursion components."
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::2.0": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::2.0": {
 "class": "METHOD",
-"count": 4
+"count": 4,
+"description": "Apply the declared scale and intraday correction in the squared excursion components."
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::4.0": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::4.0": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Apply the registered scale in the previous-close excursion span square."
 },
 "src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::absolute_tolerance::1e-10": {
 "class": "METHOD",
@@ -6222,13 +6250,20 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_fast_micro_raw_features::2.0": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_fast_micro_window::2.0": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Normalize log relative volume to base two."
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_rolling_windows::2": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_FAST_MICRO_LOOKBACK::5": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Carry the five prior sessions needed by the fast volume baseline, true range, and log-close slope."
+},
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_rolling_batches::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Require the rolling source to have exactly two axes for sessions and listings."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::alpha::2.0": {
 "class": "METHOD",
@@ -6282,9 +6317,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::measured::2": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_trend_r2::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Square the window covariance to obtain the numerator of the trend coefficient of determination."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::natr_5::5": {
 "class": "METHOD",
@@ -6305,6 +6341,11 @@
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_FORMATION_WINDOW::128": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_ROLLING_BATCH_CELLS::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each float64 rolling window buffer to eight MiB unless a single session is wider."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_prepared_rows::21": {
 "class": "METHOD",
@@ -6366,13 +6407,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::16": {
-"class": "METHOD",
-"count": 1
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_STOCK_SCALE_COLUMNS::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep each stock cross-section scaling block at sixteen feature columns."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::2": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_STOCK_SCALE_BATCH_CELLS::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit the stock cross-section scaling scratch to this many cells per session batch unless one session is wider."
+},
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section_rows::2": {
 "class": "METHOD",
-"count": 3
+"count": 3,
+"description": "Preserve the minimum reference population and the original session, feature, and listing axes."
 },
 "src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::3": {
 "class": "METHOD",
@@ -6414,17 +6462,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::21": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::21": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 21-session aggregation span in Panel Feature preflight."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::42": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::42": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 42-session aggregation span in Panel Feature preflight."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::63": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::63": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 63-session aggregation span in Panel Feature preflight."
 },
 "src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::residual::2": {
 "class": "METHOD",
@@ -12614,6 +12665,11 @@
 "count": 1,
 "description": "The intra-op threads each encoder session runs, capped at four and at the machine's logical CPU count."
 },
+"src/alphalattice/foundation/data_layer/encoders.py::_PASSAGE_BATCH::128": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each CPU passage inference to 128 rows while retaining the original padded width and row order."
+},
 "src/alphalattice/foundation/data_layer/encoders.py::body::8": {
 "class": "METHOD",
 "count": 1,
@@ -12753,6 +12809,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Nanoseconds per microsecond, which converts a microsecond offset from the epoch into a timestamp in nanoseconds."
+},
+"src/alphalattice/foundation/data_layer/inputs.py::_FILE_DIGEST_WINDOW_BYTES::67108864": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each research-input seal mapping to 64 MiB, aligned to the operating system allocation granularity."
 },
 "src/alphalattice/foundation/data_layer/inputs.py::import_carried::-5": {
 "class": "METHOD",

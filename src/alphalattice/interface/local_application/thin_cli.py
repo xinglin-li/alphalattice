@@ -105,6 +105,7 @@ installation kind, which the Host's words for that caller name."""
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 _DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
+TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
@@ -337,6 +338,25 @@ def connection_path(workspace: Path) -> Path:
     """Locate the endpoint record of `workspace`'s Host on this process's data root without
     following a link out of its folder."""
     return endpoint_path(data_root(), workspace)
+
+
+def ended_path(workspace: Path) -> Path:
+    """Where the Host serving `workspace` says its memory budget ended it, beside its endpoint
+    record: that Host can answer nothing once ended, so the client whose connection it lost reads
+    the cause here, and the next Host marks the Task it ran with it (`host_ended`)."""
+    return connection_path(workspace).with_suffix(".ended")
+
+
+def host_ended(workspace: Path) -> dict[str, object] | None:
+    """The breach the last Host serving `workspace` recorded as it was ended; None when there is
+    none, or when the record is not one."""
+    try:
+        record = json.loads(ended_path(workspace).read_bytes())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("failure_code") != TREE_MEMORY_LIMIT:
+        return None
+    return record
 
 
 def endpoint_path(root: Path, workspace: Path) -> Path:
@@ -756,7 +776,10 @@ def send(
         stdout = base64.b64decode(answer["stdout"], validate=True)
         stderr = base64.b64decode(answer["stderr"], validate=True)
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
-        raise DeliveryLost(_DELIVERY_LOST) from error
+        # A Host its memory budget ended said so before it went: that is the answer.
+        raise DeliveryLost(
+            TREE_MEMORY_LIMIT if host_ended(workspace) else _DELIVERY_LOST
+        ) from error
     finally:
         exchange.close()
     streams = (sys.stdout, sys.stderr)  # noqa: TID251  # write the returned console bytes

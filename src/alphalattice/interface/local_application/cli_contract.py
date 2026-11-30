@@ -1158,6 +1158,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "spawn.tree_memory_limit",
+        ClientRefusal(
+            "NO_HOST",
+            _INSPECT,
+            "spawn.tree_memory_limit.delivery",
+        ),
+    ),
+    (
         "local_client.connection_lost_read",
         ClientRefusal(
             "NO_HOST",

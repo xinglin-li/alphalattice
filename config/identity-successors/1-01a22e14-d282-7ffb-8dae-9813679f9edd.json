@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:e092687acdb7d8c87ad41c0c5f570877a731793d1daffb417b6fd4e0a900fe09",
+   "successor": "blake3:23a97e348fc84f7d612ae9fa3655d07bb9f703ada119db8d3cf05fd3477a0803",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f790d6067d92d9fbb3c3dd8bd99d34dcebff2b88478f43117b47389bb83f2328",
+   "successor": "blake3:50cf461e62564dec2f03ff4e1df2807fd03df1bc0b56111132b443bfab188e10",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_OBSERVATION",
+   "predecessor": "blake3:8927882c5e4a2afb3dff6fb21f0a14361d9b7bda8d152304c48736f415d148ed",
+   "successor": "blake3:bca55fcabe1b339d6257250ef0d382ae941d5dbef36e60b693658d4c36606953",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:7ce533d4e85bbf8edc97e714acc65afa017e6b55d05bda06325fe66b1be20fd2",
+   "successor": "blake3:caadd1296a4e03c001258b8fa954962eca26404159fa880a0f32cc219a22870d",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:64f25cbadc7d1468906992cc8eae3397e8cf29784c190816ed56eb5fbc755600",
+   "successor": "blake3:7eb134dbe44596ed924b975c98d3b582cc891cf83da228054cb8a2c0c4bca343",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6920a869c48f7cd52462af54ccd95aa0e129f37664091785401c715c1b725f33",
+   "successor": "blake3:98a44d6099f051c8a6ad6886bcde57e52f4da2ccc2e6aad929cf6072731f0bbe",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:c2f7a8979cde4a2d5afa11c91e3cf61270c78af005ea0e7daeb7a7e3648f034f",
+   "successor": "blake3:5558c4b52290688e16f18b7db050ad742badf315b36528182648f90f524e6367",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:344921f30e9d957aadd6a1f79e42172b5ac6f3832142fad6c60280a235005431",
+   "successor": "blake3:1a70edf3e64d72736dd0c975971376d9b71fa2515dffadbb9c329e4975d0fa67",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:9e4af85e98ed0c43d95e99aecfb45287936ef5d5f056b210fefb5a11382af4f0",
+   "successor": "blake3:b3524b717ecf194cb0fd64c340fbeb30cd2db0e1cee92cb3828b2fb6bafc0cd1",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:c24d008f92f2d6a9babc1615de2a4686faee79db127ceb40e15949fa3a9e0c8d",
+   "successor": "blake3:a8f25d2017f0078531360cd15333830bef9c22641f31ae6e6f8b5234479cba6e",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:79c3761d8277bc49bae77e195ef104908a24af814491c5973945f20562d754ff",
+   "successor": "blake3:271eb2c453cd9a3c8f36db91d1a9c9f94918e22d9a836086ea4fed10fc600120",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:4a3c9dbe468c1c1eb7ea55f9f95508bbb0b135d0034aa0cddf0bd75a3b02b72a",
+   "successor": "blake3:a96b8a03f7b2c1885905649cba72b04567dd4e56648e61d9338ce16a0dc94c4e",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:64181499b9c36eb3ca239fb5f57473ca5dd820819596375719e23f2156ef0155",
+   "successor": "blake3:848eb0c783cf77d946658364143c1a4f5219ab9af5f4a1525f64a1c6dd8e25e0",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:8d4775b0b521875b245242a208e0493441df3bc533ad4ead38959d825376c1b7",
+   "successor": "blake3:547497eab2fcfa07669fb7d0136ae7e517c72ccfe6d0252942ed0632ad64e3be",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:e9e5957480ab9b45e342878edc6e9bc66444f3f00d1f98af331cce7417fa2be0",
+   "successor": "blake3:062a1537f7dc73f3ea18ecf3e8ef9ba4daa11176b8eff0e6b9054db11be4d687",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:5711968c223748a9c7e5f8a8ef2ef8e881d0b1564486ebc9e05af16b6c745806",
+   "successor": "blake3:6ea338e844d0c90e431d7d9cce42c446c6f9b1f56af671eb75a84af0ef81d0ad",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:5711968c223748a9c7e5f8a8ef2ef8e881d0b1564486ebc9e05af16b6c745806",
+   "successor": "blake3:6ea338e844d0c90e431d7d9cce42c446c6f9b1f56af671eb75a84af0ef81d0ad",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:5e3d86b0b1bfd7d08956b7f98bcbe01a81e8c60b272b9a68c7f9c2f1b7a5e2ea",
+   "successor": "blake3:e84b29f41c85044ff3684ed1284e0cd554c46877724bead4ad6bfada2a0a225c",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:43a5fdb1061b32d8bdba8f736911e3304e2cee6030a2546f2b13f6cc96445cfd",
+   "successor": "blake3:a30fc0c37224d16a27e7b47fe07632ef3289bdc89a600552dc0779d2721587ef",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e6ee4a1b6272dae9a349ed4eac043a9dd18385c831095aa62b0ed1a2495b5d4e",
+   "successor": "blake3:e0695f180772e0986a4630121d97c84bc31805366aabc744f9430c5900b654dd",
+   "change": "Reduce first-use memory and report the Host memory limit",
+   "reason": "Twenty roles change only their source fingerprint as first use is held inside the automatic memory budget; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  }
+ ]
+}

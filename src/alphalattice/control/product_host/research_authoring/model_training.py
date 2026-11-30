@@ -38,6 +38,9 @@ from alphalattice.investment.alpha_research.scores.heterogeneous_replay import (
 from alphalattice.investment.alpha_research.scores.lifecycle_preparation import (
     prepare_component_lifecycle,
 )
+from alphalattice.investment.alpha_research.scores.model_renewal import (
+    publish_component_training_observations,
+)
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
     ModelLifecycle,
@@ -203,6 +206,7 @@ def prepare_component_training_inputs(
     environment = AlphaRuntimeHeterogeneousPredictionOwner(
         component_ids=component_ids
     ).environment_hash
+    sessions, listing_ids = source.formation_sessions, source.ordered_listing_ids
     result = []
     rejected_vintages: list[tuple[str, str, str]] = []
     # Every component reads the same frozen observations: one decode of each block serves all.
@@ -211,11 +215,19 @@ def prepare_component_training_inputs(
             if cancelled():
                 raise ValueError("model_training.cancelled_at_safe_checkpoint")
             with span("features", "component_lifecycle"):
+                with span("materialize", "training_observations"):
+                    observations = publish_component_training_observations(
+                        store, component=component, source=source, training=training
+                    )
+                if component is components[-1]:
+                    # The readback uses the sealed artifact. Only its axes are needed here.
+                    del source, training
                 admission, rejected = prepare_component_lifecycle(
                     store,
                     component=component,
-                    source=source,
-                    training=training,
+                    observations=observations,
+                    sessions=sessions,
+                    listing_ids=listing_ids,
                     environment_hash=environment,
                     cancelled=cancelled,
                     progress=progress,

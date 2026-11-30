@@ -3307,6 +3307,19 @@
         "task_control.runner"
       ]
     },
+    "host-memory-breach": {
+      "summary": "the last Host's named memory breach, budget and measured peak beside its endpoint",
+      "class": "event-log",
+      "tier": 3,
+      "retire": "the next writer consumes and removes the record after Task reconciliation",
+      "location": "machine-data-root",
+      "bytes": null,
+      "writers": ["execution.spawn:TreeMemory"],
+      "readers": [
+        "local_application.thin_cli",
+        "product_host.composition.application_session"
+      ]
+    },
     "process-output": {
       "summary": "a Task child's, the Host entry's and the web launcher's output streams",
       "class": "cache-scratch",

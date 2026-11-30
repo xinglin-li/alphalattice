@@ -84,7 +84,7 @@ from alphalattice.control.product_host.storage.plan_previews import (
     PreviewRegistry,
 )
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
-from alphalattice.control.task_control.child import ChildStartFailed
+from alphalattice.control.task_control.child import ChildStartFailed, stop_task_workers
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -1957,6 +1957,9 @@ class WorkspacePreparationApplication:
             self._capacity(task)
             feature = self._load(task.task_id, STAGES[2])
             assert feature is not None
+            # Feature assembly has finished. The Host publishes its prepared facts
+            # without keeping the listing workers' inputs resident.
+            stop_task_workers()
             binding = publish_prepared_factor_inputs(
                 self.session,
                 task.task_id,

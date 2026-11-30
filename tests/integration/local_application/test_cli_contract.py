@@ -1631,7 +1631,8 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         assert full["data"]["next_requests"] == fake_host.answer["next_requests"]
 
 
-def test_a_refusal_leaves_with_words_and_a_way_on() -> None:
+@pytest.mark.proves("local_application.an_ended_host_is_answered_by_its_breach")
+def test_a_refusal_leaves_with_words_and_a_way_on(capsys: Any) -> None:
     """Owner-supplied words and routes stay exact when registered metadata is added."""
 
     from alphalattice.interface.local_application.cli_contract import (
@@ -1695,6 +1696,17 @@ def test_a_refusal_leaves_with_words_and_a_way_on() -> None:
         )
         assert handoff["next_action"] == "EDIT_DECLARATION_AND_PLAN"
         assert refusal_problem(handoff) is None
+    ended = "spawn.tree_memory_limit"
+    assert cli.delivery_lost(["task", "show", "01a2"], ValueError(ended)) == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["outcome"], answer["failure_code"]) == ("NO_HOST", ended)
+    assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
+    assert "memory budget" in answer["detail"] and "connection" not in answer["detail"]
+    stopped = refusal_words(ended, for_stop=True)
+    assert (
+        "memory budget" in stopped["detail"] and stopped["next_action"] == "READ_THE_RECOVERY_VIEW"
+    )
+
     vague = {**bare, "detail": "A goal was not found.", "next_action": "REPLAN"}
     assert refusal_problem(vague) == "refusal goal.not_found lacks a usable way on"
     owned = {**bare, "detail": "Its owner's words.", "next_requests": {"goals": {}}}

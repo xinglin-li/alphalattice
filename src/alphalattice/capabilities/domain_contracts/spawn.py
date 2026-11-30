@@ -87,28 +87,35 @@ def _show_warnings_in(log: Path) -> None:
 
 
 def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemory:
-    """Bind a registered process kind's tree budget and the operator's current mode; a kind whose
-    budget is its caller's lease takes `leased` and always enforces it, the lease being a cap the
-    capability declared."""
+    """Bind a registered tree budget. A leased tree enforces its caller's cap.
+    A reference observes the serving owner's limit, leaving the breach receipt and stop to it."""
     rows = runtime_json("config/registries/process-budgets.json")["kinds"]
     if kind not in rows:
         raise ValueError(f"spawn.process_kind_unknown: {kind}")
-    budget = rows[kind].get("tree_memory_bytes")
+    owner = rows[kind].get("budget_ref", kind)
+    budget = rows.get(owner, {}).get("tree_memory_bytes")
     if (budget == "lease") != (leased is not None):
         raise ValueError(f"spawn.tree_memory_lease_mismatch: {kind}")
     if budget == "lease":
         budget = leased
-    if budget == "undeclared":
+    if budget == "undeclared" and owner == kind:
         budget = None
     elif type(budget) is not int or budget <= 0:
         raise ValueError(f"spawn.tree_memory_budget_invalid: {kind}")
-    mode = "enforce" if leased is not None else process_config().settings.process_memory_mode
+    if owner != kind:
+        mode = "observe"
+    else:
+        mode = "enforce" if leased is not None else process_config().settings.process_memory_mode
     return child_process.TreeMemory(kind, budget, mode)
 
 
-def current_tree(kind: str) -> AbstractContextManager[None]:
-    """Keep the installed process in its own registered tree for its real lifetime."""
-    return child_process.current_tree(psutil, tree_memory(kind))
+def current_tree(kind: str, *, ended: Path | None = None) -> AbstractContextManager[None]:
+    """Keep the installed process in its own registered tree for its real lifetime; an enforced
+    breach is recorded at `ended`, with this process's id, before the tree ends."""
+    memory = tree_memory(kind)
+    if ended is not None:
+        memory.ended = (ended, {"pid": str(os.getpid())})
+    return child_process.current_tree(psutil, memory)
 
 
 def _start_pool_worker(
@@ -231,17 +238,15 @@ def attached(
     *,
     env: dict[str, str],
     job_factory: Any,
-    timeout: float = DEFAULT_TIMEOUT,
     process_kind: str | None = None,
 ) -> int:
-    """Run an interactive child with its caller's streams and owned lifetime."""
+    """Serve an attached Host with its caller's streams and owned lifetime."""
     return child_process.attached(
         args,
         env=env,
         job_factory=job_factory,
         processes=psutil,
         default_environment=_default_environment,
-        timeout=timeout,
         memory=None if process_kind is None else tree_memory(process_kind),
     )
 

@@ -409,7 +409,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             copy_mutable=True,
         )
 
-    def load_frozen_observations(self, content_hash: str) -> FrozenPriceVolumeInputs:
+    def load_frozen_observations(
+        self, content_hash: str, *, formula_ids: frozenset[str] | None = None
+    ) -> FrozenPriceVolumeInputs:
         """Reconstruct immutable input arrays from the declared frozen observation payload.
 
         Pickle loading is disabled. Exact archive columns and float64/bool/int64 dtypes are checked;
@@ -418,6 +420,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
         Args:
             content_hash: Frozen observation snapshot identity to read back.
+            formula_ids: Formula columns the caller consumes. All packed columns are verified.
 
         Returns:
             Validated dated price/volume/context/formula inputs with immutable reconstructed arrays.
@@ -426,18 +429,52 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             AlphaCurrentArtifactReadbackError: Packed payload, expected archive columns or exact
                 dtypes differ.
         """
-        return self.load_frozen_observation(content_hash)[1]
+        return self.load_frozen_observation(content_hash, formula_ids=formula_ids)[1]
 
     def load_frozen_observation(
-        self, content_hash: str
+        self, content_hash: str, *, formula_ids: frozenset[str] | None = None
     ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
-        """Read the verified snapshot and reconstruct the arrays it declares."""
+        """Read the verified snapshot and reconstruct its requested Formula columns."""
         snapshot = self.load_frozen_observation_snapshot(content_hash)
         joined = len(snapshot.array_files) > 1
         read = self._frozen_observation_part if joined else self._frozen_observation_block
+        selected = tuple(
+            name
+            for name in snapshot.ordered_formula_ids
+            if formula_ids is None or name in formula_ids
+        )
+        omitted = tuple(
+            f"formula::{name}" for name in snapshot.ordered_formula_ids if name not in selected
+        )
+        if omitted:
+            read = partial(
+                self._observation_projection, read, omitted, len(snapshot.ordered_listing_ids)
+            )
         arrays = self._frozen_blocks(snapshot, read)
         arrays = rebased(arrays, snapshot.ordered_listing_ids, snapshot.rebases, prefix="")
-        return snapshot, self._frozen_observation_values(snapshot, arrays)
+        return snapshot, self._frozen_observation_values(snapshot, arrays, formula_ids=selected)
+
+    @staticmethod
+    def _observation_projection(
+        read: Callable[[str], dict[str, npt.NDArray[Any]]],
+        omitted: tuple[str, ...],
+        listings: int,
+        block: str,
+    ) -> dict[str, npt.NDArray[Any]]:
+        """Prove and check every packed column before leaving unneeded ones out of the join."""
+        part = read(block)
+        close = part.get("close")
+        if close is None or not set(omitted).issubset(part):
+            raise AlphaCurrentArtifactReadbackError(
+                "alpha_research.frozen_observation_columns_invalid"
+            )
+        for name in omitted:
+            values = part.pop(name)
+            if values.dtype != np.dtype(np.float64) or values.shape != (len(close), listings):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_dtype_invalid"
+                )
+        return part
 
     def verify_frozen_observations(self, content_hash: str, *other_hashes: str) -> None:
         """Verify an admission's observations and share their common packed inputs.
@@ -475,8 +512,32 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
             def verify(snapshot: FrozenScoreObservationSnapshot) -> None:
                 joined = len(snapshot.array_files) > 1
-                arrays = self._frozen_blocks(snapshot, partial(read, joined=joined))
-                self._frozen_observation_values(snapshot, arrays)
+                if not joined:
+                    self._frozen_observation_values(
+                        snapshot, read(snapshot.array_files[0], joined=False)
+                    )
+                    return
+                # The admission needs each part's proof and axes. Its reader joins
+                # the values later if it actually needs the full observation history.
+                sessions = snapshot.formation_sessions
+                start = 0
+                for block in snapshot.array_files:
+                    part = read(block, joined=True)
+                    close = part.get("close")
+                    if close is None or close.ndim == 0 or start + len(close) > len(sessions):
+                        raise AlphaCurrentArtifactReadbackError(
+                            "alpha_research.frozen_observation_columns_invalid"
+                        )
+                    end = start + len(close)
+                    self._frozen_observation_values(
+                        snapshot, part, formation_sessions=sessions[start:end]
+                    )
+                    del part, close
+                    start = end
+                if start != len(sessions):
+                    raise AlphaCurrentArtifactReadbackError(
+                        "alpha_research.frozen_observation_columns_invalid"
+                    )
 
             with verified_array_read_scope(), verified_source_observations():
                 for snapshot, identity in snapshots:
@@ -534,9 +595,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     "alpha_research.frozen_observation_columns_invalid"
                 )
             for name, values in part.items():
-                whole = arrays.setdefault(
-                    name, np.empty((sessions, *values.shape[1:]), values.dtype)
-                )
+                whole = arrays.get(name)
+                if whole is None:
+                    whole = arrays[name] = np.empty((sessions, *values.shape[1:]), values.dtype)
                 if values.dtype != whole.dtype or values.shape[1:] != whole.shape[1:]:
                     raise AlphaCurrentArtifactReadbackError(
                         "alpha_research.frozen_observation_dtype_invalid"
@@ -553,8 +614,13 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
     @staticmethod
     def _frozen_observation_values(
-        snapshot: FrozenScoreObservationSnapshot, arrays: dict[str, npt.NDArray[Any]]
+        snapshot: FrozenScoreObservationSnapshot,
+        arrays: dict[str, npt.NDArray[Any]],
+        *,
+        formula_ids: tuple[str, ...] | None = None,
+        formation_sessions: tuple[date, ...] | None = None,
     ) -> FrozenPriceVolumeInputs:
+        formulas = snapshot.ordered_formula_ids if formula_ids is None else formula_ids
         names = {
             "open",
             "high",
@@ -564,7 +630,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             "market_context_values",
             "sector_trend_values",
         }
-        names.update(f"formula::{name}" for name in snapshot.ordered_formula_ids)
+        names.update(f"formula::{name}" for name in formulas)
         if snapshot.reference_eligibility_recorded:
             names.add("reference_eligible")
         if snapshot.nominal_population_recorded:
@@ -583,7 +649,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     "alpha_research.frozen_observation_dtype_invalid"
                 )
         return FrozenPriceVolumeInputs(
-            formation_sessions=snapshot.formation_sessions,
+            formation_sessions=(
+                snapshot.formation_sessions if formation_sessions is None else formation_sessions
+            ),
             ordered_listing_ids=snapshot.ordered_listing_ids,
             sector_by_listing_id=(
                 dict(snapshot.sector_by_listing_id)
@@ -591,9 +659,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 else snapshot.sector_history.history(dict(snapshot.sector_by_listing_id))
             ),
             source_binding_hash=snapshot.snapshot_hash,
-            formula_values={
-                name: arrays.pop(f"formula::{name}") for name in snapshot.ordered_formula_ids
-            },
+            formula_values={name: arrays.pop(f"formula::{name}") for name in formulas},
             **arrays,
         )
 

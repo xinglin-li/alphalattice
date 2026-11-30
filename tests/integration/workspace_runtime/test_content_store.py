@@ -17,7 +17,7 @@ import sys
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -59,6 +59,14 @@ from alphalattice.foundation.data_layer import backup
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename, file_stamp
 from alphalattice.kernel.identity import file_facts as digests
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 
 
 def _store(tmp_path: Path) -> ContentAddressedStore:
@@ -900,13 +908,20 @@ def test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_
 
 @pytest.mark.proves("workspace_runtime.sealed_read_leaves_nothing_behind")
 def test_a_sealed_read_holds_no_file_open_and_starts_no_thread(tmp_path):
-    """requirement: reading sealed bytes leaves nothing behind: no watching thread, and the file
-    renames and goes at once."""
+    """requirement: a sealed read returns its Task memo and handle and starts no thread."""
     path = tmp_path / "sealed.bin"
     read, _calls = _reader(path)
     before = {thread.ident for thread in threading.enumerate()}
     read()
-    _proved(read)
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        with full_content_proof():
+            proof_context = copy_context()
+            assert proof_context.run(_proved, read) == b"sealed"
+        try:
+            finish_task_resources()
+        except ResourceLeftOpen as leak:
+            pytest.fail(str(leak), pytrace=False)
     assert {thread.ident for thread in threading.enumerate()} <= before
     moved = path.with_name("moved.bin")
     os.replace(path, moved)

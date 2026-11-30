@@ -839,6 +839,12 @@ def test_formula_snapshot_roundtrip_is_bound_without_changing_legacy_shape(tmp_p
     np.testing.assert_array_equal(reopened.nominal_member_count, enriched.nominal_member_count)
     assert not reopened.reference_eligible.flags.writeable
     assert not reopened.nominal_member_count.flags.writeable
+    snapshot, projected = store.load_frozen_observation(new.snapshot_hash, formula_ids=frozenset())
+    assert snapshot == new
+    assert projected.source_binding_hash == reopened.source_binding_hash
+    assert projected.formula_values == {}
+    assert projected.close.tobytes() == reopened.close.tobytes()
+    assert projected.reference_eligible.tobytes() == reopened.reference_eligible.tobytes()
     all_members = replace(enriched, reference_eligible=np.ones(reference.shape, dtype=np.bool_))
     assert (
         store.publish_frozen_observations(
@@ -857,6 +863,8 @@ def test_formula_snapshot_roundtrip_is_bound_without_changing_legacy_shape(tmp_p
     path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
     with full_content_proof(), pytest.raises(ValueError, match="frozen_input_content_invalid"):
         store.load_frozen_observations(new.snapshot_hash)
+    with full_content_proof(), pytest.raises(ValueError, match="frozen_input_content_invalid"):
+        store.load_frozen_observations(new.snapshot_hash, formula_ids=frozenset())
 
 
 @pytest.mark.parametrize(

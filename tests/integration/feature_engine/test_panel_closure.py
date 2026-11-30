@@ -1096,6 +1096,7 @@ def test_development_overlay_reuses_base_and_feeds_exact_dynamic_view(
         PanelFeatureBoundaryError,
         materialize_panel_feature_projection,
         preflight_panel_feature_plan,
+        preflight_panel_training_support,
     )
     from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
         SPARSE_SESSION_AMPLITUDE_REQUIRED_FORMULA_IDS,
@@ -1313,6 +1314,14 @@ def test_development_overlay_reuses_base_and_feeds_exact_dynamic_view(
         maximum_aggregation_span=1,
     )
     sparse_view = plan.catalog.resolve("SPARSE_SESSION_AMPLITUDE")
+    sparse_plan = preflight_panel_feature_plan(
+        source=plan.source,
+        selected_method_ids=("SPARSE_SESSION_AMPLITUDE",),
+        maximum_aggregation_span=1,
+    )
+    support, common_rows = preflight_panel_training_support(plan.source)
+    assert support == sparse_plan.preflight
+    np.testing.assert_array_equal(common_rows, sparse_plan.common_row_mask)
     relative_role = next(
         value for value in sparse_view.roles if value.role_id == "RELATIVE_STOCK_CROSS_SECTION"
     )

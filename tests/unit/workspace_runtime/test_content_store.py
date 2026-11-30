@@ -57,3 +57,33 @@ def test_a_tagged_document_has_one_portable_filename(tmp_path: Path, portable: b
     assert ":" not in path.name and blake3_from_filename(path.stem) == digest
     store.atomic_write(path, b"kept")
     assert path.read_bytes() == b"kept"
+
+
+@pytest.mark.proves("workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound")
+def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path):
+    """A full proof keeps the values it built to the same byte bound as a request, least recently
+    read first out, and builds an evicted one again from its bytes, never from a value kept
+    outside it: a proof over a whole evidence tree kept every array it read (5.6 GiB)."""
+    charge = content_store._VERIFIED_ARRAY_CACHE_LIMIT_BYTES // 2
+    built: list[str] = []
+    sealed = tmp_path / "source"
+    sealed.write_bytes(b"b" * 6)
+
+    def read(name: str) -> bytes:
+        def build() -> bytes:
+            built.append(name)
+            if name == "b":
+                return sealed.read_bytes()
+            return name.encode() * 6
+
+        if name == "b":
+            return content_store.verified_source_value(
+                ("proof-bound", name), (sealed,), build, nbytes=charge
+            )
+        return content_store.verified_request_value(("proof-bound", name), build, nbytes=charge)
+
+    with content_store.full_content_proof():
+        for name in ("a", "b", "a", "c", "b", "a"):
+            assert read(name) == name.encode() * 6
+    # a and b fill the bound; c pushes out b (a was read last); b then pushes out a.
+    assert built == ["a", "b", "c", "b", "a"]

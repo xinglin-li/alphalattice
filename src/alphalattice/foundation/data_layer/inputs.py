@@ -24,6 +24,7 @@ backed up; a copy's binding and workspace are read from that place as they were 
 from __future__ import annotations
 
 import json
+import mmap
 import os
 import shutil
 from collections.abc import Callable, Iterable, Mapping
@@ -80,10 +81,25 @@ _MEANING: Final = {
     BINDING: "A bound Factor input: its binding hash and its manifest's digest.",
 }
 
+_FILE_DIGEST_WINDOW_BYTES = 67_108_864
+
 
 def file_digest(path: Path) -> str:
-    """The BLAKE3 seal of a file's bytes, read once without loading it whole."""
-    return tagged_blake3(integrity_blake3(threaded=True).update_mmap(path))
+    """Prove every file byte with one BLAKE3 stream and one read-only mapping at a time."""
+    digest = integrity_blake3(threaded=True)
+    granularity = mmap.ALLOCATIONGRANULARITY
+    window = max(granularity, _FILE_DIGEST_WINDOW_BYTES // granularity * granularity)
+    with path.open("rb") as stream:
+        length = os.fstat(stream.fileno()).st_size
+        for offset in range(0, length, window):
+            with mmap.mmap(
+                stream.fileno(),
+                min(window, length - offset),
+                access=mmap.ACCESS_READ,
+                offset=offset,
+            ) as mapped:
+                digest.update(mapped)
+    return tagged_blake3(digest)
 
 
 def _confined(relative: str) -> str:

@@ -8,10 +8,9 @@ module selects no strategy, fits no model and consumes no target array.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from types import MappingProxyType
 from typing import Any, cast
 
 import numpy as np
@@ -25,7 +24,7 @@ from alphalattice.capabilities.quant.sector_history import (
 )
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (
     apply_frozen_temporal_scale,
-    scale_alpha_stock_cross_section,
+    write_alpha_stock_cross_section,
 )
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     PanelFeatureBoundaryError,
@@ -178,34 +177,48 @@ class FrozenPriceVolumeInputs:
             raise PanelFeatureBoundaryError("alpha_research.frozen_input_prefix_changed")
 
 
-def _rolling_windows(values: FloatArray, window: int) -> tuple[FloatArray, BoolArray]:
+_ROLLING_BATCH_CELLS = 1_048_576
+"""At most 8 MiB in each float64 window buffer, or one session if wider."""
+
+
+def _rolling_batches(
+    values: FloatArray, window: int
+) -> Iterator[tuple[slice, FloatArray, BoolArray]]:
     source = np.asarray(values, dtype=np.float64)
     if source.ndim != 2 or window < 1 or len(source) < window:
         raise PanelFeatureBoundaryError("alpha_research.candidate_rolling_axis_invalid")
     windows = np.lib.stride_tricks.sliding_window_view(source, window, axis=0)
-    finite = np.isfinite(windows).all(axis=-1)
-    return cast(FloatArray, windows), cast(BoolArray, finite)
+    per_session = max(1, source.shape[1] * window)
+    batch_size = max(1, _ROLLING_BATCH_CELLS // per_session)
+    for start in range(0, len(windows), batch_size):
+        batch = windows[start : start + batch_size]
+        first_result = start + window - 1
+        yield slice(first_result, first_result + len(batch)), batch, np.isfinite(batch)
 
 
 def _rolling_stat(values: FloatArray, window: int, statistic: str) -> FloatArray:
-    windows, finite = _rolling_windows(values, window)
-    if statistic == "sum":
-        measured = np.sum(np.where(np.isfinite(windows), windows, 0.0), axis=-1)
-    elif statistic == "mean":
-        measured = np.mean(np.where(np.isfinite(windows), windows, 0.0), axis=-1)
-    elif statistic == "std":
-        measured = np.std(np.where(np.isfinite(windows), windows, 0.0), axis=-1, ddof=1)
-    elif statistic == "min":
-        measured = np.min(np.where(np.isfinite(windows), windows, np.inf), axis=-1)
-    elif statistic == "max":
-        measured = np.max(np.where(np.isfinite(windows), windows, -np.inf), axis=-1)
-    elif statistic == "median":
-        measured = np.median(np.where(np.isfinite(windows), windows, 0.0), axis=-1)
-    else:
-        raise PanelFeatureBoundaryError("alpha_research.candidate_rolling_stat_invalid")
     output = np.full(values.shape, np.nan, dtype=np.float64)
-    output[window - 1 :] = np.where(finite, measured, np.nan)
+    for rows, batch, finite in _rolling_batches(values, window):
+        measured = _reduce_windows(batch, finite, statistic)
+        output[rows] = np.where(finite.all(axis=-1), measured, np.nan)
     return cast(FloatArray, output)
+
+
+def _reduce_windows(windows: FloatArray, finite: BoolArray, statistic: str) -> FloatArray:
+    if statistic == "sum":
+        return np.sum(np.where(finite, windows, 0.0), axis=-1)
+    if statistic == "mean":
+        return np.mean(np.where(finite, windows, 0.0), axis=-1)
+    if statistic == "std":
+        return np.std(np.where(finite, windows, 0.0), axis=-1, ddof=1)
+    if statistic == "min":
+        return np.min(np.where(finite, windows, np.inf), axis=-1)
+    if statistic == "max":
+        return np.max(np.where(finite, windows, -np.inf), axis=-1)
+    if statistic == "median":
+        # The selection buffer is private to this reduction.
+        return np.median(np.where(finite, windows, 0.0), axis=-1, overwrite_input=True)
+    raise PanelFeatureBoundaryError("alpha_research.candidate_rolling_stat_invalid")
 
 
 def _observation_log_returns(close: FloatArray) -> FloatArray:
@@ -261,41 +274,83 @@ def _ema(values: FloatArray, span: int) -> FloatArray:
 def _trend_r2(close: FloatArray, window: int) -> FloatArray:
     """Frozen trend candidate arithmetic; not the distinct base Formula kernel."""
     log_close = np.where(np.isfinite(close) & (close > 0.0), np.log(close), np.nan)
-    windows, finite = _rolling_windows(cast(FloatArray, log_close), window)
     x: FloatArray = np.arange(window, dtype=np.float64)
     centered_x = x - np.mean(x)
     denominator_x = float(np.sum(centered_x**2))
-    safe = np.where(np.isfinite(windows), windows, 0.0)
-    centered_y = safe - np.mean(safe, axis=-1, keepdims=True)
-    covariance = np.sum(centered_y * centered_x, axis=-1)
-    denominator_y = np.sum(centered_y**2, axis=-1)
-    measured = np.divide(
-        covariance**2,
-        denominator_x * denominator_y,
-        out=np.full(covariance.shape, np.nan, dtype=np.float64),
-        where=finite & (denominator_y > 0.0),
-    )
     output = np.full(close.shape, np.nan, dtype=np.float64)
-    output[window - 1 :] = measured
+    for rows, batch, finite in _rolling_batches(cast(FloatArray, log_close), window):
+        centered_y = np.where(finite, batch, 0.0)
+        centered_y -= np.mean(centered_y, axis=-1, keepdims=True)
+        covariance = np.sum(centered_y * centered_x, axis=-1)
+        denominator_y = np.sum(centered_y**2, axis=-1)
+        output[rows] = np.divide(
+            covariance**2,
+            denominator_x * denominator_y,
+            out=np.full(covariance.shape, np.nan, dtype=np.float64),
+            where=finite.all(axis=-1) & (denominator_y > 0.0),
+        )
     return cast(FloatArray, output)
 
 
 def _sign_consistency(returns: FloatArray, window: int) -> FloatArray:
-    windows, finite = _rolling_windows(returns, window)
-    cumulative = np.sum(np.where(np.isfinite(windows), windows, 0.0), axis=-1)
-    sign = np.where(cumulative >= 0.0, 1.0, -1.0)
-    measured = np.mean(np.sign(windows) == sign[..., None], axis=-1)
     output = np.full(returns.shape, np.nan, dtype=np.float64)
-    output[window - 1 :] = np.where(finite, measured, np.nan)
+    for rows, batch, finite in _rolling_batches(returns, window):
+        cumulative = np.sum(np.where(finite, batch, 0.0), axis=-1)
+        sign = np.where(cumulative >= 0.0, 1.0, -1.0)
+        measured = np.mean(np.sign(batch) == sign[..., None], axis=-1)
+        output[rows] = np.where(finite.all(axis=-1), measured, np.nan)
     return cast(FloatArray, output)
 
 
-def _fast_micro_raw_features(*, ohlcv: FrozenPriceVolumeInputs) -> Mapping[str, FloatArray]:
-    open_values = np.asarray(ohlcv.open, dtype=np.float64)
-    high = np.asarray(ohlcv.high, dtype=np.float64)
-    low = np.asarray(ohlcv.low, dtype=np.float64)
-    close = np.asarray(ohlcv.close, dtype=np.float64)
-    volume = np.asarray(ohlcv.volume, dtype=np.float64)
+_FAST_MICRO_LOOKBACK = 5
+"""The five prior sessions used by the volume baseline, true range and log-close slope."""
+
+_FAST_MICRO_LOWER_BOUNDS = {
+    "clv": -1.0,
+    "body_ratio": -1.0,
+    "upper_shadow_share": 0.0,
+    "lower_shadow_share": 0.0,
+    "fdfr_3": 0.0,
+    "dmi_3": -1.0,
+}
+
+
+def _fast_micro_raw_features(
+    *, ohlcv: FrozenPriceVolumeInputs, requested: set[str]
+) -> dict[str, FloatArray]:
+    """Validate each feature and keep the full history of the requested columns."""
+    result: dict[str, FloatArray] = {}
+    invalid: set[str] = set()
+    for start in range(0, len(ohlcv.formation_sessions), _FORMATION_WINDOW):
+        prefix = max(0, start - _FAST_MICRO_LOOKBACK)
+        stop = min(start + _FORMATION_WINDOW, len(ohlcv.formation_sessions))
+        batch = _fast_micro_window(ohlcv, slice(prefix, stop))
+        offset = start - prefix
+        for name, lower_bound in _FAST_MICRO_LOWER_BOUNDS.items():
+            measured = batch[name][offset:]
+            finite = measured[np.isfinite(measured)]
+            if bool(np.any(finite < lower_bound - 1.0e-12) or np.any(finite > 1.0 + 1.0e-12)):
+                invalid.add(name)
+        for name in batch.keys() & requested:
+            column = result.get(name)
+            if column is None:
+                column = result[name] = np.empty(ohlcv.close.shape, dtype=np.float64)
+            column[start:stop] = batch[name][offset:]
+    for name in _FAST_MICRO_LOWER_BOUNDS:
+        if name in invalid:
+            raise PanelFeatureBoundaryError(
+                f"alpha_research.fast_micro_feature_out_of_bounds:{name}"
+            )
+    return result
+
+
+def _fast_micro_window(ohlcv: FrozenPriceVolumeInputs, rows: slice) -> dict[str, FloatArray]:
+    """Calculate one window using its causal prefix and the original arithmetic."""
+    open_values = np.asarray(ohlcv.open[rows], dtype=np.float64)
+    high = np.asarray(ohlcv.high[rows], dtype=np.float64)
+    low = np.asarray(ohlcv.low[rows], dtype=np.float64)
+    close = np.asarray(ohlcv.close[rows], dtype=np.float64)
+    volume = np.asarray(ohlcv.volume[rows], dtype=np.float64)
     prior_close = _shift_rows(cast(FloatArray, close), 1)
     spread = cast(FloatArray, high - low)
     upper_shadow = cast(FloatArray, high - np.maximum(open_values, close))
@@ -369,25 +424,7 @@ def _fast_micro_raw_features(*, ohlcv: FrozenPriceVolumeInputs) -> Mapping[str, 
         cast(FloatArray, up_amihud_3 + down_amihud_3),
     )
 
-    bounded = {
-        "clv": clv,
-        "body_ratio": body_ratio,
-        "upper_shadow_share": upper_shadow_share,
-        "lower_shadow_share": lower_shadow_share,
-        "fdfr_3": fdfr_3,
-        "dmi_3": dmi_3,
-    }
-    for feature_id, measured in bounded.items():
-        finite = measured[np.isfinite(measured)]
-        lower_bound = (
-            0.0 if feature_id in {"upper_shadow_share", "lower_shadow_share", "fdfr_3"} else -1.0
-        )
-        if bool(np.any(finite < lower_bound - 1.0e-12) or np.any(finite > 1.0 + 1.0e-12)):
-            raise PanelFeatureBoundaryError(
-                f"alpha_research.fast_micro_feature_out_of_bounds:{feature_id}"
-            )
-
-    values = {
+    return {
         "price_efficiency_3": price_efficiency_3,
         "relative_volume_5": cast(FloatArray, relative_volume_5),
         "clv": clv,
@@ -409,7 +446,6 @@ def _fast_micro_raw_features(*, ohlcv: FrozenPriceVolumeInputs) -> Mapping[str, 
         "rca_5": rca_5,
         "dmi_3": dmi_3,
     }
-    return MappingProxyType(values)
 
 
 def _sector_observation_mean(returns: FloatArray) -> FloatArray:
@@ -585,7 +621,8 @@ def _prepared_rows(
     # Bound every calculation by formation, even if the source carries later rows.
     history = _rows(source, 0, end)
     source = history if start == 0 else _rows(source, start, end)
-    raw = dict(_fast_micro_raw_features(ohlcv=source))
+    requested = {value.rsplit("::", 1)[-1] for value in ordered_feature_ids}
+    raw = _fast_micro_raw_features(ohlcv=source, requested=requested)
     returns = _observation_log_returns(source.close)
     raw["mean_return_acceleration_5_21"] = _rolling_stat(returns, 5, "mean") - _rolling_stat(
         returns, 21, "mean"
@@ -594,7 +631,7 @@ def _prepared_rows(
     ppo = _ratio(_ema(history.close, 12), _ema(history.close, 26)) - 1.0
     raw["ppo_12_26"] = ppo[start:]
     raw["ppo_signal_gap_9"] = (ppo - _ema(ppo, 9))[start:]
-    requested = {value.rsplit("::", 1)[-1] for value in ordered_feature_ids}
+    del ppo
     for window in (21, 63):
         if f"stock_sharpe_{window}" in requested:
             raw[f"stock_sharpe_{window}"] = _ratio(
@@ -604,40 +641,57 @@ def _prepared_rows(
             raw[f"momentum_sign_consistency_{window}"] = _sign_consistency(returns, window)
         if f"trend_r2_{window}" in requested:
             raw[f"trend_r2_{window}"] = _trend_r2(source.close, window)
-    columns: dict[str, FloatArray] = {}
+    values = np.empty((*source.close.shape, len(ordered_feature_ids)), dtype=np.float64)
+    remaining = set(range(len(ordered_feature_ids)))
     for role in ("RELATIVE_STOCK_CROSS_SECTION", "NON_NEUTRAL_STOCK_CROSS_SECTION"):
-        selected = [name for name in ordered_feature_ids if name.startswith(role + "::")]
+        selected = tuple(
+            i for i, name in enumerate(ordered_feature_ids) if name.startswith(role + "::")
+        )
         if not selected:
             continue
         try:
-            formula = np.stack(
-                [source.formula_values[name.split("::")[1]] for name in selected], axis=-1
-            )
+            formula = [
+                source.formula_values[ordered_feature_ids[i].split("::")[1]] for i in selected
+            ]
         except KeyError as error:
             raise PanelFeatureBoundaryError(
                 "alpha_research.frozen_formula_not_installed"
             ) from error
-        scaled = scale_alpha_stock_cross_section(
+        write_alpha_stock_cross_section(
             formula,
+            values,
+            selected,
             source=source,
             sector_neutral=role == "RELATIVE_STOCK_CROSS_SECTION",
             reference_eligible=source.reference_eligible,
             sessions=source.formation_sessions,
         )
-        columns.update({name: scaled[:, :, i] for i, name in enumerate(selected)})
-    stock_ids = [
-        value
-        for value in ordered_feature_ids
-        if value.startswith("ALPHA_DEVELOPMENT_CANDIDATE::") and "::C::" not in value
-    ]
+        remaining.difference_update(selected)
+    stock_positions = tuple(
+        i
+        for i, name in enumerate(ordered_feature_ids)
+        if name.startswith("ALPHA_DEVELOPMENT_CANDIDATE::") and "::C::" not in name
+    )
+    if not stock_positions:
+        raise ValueError("need at least one array to stack")
     try:
-        cube = np.stack([raw[value.rsplit("::", 1)[-1]] for value in stock_ids], axis=-1)
+        stock = [raw[ordered_feature_ids[i].rsplit("::", 1)[-1]] for i in stock_positions]
     except KeyError as error:
         raise PanelFeatureBoundaryError("alpha_research.frozen_feature_not_installed") from error
-    stock = scale_alpha_stock_cross_section(
-        cube, source=source, sector_neutral=False, reference_eligible=source.reference_eligible
+    del raw
+    write_alpha_stock_cross_section(
+        stock,
+        values,
+        stock_positions,
+        source=source,
+        sector_neutral=False,
+        reference_eligible=source.reference_eligible,
+        sessions=source.formation_sessions,
     )
-    columns.update({name: stock[:, :, i] for i, name in enumerate(stock_ids)})
+    del stock
+    remaining.difference_update(stock_positions)
+
+    columns: dict[str, FloatArray] = {}
     market = np.array(source.market_context_values, copy=True)
     market[:, 0] = _shift_rows(market[:, :1], 1)[:, 0]
     for i, name in enumerate(
@@ -650,27 +704,27 @@ def _prepared_rows(
         columns[name] = np.broadcast_to(
             market[:, i, None], (len(source.formation_sessions), len(source.ordered_listing_ids))
         )
-    # Each session's Sector of each listing.
-    trend_codes = sector_codes(
-        source.sector_by_listing_id,
-        source.formation_sessions,
-        source.ordered_listing_ids,
-        source.ordered_sector_ids,
-    )
-    trend_rows: IntArray = np.arange(len(source.formation_sessions), dtype=np.int64)[:, None]
-    trend = _shift_rows(source.sector_trend_values, 1)[trend_rows, trend_codes][:, :, None]
-    columns["SECTOR_CONTEXT::sector_trend_20::lag1"] = (
-        scale_mapped_sector_context_by_listing_session(
+    trend_id = "SECTOR_CONTEXT::sector_trend_20::lag1"
+    if trend_id in ordered_feature_ids:
+        trend_codes = sector_codes(
+            source.sector_by_listing_id,
+            source.formation_sessions,
+            source.ordered_listing_ids,
+            source.ordered_sector_ids,
+        )
+        trend_rows: IntArray = np.arange(len(source.formation_sessions), dtype=np.int64)[:, None]
+        trend = _shift_rows(source.sector_trend_values, 1)[trend_rows, trend_codes][:, :, None]
+        columns[trend_id] = scale_mapped_sector_context_by_listing_session(
             trend, reference_eligible=source.reference_eligible
         ).values[:, :, 0]
-    )
-    columns["ALPHA_DEVELOPMENT_CANDIDATE::C::sector_recovery_from_low_21"] = _sector_recovery(
-        history, returns if start == 0 else _observation_log_returns(history.close)
-    )[start:, :, 0]
+    recovery_id = "ALPHA_DEVELOPMENT_CANDIDATE::C::sector_recovery_from_low_21"
+    if recovery_id in ordered_feature_ids:
+        columns[recovery_id] = _sector_recovery(
+            history, returns if start == 0 else _observation_log_returns(history.close)
+        )[start:, :, 0]
     try:
-        values = np.ascontiguousarray(
-            np.stack([columns[name] for name in ordered_feature_ids], axis=-1), dtype=np.float64
-        )
+        for i in remaining:
+            values[..., i] = columns[ordered_feature_ids[i]]
     except KeyError as error:
         raise PanelFeatureBoundaryError("alpha_research.frozen_feature_not_installed") from error
     values.setflags(write=False)

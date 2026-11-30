@@ -7,13 +7,13 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import groupby
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 
 import numpy as np
 
@@ -587,44 +587,46 @@ def _bars(
     reads: tuple[tuple[tuple[str, ...], date], ...],
     through: date,
     connection: Any,
-) -> dict[str, tuple[RawDailyBar, ...]]:
-    """Each read's raw bars (`_reads`), every listing once."""
-    return {
-        listing: bars
-        for ids, start in reads
-        for listing, bars in market.raw_bars_by_listing(
-            ids, start=start, through=through, _connection=connection
-        ).items()
-    }
+) -> Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
+    """Each read's raw bars (`_reads`), relinquished after each listing is filled."""
+    for ids, start in reads:
+        yield from cast(
+            "Iterator[tuple[str, tuple[RawDailyBar, ...]]]",
+            market.raw_bars_by_listing(
+                ids, start=start, through=through, _connection=connection, as_iterator=True
+            ),
+        )
 
 
-def _rows_since(
+def _fill_feature_values(
     feature: FeatureStateRepository,
     catalog: str,
     reads: tuple[tuple[tuple[str, ...], date], ...],
     end: date,
     factor_ids: tuple[str, ...],
+    targets: Mapping[str, FloatArray],
+    positions: Mapping[date, int],
+    listings: Mapping[str, int],
     connection: object = None,
-) -> pd.DataFrame:
-    """Stored Feature rows of each read (`_reads`): their keys and values, one frame."""
-    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
+) -> None:
+    """Fill the arrays by session and listing for each history read."""
     extra = {} if connection is None else {"_connection": connection}
-    frames = [
-        feature.feature_rows(
-            listing_ids=ids,
-            catalog_hash=catalog,
-            start=start,
-            end=end,
-            factor_ids=factor_ids,
-            include_lineage=False,
-            as_frame=True,
-            **extra,
+    for ids, start in reads:
+        frames = cast(
+            "Iterator[pd.DataFrame]",
+            feature.feature_rows(
+                listing_ids=ids,
+                catalog_hash=catalog,
+                start=start,
+                end=end,
+                factor_ids=factor_ids,
+                include_lineage=False,
+                as_frame="batches",
+                **extra,
+            ),
         )
-        for ids, start in reads
-        if ids
-    ]
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+        for rows in frames:
+            _fill(targets, rows, positions, listings)
 
 
 def _fill(
@@ -1030,28 +1032,26 @@ def _read_workspace_component_inputs(
             raw_simple[:reused_count] = restored["raw_simple"]
         proof_parts = reuse.parts()
     rebuilt = [listings[column] for column in restated]
-    actions: list[tuple[CorporateActionEvent, ...]] = []
+    listing_positions = {listing: index for index, listing in enumerate(listings)}
     if prepared is None:
         with market._connect(read_only=True) as connection, connection.snapshot():
             with span("materialize", "ohlcv_returns"):
-                # Every listing's bars and actions in one read each, as each listing's own
-                # reads answer them (two queries a listing and component were most of this).
-                bars_by_listing = _bars(
+                actions_by_listing = market.actions_by_listing(listings, _connection=connection)
+                actions = [actions_by_listing[listing] for listing in listings]
+                for values in (*ohlcv.values(), raw_simple):
+                    values[:, restated] = np.nan
+                # Fill the arrays from one ordered bar read per history group without keeping
+                # those Python rows alive while preparing the Feature observations.
+                for listing, bars in _bars(
                     market,
                     _reads(listings, sessions[return_start], rebuilt, sessions[0]),
                     formation,
                     connection,
-                )
-                actions_by_listing = market.actions_by_listing(listings, _connection=connection)
-                for values in (*ohlcv.values(), raw_simple):
-                    values[:, restated] = np.nan
-                for column, listing in enumerate(listings):
-                    bars = bars_by_listing[listing]
+                ):
+                    column = listing_positions[listing]
                     by_session = {bar.session_date: bar for bar in bars}
-                    listing_actions = actions_by_listing[listing]
-                    actions.append(listing_actions)
                     try:
-                        dividends = _action_dividends(listing_actions, through=formation)
+                        dividends = _action_dividends(actions[column], through=formation)
                     except ValueError as error:
                         if proof is not None and _market_source_proof(market) != proof:
                             raise ValueError("strategy_score.source_revision_changed") from error
@@ -1079,24 +1079,27 @@ def _read_workspace_component_inputs(
                             ),
                         )
                         raw_simple[row, column] = np.nan if value is None else value
+            observed: dict[str, FloatArray] = {
+                name: np.full(shape, np.nan, dtype=np.float64)
+                for name in ("dist_52w_high", "dist_52w_low")
+            }
+            if restored is not None:
+                for name in observed:
+                    observed[name][:reused_count] = restored["observations::" + name]
+                    observed[name][:, restated] = np.nan
             with span("read", "feature_rows"):
                 first = sessions[reused_count] if reused_count < len(sessions) else formation
-                observations = _rows_since(
+                _fill_feature_values(
                     feature,
                     binding.feature_catalog_hash,
                     _reads(listings, first, rebuilt, sessions[0]),
                     formation,
                     ("dist_52w_high", "dist_52w_low"),
+                    observed,
+                    positions,
+                    listing_positions,
                     connection,
                 )
-        observed: dict[str, FloatArray] = {
-            name: np.full(shape, np.nan, dtype=np.float64)
-            for name in ("dist_52w_high", "dist_52w_low")
-        }
-        if restored is not None:
-            for name in observed:
-                observed[name][:reused_count] = restored["observations::" + name]
-                observed[name][:, restated] = np.nan
     else:
         if sessions != prepared.formation_sessions[: len(sessions)] or not set(listings) <= set(
             prepared.ordered_listing_ids
@@ -1116,7 +1119,6 @@ def _read_workspace_component_inputs(
         actions = [prepared.actions[column] for column in column_positions]
         for listing_actions in actions:
             _action_dividends(listing_actions, through=formation)
-    listing_positions = {listing: index for index, listing in enumerate(listings)}
     reference_eligible: BoolArray | None = None
     nominal: IntArray | None = None
     if schedule.bootstrap is not None:
@@ -1138,9 +1140,6 @@ def _read_workspace_component_inputs(
         reference_eligible &= np.isfinite(ohlcv["close"]) & (ohlcv["close"] > 0.0)
         reference_eligible.setflags(write=False)
         nominal.setflags(write=False)
-    if prepared is None:
-        _fill(observed, observations, positions, listing_positions)
-        del observations
     # This formula's kernel is installed, although the ordinary stored catalog
     # need not materialize its column. Invoke its owner; do not invent an alias
     # or change the workspace's global Feature catalog.
@@ -1175,7 +1174,9 @@ def _read_workspace_component_inputs(
                 observation_spec,
                 rebuilt,
             )
+        del observation_frame
     formula_values: dict[str, FloatArray] = {}
+    training_lanes: FloatArray | None = None
     if formula_ids:
         required = set(stored) | (set(formula_ids) & extension.keys())
         if prepared is not None and not required <= prepared.formula_values.keys():
@@ -1196,55 +1197,85 @@ def _read_workspace_component_inputs(
             selected = (*stored, *(name for name in formula_ids if name in extension))
             formula_values = {name: bounded(prepared.formula_values[name]) for name in selected}
         else:
+            training_columns: dict[str, FloatArray] = {}
+            if training_factor_ids and not capture:
+                # Named frozen observations and the mature training view use the same
+                # Formula cells. Keep each named lane contiguous for the artifact writer.
+                training_lanes = np.empty((len(training_factor_ids), *shape), dtype=np.float64)
+                training_columns = dict(zip(training_factor_ids, training_lanes, strict=True))
+            for name in stored:
+                training_column = training_columns.get(name)
+                if training_column is None:
+                    training_column = np.empty(shape, dtype=np.float64)
+                training_column.fill(np.nan)
+                formula_values[name] = training_column
+            if restored is not None:
+                for name in stored:
+                    formula_values[name][:reused_count] = restored["formula::" + name]
+                    formula_values[name][:, restated] = np.nan
             with span("read", "formula_rows"):
                 first = sessions[reused_count] if reused_count < len(sessions) else formation
-                stored_rows = _rows_since(
+                _fill_feature_values(
                     feature,
                     binding.feature_catalog_hash,
                     _reads(listings, first, rebuilt, sessions[0]),
                     formation,
                     stored,
+                    formula_values,
+                    positions,
+                    listing_positions,
                 )
-            formula_values = {name: np.full(shape, np.nan, dtype=np.float64) for name in stored}
-            if restored is not None:
-                for name in stored:
-                    formula_values[name][:reused_count] = restored["formula::" + name]
-                    formula_values[name][:, restated] = np.nan
-            _fill(formula_values, stored_rows, positions, listing_positions)
-            del stored_rows
-            frame = pd.DataFrame(
-                {
-                    "session_date": np.repeat(np.asarray(sessions, dtype=object), len(listings)),
-                    "listing_id": np.tile(np.asarray(listings, dtype=object), len(sessions)),
-                    **{
-                        f"{name}_split_adjusted": ohlcv[name].reshape(-1)
-                        for name in ("open", "high", "low", "close")
-                    },
-                    "volume": ohlcv["volume"].reshape(-1),
-                    "close_raw": ohlcv["close"].reshape(-1),
-                    "volume_raw": ohlcv["volume"].reshape(-1),
-                }
-            )
+            frame_columns = {
+                "session_date": np.repeat(np.asarray(sessions, dtype=object), len(listings)),
+                "listing_id": np.tile(np.asarray(listings, dtype=object), len(sessions)),
+                **{
+                    f"{name}_split_adjusted": ohlcv[name].reshape(-1)
+                    for name in ("open", "high", "low", "close")
+                },
+                "volume": ohlcv["volume"].reshape(-1),
+                "close_raw": ohlcv["close"].reshape(-1),
+                "volume_raw": ohlcv["volume"].reshape(-1),
+            }
             with span("features", "extension_formulas"):
                 for name in formula_ids:
-                    if name in extension:
-                        formula_values[name] = _rebuild_listings(
-                            append_session_observation_values(
-                                frame,
-                                extension[name],
-                                previous=(
-                                    pd.Series(restored["formula::" + name].reshape(-1))
-                                    if restored is not None
-                                    else None
-                                ),
-                                compute=default_extension_kernel_registry().compute,
+                    specification = extension.get(name)
+                    if specification is None:
+                        continue
+                    frame = pd.DataFrame(
+                        {
+                            field: frame_columns[field]
+                            for field in (
+                                "session_date",
+                                "listing_id",
+                                *specification.required_fields,
                             )
-                            .to_numpy(dtype=np.float64)
-                            .reshape(shape),
+                            if field in frame_columns
+                        }
+                    )
+                    values = _rebuild_listings(
+                        append_session_observation_values(
                             frame,
-                            extension[name],
-                            rebuilt,
+                            specification,
+                            previous=(
+                                pd.Series(restored["formula::" + name].reshape(-1))
+                                if restored is not None
+                                else None
+                            ),
+                            compute=default_extension_kernel_registry().compute,
                         )
+                        .to_numpy(dtype=np.float64)
+                        .reshape(shape),
+                        frame,
+                        specification,
+                        rebuilt,
+                    )
+                    del frame
+                    training_column = training_columns.get(name)
+                    if training_column is not None:
+                        training_column[:] = values
+                        values = training_column
+                    formula_values[name] = values
+            del frame_columns
     # The Sector each session reads, the store's history over these names.
     if sector_history is None or set(listings) - set(sector_history):
         raise ValueError("strategy_score.sector_coverage_incomplete")
@@ -1353,6 +1384,7 @@ def _read_workspace_component_inputs(
             )
         ),
     )
+    del observed, states, interactions
     if prepared is None and workspace_score_source_identity(workspace) != expected_source_hash:
         raise ValueError("strategy_score.source_revision_changed")
     source = FrozenPriceVolumeInputs(
@@ -1392,7 +1424,15 @@ def _read_workspace_component_inputs(
             ),
             nominal_member_count=(nominal[:size] if nominal is not None else None),
         )
-        formula = np.stack([formula_values[name][:size] for name in training_factor_ids], axis=-1)
+        if training_lanes is not None:
+            for name in training_factor_ids:
+                formula_values[name].setflags(write=False)
+            training_lanes.setflags(write=False)
+            formula = np.moveaxis(training_lanes[:, :size], 0, -1)
+        else:
+            formula = np.stack(
+                [formula_values[name][:size] for name in training_factor_ids], axis=-1
+            )
         arrays = [
             formula,
             target,

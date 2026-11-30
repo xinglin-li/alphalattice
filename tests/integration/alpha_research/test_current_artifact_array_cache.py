@@ -339,13 +339,30 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
             decoded[threading.get_ident()] += 1
         return counted_load(*args, **kwargs)
 
+    in_proof = threading.local()
+    empty = np.empty
+
+    def refuse_joined_shape(shape, *args, **kwargs):
+        if (
+            getattr(in_proof, "verifying", False)
+            and isinstance(shape, tuple)
+            and shape == source.open.shape
+        ):
+            pytest.fail("observation proof allocated a full joined observation column")
+        return empty(shape, *args, **kwargs)
+
     def request() -> None:
         start.wait()
         with verified_model_read_scope(), verified_lifecycle_admissions():
+            in_proof.verifying = True
+            try:
+                store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
+            finally:
+                in_proof.verifying = False
             for _ in range(2):
                 store.load_frozen_observation(joined.snapshot_hash)
-            store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
 
+    monkeypatch.setattr(np, "empty", refuse_joined_shape)
     monkeypatch.setattr(np, "load", per_thread)
     threads = [threading.Thread(target=request) for _ in range(2)]
     for thread in threads:

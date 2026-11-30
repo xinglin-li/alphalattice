@@ -597,11 +597,13 @@ def full_content_proof() -> Iterator[None]:
     if _FULL_PROOF.get() is not None:
         yield
         return
-    token = _FULL_PROOF.set(BoundedMemo())
+    proof: BoundedMemo[tuple[object, ...], object] = BoundedMemo()
+    token = _FULL_PROOF.set(proof)
     try:
         yield
     finally:
         _FULL_PROOF.reset(token)
+        proof.close()
 
 
 def full_proof() -> bool:

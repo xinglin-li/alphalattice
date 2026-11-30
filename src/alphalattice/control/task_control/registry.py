@@ -1614,13 +1614,14 @@ class DuckDbTaskControlRegistry:
         return task
 
     def reconcile_after_writer_acquisition(
-        self, *, observed_at: datetime
+        self, *, observed_at: datetime, interrupted_by: str = "TASK_WRITER_INTERRUPTED"
     ) -> tuple[TaskRecord, ...]:
         """Called only by a newly acquired exclusive workspace writer session.
 
         No timeout, PID guess, domain execution or implicit retry of waiting
         tasks. The transaction retains original inputs, receipts and execution
-        identities; only orphan state and already-accepted cancellation move.
+        identities; only orphan state and already-accepted cancellation move. A running
+        orphan stops with `interrupted_by`: the cause its ended writer recorded, when it did.
         """
         self._db_time(observed_at)
 
@@ -1671,7 +1672,7 @@ class DuckDbTaskControlRegistry:
                         task,
                         observed_at=observed_at,
                         lifecycle=TaskLifecycle.RECOVERY_REQUIRED,
-                        failure_code="TASK_WRITER_INTERRUPTED",
+                        failure_code=interrupted_by,
                     )
                     self._save_task(connection, recovered)
                     self._event(
@@ -1680,7 +1681,7 @@ class DuckDbTaskControlRegistry:
                         execution_id=task.latest_execution_id,
                         kind="task.recovery_required",
                         details={
-                            "failure_code": "TASK_WRITER_INTERRUPTED",
+                            "failure_code": interrupted_by,
                             "boundary": "WRITER_ACQUIRED",
                         },
                         observed_at=observed_at,

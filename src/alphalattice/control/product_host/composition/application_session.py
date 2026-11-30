@@ -37,6 +37,7 @@ from alphalattice.control.task_control.runner import TaskControlRunner, TaskDoma
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+    release_idle_workspace_databases,
     retain_workspace_database,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -44,7 +45,10 @@ from alphalattice.control.workspace_runtime.network_access import (
     network_access,
     workspace_permits,
 )
-from alphalattice.control.workspace_runtime.reader_threads import apply_reader_threads
+from alphalattice.control.workspace_runtime.reader_threads import (
+    apply_reader_threads,
+    release_unused_reader_memory,
+)
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
@@ -62,8 +66,9 @@ from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
 from alphalattice.foundation.data_layer.history_runtime import start_log_reader
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
-from alphalattice.foundation.market_data_ops.storage import world
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.interface.local_application.thin_cli import ended_path, host_ended
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.resources import task_resource_lifetime
 
@@ -76,13 +81,21 @@ _TASK_READER_POLICY = Lock()
 
 
 def _apply_task_reader_policy() -> int:
-    """Apply the widest remaining grant to Arrow and workspace database opens."""
+    """Apply the remaining Tasks' grant or release the idle workspace readers."""
     with _TASK_READER_POLICY:
         widest = TASK_LEASES.widest()
         if widest is None:
+            release_idle_workspace_databases()
+            market_snapshots.release_selection_reads()
             return 1  # No Task remains to use the pool; the next admission sets its width.
         threads: int = apply_reader_threads(widest)
         return threads
+
+
+def _finish_task_readers() -> None:
+    """Return free Arrow allocations after the Task's grant and idle readers have ended."""
+    _apply_task_reader_policy()
+    release_unused_reader_memory()
 
 
 def verify_upgrade_backups(
@@ -316,7 +329,7 @@ class WorkspaceApplicationSession:
             below_normal_thread() if beside else nullcontext(False) as lowered,
             task_resource_lifetime(strict=installation() == "checkout"),
         ):
-            after_release.callback(_apply_task_reader_policy)
+            after_release.callback(_finish_task_readers)
             reader_threads = _apply_task_reader_policy()
             store.record(
                 TaskReaderExecution(
@@ -417,7 +430,14 @@ class WorkspaceApplicationSession:
             # This process just acquired the exclusive workspace lease: an old
             # RUNNING record cannot still belong to a live workspace writer.
             # Registry construction outside this lease boundary stays passive.
-            registry.reconcile_after_writer_acquisition(observed_at=utc_now())
+            # A Host its memory budget ended recorded why; its Task stops with that code.
+            ended = host_ended(root)
+            registry.reconcile_after_writer_acquisition(
+                observed_at=utc_now(),
+                interrupted_by=str(ended["failure_code"]) if ended else "TASK_WRITER_INTERRUPTED",
+            )
+            if ended:
+                ended_path(root).unlink(missing_ok=True)
             scratch_epoch = str(uuid4())
             return cls(
                 workspace=root,
