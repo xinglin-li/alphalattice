@@ -991,6 +991,7 @@
     "execution_id"
    ],
    "id": {
+    "source": "value: the resolved pathname of the runner's heartbeat sidecar",
     "execution_id": "link"
    },
    "up": "execution_id"
