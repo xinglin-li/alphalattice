@@ -1272,7 +1272,9 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
     monkeypatch.setattr(wheel_smoke.tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(wheel_smoke.spawn, "run", run)
     monkeypatch.setattr(wheel_smoke.spawn, "InteractiveSession", Session)
-    monkeypatch.setattr(wheel_smoke, "read_launch", lambda lines: "http://127.0.0.1:1234/launch")
+    monkeypatch.setattr(
+        wheel_smoke, "read_launch", lambda lines, **options: "http://127.0.0.1:1234/launch"
+    )
     monkeypatch.setattr(wheel_smoke.urllib.request, "build_opener", lambda *args: opener)
     answer = wheel_smoke.smoke(["fixture"], cwd=tmp_path)
     assert answer["host_stop_exit"] == 0 and sessions[0].sent == ["stop\n"]
@@ -1280,3 +1282,57 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
         Path(options["env"]["ALPHALATTICE_DATA_ROOT"]).is_relative_to(tmp_path)
         for _, options in calls
     )
+
+    from tests._support.module_view import module_view
+
+    def partial_fields(fields):
+        if "cmdline" in fields:
+            raise SystemError("command line unavailable")
+        return {"cwd": str(tmp_path)}
+
+    survivor = SimpleNamespace(pid=41, as_dict=partial_fields, is_running=lambda: True)
+    monkeypatch.setattr(
+        wheel_smoke,
+        "psutil",
+        module_view(
+            wheel_smoke.psutil,
+            process_iter=lambda: [survivor],
+            wait_procs=lambda processes, timeout: ([], processes),
+        ),
+    )
+    with pytest.raises(AssertionError, match=r"wheel_smoke\.detached_identity_unproved"):
+        wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")
+    assert any(command[-2:] == ["host", "stop"] for command, _ in calls)
+
+    # A command can finish after its Host has already exited. The lock names that Host
+    # even when its process no longer appears in the teardown scan.
+    def finished_host(command, **options):
+        if command[-2:] == ["workspace", "show"]:
+            lock = Path(options["env"]["ALPHALATTICE_DATA_ROOT"]) / "machine/host.lock"
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text(f"pid {42 if lock.exists() else 41}, python", encoding="utf-8")
+        if command[-2:] == ["host", "stop"]:
+            return SimpleNamespace(
+                returncode=4,
+                stdout='{"failure_code":"local_client.service_not_running"}',
+                stderr="",
+            )
+        return run(command, **options)
+
+    gone, checked = True, []
+
+    def pid_exists(pid):
+        checked.append(pid)
+        return not gone
+
+    monkeypatch.setattr(wheel_smoke.spawn, "run", finished_host)
+    monkeypatch.setattr(
+        wheel_smoke,
+        "psutil",
+        module_view(wheel_smoke.psutil, process_iter=lambda: [], pid_exists=pid_exists),
+    )
+    reply = wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")
+    assert reply["stopped_workspace_show"] == "OK" and checked == [42]
+    gone = False
+    with pytest.raises(AssertionError, match=r"wheel_smoke\.detached_identity_unproved"):
+        wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")

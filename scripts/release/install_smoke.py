@@ -413,7 +413,10 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                     prefix,
                     cwd=fresh,
                     fresh_shell=shell,
-                    install_environment=fresh_env,
+                    install_environment={
+                        **fresh_env,
+                        "ALPHALATTICE_DATA_ROOT": str(fresh / "alphalattice-data"),
+                    },
                     launch_workspace=command[-3],
                     launcher=launcher,
                 )
@@ -455,7 +458,10 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                             prefix,
                             cwd=previous,
                             fresh_shell=shell,
-                            install_environment=prior_env,
+                            install_environment={
+                                **prior_env,
+                                "ALPHALATTICE_DATA_ROOT": str(previous / "alphalattice-data"),
+                            },
                             launch_workspace=command[-3],
                             launcher=launcher,
                         )

@@ -12,7 +12,7 @@ import tempfile
 import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from multiprocessing.connection import Connection
 from pathlib import Path
 from threading import Lock
@@ -284,6 +284,19 @@ def stop_tree(pid: int) -> None:
 def stop_pool(pool: Any, *, deadline: float | None = None) -> None:
     """Stop the trees of a process pool whose caller owns its shutdown."""
     child_process.stop_pool(pool, processes=psutil, deadline=deadline)
+
+
+def process_fields(process: psutil.Process, fields: tuple[str, ...]) -> dict[str, Any]:
+    """Keep any readable fields, even when a process refuses part of the observation."""
+    try:
+        observed: dict[str, Any] = process.as_dict(fields)
+    except (SystemError, psutil.Error):
+        observed = dict.fromkeys(fields)
+        if len(fields) > 1:
+            for field in fields:
+                with suppress(SystemError, psutil.Error):
+                    observed[field] = process.as_dict((field,))[field]
+    return observed
 
 
 def reap_detached_sessions() -> AbstractContextManager[Callable[[int], None]]:

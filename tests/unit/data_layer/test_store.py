@@ -84,8 +84,14 @@ def aliased() -> pa.Table:
         digits.insert(0, digit)
     low = (0, 1, 0, 1)
     high = tuple(at + digit for at, digit in zip(low, digits, strict=True))
-    keys = [*((at,) * 4 for at in range(width)), low, high]
-    return cells(*(tuple(str(at) for at in key) for key in keys))
+    distinct = pa.array([str(at) for at in range(width)], pa.string())
+    names = ("artifact_id", "metric_id", "metric_version", "dims")
+    return pa.table(
+        {
+            name: pa.concat_arrays([distinct, pa.array([str(a), str(b)], pa.string())])
+            for name, a, b in zip(names, low, high, strict=True)
+        }
+    )
 
 
 CELLS = [("a", "l1", "l1"), ("a", "l2", "l1"), ("a", "l2", "l2"), ("b", "l1", "l1")]

@@ -41,6 +41,7 @@ RUNNING_TEST: dict[str, object] = {"id": None, "private": False, "factory": None
 BACKUP_ROOT: Path | None = None
 DATA_ROOT: Path | None = None
 MODEL_STORE: Path | None = None
+WORKER_HOME: Path | None = None
 # The places a test may resolve a Host root to: the run's temporary roots, and for the model
 # store also an admitted shared kit. The person's own data, backup and model folders are never
 # among them, whatever a variable the run inherited names.
@@ -293,13 +294,24 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
     os.environ["ALPHALATTICE_DATA_ROOT"] = str(DATA_ROOT)
     # The Host's model packs: an admitted shared kit (a read-only cache of packs), else one per
     # test process; never the person's own, which a run once loaded and filled.
-    global MODEL_STORE
+    global MODEL_STORE, WORKER_HOME
     MODEL_STORE = model_store_root(
         os.environ.get("ALPHALATTICE_MODEL_STORE", "").strip(),
         os.environ.get(SHARED_MODEL_KIT, "").strip(),
         lambda: tempfile.mkdtemp(prefix="alphalattice-test-models-", dir=backup_parent),
     )
     os.environ["ALPHALATTICE_MODEL_STORE"] = str(MODEL_STORE)
+    # The model installer remembers a selected store under Path.home() even with an explicit
+    # store. Give this process and its children a home of their own before tests can install it.
+    WORKER_HOME = Path(tempfile.mkdtemp(prefix="alphalattice-test-home-", dir=backup_parent))
+    home_locations = {"HOME": WORKER_HOME, "XDG_DATA_HOME": WORKER_HOME / ".local" / "share"}
+    if os.name == "nt":
+        home_locations.update(
+            USERPROFILE=WORKER_HOME,
+            APPDATA=WORKER_HOME / "AppData" / "Roaming",
+            LOCALAPPDATA=WORKER_HOME / "AppData" / "Local",
+        )
+    os.environ.update({name: str(path) for name, path in home_locations.items()})
     # The agent hosts' homes: a test reads the Codex sessions and Claude projects it wrote, never
     # the machine's own; one empty home each per test process, which a test may replace.
     for variable in AGENT_HOMES:
@@ -310,6 +322,7 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
             "ALPHALATTICE_DATA_ROOT",
             "ALPHALATTICE_BACKUP_ROOT",
             "ALPHALATTICE_MODEL_STORE",
+            *home_locations,
             *AGENT_HOMES,
         },
         "test-worker-roots",

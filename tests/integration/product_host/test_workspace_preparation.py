@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -314,8 +315,9 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
         assert target.read_bytes() == before
         assert list(target.parent.iterdir()) == [target]
 
-        # Drive the real Task runner only as far as the refused source receipt.
-        # No data download or Feature build is necessary to prove the boundary.
+        # The real Task runner records the refused source receipt. This path does no
+        # compute and needs no worker process or queue before the first stage.
+        monkeypatch.setattr(WorkspaceApplicationSession, "task_resources", lambda *_: nullcontext())
         app.execute(task.task_id)
         failed = session.task_control_registry.task(task.task_id)
         assert failed.lifecycle is TaskLifecycle.BLOCKED

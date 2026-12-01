@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.task_control import upgrade
 from alphalattice.foundation.data_layer import history
 from devtools.testing import isolation
@@ -94,7 +95,7 @@ def _hooks(body):
 
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
 @pytest.mark.parametrize(
-    "case", [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES], ids=str
+    "case", [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process"], ids=str
 )
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
     case, tmp_path, monkeypatch
@@ -102,6 +103,35 @@ def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_nam
     """A leaking body fails at its own teardown, by name, with the state put back; a resolver's
     default outside the run's roots fails before it reads, its resolved result after; a helper a
     script can run refuses, by name, before anything, unless roots of its own are named."""
+    if case == "started-process":
+        code = """import os, sys
+from pathlib import Path
+home = Path.home().resolve()
+assert home == Path(sys.argv[1]).resolve(), "child resolved a different home"
+assert os.environ.get("ALPHALATTICE_MODEL_STORE"), "child has no named model store"
+from alphalattice.capabilities.knowledge.model_store import default_store_root
+store = default_store_root().resolve()
+assert store == Path(sys.argv[2]).resolve(), "child resolved a different model store"
+"""
+        assert environment.WORKER_HOME is not None
+        command = [
+            sys.executable,
+            "-B",
+            "-c",
+            code,
+            str(environment.WORKER_HOME),
+            str(environment.MODEL_STORE),
+        ]
+        options = {"cwd": tmp_path, "capture_output": True, "text": True, "timeout": 20}
+        result = spawn.run(command, **options)
+        assert result.returncode == 0, result.stderr
+        ambient = str(tmp_path)
+        assert environment._owned(tmp_path, environment.OWNED_ROOTS)
+        redirected = spawn.run(
+            command, env={**os.environ, "HOME": ambient, "USERPROFILE": ambient}, **options
+        )
+        assert redirected.returncode == 1 and "child resolved a different home" in redirected.stderr
+        return
     if case in HOMES:  # an agent host's home: the run's own, never the machine's
         from alphalattice.interface.local_application import native_usage
 

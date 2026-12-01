@@ -536,18 +536,16 @@ def exercise_matrix(
 ) -> None:
     cases = tuple(cases)
     assert cases and live.web is not None
-    # Each handler x case runs once through the Host's preflight and dispatch; the socket and
-    # HTTP parsing around them are the same for every case, so only a route's first case
-    # crosses them, each on its own loopback connection: the server closes a keep-alive socket
-    # idle past its handler timeout, and a route's in-process cases can outlast it.
-    for probe in probes:
+    # The first case crosses the socket. Every route and exception still cross the Host's
+    # preflight and dispatch; repeating the common HTTP transport adds a machine wait per route.
+    for route_index, probe in enumerate(probes):
         original_handler = probe.route.handler
         for index, case in enumerate(cases):
             with monkeypatch.context() as patch:
                 counter = inject_public_refusal(patch, live, probe, case)
                 status, answer = (
                     over_loopback(live, probe)
-                    if index == 0
+                    if route_index == index == 0
                     else loopback_request(None, live, probe)
                 )
             label = (probe.key, case.name, probe.seam)

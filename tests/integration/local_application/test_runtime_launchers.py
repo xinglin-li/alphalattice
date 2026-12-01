@@ -1059,8 +1059,12 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
 ):
     """Detached refusals keep ownership checks and offer the agent panel before a person act."""
     from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.interface.local_application import retrieval_environment
     from alphalattice.interface.local_application.cli import main
 
+    monkeypatch.setattr(
+        retrieval_environment, "declared_environment", lambda: tmp_path / "retrieval-runtime"
+    )
     monkeypatch.setenv("ALPHALATTICE_TERMINAL_PANEL_HOST", panel_host or "")
     for name in ("TEMP", "TMP", "TMPDIR"):
         monkeypatch.setenv(name, str(tmp_path))

@@ -993,7 +993,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             if goldens := getattr(session.config, "_golden_cleanup", None):
                 cleanup.callback(goldens.close)
             cleanup.callback(_verify_session_seeds)
-            for root in (environment.BACKUP_ROOT, environment.DATA_ROOT):
+            for root in (environment.BACKUP_ROOT, environment.DATA_ROOT, environment.WORKER_HOME):
                 if root is not None and not session.testsfailed:  # it outlived every run
                     cleanup.callback(evaluation.golden_workspaces.remove_tree, root, root.parent)
     except Exception as error:

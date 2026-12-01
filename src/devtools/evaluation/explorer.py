@@ -184,9 +184,7 @@ def walk_tail(trace: Trace, *, code_reader: Callable[[object], str | None]) -> d
                 "command": " ".join(word for word in verb if token(word)),
                 "outcome": token(answer.get("outcome")),
                 "state": token(_state(answer)),
-                "failure_code": code_reader(raw.partition(":")[0])
-                if isinstance(raw, str)
-                else None,
+                "failure_code": code_reader(raw),
                 "offers": sorted(
                     n for n in attributes.get("alphalattice.offers") or [] if token(n)
                 )[:6],
