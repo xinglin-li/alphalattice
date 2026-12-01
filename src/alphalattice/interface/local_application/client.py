@@ -24,7 +24,6 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
-from alphalattice.interface.local_application.activity import READ_OPERATIONS
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_HEADER,
     AGENT_VENDOR_HEADER,
@@ -34,6 +33,7 @@ from alphalattice.interface.local_application.cli_contract import (
     EXIT_CODES,
     INSTANCE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
+    READ_OPERATIONS,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     WAIT_EXITS,
     WORKSPACE_FROM,
