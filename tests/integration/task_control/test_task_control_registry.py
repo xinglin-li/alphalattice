@@ -1503,20 +1503,26 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
 
 
 class _RaisingAdapter(_FixtureTaskAdapter):
-    """A stage that raises an error its owner does not name, on every attempt."""
+    """A stage that raises the fixture's error on every attempt."""
+
+    def __init__(self, error_type: type[Exception], detail: str) -> None:
+        super().__init__()
+        self.error_type = error_type
+        self.detail = detail
 
     def execute_stage(self, *, task, execution, work_item):
         del task, execution
         self.executed.append(work_item.stage_id)
-        raise KeyError("a database error the owner does not classify")
+        raise self.error_type(self.detail)
 
 
+@pytest.mark.parametrize("allocation_refused", [False, True], ids=["unnamed", "arrow-allocation"])
 def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_again(
-    tmp_path: Path,
+    tmp_path: Path, allocation_refused: bool
 ) -> None:
-    """regression (LS1's acceptance): one raise is a stop the next run recovers from, and the
-    same stage raising on each attempt is blocked on its third with the error's type, so a
-    resume no longer loops on a failure its owner did not name."""
+    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound."""
+
+    from pyarrow import ArrowMemoryError
 
     from alphalattice.control.task_control.runner import REPEATED_STAGE_RAISES
 
@@ -1526,7 +1532,13 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     )
     envelope, goal, plan = task_contract(salt="raising")
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    adapter = _RaisingAdapter()
+    error_type = ArrowMemoryError if allocation_refused else KeyError
+    detail = (
+        "the allocator refused the request"
+        if allocation_refused
+        else ("a database error the owner does not classify")
+    )
+    adapter = _RaisingAdapter(error_type, detail)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1535,18 +1547,30 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
         heartbeat_seconds=0.01,
     )
     try:
-        with pytest.raises(KeyError):
-            runner.run_next()
-        for _ in range(REPEATED_STAGE_RAISES - 2):
-            assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        if allocation_refused:
+            try:
+                stopped = runner.run_next()
+            except MemoryError as error:
+                raise AssertionError("the allocation refusal escaped the Task runner") from error
+        else:
             with pytest.raises(KeyError):
-                runner.recover(task.task_id)
-        stopped = runner.recover(task.task_id)
+                runner.run_next()
+            for _ in range(REPEATED_STAGE_RAISES - 2):
+                assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                with pytest.raises(KeyError):
+                    runner.recover(task.task_id)
+            stopped = runner.recover(task.task_id)
     finally:
         runner.close()
-    assert stopped.lifecycle is TaskLifecycle.BLOCKED
-    assert stopped.failure_code == "TASK_STAGE_RAISED:KeyError"
-    assert adapter.executed == ["resolve_inputs"] * REPEATED_STAGE_RAISES
+    assert stopped is not None and stopped.lifecycle is TaskLifecycle.BLOCKED
+    assert stopped.failure_code == (
+        "execution.memory_allocation_refused"
+        if allocation_refused
+        else "TASK_STAGE_RAISED:KeyError"
+    )
+    assert adapter.executed == ["resolve_inputs"] * (
+        1 if allocation_refused else REPEATED_STAGE_RAISES
+    )
     # What was raised rides beside the code, as an owner's cause does.
     (item,) = [
         state
@@ -1554,8 +1578,9 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
         if state.lifecycle is WorkItemLifecycle.BLOCKED
     ]
     assert item.failure_cause is not None
-    assert item.failure_cause.exception_type == "KeyError"
-    assert "a database error the owner does not classify" in item.failure_cause.detail
+    assert item.failure_cause.exception_type == error_type.__name__
+    if not allocation_refused:
+        assert detail in item.failure_cause.detail
     assert item.failure_cause.step is not None
     file, _, line = item.failure_cause.step.rpartition(":")
     assert file == Path(__file__).name and line.isdecimal()

@@ -74,14 +74,41 @@ def test_a_dangling_link_component_is_refused(tmp_path: Path) -> None:
         resolve_confined(root, "knowledge/documents/a.json")
 
 
-def test_a_link_like_target_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("target_kind", ["workspace", "abort-receipt", "abort-hardlink"])
+def test_a_link_like_target_is_refused(tmp_path: Path, monkeypatch, target_kind: str) -> None:
     root = tmp_path / "workspace"
-    (root / "knowledge").mkdir(parents=True)
-    outside = tmp_path / "secret.json"
-    outside.write_text("{}", encoding="utf-8")
-    _link_file(root / "knowledge" / "a.json", outside)
-    with pytest.raises(WorkspaceSecurityError, match="target is link-like"):
-        resolve_confined(root, "knowledge/a.json")
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"Fatal Python error: Aborted\n")
+    if target_kind == "workspace":
+        (root / "knowledge").mkdir()
+        _link_file(root / "knowledge" / "a.json", outside)
+        with pytest.raises(WorkspaceSecurityError, match="target is link-like"):
+            resolve_confined(root, "knowledge/a.json")
+        return
+
+    from types import SimpleNamespace
+
+    from alphalattice.capabilities.domain_contracts import spawn
+    from alphalattice.control.product_host.composition.application_session import (
+        WorkspaceApplicationSession,
+    )
+    from alphalattice.interface.local_application import thin_cli
+
+    monkeypatch.setattr(thin_cli, "data_root", lambda: tmp_path / "data")
+    abort = thin_cli.ended_path(root).with_suffix(".abort")
+    abort.parent.mkdir(parents=True)
+    if target_kind == "abort-hardlink":
+        os.link(outside, abort)
+    else:
+        _link_file(abort, outside)
+    monkeypatch.setattr(spawn, "held_memory", lambda: object())
+    session = SimpleNamespace(workspace=root)
+    with pytest.raises(ValueError, match=r"local_client\.connection_path_escapes_workspace"):
+        thin_cli.host_ended(root)
+    with pytest.raises(ValueError, match=r"local_client\.connection_path_escapes_workspace"):
+        WorkspaceApplicationSession._record_native_abort(session)
+    assert outside.read_bytes() == b"Fatal Python error: Aborted\n"
 
 
 def test_a_hard_linked_target_is_refused_unless_allowed(tmp_path: Path) -> None:

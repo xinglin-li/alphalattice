@@ -56,7 +56,7 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
-from alphalattice.interface.local_application.thin_cli import TREE_MEMORY_LIMIT
+from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import EVENTS, ExecutionLane, ExecutionPool, prefer_task
 
@@ -694,8 +694,8 @@ class LocalBackgroundDispatcher:
         identity and its verified stage prefix are already durable, and the
         command supplied here only has to know how to drive it. A factory
         loads the command registry only when there are Task records to own.
-        A Task stopped by the Host memory budget remains available to read and
-        recover explicitly. Opening the same workspace is not a retry request.
+        A Task stopped by the Host's memory budget or native abort remains available
+        to read and recover explicitly.
 
         `expected_task_hash` (with `only_task_id`) is the version a caller confirmed
         the resume against. It rides the queue item to the command, which hands it
@@ -730,7 +730,7 @@ class LocalBackgroundDispatcher:
                     self._owned_tasks.add(task.task_id)
             if task.lifecycle not in {TaskLifecycle.RECOVERY_REQUIRED, TaskLifecycle.QUEUED}:
                 continue
-            if only_task_id is None and task.failure_code == TREE_MEMORY_LIMIT:
+            if only_task_id is None and task.failure_code in {TREE_MEMORY_LIMIT, HOST_ABORTED}:
                 continue
             command = commands.get(task.task_kind)
             if command is None:

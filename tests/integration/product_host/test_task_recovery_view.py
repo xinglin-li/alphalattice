@@ -1271,6 +1271,46 @@ def test_every_declared_failure_keeps_its_owner_words_in_task_recovery():
     for code in runtime_json(REFUSAL_WORDS_RESOURCE):
         assert stop_detail("evidence_install", code, "TASK_CONTROL") != unknown, code
 
+    from alphalattice.control.product_host.composition.operation_route_families import (
+        WorkspaceOperationCall,
+    )
+    from alphalattice.control.product_host.composition.task_operations import execute
+    from alphalattice.interface.local_application.cli_contract import refusal_words
+
+    task_id = uuid4()
+    task_hash = fixture_digest("budget-stopped task")
+    code = "spawn.tree_memory_limit"
+    detail = refusal_words(code)["detail"]
+    statuses = iter(
+        [
+            {
+                "lifecycle": "RECOVERY_REQUIRED",
+                "latest_failure_code": code,
+                "detail": detail,
+                "resume_refusal": None,
+            },
+            {"lifecycle": "RUNNING"},
+        ]
+    )
+
+    def recover(kind, *, expected_task_hash):
+        assert (kind, expected_task_hash) == (task_id, task_hash)
+        return (task_id,)
+
+    operations = SimpleNamespace(
+        status=lambda _: next(statuses),
+        _stale_confirmation=lambda request, status: None,
+        recover_task=recover,
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="RECOVER", task_id=task_id, expected_task_hash=task_hash
+    )
+    resumed = execute(WorkspaceOperationCall(cast(Any, operations), request, "HUMAN"))
+    assert resumed is not None
+    assert resumed["lifecycle"] == "RUNNING"
+    assert resumed["resumed_task_ids"] == [str(task_id)]
+    assert resumed["previous_stop"] == {"code": code, "detail": detail}
+
 
 class _Unloaded(ModuleType):
     """A command module that must not load: any name read from it fails the test."""

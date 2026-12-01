@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import faulthandler
 import platform
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, BinaryIO
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
@@ -69,7 +71,11 @@ from alphalattice.foundation.data_layer.history_runtime import start_log_reader
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
-from alphalattice.interface.local_application.thin_cli import ended_path, host_ended
+from alphalattice.interface.local_application.thin_cli import (
+    ended_path,
+    host_abort_path,
+    host_ended,
+)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
 from alphalattice.kernel.resources import (
@@ -242,6 +248,7 @@ class WorkspaceApplicationSession:
     processor: str
     scratch_epoch: str
     scratch_cleanup: dict[str, object]
+    _abort_recording: tuple[Path, BinaryIO] | None = field(default=None, init=False, repr=False)
 
     @staticmethod
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
@@ -448,19 +455,9 @@ class WorkspaceApplicationSession:
                 submitted_by=_submitting_agent,
                 workspace_id=workspace_id,
             )
-            # This process just acquired the exclusive workspace lease: an old
-            # RUNNING record cannot still belong to a live workspace writer.
-            # Registry construction outside this lease boundary stays passive.
-            # A Host its memory budget ended recorded why; its Task stops with that code.
-            ended = host_ended(root)
-            registry.reconcile_after_writer_acquisition(
-                observed_at=utc_now(),
-                interrupted_by=str(ended["failure_code"]) if ended else "TASK_WRITER_INTERRUPTED",
-            )
-            if ended:
-                ended_path(root).unlink(missing_ok=True)
+            _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
-            return cls(
+            session = cls(
                 workspace=root,
                 writer_lease=lease,
                 mutation_gate=gate,
@@ -470,7 +467,9 @@ class WorkspaceApplicationSession:
                 scratch_epoch=scratch_epoch,
                 scratch_cleanup=reclaim_task_scratch(root, scratch_epoch),
             )
-        except Exception:
+            session._record_native_abort()
+            return session
+        except BaseException:
             lease.close()
             raise
 
@@ -513,9 +512,37 @@ class WorkspaceApplicationSession:
                 holds.enter_context(retain_workspace_database(market, read_only=True))
             yield True
 
+    def _record_native_abort(self) -> None:
+        """Arm the real Host's fatal handler while this session owns the workspace writer."""
+        if spawn.held_memory() is None:
+            return
+        path = host_abort_path(self.workspace)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            trace = path.open("xb", buffering=0)
+        except FileExistsError:
+            # The old writer may have gone without recording a recognized fatal error.
+            path = host_abort_path(self.workspace)
+            path.unlink()
+            trace = path.open("xb", buffering=0)
+        try:
+            faulthandler.enable(file=trace, all_threads=False, c_stack=False)
+        except BaseException:
+            trace.close()
+            raise
+        self._abort_recording = (path, trace)
+
     def close(self) -> None:
-        """Release the retained workspace writer lease."""
-        self.writer_lease.close()
+        """Release the fatal handler's file and the retained workspace writer lease."""
+        try:
+            if self._abort_recording is not None:
+                path, trace = self._abort_recording
+                self._abort_recording = None
+                faulthandler.disable()
+                trace.close()
+                path.unlink(missing_ok=True)
+        finally:
+            self.writer_lease.close()
 
     def reopen_writer(self) -> None:
         """Restore the workspace's OS writer and reconcile Task state before admission."""
@@ -523,9 +550,10 @@ class WorkspaceApplicationSession:
             return
         self.writer_lease.reopen(self.workspace)
         try:
-            self.task_control_registry.reconcile_after_writer_acquisition(observed_at=utc_now())
+            _reconcile_host_stop(self.workspace, self.task_control_registry)
+            self._record_native_abort()
         except BaseException:
-            self.writer_lease.close()
+            self.close()
             raise
 
     def __enter__(self) -> WorkspaceApplicationSession:
@@ -546,6 +574,17 @@ class WorkspaceApplicationSession:
 
 
 __all__ = ["PORTFOLIO_PUBLIC_RUNTIME_FILENAME", "WorkspaceApplicationSession"]
+
+
+def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> None:
+    """Use the last Host's recorded cause when the exclusive writer proves it has gone."""
+    ended = host_ended(root)
+    registry.reconcile_after_writer_acquisition(
+        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"
+    )
+    if ended:
+        ended_path(root).unlink(missing_ok=True)
+        host_abort_path(root).unlink(missing_ok=True)
 
 
 def _submitting_agent() -> SubmittingAgent | None:

@@ -90,6 +90,33 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This workspace's endpoint record names another workspace's Host: stop that Host, then start this workspace's Host, which replaces the record.", "zh-CN": "此工作区的端点记录指向另一个工作区的 Host：请先停止那个 Host，再启动此工作区的 Host，新 Host 会替换该记录。"}
     },
+    "execution.memory_allocation_refused": {
+      "owner": "alphalattice.control.task_control",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The operation stopped because its allocator could not obtain memory. Read the Task's recovery view for the verified work it kept and the next step.",
+        "zh-CN": "所需内存分配失败，操作已停止。请查看任务恢复视图，了解已保留的验证结果和下一步操作。"
+      }
+    },
+    "spawn.host_aborted.delivery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host aborted while the request was in flight. Restart the Host and inspect the same Task before trying again.",
+        "zh-CN": "请求处理期间，Host 异常终止。请重启 Host，先查看同一个任务，再决定是否重试。"
+      }
+    },
+    "spawn.host_aborted.recovery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The previous Host aborted while this Task was running. The Task's recovery view shows which work was verified and how to resume.",
+        "zh-CN": "此任务运行时，Host 异常终止。请查看任务恢复视图，了解哪些工作已验证以及如何恢复。"
+      }
+    },
     "spawn.tree_memory_limit.delivery": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

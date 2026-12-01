@@ -148,6 +148,7 @@ from alphalattice.control.task_control.registry import (
     TaskVersionStale,
 )
 from alphalattice.control.task_control.runner import (
+    MEMORY_ALLOCATION_REFUSED,
     RECOVERY_PREFIX_UNVERIFIABLE,
     TaskHeartbeatReader,
     TaskHeartbeatReadout,
@@ -2634,6 +2635,8 @@ class PortfolioResearchOperations:
                 return self.activations.deactivate(request.strategy_package_id)
             assert request.task_id is not None
             activated = self.activations.activate(request.task_id)
+        except MemoryError:
+            return refused(MEMORY_ALLOCATION_REFUSED)
         except Exception as error:
             if owner_failure_code(error) is None and not isinstance(
                 error, (ValueError, OSError, KeyError)
@@ -5964,6 +5967,11 @@ def _runner_retry_reason(task: TaskRecord) -> str | None:
             "had available. Once running Tasks have ended or memory is free, RECOVER with "
             "this version reopens the same Task: its verified stages are kept and the memory "
             "check runs again before the stage."
+        )
+    if task.failure_code == MEMORY_ALLOCATION_REFUSED:
+        return (
+            "The stage's allocator could not obtain memory. Once memory is free, RECOVER "
+            "with this version reopens the same Task and keeps its verified stages."
         )
     if not str(task.failure_code or "").startswith("TASK_STAGE_RAISED:"):
         return None

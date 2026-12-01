@@ -1166,6 +1166,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "spawn.host_aborted",
+        ClientRefusal(
+            "NO_HOST",
+            _INSPECT,
+            "spawn.host_aborted.delivery",
+        ),
+    ),
+    (
         "local_client.connection_lost_read",
         ClientRefusal(
             "NO_HOST",

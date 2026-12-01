@@ -28,6 +28,14 @@ fields and authority stay unchanged.
 
 For all registered commands by help group, see the [Command reference](commands.md).
 
+If a Host stops at its memory limit or aborts, the next Host keeps the interrupted
+Task available through `recovery show`. When `recovery run` hands the Task back
+to its worker, `previous_stop` gives the earlier failure code and its cause.
+
+If reading back an already published activation runs out of memory, its reply
+stays `ACTIVATED` and the first update answers separately. The
+`manifest_readback` or `date_readback` field names the allocation refusal.
+
 ## Background Host residency
 
 In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.

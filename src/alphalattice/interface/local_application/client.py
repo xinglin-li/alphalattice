@@ -85,6 +85,7 @@ from alphalattice.interface.local_application.thin_cli import (
     ENDPOINT_FOLDER as ENDPOINT_FOLDER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    HOST_ABORTED,
     HOST_READY_SECONDS,
     OPERATIONS_PATH,
     agent_session_values,
@@ -479,9 +480,10 @@ class LocalResearchClient:
             # Nothing listens on the recorded port: the request never reached a Host.
             raise LocalResearchClientError("local_client.service_not_running") from error
         except (TimeoutError, OSError, http.client.HTTPException) as error:
-            # A Host its memory budget ended said so before it went: that is the answer.
-            if host_ended(self.workspace):
-                raise LocalResearchClientError("spawn.tree_memory_limit") from error
+            if ended := host_ended(self.workspace):
+                raise LocalResearchClientError(
+                    "spawn.host_aborted" if ended == HOST_ABORTED else "spawn.tree_memory_limit"
+                ) from error
             raise LocalResearchClientError(
                 "local_client.connection_lost_task_may_still_run"
             ) from error

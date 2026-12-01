@@ -17,6 +17,7 @@ import base64
 import http.client
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,7 @@ MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 _DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
 TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
+HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
@@ -347,16 +349,46 @@ def ended_path(workspace: Path) -> Path:
     return connection_path(workspace).with_suffix(".ended")
 
 
-def host_ended(workspace: Path) -> dict[str, object] | None:
-    """The breach the last Host serving `workspace` recorded as it was ended; None when there is
-    none, or when the record is not one."""
+def host_abort_path(workspace: Path) -> Path:
+    """Where the serving Host's fatal handler records an abort, beside its endpoint."""
+    abort = connection_path(workspace).with_suffix(".abort")
+    _existing_abort_receipt(abort)
+    return abort
+
+
+def _existing_abort_receipt(path: Path) -> bool:
+    """Check the literal sibling in the endpoint's already confined directory."""
     try:
-        record = json.loads(ended_path(workspace).read_bytes())
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        or info.st_nlink != 1
+    ):
+        raise ValueError("local_client.connection_path_escapes_workspace")
+    return True
+
+
+def host_ended(workspace: Path) -> str | None:
+    """Read the stop the last Host recorded. Only a known receipt establishes a cause."""
+    path = ended_path(workspace)
+    try:
+        record = json.loads(path.read_bytes())
     except (OSError, ValueError):
-        return None
-    if not isinstance(record, dict) or record.get("failure_code") != TREE_MEMORY_LIMIT:
-        return None
-    return record
+        record = None
+    if isinstance(record, dict) and record.get("failure_code") == TREE_MEMORY_LIMIT:
+        return TREE_MEMORY_LIMIT
+    try:
+        abort = path.with_suffix(".abort")
+        if _existing_abort_receipt(abort):
+            with abort.open("rb") as trace:
+                if trace.readline(48).rstrip(b"\r\n") == b"Fatal Python error: Aborted":
+                    return HOST_ABORTED
+    except OSError:
+        pass
+    return None
 
 
 def endpoint_path(root: Path, workspace: Path) -> Path:
@@ -776,10 +808,7 @@ def send(
         stdout = base64.b64decode(answer["stdout"], validate=True)
         stderr = base64.b64decode(answer["stderr"], validate=True)
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
-        # A Host its memory budget ended said so before it went: that is the answer.
-        raise DeliveryLost(
-            TREE_MEMORY_LIMIT if host_ended(workspace) else _DELIVERY_LOST
-        ) from error
+        raise DeliveryLost(host_ended(workspace) or _DELIVERY_LOST) from error
     finally:
         exchange.close()
     streams = (sys.stdout, sys.stderr)  # noqa: TID251  # write the returned console bytes

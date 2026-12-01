@@ -18,6 +18,7 @@
 "door.decisions_unavailable": {"owner": "alphalattice.kernel.door", "category": "UNAVAILABLE", "classification_note": "The workspace's decision file could not be opened or written. Check the workspace before retrying."},
 "execution.timeout": {"owner": "alphalattice.kernel.execution", "category": "DEADLINE_EXCEEDED", "classification_note": "The execution reached its deadline and left its verified work available for recovery."},
 "spawn.tree_memory_limit": {"owner": "alphalattice.kernel.execution", "category": "RESOURCE_EXHAUSTED", "classification_note": "The process tree reached its registered memory budget. The report names its kind, limit and measured peak."},
+"spawn.host_aborted": {"owner": "alphalattice.control.product_host", "category": "UNAVAILABLE", "classification_note": "The serving Host recorded a native abort before it stopped. Its successor keeps the interrupted Task available for recovery."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
@@ -7492,6 +7493,10 @@
 "execution.cpu_budget_unreadable": {
 "owner": "execution",
 "category": "FAILED_PRECONDITION"
+},
+"execution.memory_allocation_refused": {
+"owner": "alphalattice.control.task_control",
+"category": "RESOURCE_EXHAUSTED"
 },
 "execution.memory_insufficient": {
 "owner": "execution",

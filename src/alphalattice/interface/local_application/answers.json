@@ -6127,6 +6127,12 @@
     "meaning": "The Tasks the Host handed back to its worker to resume, by id. Only when a resume was attempted."
    },
    {
+    "name": "previous_stop",
+    "kind": "object",
+    "required": false,
+    "meaning": "For a resumed Task with a recorded stop: the earlier failure code, what caused the stop in words, and the stage's cause if it recorded one."
+   },
+   {
     "name": "retry",
     "kind": "object",
     "required": false,
@@ -11429,6 +11435,18 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The strategy owner's sealed-record dates: information_cutoff is the latest over all required component records, or null with information_cutoff_detail and per-source words when any date is unavailable; information_sources names each file, record, field and through date, while latest_dated_information preserves the known lower bound. forward_book_first_decided_session is the active book's first forward decision or a conditional continuation of the sealed book. first_actionable_session is the first planned entry whose entry_at is strictly after activation (or the current clock, conditionally); first_actionable_source names that entry timestamp and the activation or clock. Each has its own basis, source and words. replayed_in_sample_forward_sessions names count, first and last forward sessions before actionable and through the information cutoff; causal replay, never out-of-sample. book_sessions_after_cutoff keeps the readback comparison. model_renewals names each active component's remaining_fit_vintages, next_fit_vintage and renewal_through from its grant, with grant_file/hash; inactive names none in words."
+   },
+   {
+    "name": "manifest_readback",
+    "kind": "object",
+    "required": false,
+    "meaning": "A named allocation refusal during verification after the workspace manifest was replaced. The reply includes the published manifest hash and the first update answers separately."
+   },
+   {
+    "name": "date_readback",
+    "kind": "object",
+    "required": false,
+    "meaning": "A named allocation refusal while reading dates after the activation was published. The strategy stays active and its first update answers separately."
    },
    {
     "name": "review_standing",

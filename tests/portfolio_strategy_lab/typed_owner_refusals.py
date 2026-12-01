@@ -46,6 +46,14 @@ EXCLUDED_POSITIVE = {
     "alphalattice.control.task_control.registry.TaskNotFoundError": (
         "registry.py:99-105; typed UUID absence in KeyError.args, no owner-code field or text"
     ),
+    (
+        "alphalattice.control.product_host.composition.research_workspace."
+        "PublishedManifestReadbackMemoryError"
+    ): (
+        "research_workspace.py:68,637-644 and strategy_activation.py:1446-1452; "
+        "carries the already published manifest within the activation owner. "
+        "The owner's response reports the allocation refusal beside the published state."
+    ),
 }
 
 

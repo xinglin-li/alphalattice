@@ -76,6 +76,7 @@ from .upgrade import import_heartbeats, prepare_heartbeats, read_heartbeat, writ
 _LOG = logging.getLogger(__name__)
 
 REPEATED_STAGE_RAISES: Final = 3
+MEMORY_ALLOCATION_REFUSED: Final = "execution.memory_allocation_refused"
 """A stage that raises on this many attempts in a row is blocked with its error's type, not
 resumed again; an attempt that defers or completes ends the row. One raise is a stop the
 next run recovers from; the same stage raising on every attempt is a failure its owner did not
@@ -198,6 +199,12 @@ def _bounded_raise(
         reason = stop_reason()
         if reason is not None and not isinstance(error, ExecutionStopped):
             raise ExecutionStopped(reason) from error
+        if isinstance(error, MemoryError):
+            return StageExecutionResult(
+                StageDisposition.BLOCKED,
+                failure_code=MEMORY_ALLOCATION_REFUSED,
+                failure_cause=_untyped_stage_cause(error),
+            )
         if isinstance(error, (ChildStartFailed, ExecutionStopped)):
             raise
         if getattr(error, "failure_class", None) or attempt < REPEATED_STAGE_RAISES:

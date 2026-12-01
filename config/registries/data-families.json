@@ -3311,13 +3311,16 @@
       ]
     },
     "host-memory-breach": {
-      "summary": "the last Host's named memory breach, budget and measured peak beside its endpoint",
+      "summary": "the last Host's named memory breach or native abort beside its endpoint",
       "class": "event-log",
       "tier": 3,
-      "retire": "the next writer consumes and removes the record after Task reconciliation",
+      "retire": "the Host removes its empty abort trace on clean release; the next writer consumes a recorded stop after Task reconciliation",
       "location": "machine-data-root",
       "bytes": null,
-      "writers": ["execution.spawn:TreeMemory"],
+      "writers": [
+        "execution.spawn:TreeMemory",
+        "product_host.composition.application_session:WorkspaceApplicationSession"
+      ],
       "readers": [
         "local_application.thin_cli",
         "product_host.composition.application_session"

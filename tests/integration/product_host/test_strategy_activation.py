@@ -1457,8 +1457,13 @@ def test_current_performance_follows_exact_books_daily_publications_and_keeps_hi
         }
 
 
-def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(tmp_path: Path) -> None:
-    """Activation over the real storage cap is a worded HTTP refusal."""
+def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Activation names the storage cap and a Python-visible allocation refusal."""
+    from pyarrow import ArrowMemoryError
+
+    from alphalattice.control.product_host.composition import research_workspace
     from alphalattice.control.product_host.composition.research_workspace import (
         read_research_workspace_manifest,
     )
@@ -1487,6 +1492,21 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(tmp_path:
         manifest = read_research_workspace_manifest(live.workspace)
         checkpoints = live.application.ledger.root / "decision-checkpoints"
         before = set(checkpoints.glob("*.json"))
+        activation = type(live.operations.activations)
+
+        def allocation_refused(*_args: object) -> None:
+            raise ArrowMemoryError("the allocator refused the request")
+
+        with monkeypatch.context() as failed:
+            failed.setattr(activation, "activate", allocation_refused)
+            response = _json(
+                live,
+                "/api/strategy/activate",
+                method="POST",
+                payload={"task_id": str(book.task_id)},
+            )
+        assert response["status"] == "REFUSED"
+        assert response["failure_code"] == "execution.memory_allocation_refused"
         with sparse_capacity_ballast(live.workspace, cap_bytes=cap) as ballast:
             assert ballast.stat().st_size > cap
             status, _headers, raw = _request(
@@ -1518,3 +1538,50 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(tmp_path:
             assert set(checkpoints.glob("*.json")) == before
             assert read_research_workspace_manifest(live.workspace) == manifest
         assert not ballast.exists()
+
+        publish = research_workspace.publish_research_workspace_manifest
+        manifest_readback_due = False
+
+        def publish_then_refuse_readback(workspace, updated):
+            nonlocal manifest_readback_due
+            path = publish(workspace, updated)
+            manifest_readback_due = True
+            return path
+
+        def read_manifest(workspace):
+            nonlocal manifest_readback_due
+            if manifest_readback_due:
+                manifest_readback_due = False
+                allocation_refused()
+            return read_research_workspace_manifest(workspace)
+
+        with monkeypatch.context() as failed:
+            failed.setattr(
+                research_workspace,
+                "publish_research_workspace_manifest",
+                publish_then_refuse_readback,
+            )
+            failed.setattr(research_workspace, "read_research_workspace_manifest", read_manifest)
+            failed.setattr(activation, "dates", allocation_refused)
+            response = _json(
+                live,
+                "/api/strategy/activate",
+                method="POST",
+                payload={"task_id": str(book.task_id)},
+            )
+        assert not manifest_readback_due
+        published = read_research_workspace_manifest(live.workspace)
+        assert published.decision_updates
+        assert response["status"] == "ACTIVATED"
+        assert response["manifest_readback"] == {
+            "status": "REFUSED",
+            "failure_code": "execution.memory_allocation_refused",
+        }
+        assert response["strategy_dates"] is None
+        assert response["date_readback"]["failure_code"] == "execution.memory_allocation_refused"
+        assert "plan" in response["update"]
+        assert published.manifest_hash == response["workspace_manifest_hash"]
+        assert any(
+            binding.checkpoint_hash == response["checkpoint_hash"]
+            for binding in published.decision_updates
+        )

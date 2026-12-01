@@ -65,6 +65,15 @@ class ResearchWorkspaceError(ValueError):
     """Stable refusal for workspace configuration and admission."""
 
 
+class PublishedManifestReadbackMemoryError(MemoryError):
+    """The manifest replacement finished before its reread ran out of memory."""
+
+    def __init__(self, manifest: ResearchWorkspaceManifest) -> None:
+        """Carry the manifest whose replacement completed."""
+        super().__init__()
+        self.manifest = manifest
+
+
 class _Contract(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -618,13 +627,19 @@ def update_research_workspace_manifest(
     Raises:
         ResearchWorkspaceError: `research_workspace.publication_readback_failed` when
             the file does not read back as the manifest published.
+        PublishedManifestReadbackMemoryError: An allocation failed during the reread
+            after the replacement returned. The exception carries the published manifest.
     """
     with gate.hold():
         current = read_research_workspace_manifest(workspace)
         updated = change(current)
         if updated != current:
             publish_research_workspace_manifest(workspace, updated)
-            if read_research_workspace_manifest(workspace) != updated:
+            try:
+                readback = read_research_workspace_manifest(workspace)
+            except MemoryError as error:
+                raise PublishedManifestReadbackMemoryError(updated) from error
+            if readback != updated:
                 raise ResearchWorkspaceError("research_workspace.publication_readback_failed")
         return current, updated
 
@@ -904,6 +919,7 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
 __all__ = [
     "RESEARCH_WORKSPACE_MANIFEST_NAME",
     "AdmittedResearchWorkspace",
+    "PublishedManifestReadbackMemoryError",
     "ResearchWorkspaceArtifact",
     "ResearchWorkspaceError",
     "ResearchWorkspaceEvidenceReview",

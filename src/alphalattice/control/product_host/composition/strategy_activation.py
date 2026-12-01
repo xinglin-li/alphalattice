@@ -45,6 +45,7 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
+    PublishedManifestReadbackMemoryError,
     ResearchWorkspaceArtifact,
     ResearchWorkspaceCalibrationInput,
     ResearchWorkspaceDecisionUpdate,
@@ -58,6 +59,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import c
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
+from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
@@ -1398,47 +1400,67 @@ class StrategyActivation:
                         ),
                     )
 
+                answer: dict[str, object] = {
+                    "status": "ACTIVATED",
+                    "review_standing": review,
+                    "strategy_dates": None,
+                    "strategy_package_id": package_id,
+                    "book_task_id": str(task_id),
+                    "next_decision_session": future[0].formation_session.isoformat(),
+                    "horizon": future[-1].formation_session.isoformat(),
+                    "models": [
+                        {
+                            "component_id": grant.component.component_id,
+                            "authority_hash": grant.content_hash,
+                            "reused_fits": reused,
+                            "fit_vintages_through_horizon": sorted(
+                                set(grant.fit_vintages) - {p.plan.vintage for p in grant.prepared}
+                            ),
+                        }
+                        for grant, reused in made
+                    ],
+                    "calibration_seed_hash": seed,
+                    "checkpoint_hash": checkpoint.content_hash,
+                    "workspace_manifest_hash": None,
+                    "fit_calls": 0,
+                    "stage_seconds": seconds,
+                    "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
+                    "next_requests": {
+                        "update": {
+                            "operation": "RESEARCH_UPDATE_PLAN",
+                            "strategy_package_id": package_id,
+                        },
+                        # The person's one click back, which the agent names when it tells them.
+                        "deactivate": {
+                            "operation": "STRATEGY_DEACTIVATE",
+                            "strategy_package_id": package_id,
+                        },
+                    },
+                }
+
                 with self._stage(seconds, package_id, "bind"):
-                    _, updated = update_research_workspace_manifest(
-                        self.workspace, bind, gate=self.gate
-                    )
+                    try:
+                        _, updated = update_research_workspace_manifest(
+                            self.workspace, bind, gate=self.gate
+                        )
+                    except PublishedManifestReadbackMemoryError as error:
+                        updated = error.manifest
+                        answer["manifest_readback"] = {
+                            "status": "REFUSED",
+                            "failure_code": MEMORY_ALLOCATION_REFUSED,
+                        }
                     self.hold(updated)
             finally:
                 self._in_flight.pop(package_id, None)
-        return {
-            "status": "ACTIVATED",
-            "review_standing": review,
-            "strategy_dates": self.dates(package_id),
-            "strategy_package_id": package_id,
-            "book_task_id": str(task_id),
-            "next_decision_session": future[0].formation_session.isoformat(),
-            "horizon": future[-1].formation_session.isoformat(),
-            "models": [
-                {
-                    "component_id": grant.component.component_id,
-                    "authority_hash": grant.content_hash,
-                    "reused_fits": reused,
-                    "fit_vintages_through_horizon": sorted(
-                        set(grant.fit_vintages) - {p.plan.vintage for p in grant.prepared}
-                    ),
-                }
-                for grant, reused in made
-            ],
-            "calibration_seed_hash": seed,
-            "checkpoint_hash": checkpoint.content_hash,
-            "workspace_manifest_hash": updated.manifest_hash,
-            "fit_calls": 0,
-            "stage_seconds": seconds,
-            "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
-            "next_requests": {
-                "update": {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package_id},
-                # The person's one click back, which the agent names when it tells them.
-                "deactivate": {
-                    "operation": "STRATEGY_DEACTIVATE",
-                    "strategy_package_id": package_id,
-                },
-            },
-        }
+        answer["workspace_manifest_hash"] = updated.manifest_hash
+        try:
+            answer["strategy_dates"] = self.dates(package_id)
+        except MemoryError:
+            answer["date_readback"] = {
+                "status": "REFUSED",
+                "failure_code": MEMORY_ALLOCATION_REFUSED,
+            }
+        return answer
 
     @contextmanager
     def _stage(

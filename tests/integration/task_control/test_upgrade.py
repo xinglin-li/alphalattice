@@ -557,7 +557,7 @@ def test_task_admission_order_survives_equal_clocks_and_reopen(tmp_path, monkeyp
 @pytest.mark.proves("task_control.a_lost_ledger_rebuilds_only_admitted_work")
 @pytest.mark.parametrize(
     "state",
-    (*TaskLifecycle, "RECOVERY_WITH_CANCEL"),
+    (*TaskLifecycle, "RECOVERY_WITH_CANCEL", "NATIVE_ABORT"),
     ids=lambda state: getattr(state, "value", state),
 )
 def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
@@ -628,6 +628,14 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
         receipts = registry.stage_receipts(task.task_id)
         items = registry.work_items(task.task_id)
         registry.safe_projection(task.task_id)
+    if state == "NATIVE_ABORT":
+        from alphalattice.interface.local_application.thin_cli import ended_path
+
+        abort = ended_path(tmp_path).with_suffix(".abort")
+        abort.parent.mkdir(parents=True, exist_ok=True)
+        abort.write_bytes(
+            b"Fatal Python error: Aborted\n\nCurrent thread (most recent call first):\n"
+        )
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         registry = session.task_control_registry
         actual = registry.task(task.task_id)
@@ -636,6 +644,13 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
             with LocalBackgroundDispatcher(registry) as dispatcher:
                 assert dispatcher.resume({}) == ()
                 assert "recovery_command_not_installed" in dispatcher.failure(task.task_id)
+        elif state == "NATIVE_ABORT":
+            assert actual.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            assert actual.failure_code == "spawn.host_aborted", actual.failure_code
+            assert not abort.exists()
+            with LocalBackgroundDispatcher(registry) as dispatcher:
+                assert dispatcher.resume({}) == ()
+                assert dispatcher.failure(task.task_id) is None
         elif state in {TaskLifecycle.CANCEL_REQUESTED, "RECOVERY_WITH_CANCEL"}:
             assert actual.lifecycle is TaskLifecycle.CANCELLED
             assert actual.failure_code == "TASK_CANCELLED_AFTER_WRITER_STOPPED"

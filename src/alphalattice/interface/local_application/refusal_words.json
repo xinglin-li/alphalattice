@@ -1175,6 +1175,11 @@
   "detail": "The workspace's data is not ready to score on ({subject}): a provider's deferral or a data case holds it, an update of it has not finished, or its features are being built. The Task that holds it goes on by its own way, a deferral once its retry time has passed; with none, a data update settles it (`alphalattice data-update plan`, then run its plan) and its read names any data case. Then plan again.",
   "next_action": "SETTLE_THE_WORKSPACE_DATA"
  },
+ "spawn.host_aborted": {
+  "message_id": "spawn.host_aborted.recovery",
+  "detail": "spawn.host_aborted.recovery",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
  "spawn.tree_memory_limit": {
   "message_id": "spawn.tree_memory_limit.recovery",
   "detail": "spawn.tree_memory_limit.recovery",
@@ -1731,6 +1736,11 @@
  "native_bridge.local_environment_missing": {
   "detail": "The folder named for configure has no .venv, so it is not a source checkout. In a checkout, run `uv sync --locked --all-extras`, then `uv run python -m alphalattice.interface.local_application.native_setup configure --host <codex-or-claude-code>` from its root. A separate agent folder uses the release wheel: configure it with the tool's interpreter beneath `uv tool dir`, and `--project <agent-folder>`. Never a workspace or data folder; a configured project binds a workspace kept anywhere.",
   "next_action": "CONFIGURE_A_CHECKOUT_OR_AN_INSTALLED_AGENT_FOLDER"
+ },
+ "execution.memory_allocation_refused": {
+  "message_id": "execution.memory_allocation_refused",
+  "detail": "execution.memory_allocation_refused",
+  "next_action": "READ_THE_RECOVERY_VIEW"
  },
  "execution.memory_insufficient": {
   "detail": "This work is estimated to need more memory than the machine has available now, so it would fail partway and was not started. When other Tasks are running, wait for them to end; where a lower CPU budget lowers the need, the answer offers it. Then send the same run again, or resume a stopped Task from its recovery view. Freeing memory is the person's step only when neither applies.",
