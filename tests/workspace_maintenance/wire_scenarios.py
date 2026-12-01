@@ -180,6 +180,15 @@ SCENARIOS: dict[str, dict[str, Any]] = {
                     "count": 1,
                 }
             ],
+            "outage-timeout-persistent": [
+                {
+                    "kind": "outage",
+                    "symbol": "AAPL",
+                    "on": "2026-07-30",
+                    "status": "timeout",
+                    "count": 99,
+                }
+            ],
             "membership-change": [
                 {"kind": "membership", "index": "SP500", "on": "2026-07-30", "leave": ["MSFT"]},
                 {"kind": "membership", "index": "NASDAQ100", "on": "2026-07-30", "join": ["NVDA"]},

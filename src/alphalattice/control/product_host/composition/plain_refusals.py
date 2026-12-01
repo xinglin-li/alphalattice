@@ -150,8 +150,7 @@ _PROVIDER_WAIT = frozenset(
         "workspace_data_update.retry_not_due",
     }
 )
-"""A provider that limited the requests or whose session failed: the owners defer the work, which
-resumes after `retry_after_at`. A timeout is not among them."""
+"""Transport deferrals that always name the time the caller can resume."""
 _PROVIDER_UNREADABLE = frozenset(
     {
         "data.provider_fetch_failed",
@@ -520,14 +519,17 @@ def explain(
             ),
         }
     if base == "data.provider_timeout":
-        # The owners record a timed-out listing as failed and go on; a timed-out universe source
-        # stops the step; neither sets a retry time.
         return {
             "detail": (
-                "The market data provider did not answer in time, after its retries. A listing "
-                "that timed out is recorded as failed in this run while the others go on; if the "
-                "universe source itself timed out, the step stopped. No retry time is set: send "
-                "the same plan again once the provider answers."
+                "The market data provider timed out. Send the same plan again at the indicated "
+                "retry time, or once the provider answers if the step gave no time."
+            ),
+        }
+    if base == "data.sentinel.bar_session_not_trading":
+        return {
+            "detail": (
+                "The provider supplied a price on a day the listing's exchange was closed. "
+                "Refresh the provider's history and send the same plan again."
             ),
         }
     if base == "alternative_evidence.unit_not_prepared":

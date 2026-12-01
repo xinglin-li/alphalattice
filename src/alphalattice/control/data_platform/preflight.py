@@ -122,7 +122,9 @@ def resolve_trading_session_authority(
         sessions.append(session)
     if not sessions:
         raise DataTruthScopeUnavailable("data_truth_preflight.session_axis_empty")
-    return build_trading_session_authority(calendar_ids=calendar_ids, sessions=sessions)
+    return build_trading_session_authority(
+        calendar_ids=calendar_ids, sessions=sessions, calendar_range=(start, end)
+    )
 
 
 @dataclass(frozen=True)

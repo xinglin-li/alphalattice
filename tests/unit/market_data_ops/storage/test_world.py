@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -89,3 +90,20 @@ def test_reference_rows_are_known_from_their_valid_date_and_bars_from_their_clos
     close."""
     read = {rule: lag_rule(spec, *rule) for rule, (_text, spec) in world.LAG_RULES.items()}
     assert read == {world.MARKET_CLOSE: (0, "close"), world.MARKET_OBSERVED: (0, "valid")}
+
+
+@pytest.mark.proves("market_data_ops.sector_change_mark_preserves_multiplicity")
+@pytest.mark.parametrize(
+    ("left", "right", "equal"),
+    [
+        pytest.param([0, 1], [0, 1, 0, 0], False, id="add-two-equal-rows"),
+        pytest.param([0, 1, 0, 0], [0, 1], False, id="remove-two-equal-rows"),
+        pytest.param([0, 1, 0, 0], [1, 0, 0, 0], True, id="reorder-and-rebatch"),
+    ],
+)
+def test_a_sector_change_mark_counts_each_row_in_any_order(left, right, equal):
+    """A repeated typed row still contributes to the mark, regardless of storage order."""
+    rows = pa.table({"sector": ["Energy", None], "source_second": [10, 11]})
+    original = rows.take(left)
+    split = pa.concat_tables([rows.take(right[:1]), rows.take(right[1:])])
+    assert (world._sector_change_mark(original) == world._sector_change_mark(split)) is equal

@@ -45,6 +45,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     evaluate_price_action_integrity_sentinels,
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    DEFERRED_PROVIDER_CODES,
     ConflictingSessionRowsError,
     HistoricalHydrationProvider,
     HydrationEvidence,
@@ -698,7 +699,7 @@ class CurrentUniverseMaintenance:
         systemic: str | None,
     ) -> str | None:
         """Record a listing's failed fetch; answer the run's systemic failure, now or before."""
-        if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+        if exc.code in DEFERRED_PROVIDER_CODES:
             self._record_deferred_failure(item, code=exc.code, observed_at=observed_at)
             return systemic or exc.code
         self._record_failure(item, code=exc.code, observed_at=observed_at, exception=exc)
@@ -870,16 +871,12 @@ class CurrentUniverseMaintenance:
                 connection=connection,
             )
             return "FAILED"
-        # Bounded deterministic sentinels over the sanitized batch, before any
-        # write. ``trading_sessions`` is None because this runner holds no
-        # exchange-calendar authority; membership anchoring stays with the
-        # execution-axis owners, and a breach of the checks this runner *can*
-        # evaluate quarantines the listing instead of qualifying it.
+        # The Host's qualified calendar can refuse a bar before any market data is written.
         sentinel_report = self._price_action_sentinel(batch)
-        if sentinel_report.disposition != "ANCHORED":
+        if (code := sentinel_report.refusal_code) is not None:
             self._record_failure(
                 item,
-                code="data.price_action_sentinel_quarantine",
+                code=code,
                 observed_at=observed_at,
                 connection=connection,
             )
@@ -1080,7 +1077,7 @@ class CurrentUniverseMaintenance:
         except ProviderFetchError as exc:
             if connection is not None:
                 raise
-            if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+            if exc.code in DEFERRED_PROVIDER_CODES:
                 self._mutate(
                     self.store.record_failures,
                     (
@@ -1164,10 +1161,10 @@ class CurrentUniverseMaintenance:
                     (listing.symbol,),
                 )
                 sentinel_report = self._price_action_sentinel(full_batch)
-                if sentinel_report.disposition != "ANCHORED":
+                if (code := sentinel_report.refusal_code) is not None:
                     self._record_failure(
                         item,
-                        code="data.price_action_sentinel_quarantine",
+                        code=code,
                         observed_at=observed_at,
                     )
                     return "FAILED"
@@ -1209,7 +1206,7 @@ class CurrentUniverseMaintenance:
                         finished.revision.changed_return_sessions
                     )
             except ProviderFetchError as exc:
-                if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+                if exc.code in DEFERRED_PROVIDER_CODES:
                     self._record_deferred_failure(item, code=exc.code, observed_at=observed_at)
                     return f"DEFERRED:{exc.code}"
                 self._record_failure(

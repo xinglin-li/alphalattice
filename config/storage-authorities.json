@@ -94,10 +94,11 @@
     {
       "tables": [
         "universe_manifest",
-        "universe_manifest_listing"
+        "universe_manifest_listing",
+        "universe_manifest_selection"
       ],
       "database": "workspace",
-      "semantic_role": "content-addressed universe membership",
+      "semantic_role": "content-addressed universe membership and exact references to its registered definitions",
       "generation_model": "BY_REVISION",
       "authority_owner": "market_data_ops.storage.MarketDataRepository",
       "retention_owner": "verified-head reachability",

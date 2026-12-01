@@ -23,6 +23,7 @@ from alphalattice.kernel.identity import canonical_json, fold_file, identity_bla
 VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
 ANCHOR = "market_catalog_anchor"
+UNIVERSE_SELECTION: Final = "universe_manifest_selection"
 CACHE = "market_selection"
 """Each database instance's in-memory copy of the published selection's bodies: a read of the
 shared catalog costs about ten times one of a native table, in every statement
@@ -116,6 +117,16 @@ def closed_selection(connection: Any, database: Path) -> tuple[int, int] | None:
     return int(anchor[0]), int(anchor[1])
 
 
+def _write_archived_table(connection: Any, target: str, table: pa.Table) -> None:
+    """Write a portable relation and remove its link to the published owner."""
+    connection.register("selected_universe", table)
+    try:
+        connection.execute(f"INSERT INTO {target} FROM selected_universe")
+    finally:
+        connection.unregister("selected_universe")
+    connection.execute(f"COMMENT ON TABLE {target} IS NULL")
+
+
 def write_selection_index(
     connection: Any,
     database: Path,
@@ -123,15 +134,18 @@ def write_selection_index(
     *,
     omit: frozenset[str],
     scratch: Path | None,
+    archive: Mapping[str, pa.Table] | None = None,
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
     selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
-    spill in `scratch`), refused by name with no scratch before anything is written."""
+    spill in `scratch`), refused by name with no scratch before anything is written. Its archived
+    universe rows have the same columns and values as a workspace that kept them locally."""
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     (source,) = storage.first(connection.execute("SELECT current_database()"))
+    archive = archive or {}
     quoted = '"' + source.replace('"', '""') + '"'
     connection.execute(f"ATTACH '{sql_path(destination)}' AS frozen_selection")
     try:
@@ -145,13 +159,22 @@ def write_selection_index(
                 " AND schema_name = 'main' ORDER BY table_name",
                 params=[source],
             ).to_arrow_table()
-            for name in tables["table_name"].to_pylist():
-                if name in omit or name in OVERLAYS:
+            names = tables["table_name"].to_pylist()
+            if UNIVERSE_SELECTION in names:
+                if "universe_manifest" not in archive and storage.first(
+                    connection.execute(f"SELECT 1 FROM {UNIVERSE_SELECTION} LIMIT 1")
+                ):
+                    raise ValueError("market_data_ops.catalog_selection_unavailable")
+                connection.execute("DROP TABLE frozen_selection.universe_manifest_selection")
+            for name in names:
+                if name == UNIVERSE_SELECTION or name in omit or name in OVERLAYS:
                     continue
                 table = '"' + name.replace('"', '""') + '"'
-                connection.execute(
-                    f"INSERT INTO frozen_selection.main.{table} FROM {quoted}.main.{table}"
-                )
+                target = f"frozen_selection.main.{table}"
+                if name in archive:
+                    _write_archived_table(connection, target, archive[name])
+                else:
+                    connection.execute(f"INSERT INTO {target} FROM {quoted}.main.{table}")
         return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
     finally:
         connection.execute("DETACH frozen_selection")
@@ -543,11 +566,14 @@ def _copy_selection(connection: Any, attached: bool, root: Path) -> bool:
     return True
 
 
-def write_back(connection: Any, database: Path) -> int:
+def write_back(
+    connection: Any, database: Path, *, archive: Mapping[str, pa.Table] | None = None
+) -> int:
     """Write the published selection's bodies, from the attached catalog, back into the
     workspace's pending tables and drop the selection, in one transaction: the workspace then
     holds its market data itself, as before its first publication. Refused by name when the
-    catalog does not hold the whole selection. Returns the rows written."""
+    catalog does not hold the whole selection. The universe archive becomes local in that same
+    transaction. Returns the rows written."""
     committed = version_relations(VERSIONS, "workspace_market")
     _require_held(connection, lambda view: f"({committed[view]})")
     written = 0
@@ -561,6 +587,13 @@ def write_back(connection: Any, database: Path) -> int:
                 )
             )
             written += int(count)
+        for name, rows in (archive or {}).items():
+            table = '"' + name.replace('"', '""') + '"'
+            connection.execute(f"DELETE FROM {table}")
+            _write_archived_table(connection, table, rows)
+            written += rows.num_rows
+        if archive:
+            connection.execute(f"DROP TABLE IF EXISTS {UNIVERSE_SELECTION}")
         connection.execute(f"DELETE FROM {VERSIONS}")
         connection.execute(f"DELETE FROM {ANCHOR}")
     return written

@@ -66,6 +66,7 @@ from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
+from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     create_market_profile,
     market_format,
@@ -411,19 +412,17 @@ def _existing_tables(database: Path) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
-def _export_table(database: Path, table: str, staging: Path) -> tuple[Path, int]:
+def _export_table(
+    database: Path, table: str, staging: Path, arrow: pa.Table | None = None
+) -> tuple[Path, int]:
     """One table as Parquet, its rows in a stable order so an unchanged table dedups."""
-    connection = open_workspace_database(database, read_only=True)
-    try:
-        # The name comes from the held set's own list, never from a request.
-        try:
-            arrow: pa.Table = connection.sql(
-                f'SELECT * FROM "{table}" ORDER BY ALL'
-            ).to_arrow_table()
-        except duckdb.Error:
-            arrow = connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
-    finally:
-        connection.close()
+    if arrow is None:
+        with closing(open_workspace_database(database, read_only=True)) as connection:
+            # The name comes from the held set's own list, never from a request.
+            try:
+                arrow = connection.sql(f'SELECT * FROM "{table}" ORDER BY ALL').to_arrow_table()
+            except duckdb.Error:
+                arrow = connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
     target = staging / f"{table}.parquet"
     pq.write_table(arrow, target, compression="zstd", write_statistics=False)
     return target, arrow.num_rows
@@ -540,6 +539,14 @@ class WorkspaceBackups:
                         present = set(tables)
                     else:
                         present = _existing_tables(database) if database.is_file() else set()
+                    universe_tables = {}
+                    if (
+                        store == "market"
+                        and database is not None
+                        and (present.issuperset(market_world.UNIVERSE_STAGE_TABLES))
+                    ):
+                        with closing(open_workspace_database(database, read_only=True)) as reader:
+                            universe_tables = market_world.universe_archive_tables(database, reader)
                     for table in tables:
                         if stop():
                             raise _Stopped
@@ -549,7 +556,7 @@ class WorkspaceBackups:
                         exported, rows = (
                             _export_rows(tasks[table], table, staging)
                             if database is None
-                            else _export_table(database, table, staging)
+                            else _export_table(database, table, staging, universe_tables.get(table))
                         )
                         digest, size = read_file(exported, True)
                         entries.append(

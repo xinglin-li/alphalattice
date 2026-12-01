@@ -8,7 +8,7 @@ import math
 from collections.abc import Buffer, Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from io import RawIOBase
 from itertools import chain, groupby
 from pathlib import Path
@@ -27,6 +27,7 @@ from alphalattice.control.workspace_runtime.database import (
     catalog_answer,
     checkpoint_workspace_database,
     install_workspace_schema,
+    open_workspace_database,
     table_info,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import (
@@ -93,9 +94,12 @@ from alphalattice.foundation.market_data_ops.storage.rebase import (
 )
 from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     UniverseWorkspaceReader,
-    _membership_digest,
     _table_exists,
     _utc_aware,
+    _utc_naive,
+    bootstrap_values,
+    manifest_values,
+    membership_values,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time, utc_now
@@ -382,13 +386,6 @@ def _source_prefix_arrow_hash(table: pa.Table) -> str:
         with pa.ipc.new_stream(sink, normalized.schema) as writer:
             writer.write_table(normalized)
         return tagged_blake3(sink.digest)
-
-
-def _utc_naive(value: datetime) -> datetime:
-    """Store timestamps as UTC wall time in DuckDB's portable TIMESTAMP type."""
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
 
 
 def _action_hash(event: CorporateActionEvent) -> str:
@@ -908,13 +905,28 @@ class MarketDataRepository(WorkspaceRepository):
     def _workspace_load_universe_manifest(self, manifest_id: str) -> UniverseManifest:
         return self._workspace_universe._workspace_load_universe_manifest(manifest_id)
 
+    def _universe_writer_workspace(self) -> str | None:
+        """A stage can read this Host's committed universe while buffering its next rows."""
+        if not world_reads.writes_to_world(self.path):
+            return None
+        return world_reads.workspace(self.path)
+
     def _workspace_universe_bootstrap(
         self, market_profile_id: str
     ) -> UniverseBootstrapRecord | None:
-        return self._workspace_universe._workspace_universe_bootstrap(market_profile_id)
+        pending = self._workspace_universe._workspace_universe_bootstrap(market_profile_id)
+        if pending is not None or (workspace_id := self._universe_writer_workspace()) is None:
+            return pending
+        return world_tables.universe_bootstrap(
+            market_profile_id, world_tables.LATEST, workspace_id=workspace_id
+        )
 
     def _workspace_membership_events(self, market_profile_id: str) -> tuple[MembershipEvent, ...]:
-        return self._workspace_universe._workspace_membership_events(market_profile_id)
+        pending = self._workspace_universe._workspace_membership_events(market_profile_id)
+        if (workspace_id := self._universe_writer_workspace()) is None:
+            return pending
+        settled = world_tables.membership_events(market_profile_id, workspace_id=workspace_id)
+        return world_tables.merge_membership_events(settled, pending)
 
     def _cutoff(self) -> int:
         return (
@@ -997,7 +1009,7 @@ class MarketDataRepository(WorkspaceRepository):
         (MARKET_DELTA) and world has not published, through the instance of the file this process
         holds, if it holds one, and empty the journal through what it took
         (``world.publish``); None when the journal names nothing."""
-        with self._connect() as connection:
+        with closing(open_workspace_database(self.path, read_only=False)) as connection:
             return world_tables.publish(self.path, connection, workspace_id)
 
     @market_update(lambda self: self)
@@ -1008,7 +1020,8 @@ class MarketDataRepository(WorkspaceRepository):
             manifest: Frozen universe whose profile scopes the repository.
 
         """
-        connection = self._connect()
+        connection = open_workspace_database(self.path, read_only=False)
+        market_snapshots.bind_market_reads(connection, self.path)
 
         def install() -> None:
             """Install the market and linked workspace table definitions."""
@@ -1118,10 +1131,9 @@ class MarketDataRepository(WorkspaceRepository):
                 )
                 """
             )
-            # The forward membership history: one bootstrap cohort per
-            # profile, then only the events that changed membership. Both are
-            # append-only; the per-session interval index is recomputed from
-            # them and never stored.
+            # Pending forward membership facts and the standalone workspace's history:
+            # one bootstrap cohort per profile, then the events that changed membership.
+            # A successful World publish clears the rows it has settled.
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS universe_bootstrap (
@@ -2079,6 +2091,7 @@ class MarketDataRepository(WorkspaceRepository):
             profile = manifest.profile
             with storage.transaction(connection):
                 touched: set[str] = set()
+                selected = world_tables.selected_manifest_matches(connection, manifest)
                 changed = storage.first(
                     connection.execute(
                         """
@@ -2111,9 +2124,12 @@ class MarketDataRepository(WorkspaceRepository):
                         ],
                     )
                 )[0]
-                changed += storage.first(
-                    connection.execute(
-                        """
+                changed += (
+                    0
+                    if selected
+                    else storage.first(
+                        connection.execute(
+                            """
                 INSERT INTO universe_manifest (
                     manifest_id, market_profile_id, as_of_date, revision_sha256,
                     data_validity_class, listing_count, universe_membership_basis,
@@ -2157,32 +2173,10 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.qualification_obligations_json, excluded.membership_sha256
                 )
                 """,
-                        [
-                            manifest.manifest_id,
-                            profile.market_profile_id,
-                            profile.manifest_as_of,
-                            manifest.revision_sha256,
-                            profile.data_validity_class,
-                            len(manifest.listings),
-                            manifest.universe_membership_basis,
-                            manifest.is_point_in_time_historical,
-                            manifest.membership_fingerprint,
-                            manifest.qualification_policy_hash,
-                            manifest.universe_policy_type,
-                            json.dumps(manifest.universe_components, separators=(",", ":")),
-                            manifest.survivorship_bias_warning,
-                            manifest.research_use_class,
-                            (
-                                json.dumps(
-                                    list(manifest.qualification_obligations), separators=(",", ":")
-                                )
-                                if manifest.qualification_obligations
-                                else None
-                            ),
-                            _membership_digest(listing.listing_id for listing in manifest.listings),
-                        ],
-                    )
-                )[0]
+                            manifest_values(manifest),
+                        )
+                    )[0]
+                )
                 # Four inserts per listing became four statements per listing; a
                 # 466-listing manifest issued 1,864 of them, each taking its own
                 # index probe for its conflict clause. The four relations below are
@@ -2298,7 +2292,12 @@ class MarketDataRepository(WorkspaceRepository):
                     with _staged_rows(
                         connection,
                         "manifest_listing_stage",
-                        {"listing_id": pa.array([str(row[0]) for row in membership_rows])},
+                        {
+                            "listing_id": pa.array(
+                                [] if selected else [str(row[0]) for row in membership_rows],
+                                type=pa.string(),
+                            )
+                        },
                     ) as stage:
                         changed += storage.first(
                             connection.execute(
@@ -2358,23 +2357,7 @@ class MarketDataRepository(WorkspaceRepository):
                 INSERT INTO universe_bootstrap VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (market_profile_id) DO NOTHING
                 """,
-                        [
-                            record.market_profile_id,
-                            record.t0_session,
-                            record.history_start,
-                            record.cohort_hash,
-                            json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
-                            record.manifest_revision,
-                            record.candidate_manifest_hash,
-                            record.qualification_policy_hash,
-                            record.feature_input_policy_hash,
-                            _utc_naive(record.source_observed_at),
-                            _utc_naive(record.admitted_at),
-                            record.panel_snapshot_hash,
-                            record.derivation,
-                            record.initialization_assumption,
-                            record.record_hash,
-                        ],
+                        bootstrap_values(record),
                     )
                 )[0]
                 if written:
@@ -2506,10 +2489,20 @@ class MarketDataRepository(WorkspaceRepository):
                         [profile],
                     )
                 )
-                next_sequence = int(last[0]) + 1 if last is not None and last[0] is not None else 1
-                latest_effective = (
-                    last[1] if last is not None and last[1] is not None else bootstrap.t0_session
-                )
+                if last is not None and last[0] is not None:
+                    next_sequence = int(last[0]) + 1
+                    latest_effective = last[1]
+                else:
+                    workspace_id = self._universe_writer_workspace()
+                    settled = (
+                        world_tables.membership_events(profile, workspace_id=workspace_id)
+                        if workspace_id is not None
+                        else ()
+                    )
+                    next_sequence = settled[-1].sequence + 1 if settled else 1
+                    latest_effective = (
+                        settled[-1].effective_session if settled else bootstrap.t0_session
+                    )
                 for event in ordered:
                     if event.sequence != next_sequence:
                         raise ValueError("membership event sequence is not the journal's next")
@@ -2528,19 +2521,7 @@ class MarketDataRepository(WorkspaceRepository):
                         """
                     INSERT INTO universe_membership_event VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                        [
-                            event.event_hash,
-                            event.market_profile_id,
-                            event.sequence,
-                            event.listing_id,
-                            event.kind,
-                            event.effective_session,
-                            _utc_naive(event.observed_at),
-                            _utc_naive(event.decided_at),
-                            event.authority,
-                            event.reference_hash,
-                            event.manifest_revision,
-                        ],
+                        membership_values(event),
                     )
                     next_sequence += 1
                 record_scope(connection, "universe", profile, utc_now())

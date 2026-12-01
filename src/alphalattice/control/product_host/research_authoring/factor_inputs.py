@@ -100,7 +100,7 @@ from alphalattice.foundation.feature_engine.storage.repositories import PanelSta
 from alphalattice.foundation.market_data_ops.sources.universe import (
     bootstrap_from_candidate_manifest_document,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import clock, storage
 from alphalattice.kernel.execution import execution_port
@@ -989,6 +989,7 @@ def _bind_factor_inputs(
                     index,
                     omit=_NON_SELECTION_TABLES,
                     scratch=task_scratch_directory(),
+                    archive=world.universe_archive_tables(market.path, connection),
                 )
             snapshot = (selected[0], selected[1])
             sources["market-data.duckdb"] = index

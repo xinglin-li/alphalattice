@@ -61,8 +61,7 @@ def _actions_of(monkeypatch, answer):
         (RuntimeError("HTTP 429 Too Many Requests"), "data.rate_limited", True),
         (RuntimeError("curl: session already in use"), "data.provider_session_unstable", True),
         (RuntimeError("database is locked"), "data.provider_session_unstable", True),
-        # libcurl's own timeout names no "timeout", so it falls through: a defect still open.
-        (CurlTimeout("curl: (28) Operation timed out", 28), "data.provider_fetch_failed", False),
+        (CurlTimeout("curl: (28) Operation timed out", 28), "data.provider_timeout", True),
         (ValueError("unexpected payload"), "data.provider_fetch_failed", False),
     ],
     ids=("egress", "timeout", "rate-limit", "curl-session", "locked", "curl-timeout", "other"),

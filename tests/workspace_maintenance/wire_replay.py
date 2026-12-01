@@ -47,6 +47,7 @@ from alphalattice.control.data_platform.data_decision_rule import (
 from alphalattice.control.data_platform.preflight import resolve_trading_session_authority
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
+    CurrentUniverseMaintenanceOutcome,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
@@ -622,6 +623,7 @@ class ReplayedWorkspace:
     market: MarketDataRepository
     manifest: UniverseManifest
     provider: YFinanceMarketDataProvider
+    daily_outcome: CurrentUniverseMaintenanceOutcome | None = field(default=None, init=False)
 
     @classmethod
     def first_use(cls, replay: WireReplay, root: Path) -> ReplayedWorkspace:
@@ -681,7 +683,7 @@ class ReplayedWorkspace:
             adjusted_tolerance=SHIPPED_PRECISION,
             rebase_agreement=(SHIPPED_REBASE_PRECISION, SHIPPED_REBASE_FLOOR),
         )
-        runner.run(observed_at=observed_at)
+        self.daily_outcome = runner.run(observed_at=observed_at)
         return self.market.current_universe_maintenance_listings(runner.maintenance_id)[0]
 
 

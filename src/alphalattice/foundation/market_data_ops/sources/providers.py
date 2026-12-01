@@ -47,6 +47,14 @@ YFINANCE_PRICE_POLICY_HASH = tagged_blake3(
 )
 
 
+DEFERRED_PROVIDER_CODES = (
+    "data.rate_limited",
+    "data.provider_session_unstable",
+    "data.provider_timeout",
+)
+"""Transport refusals still retryable at settlement, in first-use reporting order."""
+
+
 class ProviderFetchError(RuntimeError):
     """A safe provider observation that can be grouped or remediated by the host."""
 
@@ -189,7 +197,7 @@ def _error(exc: Exception) -> ProviderFetchError:
     if isinstance(exc, EgressRefusal):
         return ProviderFetchError(exc.failure_code, detail, retryable=False)
     normalized = detail.casefold()
-    if isinstance(exc, TimeoutError) or "timeout" in normalized:
+    if isinstance(exc, TimeoutError) or "timeout" in normalized or "timed out" in normalized:
         return ProviderFetchError(
             "data.provider_timeout", detail or type(exc).__name__, retryable=True
         )

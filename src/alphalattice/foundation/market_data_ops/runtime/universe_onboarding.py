@@ -37,14 +37,15 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     build_current_index_acquisition_manifest,
     build_quality_filtered_research_manifest,
 )
+from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    DEFERRED_PROVIDER_CODES,
     HistoricalHydrationProvider,
     HydrationEvidence,
     MarketDataProvider,
     ProviderFetchError,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
-    CorruptedPayload,
     SanitizedColumns,
     sanitize_columns,
 )
@@ -921,7 +922,7 @@ class CurrentUniverseOnboarding:
                         try:
                             evidence, network_elapsed = future.result()
                         except ProviderFetchError as exc:
-                            if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+                            if exc.code in DEFERRED_PROVIDER_CODES:
                                 provider_wide.append((item, exc))
                             else:
                                 self._record_listing_failure(
@@ -1012,31 +1013,64 @@ class CurrentUniverseOnboarding:
         observed_at: datetime,
     ) -> SanitizedColumns | None:
         """Sanitize one hydrated unit's raw payload; None when it is refused."""
-        listing = self._listing(item.listing_id)
-        sanitizer_started = time.perf_counter()
+        started = time.perf_counter()
+        batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
+        if batch is not None:
+            self._record_timing(
+                "sanitizer", started, {"listing_count": 1, "row_count": batch.bars.num_rows}
+            )
+        return batch
+
+    def _sanitize_bars(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        daily_rows: Sequence[Mapping[str, Any]],
+        *,
+        observed_at: datetime,
+    ) -> SanitizedColumns | None:
+        """Check the listing's qualified calendar before any of its bars can be staged."""
+        symbol = self._listing(item.listing_id).symbol
         try:
             batch = sanitize_columns(
-                self.acquisition_manifest,
-                self.provider.name,
-                {listing.symbol: evidence.daily_rows},
-                (listing.symbol,),
+                self.acquisition_manifest, self.provider.name, {symbol: daily_rows}, (symbol,)
             )
             if not batch.bars.num_rows:
                 raise ValueError("sanitized payload has no bars")
-        except (CorruptedPayload, ValueError):
-            self._record_listing_failure(
-                item,
-                code="data.sanitizer.corrupted_payload",
-                observed_at=observed_at,
-                state="RAW_FAILED",
+        except ValueError:
+            code = "data.sanitizer.corrupted_payload"
+        else:
+            schedule = self._calendar_schedule(item.calendar_id, observed_at=observed_at)
+            dates = batch.bars["session_date"]
+            on_calendar = pc.is_in(dates, value_set=schedule["session_date"])
+            if pc.all(on_calendar).as_py():
+                return batch
+            outside = pc.filter(dates, pc.invert(on_calendar))
+            bounds = pc.min_max(outside).as_py()
+            start, end = (
+                min(self.history_start, bounds["min"]),
+                max(self.as_of_session, bounds["max"]),
             )
-            return None
-        self._record_timing(
-            "sanitizer",
-            sanitizer_started,
-            {"listing_count": 1, "row_count": batch.bars.num_rows},
-        )
-        return batch
+            in_range = pc.and_(
+                pc.greater_equal(outside, self.history_start),
+                pc.less_equal(outside, self.as_of_session),
+            )
+            if not pc.any(in_range).as_py():
+                # A provider may return dates outside its requested range. Read the same
+                # venue for those dates before any bar from this batch reaches staging.
+                extended = materialize_calendar_schedule(
+                    (item.calendar_id,),
+                    start=start,
+                    end=end,
+                    as_of_timestamp=max(
+                        observed_at,
+                        datetime.combine(end, datetime.max.time(), tzinfo=UTC),
+                    ),
+                )
+                if pc.all(pc.is_in(outside, value_set=extended["session_date"])).as_py():
+                    return batch
+            code = BAR_SESSION_NOT_TRADING
+        self._record_listing_failure(item, code=code, observed_at=observed_at, state="RAW_FAILED")
+        return None
 
     def _advance_acquired(
         self,
@@ -1179,7 +1213,6 @@ class CurrentUniverseOnboarding:
                                 )
                             ),
                         )
-                    translated = {listing.symbol: evidence.daily_rows}
                 except KeyError:
                     self._record_listing_failure(
                         item,
@@ -1192,26 +1225,14 @@ class CurrentUniverseOnboarding:
                     if exc.retryable and attempt < self.retry_budget:
                         exc.backed_off(attempt, self.retry_budget)
                         continue
-                    if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+                    if exc.code in DEFERRED_PROVIDER_CODES:
                         return exc
                     self._record_listing_failure(
                         item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
                     )
                     return "FAILED"
-                try:
-                    batch = sanitize_columns(
-                        self.acquisition_manifest,
-                        self.provider.name,
-                        translated,
-                        (listing.symbol,),
-                    )
-                except (CorruptedPayload, ValueError):
-                    self._record_listing_failure(
-                        item,
-                        code="data.sanitizer.corrupted_payload",
-                        observed_at=observed_at,
-                        state="RAW_FAILED",
-                    )
+                batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
+                if batch is None:
                     return "FAILED"
                 self.store.stage_onboarding_batch(
                     self.acquisition_manifest,
@@ -1326,11 +1347,8 @@ class CurrentUniverseOnboarding:
         observed_at: datetime,
         workers: int,
     ) -> HydrationDeferred:
-        failure_code = (
-            "data.rate_limited"
-            if any(exc.code == "data.rate_limited" for _item, exc in failures)
-            else "data.provider_session_unstable"
-        )
+        codes = {exc.code for _item, exc in failures}
+        failure_code = next(code for code in DEFERRED_PROVIDER_CODES if code in codes)
         affected = tuple(
             sorted(
                 item.listing_id
@@ -1395,7 +1413,7 @@ class CurrentUniverseOnboarding:
                     start=self.history_start,
                     end=self.as_of_session,
                 )
-                translated = {listing.symbol: payload[listing.provider_symbol]}
+                rows = payload[listing.provider_symbol]
             except KeyError:
                 self._record_listing_failure(
                     item, code="data.symbol_mismatch", observed_at=observed_at, state="RAW_FAILED"
@@ -1405,32 +1423,13 @@ class CurrentUniverseOnboarding:
                 if exc.retryable and attempt < self.retry_budget:
                     exc.backed_off(attempt, self.retry_budget)
                     continue
-                if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+                if exc.code in DEFERRED_PROVIDER_CODES:
                     return exc
                 self._record_listing_failure(
                     item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
                 )
                 return None
-            try:
-                batch = sanitize_columns(
-                    self.acquisition_manifest,
-                    self.provider.name,
-                    translated,
-                    (listing.symbol,),
-                )
-                if not batch.bars.num_rows:
-                    raise ValueError("sanitized payload has no bars")
-            except (CorruptedPayload, ValueError):
-                self._record_listing_failure(
-                    item,
-                    code="data.sanitizer.corrupted_payload",
-                    observed_at=observed_at,
-                    state="RAW_FAILED",
-                )
-                return None
-            # A write or store failure is an owner failure, not a corrupt provider payload:
-            # the chunk's staging propagates it.
-            return batch
+            return self._sanitize_bars(item, rows, observed_at=observed_at)
         raise AssertionError("bounded raw refresh did not return")
 
     def _admit_audited(self, observed_at: datetime) -> None:
@@ -1603,7 +1602,7 @@ class CurrentUniverseOnboarding:
                         evidence=evidence,
                     )
         except ProviderFetchError as exc:
-            if exc.code in {"data.rate_limited", "data.provider_session_unstable"}:
+            if exc.code in DEFERRED_PROVIDER_CODES:
                 return exc
             self._record_listing_failure(
                 item, code=exc.code, observed_at=observed_at, state="AUDIT_FAILED"
@@ -1837,10 +1836,7 @@ class CurrentUniverseOnboarding:
         observed_at: datetime,
     ) -> None:
         """Record a unit's audit refusal as ``_audit_feature_admission`` does."""
-        if isinstance(exc, ProviderFetchError) and exc.code in {
-            "data.rate_limited",
-            "data.provider_session_unstable",
-        }:
+        if isinstance(exc, ProviderFetchError) and exc.code in DEFERRED_PROVIDER_CODES:
             refused.append((item, exc))
             return
         self._record_listing_failure(

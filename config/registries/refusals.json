@@ -413,6 +413,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Acquired provider history fails sanitization before publication. Includes CorruptedPayload, ValueError and maintenance KeyError; persisted/source input condition, not a presumed Host crash."
 },
+"data.sentinel.bar_session_not_trading": {
+"owner": "data",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The qualified exchange calendar names no trading session for a provider bar. First use and daily maintenance refuse that listing batch before writing it."
+},
 "data.truth_review_required": {
 "owner": "data",
 "category": "FAILED_PRECONDITION",

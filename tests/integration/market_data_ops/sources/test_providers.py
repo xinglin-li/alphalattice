@@ -425,9 +425,8 @@ def _assert_duplicate_chart_reads(replay, workspace, first_day):
     [
         ("outage-rate-limited", None, ([2.0], 1), None),
         ("outage-server-error", None, ([], 1), None),
-        # A transport timeout ends as a permanent fetch failure, not a retryable timeout: the
-        # product's error mapping reads no timeout in libcurl's message, a defect still open.
-        ("outage-timeout", "data.provider_fetch_failed", ([], 0), None),
+        ("outage-timeout", None, None, None),
+        ("outage-timeout-persistent", "data.provider_timeout", None, None),
         ("chart-empty-200", "data.empty_payload", None, None),
         ("chart-nan-close", "data.provider_fetch_failed", None, None),
         ("chart-zero-close", "data.invalid_adjusted_close_payload", None, None),
@@ -440,6 +439,7 @@ def _assert_duplicate_chart_reads(replay, workspace, first_day):
         "rate-limited",
         "server-error",
         "timeout",
+        "persistent-timeout",
         "empty-http-200",
         "nan-close",
         "zero-close",
@@ -485,6 +485,16 @@ def test_a_provider_outage_ends_as_its_failure_or_its_retry(
         _duplicate_chart_row(replay, duplicate, monkeypatch)
         _assert_duplicate_chart_reads(replay, workspace, first_day)
     state = workspace.daily(first)
+    if case == "outage-timeout-persistent":
+        outcome = workspace.daily_outcome
+        assert outcome is not None
+        assert (outcome.status, outcome.failure_code) == ("deferred", first_day)
+        assert (state.state, state.failure_code) == ("PENDING", None)
+        assert replay._faults["AAPL", first] == 2
+        assert _closes(workspace) == before
+        return
+    if case == "outage-timeout":
+        assert replay._faults["AAPL", first] == 1
     assert (state.state, state.failure_code) == (
         "UPDATED" if first_day is None else "FAILED",
         first_day,
@@ -518,14 +528,28 @@ def test_a_provider_outage_ends_as_its_failure_or_its_retry(
 
 @pytest.mark.proves("market_data_ops.provider_sessions_follow_the_calendar_through_the_wire")
 @pytest.mark.parametrize(
-    "case", (None, "chart-unfinished-next-session"), ids=("calendar", "partial-bar")
+    "case",
+    (None, "chart-unfinished-next-session", "holiday-in-tail"),
+    ids=("calendar", "partial-bar", "holiday-in-tail"),
 )
 def test_the_stored_sessions_are_the_calendars_with_its_half_days_and_no_holidays(
     tmp_path, request, case
 ):
     """The store follows the exchange calendar, including half days, holidays and in-progress
     sessions. The daylight-saving change preserves the local session dates."""
-    replay, workspace = _replayed(case, tmp_path, request)
+    replay, workspace = _replayed(None if case == "holiday-in-tail" else case, tmp_path, request)
+    if case == "holiday-in-tail":
+        before = _closes(workspace)
+        holiday = date(2026, 7, 3)
+        assert holiday not in replay.sessions
+        replay.sessions = tuple(sorted((*replay.sessions, holiday)))
+        state = workspace.daily(replay.days[1])
+        assert (state.state, state.failure_code) == (
+            "FAILED",
+            "data.sentinel.bar_session_not_trading",
+        )
+        assert _closes(workspace) == before
+        return
     stored = sorted(_closes(workspace))
     assert stored == [day for day in replay.sessions if day <= replay.days[0]]
     assert {date(2025, 11, 28), date(2025, 12, 24)} <= set(stored)

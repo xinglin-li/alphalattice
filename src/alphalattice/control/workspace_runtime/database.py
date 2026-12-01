@@ -221,6 +221,7 @@ class WorkspaceConnection:
         "_task_resource",
         "_top",
         "_transacted",
+        "_transaction_binds",
         "_view",
     )
 
@@ -269,7 +270,8 @@ class WorkspaceConnection:
         self._since: int | None = None
         self._root: duckdb.DuckDBPyConnection | None = None  # the instance's, closed after this
         # What runs before the first statement that names its relation (`bind_on_use`).
-        self._on_use: dict[str, Callable[[], None]] = {}
+        self._on_use: dict[str, tuple[Callable[[], None], bool]] = {}
+        self._transaction_binds: dict[str, tuple[Callable[[], None], bool]] = {}
         if guarded:
             self._raw.execute("BEGIN TRANSACTION READ ONLY")
 
@@ -338,21 +340,29 @@ class WorkspaceConnection:
         ).complete()
         self._instance.catalog_attached = True
 
-    def bind_on_use(self, binds: Mapping[str, Callable[[], None]]) -> None:
-        """Run each relation's bind on this handle before its first statement whose text names
-        that relation, and every one still pending before a statement that begins a transaction:
-        a handle pays only for the relations it reads, and none is bound inside a transaction
-        its rollback would undo."""
-        self._on_use = dict(binds)
+    def bind_on_use(
+        self, binds: Mapping[str, Callable[[], None]], *, before_transaction: bool = True
+    ) -> None:
+        """Bind a relation on the first statement that names it. A bind that attaches a store
+        must also be tried before a transaction. A temporary relation that can be created
+        inside the transaction is bound only for statements that use it."""
+        if binds:
+            self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
+        else:
+            self._on_use.clear()
+            self._transaction_binds.clear()
+
+    def _finish_binds(self) -> None:
+        # A rollback can discard a relation bound after BEGIN.
+        self._on_use.update(self._transaction_binds)
+        self._transaction_binds.clear()
 
     def _bind_used(self, args: tuple[Any, ...], kwargs: dict[str, Any], *, now: bool) -> None:
-        """Run the pending `bind_on_use` binds this call's SQL or names reach. Before a
-        transaction begins each pending bind is tried: one that fails stays pending, so a
-        transaction that never reads its relation is not refused for it, and its first read
-        inside the transaction runs it again and refuses there."""
+        """Run the binds reached by the statement, or the binds that need to precede BEGIN."""
         if not self._on_use:
             return
         names: Iterable[str] = self._on_use
+        texts: list[str] = []
         if not now:
             texts = [
                 text.lower()
@@ -370,16 +380,24 @@ class WorkspaceConnection:
             if not now:
                 names = [name for name in names if any(name in text for text in texts)]
         for name in list(names):
-            bind = self._on_use.pop(name, None)  # a bind's own statement may run another
-            if bind is None:
+            binding = self._on_use.get(name)
+            if binding is None:
                 continue
-            if not now:
-                bind()
+            bind, before_transaction = binding
+            if now and not before_transaction and not any(name in text for text in texts):
                 continue
+            # A bind's own statement may run another bind.
+            del self._on_use[name]
             try:
                 bind()
             except (ValueError, RuntimeError, duckdb.Error):
-                self._on_use.setdefault(name, bind)  # its own read refuses, if one comes
+                if now or not before_transaction:
+                    self._on_use.setdefault(name, binding)
+                if not now:
+                    raise
+            else:
+                if not before_transaction and (self._pinned or self._transacted):
+                    self._transaction_binds[name] = binding
 
     def market_fact(self, fact: str, probe: Callable[[], bool]) -> bool:
         """Whether `fact` holds of this file's market tables, `probed` until it does, once per
@@ -524,6 +542,7 @@ class WorkspaceConnection:
                 self._pinned = False
                 self._began(False)
                 self._arm()
+                self._finish_binds()
             return
         began = False
         try:
@@ -534,6 +553,7 @@ class WorkspaceConnection:
         finally:
             if began:
                 self._mark({duckdb.StatementType.TRANSACTION})
+                self._finish_binds()
 
     # -- the one dispatch ------------------------------------------------
 
@@ -596,6 +616,7 @@ class WorkspaceConnection:
                 self._mark(kinds)
                 if duckdb.StatementType.TRANSACTION in kinds:
                     self._began_writing(kinds)
+                    self._finish_binds()
         if isinstance(result, duckdb.DuckDBPyRelation):
             return GuardedRelation(self, result)
         return self if result is self._raw else result

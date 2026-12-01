@@ -1109,8 +1109,11 @@ def test_scoped_candidate_onboarding_preserves_scope_and_does_not_refetch_other_
         resumed.run(observed_at=OBSERVED_AT)
 
 
-def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, session_dates) -> None:
-    """Control: Short history addition is hydrated once then quarantined."""
+@pytest.mark.parametrize("case", ["short-history", "holiday-bar", "holiday-after-request"])
+def test_short_history_addition_is_hydrated_once_then_quarantined(
+    tmp_path, session_dates, monkeypatch, case
+) -> None:
+    """A new listing's short history or non-session bar leaves its retained peer intact."""
     sessions = session_dates
     store = MarketDataRepository(tmp_path / "workspace")
     initial = CurrentUniverseOnboarding(
@@ -1124,8 +1127,25 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, sess
     retained = initial.research_manifest.listing_for_symbol("AAPL")
     assert retained is not None
 
-    provider = ShortHistoryHydrationProvider(sessions, provider_wide_failures=0)
-    revised = CurrentUniverseOnboarding(
+    holiday = date(2026, 7, 3)
+    if case == "short-history":
+        provider = ShortHistoryHydrationProvider(sessions, provider_wide_failures=0)
+    else:
+        assert holiday not in sessions
+        returned = sorted((*sessions, holiday)) if case == "holiday-bar" else sessions
+        provider = HydrationFixtureProvider(returned, provider_wide_failures=0)
+        if case == "holiday-after-request":
+            fetch = provider.fetch_hydration
+            outside = date(2026, 8, 1)
+            assert outside > AS_OF and outside not in sessions
+
+            def bar_after_requested_end(**kwargs):
+                response = fetch(**kwargs)
+                extra = dict(response.daily_rows[-1], session_date=outside.isoformat())
+                return replace(response, daily_rows=(*response.daily_rows, extra))
+
+            monkeypatch.setattr(provider, "fetch_hydration", bar_after_requested_end)
+    runner = CurrentUniverseOnboarding(
         store=store,
         bootstrap=_bootstrap(("AAPL", "SHORT")),
         profile_path=PROFILE,
@@ -1133,11 +1153,28 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, sess
         as_of_session=AS_OF,
         history_start=date(2016, 7, 31),
         retained_listing_ids=(retained.listing_id,),
-    ).run(observed_at=OBSERVED_AT + timedelta(minutes=1))
+    )
+    revised = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=1))
 
     assert revised.research_manifest is not None
     assert tuple(value.symbol for value in revised.research_manifest.listings) == ("AAPL",)
     assert provider.hydration_calls == {"SHORT": 1}
+    if case != "short-history":
+        (refused,) = [
+            item
+            for item in store.current_universe_onboarding_listings(runner.onboarding_id)
+            if item.symbol == "SHORT"
+        ]
+        assert (refused.state, refused.failure_code) == (
+            "RAW_FAILED",
+            "data.sentinel.bar_session_not_trading",
+        )
+        with store.database.read_transaction() as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM onboarding_raw_stage WHERE onboarding_id = ?",
+                [runner.onboarding_id],
+            ).fetchone() == (0,)
+        return
     assert revised.exclusion_counts == {
         "acquisition_failure": 0,
         "history_ineligible": 1,

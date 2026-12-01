@@ -680,6 +680,8 @@ def test_a_provider_that_limits_or_changes_its_interface_is_worded_with_the_way_
     assert timeout["detail"] and "retry_after_at" not in timeout["detail"], timeout
     assert "retry_after_at" not in timeout and "next_requests" not in timeout, timeout
     assert "interface" in explain("data.provider_fetch_failed")["detail"]
+    holiday = refused("data.sentinel.bar_session_not_trading")
+    assert "exchange was closed" in holiday["detail"]
     # Any failed listing refresh records it, so the guardian words it, not as an interface.
     assert "detail" not in explain("data.listing_updates_incomplete")
     resume = {"operation": "WORKSPACE_PREPARE_CONFIRM", "preparation_plan_hash": "a" * 64}

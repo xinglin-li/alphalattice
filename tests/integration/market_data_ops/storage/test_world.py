@@ -16,6 +16,7 @@ from typing import Any
 
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -24,6 +25,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     file_digest,
     select_research_inputs,
 )
+from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import release_workspace_database
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import digest as text_digest
@@ -311,6 +313,82 @@ def _universe_records_follow_their_rows(
     assert bootstrap_read == store.universe_bootstrap(profile)
     assert after_interruption == recorded
     assert port.log.read(journal)[0][0] == recorded + 1
+    world.publish_pending(database, "w1")
+    with store._connect(read_only=True) as connection:
+        manifests = market_snapshots.pending_table(database, "universe_manifest")
+        members = market_snapshots.pending_table(database, "universe_manifest_listing")
+        remaining = connection.execute(
+            "SELECT (SELECT count(*) FROM universe_bootstrap),"
+            f" (SELECT count(*) FROM universe_membership_event),"
+            f" (SELECT count(*) FROM {manifests}), (SELECT count(*) FROM {members})"
+        ).fetchone()
+        assert connection.execute(
+            "SELECT listing_count FROM universe_manifest WHERE manifest_id = ?",
+            [manifest.manifest_id],
+        ).fetchone() == (len(manifest.listings),)
+    assert remaining == (0, 0, 0, 0)
+    with store._connect() as connection:
+        connection.begin()
+        assert (
+            connection.execute(
+                "SELECT view_name FROM duckdb_views() WHERE temporary AND view_name = ?",
+                ["universe_manifest"],
+            ).fetchone()
+            is None
+        )
+        query = "SELECT listing_count FROM universe_manifest WHERE manifest_id = ?"
+        assert connection.execute(query, [manifest.manifest_id]).fetchone() == (
+            len(manifest.listings),
+        )
+        connection.rollback()
+        assert connection.execute(query, [manifest.manifest_id]).fetchone() == (
+            len(manifest.listings),
+        )
+    assert store.universe_bootstrap(profile) == record
+    assert store.membership_events(profile) == event
+    root = database.parent.parent
+    moved = MarketDataRepository(root / "moved")
+    release_workspace_database(database)
+    shutil.copyfile(database, moved.path)
+    reentry = replace(
+        event[0],
+        sequence=2,
+        kind="ENTRY",
+        effective_session=NEW,
+        observed_at=datetime(2026, 7, 30, 15, tzinfo=UTC),
+        decided_at=datetime(2026, 7, 30, 16, tzinfo=UTC),
+        event_hash="",
+    )
+    with writer.writing():
+        writer.append_membership_events((reentry,))
+        assert writer.membership_events(profile) == (*event, reentry)
+        assert store.universe_bootstrap(profile) == record
+    assert world.membership_events(profile, workspace_id="w1") == (*event, reentry)
+    with store._connect(read_only=True) as connection:
+        assert connection.execute("SELECT count(*) FROM universe_membership_event").fetchone() == (
+            0,
+        )
+    backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=root / "backups")
+    generation = backups.create(reason="REQUEST")
+    restored = root / "restored"
+    backups.restore(restored, generation_hash=generation.generation_hash)
+    held = restored / "held-state" / "market"
+    assert pq.read_table(held / "universe_bootstrap.parquet")["record_hash"].to_pylist() == [
+        record.record_hash
+    ]
+    assert sorted(
+        pq.read_table(held / "universe_membership_event.parquet")["event_hash"].to_pylist()
+    ) == sorted((event[0].event_hash, reentry.event_hash))
+    history.release_history()
+    history.open_history("w2", "moved", moved.workspace, root=root / "other")
+    assert world.carry_workspace(root / "data", moved.path) > 0
+    assert world.carry_workspace(root / "data", moved.path) == 0
+    assert moved.universe_bootstrap(profile) == record
+    assert moved.membership_events(profile) == event
+    assert moved.load_universe_manifest(manifest.manifest_id) == manifest_read
+    world.publish_pending(moved.path, "w2")
+    assert moved.universe_bootstrap(profile) == record
+    assert moved.membership_events(profile) == event
 
 
 @pytest.mark.proves("market_data_ops.a_reverted_mapping_is_admitted_again")
@@ -724,7 +802,11 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     # A different workspace owns a different bootstrap even when both use the same profile.
     other = MarketDataRepository(tmp_path / "other-universe")
     other.bootstrap(manifest)
-    bars(other, manifest, (*DAYS, NEW), 101.0, 0)
+    next_selection = NOW + timedelta(days=1)
+    other_days = (
+        (*DAYS, NEW, NOW.date(), next_selection.date()) if focus == "workspace" else (*DAYS, NEW)
+    )
+    bars(other, manifest, other_days, 101.0, 0)
     audit_one(
         other,
         manifest,
@@ -765,7 +847,15 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
             decided_at=datetime(2026, 7, 30, 21, tzinfo=UTC),
             event_hash="",
         )
-        other.append_membership_events((late_exit, late_entry))
+        new_listing = replace(
+            late_entry,
+            sequence=3,
+            listing_id="listing-msft",
+            effective_session=NOW.date(),
+            decided_at=NOW + timedelta(hours=1),
+            event_hash="",
+        )
+        other.append_membership_events((late_exit, late_entry, new_listing))
     history.open_history("w-universe2", "other", other.workspace, root=tmp_path / "data")
     try:
         world.admit(other.path, "w-universe2")
@@ -793,14 +883,36 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         ) != world.universe_lineage("w-universe2", manifest.profile.market_profile_id)
         if focus == "workspace":
             # A decision after the effective close cannot change that session's historical read.
-            schedule = other_world.membership_schedule(
-                manifest.profile.market_profile_id,
-                sessions=(DAYS[2], DAYS[3], NEW),
-                fallback_listing_ids=(),
+            profile = manifest.profile.market_profile_id
+            admission = world_reads.cutoff(other_bootstrap.admitted_at)
+            assert (
+                world.universe_bootstrap(profile, admission - 1, workspace_id="w-universe2") is None
             )
-            assert schedule.members(DAYS[2]) == ("listing-aapl",)
-            assert schedule.members(DAYS[3]) == ()
-            assert schedule.members(NEW) == ("listing-aapl",)
+            assert world.universe_bootstrap(profile, admission, workspace_id="w-universe2") == (
+                other_bootstrap
+            )
+            decision = world_reads.cutoff(new_listing.decided_at)
+            for cutoff, sequence, admitted in (
+                (decision - 1, 2, ("listing-aapl",)),
+                (decision, 3, ("listing-aapl", "listing-msft")),
+            ):
+                schedule = world.membership_schedule(
+                    profile, (DAYS[2], DAYS[3], NEW), (), cutoff, workspace_id="w-universe2"
+                )
+                assert schedule.members(DAYS[2]) == ("listing-aapl",)
+                assert schedule.members(DAYS[3]) == ()
+                assert schedule.members(NEW) == ("listing-aapl",)
+                assert schedule.journal_sequence == sequence
+                assert schedule.admitted_listing_ids == admitted
+            later = world.membership_schedule(
+                profile,
+                (NOW.date(), next_selection.date()),
+                (),
+                world_reads.cutoff(next_selection),
+                workspace_id="w-universe2",
+            )
+            assert later.members(NOW.date()) == ("listing-aapl",)
+            assert later.members(next_selection.date()) == ("listing-aapl", "listing-msft")
     finally:
         history.release_history()
     lake.execute(f"ATTACH '{database.as_posix()}' AS old (READ_ONLY)")
@@ -870,18 +982,23 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     sector = world.admit_sectors(database, "w1")
     summary = _provider_summary("sector", ["fixture"])
     assert summary["rows"] == sector["rows"]
-    with store._connect(read_only=True) as connection:
-        marks = {
-            name: connection.execute(
-                f"SELECT [count(*), bit_xor(hash(t))] FROM {table} t"
-            ).fetchone()[0]
-            for name, table in (
-                ("current", "sector_classification_current"),
-                ("revision", "sector_classification_revision"),
-            )
-        }
-    assert summary["marks"] == marks
     assert world.admit_sectors(database, "w1") is None
+    if focus == "identity":
+        with store.database.transaction() as connection:
+            connection.execute(
+                "UPDATE sector_classification_current SET retrieved_at = ?",
+                [NOW + timedelta(hours=1)],
+            )
+        assert world.admit_sectors(database, "w1") == {"rows": {"sector": 0}}
+        [(marked,)] = history.store().log.read(
+            "SELECT json_extract(attrs, '$.marks') FROM event WHERE type = 'admission'"
+            " AND subject_id = 'w1' AND json_extract(attrs, '$.dataset') = 'sector'"
+            " ORDER BY seq DESC LIMIT 1"
+        )
+        observed = json.loads(marked)
+        assert observed["current"] != summary["marks"]["current"]
+        assert observed["revision"] == summary["marks"]["revision"]
+        assert world.admit_sectors(database, "w1") is None
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,
@@ -1360,7 +1477,12 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
             )
         assert not sealed.path.exists()  # refused before anything is attached or written
         market_snapshots.write_selection_index(
-            connection, store.path, sealed.path, omit=frozenset(), scratch=tmp_path
+            connection,
+            store.path,
+            sealed.path,
+            omit=frozenset(),
+            scratch=tmp_path,
+            archive=world.universe_archive_tables(store.path, connection),
         )
 
     def reads(market: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
@@ -1605,7 +1727,7 @@ def _a_series_sent_again_unchanged_is_no_delta(
     dividend = CorporateActionEvent("listing-aapl", "fixture", DAYS[2], "CASH_DIVIDEND", None, 0.5)
     count = "SELECT count(*) FROM lake.world.{} WHERE table_id = world_table_id('raw_bar')"
 
-    def resend(day: int, last: float) -> tuple[int, int, int]:
+    def resend(observed_at: datetime, last: float) -> tuple[int, int, int]:
         audit_one(
             store,
             manifest,
@@ -1621,7 +1743,7 @@ def _a_series_sent_again_unchanged_is_no_delta(
             ),
             history_start=DAYS[0],
             history_end=DAYS[-1],
-            observed_at=NOW + timedelta(days=day),
+            observed_at=observed_at,
         )
         with store._connect(read_only=True) as connection:
             journal = connection.execute("SELECT count(*) FROM market_delta").fetchone()[0]
@@ -1631,8 +1753,18 @@ def _a_series_sent_again_unchanged_is_no_delta(
             journal,
         )
 
-    assert resend(1, 100.5) == (0, 0, 0)
-    assert resend(2, 100.75) == (0, 1, 0)
+    before = datetime(2026, 11, 1, 5, 59, tzinfo=UTC)
+    after = datetime(2026, 11, 1, 6, 1, tzinfo=UTC)
+    port.lake.execute("SET TimeZone = 'America/New_York'").complete()
+    try:
+        assert resend(before, 100.5) == (0, 0, 0)
+        assert resend(after, 100.75) == (0, 1, 0)
+        value = port.lake.execute(
+            "SELECT max(epoch_us(source_observed_at)) FROM lake.world.raw_bar"
+        ).fetchall()
+        assert value == [(int(after.timestamp() * 1_000_000),)]
+    finally:
+        port.lake.execute("SET TimeZone = 'UTC'").complete()
 
 
 def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(

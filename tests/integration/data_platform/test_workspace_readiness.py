@@ -31,7 +31,13 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    ProviderAdjustedClosePoint,
+    RawDailyBar,
+)
+from alphalattice.foundation.market_data_ops.sources.price_integrity import (
+    evaluate_price_action_integrity_sentinels,
+)
 from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CandidateMembershipEvidence,
@@ -1160,3 +1166,49 @@ def test_resolved_session_authority_excludes_weekends_and_is_content_addressed()
         start=date(2026, 1, 2), end=date(2026, 1, 16), as_of_timestamp=stamp
     )
     assert narrower.authority_hash != first.authority_hash
+
+    start, end = date(2026, 1, 3), date(2026, 1, 17)
+    boundary = resolve_trading_session_authority(start=start, end=end, as_of_timestamp=stamp)
+    days = (date(2026, 1, 2), start, date(2026, 1, 5), end, date(2026, 1, 18))
+    bars = tuple(
+        RawDailyBar(
+            listing_id="listing-aapl",
+            provider="fixture",
+            session_date=day,
+            open=100.0,
+            high=101.0,
+            low=99.0,
+            close=100.0,
+            volume=1_000_000,
+        )
+        for day in days
+    )
+    report = evaluate_price_action_integrity_sentinels(
+        bars=bars,
+        actions=(),
+        provider="fixture",
+        as_of=end,
+        trading_sessions=boundary,
+    )
+    assert [(row.code, row.session_date) for row in report.findings] == [
+        ("data.sentinel.bar_session_not_trading", start),
+        ("data.sentinel.bar_session_not_trading", end),
+    ]
+
+    session_range = resolve_trading_session_authority(
+        start=boundary.first_session, end=boundary.last_session, as_of_timestamp=stamp
+    )
+    assert session_range.sessions == boundary.sessions
+    assert session_range.authority_hash == boundary.authority_hash
+    clean_reports = tuple(
+        evaluate_price_action_integrity_sentinels(
+            bars=(bars[2],),
+            actions=(),
+            provider="fixture",
+            as_of=end,
+            trading_sessions=authority,
+        )
+        for authority in (boundary, session_range)
+    )
+    assert all(report.findings == () for report in clean_reports)
+    assert clean_reports[0].report_hash != clean_reports[1].report_hash

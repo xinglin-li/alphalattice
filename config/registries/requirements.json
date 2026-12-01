@@ -2862,6 +2862,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.sector_change_mark_preserves_multiplicity": {
+      "description": "The World sector change mark preserves every occurrence of a typed row and is independent of the source row order and batch boundaries.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.sector_provider_conformance": {
       "description": "Every current-sector provider names itself and the symbol asked, gives a stripped sector and a 64-hex payload hash, answers alike twice, and refuses an unknown symbol with a typed provider failure.",
       "owner": "alphalattice.foundation.market_data_ops",

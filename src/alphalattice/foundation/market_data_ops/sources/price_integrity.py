@@ -25,6 +25,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 #: This is a Data semantic and is named here rather than borrowed from the
 #: Feature input policy, whose bps diagnostic answers a different question.
 EXTREME_DIVIDEND_TO_CLOSE_RATIO = 0.25
+BAR_SESSION_NOT_TRADING = "data.sentinel.bar_session_not_trading"
 
 
 class SplitAdjustedPriceIntegrityError(ValueError):
@@ -151,15 +152,15 @@ class TradingSessionAuthority:
     a refresh runner that invented its own axis would be quarantining listings
     against a calendar nobody qualified.
 
-    An authority has a scope, and says nothing outside it. Membership is checked
-    only for dates within ``[first_session, last_session]``: an axis covering
-    2016-2026 is not evidence about 2015, and treating it as such would turn a
-    bounded fact into a false quarantine.
+    The resolved calendar's requested range also covers closed dates before
+    its first and after its last session. An authority without that range
+    covers only the dates between its first and last sessions.
     """
 
     calendar_ids: tuple[str, ...]
     sessions: tuple[date, ...]
     authority_hash: str
+    calendar_range: tuple[date, date] | None = None
 
     def __post_init__(self) -> None:
         """Verify canonical sessions, calendars, and their authority hash.
@@ -174,15 +175,19 @@ class TradingSessionAuthority:
             raise ValueError("trading session authority sessions are not canonical")
         if self.authority_hash != _trading_session_authority_hash(self.calendar_ids, self.sessions):
             raise ValueError("trading session authority hash is invalid")
+        if self.calendar_range is not None:
+            start, end = self.calendar_range
+            if not start <= self.first_session <= self.last_session <= end:
+                raise ValueError("trading session authority sessions exceed their calendar range")
 
     @property
     def first_session(self) -> date:
-        """Return the first session this authority may judge."""
+        """Return the first qualified session."""
         return self.sessions[0]
 
     @property
     def last_session(self) -> date:
-        """Return the last session this authority may judge."""
+        """Return the last qualified session."""
         return self.sessions[-1]
 
     @property
@@ -192,7 +197,8 @@ class TradingSessionAuthority:
 
     def covers(self, value: date) -> bool:
         """Whether this authority is entitled to judge one date at all."""
-        return self.first_session <= value <= self.last_session
+        start, end = self.calendar_range or (self.first_session, self.last_session)
+        return start <= value <= end
 
 
 def _trading_session_authority_hash(
@@ -212,7 +218,10 @@ def _trading_session_authority_hash(
 
 
 def build_trading_session_authority(
-    *, calendar_ids: Sequence[str], sessions: Sequence[date]
+    *,
+    calendar_ids: Sequence[str],
+    sessions: Sequence[date],
+    calendar_range: tuple[date, date] | None = None,
 ) -> TradingSessionAuthority:
     """Seal one resolved session axis; the caller supplies sessions it qualified."""
     ordered_calendars = tuple(sorted(set(calendar_ids)))
@@ -221,6 +230,7 @@ def build_trading_session_authority(
         calendar_ids=ordered_calendars,
         sessions=ordered_sessions,
         authority_hash=_trading_session_authority_hash(ordered_calendars, ordered_sessions),
+        calendar_range=calendar_range,
     )
 
 
@@ -306,6 +316,15 @@ class PriceActionIntegritySentinelReport:
     disposition: Literal["ANCHORED", "QUARANTINE_REVIEW_REQUIRED"]
     report_hash: str
 
+    @property
+    def refusal_code(self) -> str | None:
+        """The pre-write refusal for either a bounded refresh or its full-history audit."""
+        if self.disposition == "ANCHORED":
+            return None
+        if any(finding.code == BAR_SESSION_NOT_TRADING for finding in self.findings):
+            return BAR_SESSION_NOT_TRADING
+        return "data.price_action_sentinel_quarantine"
+
 
 def evaluate_price_action_integrity_sentinels(
     *,
@@ -348,16 +367,15 @@ def evaluate_price_action_integrity_sentinels(
             if trading_sessions.covers(bar.session_date) and bar.session_date not in members:
                 findings.append(
                     PriceActionSentinelFinding(
-                        code="data.sentinel.bar_session_not_trading",
+                        code=BAR_SESSION_NOT_TRADING,
                         listing_id=bar.listing_id,
                         session_date=bar.session_date,
                         detail="raw bar dated outside the qualified exchange session axis",
                     )
                 )
+        first, last = trading_sessions.first_session, trading_sessions.last_session
         for event in ordered_actions:
-            if trading_sessions.covers(event.effective_date) and (
-                event.effective_date not in members
-            ):
+            if first <= event.effective_date <= last and event.effective_date not in members:
                 findings.append(
                     PriceActionSentinelFinding(
                         code="data.sentinel.action_session_not_trading",
@@ -484,6 +502,7 @@ def evaluate_price_action_integrity_sentinels(
     session_authority_hash = (
         trading_sessions.authority_hash if trading_sessions is not None else None
     )
+    bar_calendar_range = trading_sessions.calendar_range if trading_sessions is not None else None
     report_hash = canonical_hash(
         {
             "kind": "PriceActionIntegritySentinelReport",
@@ -493,6 +512,9 @@ def evaluate_price_action_integrity_sentinels(
             "input_identity": input_identity,
             "policy_hash": active_policy.policy_hash,
             "session_authority_hash": session_authority_hash,
+            **(
+                {"bar_calendar_range": bar_calendar_range} if bar_calendar_range is not None else {}
+            ),
             "findings": [
                 (item.code, item.listing_id, item.session_date, item.detail)
                 for item in ordered_findings

@@ -37,6 +37,74 @@ def _utc_aware(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def _utc_naive(value: datetime) -> datetime:
+    """Store timestamps as UTC wall time in DuckDB's portable TIMESTAMP type."""
+    return _utc_aware(value).replace(tzinfo=None)
+
+
+def manifest_values(manifest: UniverseManifest) -> tuple[object, ...]:
+    """The portable manifest row, in its existing schema order."""
+    profile = manifest.profile
+    return (
+        manifest.manifest_id,
+        profile.market_profile_id,
+        profile.manifest_as_of,
+        manifest.revision_sha256,
+        profile.data_validity_class,
+        len(manifest.listings),
+        manifest.universe_membership_basis,
+        manifest.is_point_in_time_historical,
+        manifest.membership_fingerprint,
+        manifest.qualification_policy_hash,
+        manifest.universe_policy_type,
+        json.dumps(manifest.universe_components, separators=(",", ":")),
+        manifest.survivorship_bias_warning,
+        manifest.research_use_class,
+        json.dumps(list(manifest.qualification_obligations), separators=(",", ":"))
+        if manifest.qualification_obligations
+        else None,
+        _membership_digest(listing.listing_id for listing in manifest.listings),
+    )
+
+
+def bootstrap_values(record: UniverseBootstrapRecord) -> tuple[object, ...]:
+    """The existing portable bootstrap row, also used for a backup or frozen selection."""
+    return (
+        record.market_profile_id,
+        record.t0_session,
+        record.history_start,
+        record.cohort_hash,
+        json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
+        record.manifest_revision,
+        record.candidate_manifest_hash,
+        record.qualification_policy_hash,
+        record.feature_input_policy_hash,
+        _utc_naive(record.source_observed_at),
+        _utc_naive(record.admitted_at),
+        record.panel_snapshot_hash,
+        record.derivation,
+        record.initialization_assumption,
+        record.record_hash,
+    )
+
+
+def membership_values(event: MembershipEvent) -> tuple[object, ...]:
+    """The existing portable membership event row."""
+    return (
+        event.event_hash,
+        event.market_profile_id,
+        event.sequence,
+        event.listing_id,
+        event.kind,
+        event.effective_session,
+        _utc_naive(event.observed_at),
+        _utc_naive(event.decided_at),
+        event.authority,
+        event.reference_hash,
+        event.manifest_revision,
+    )
+
+
 def _table_exists(connection: duckdb.DuckDBPyConnection, name: str) -> bool:
     row = storage.first(
         connection.execute(
