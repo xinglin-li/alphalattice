@@ -109,12 +109,16 @@ def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemor
     return child_process.TreeMemory(kind, budget, mode)
 
 
-def current_tree(kind: str, *, ended: Path | None = None) -> AbstractContextManager[None]:
-    """Keep the installed process in its own registered tree for its real lifetime; an enforced
-    breach is recorded at `ended`, with this process's id, before the tree ends."""
+def current_tree(
+    kind: str, *, ended: Path | None = None, host_instance: str | None = None
+) -> AbstractContextManager[None]:
+    """Keep the installed process in its own registered tree for its real lifetime."""
     memory = tree_memory(kind)
     if ended is not None:
-        memory.ended = (ended, {"pid": str(os.getpid())})
+        fields = {"pid": str(os.getpid())}
+        if host_instance is not None:
+            fields["instance"] = host_instance
+        memory.ended = (ended, fields)
     return child_process.current_tree(psutil, memory)
 
 

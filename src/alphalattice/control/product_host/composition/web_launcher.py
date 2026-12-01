@@ -39,9 +39,11 @@ from contextlib import contextmanager, suppress
 from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
+from threading import Lock
 from typing import Any, BinaryIO
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     command_prefix,
@@ -56,6 +58,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     terminal_serve_command,
     worded,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
 from alphalattice.interface.local_application.request_offers import join, shell
@@ -711,7 +714,9 @@ def prepare_native_threads(workspace: Path) -> None:
 
 
 @contextmanager
-def served_process(*, ended: Path | None = None) -> Iterator[None]:
+def served_process(
+    *, ended: Path | None = None, host_instance: str | None = None
+) -> Iterator[None]:
     """Serve in the Host's own process tree, then hand its stopped heap to the process's end.
 
     Once the serving returns, every close has, so the interpreter's finalizing collections
@@ -721,7 +726,7 @@ def served_process(*, ended: Path | None = None) -> Iterator[None]:
     process that ends next serves in it: a frozen heap is never collected again.
     """
     raise_open_file_limit()
-    with spawn.current_tree("host", ended=ended):
+    with spawn.current_tree("host", ended=ended, host_instance=host_instance):
         yield
     gc.freeze()
 
@@ -776,6 +781,7 @@ def main(
         prepare_native_threads(arguments.workspace)
     if arguments.detach:
         return _detach(arguments, host_interpreter, new_research)
+    host_instance = secrets.token_hex(16)
     if own_process_tree:
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
             # The detached launcher verifies it escaped its caller's Job before
@@ -783,12 +789,14 @@ def main(
             released = sys.stdin.read()
             if process_config().secret(READY_VARIABLE) is not None and released != "1":
                 return 2
-        with served_process(ended=ended_path(arguments.workspace.resolve())):
-            return _serve(arguments)
-    return _serve(arguments)
+        with served_process(
+            ended=ended_path(arguments.workspace.resolve()), host_instance=host_instance
+        ):
+            return _serve(arguments, host_instance)
+    return _serve(arguments, host_instance)
 
 
-def _serve(arguments: argparse.Namespace) -> int:
+def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
     """Run one Host and drain its work before releasing the service."""
     handed = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     trims_idle = arguments.resident or (not handed and not arguments.no_resident)
@@ -807,6 +815,7 @@ def _serve(arguments: argparse.Namespace) -> int:
     session = LocalPortfolioWebSession.from_workspace(
         arguments.workspace,
         port=arguments.port,
+        host_instance=host_instance,
     )
     session.launched_detached = handed
     if not handed:
@@ -818,17 +827,34 @@ def _serve(arguments: argparse.Namespace) -> int:
     stop, wake = threading.Event(), threading.Event()
     if trims_idle:
         session.residency_wake = wake.set
+    shutdown_lock = Lock()
+    shutdown_deadline: float | None = None
 
-    def stopping() -> dict[str, object]:
+    def begin_stop() -> float:
+        nonlocal shutdown_deadline
+        with shutdown_lock:
+            if shutdown_deadline is None:
+                shutdown_deadline = time.monotonic() + HOST_STOP_SECONDS
+            deadline = shutdown_deadline
         stop.set()
         wake.set()
-        if session.dispatcher is not None:
-            session.dispatcher._begin_drain()
+        return deadline
+
+    def stopping() -> dict[str, object]:
+        deadline = begin_stop()
+        dispatcher = session.dispatcher
+        finishing = (
+            []
+            if dispatcher is None
+            else dispatcher._begin_drain(timeout=max(0.0, deadline - time.monotonic()))
+        )
+        if finishing is None:
+            return worded_refusal(
+                {"status": "REFUSED", "failure_code": "local_web_session.writer_still_live"}
+            )
         return {
             **STOPPING,
-            "finishing_task_ids": (
-                [] if session.dispatcher is None else session.dispatcher.finishing()
-            ),
+            "finishing_task_ids": finishing,
         }
 
     def watched() -> None:
@@ -839,6 +865,7 @@ def _serve(arguments: argparse.Namespace) -> int:
     # next step instead of after it, past a caller's wait, with its connection left behind.
     session.stop_requested = stop.is_set
     session.stop_host = stopping
+    session.shutdown_deadline = begin_stop
     # A detached Host's standard error is its log already; an attached one's is the terminal.
     warnings_log = None if handed else spawn.route_warnings()
     try:
@@ -930,14 +957,14 @@ def _serve(arguments: argparse.Namespace) -> int:
         stopping()
         print("\nStopping.")
     finally:
-        # Unbounded on purpose: it joins every request thread and the dispatcher
-        # worker before releasing the lease, and a launcher that gave up early
-        # would leave a second writer behind for the next one to meet.
-        session.stop()
-        if ready is not None:  # never served: the launcher reads the pipe's end as the exit
-            os.close(ready)
-        if warnings_log is not None:
-            spawn.route_warnings(False)
+        # The session keeps the writer lease if its shutdown deadline expires.
+        try:
+            session.stop(deadline=begin_stop())
+        finally:
+            if ready is not None:  # never served: the launcher reads the pipe's end as the exit
+                os.close(ready)
+            if warnings_log is not None:
+                spawn.route_warnings(False)
     return 0
 
 

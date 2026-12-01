@@ -119,6 +119,6 @@ class ExecutionPort(Protocol):
         """Read this Task's admitted kept workers and their call factory."""
         ...
 
-    def close_idle_loky(self) -> None:
+    def close_idle_loky(self, *, deadline: float | None = None) -> None:
         """Close this Host's one idle fold executor during shutdown."""
         ...

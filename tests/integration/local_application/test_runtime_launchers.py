@@ -154,11 +154,24 @@ watcher.join()
 """
 
 
-@pytest.mark.parametrize("during", [False, True])  # the stop after the start, or during it
-@pytest.mark.parametrize("lines", ["stop\n", "ignored\nstop\n", ""])
+@pytest.mark.parametrize(
+    ("lines", "during"),
+    [
+        pytest.param("stop\n", False, id="stop"),
+        pytest.param("ignored\nstop\n", False, id="after-noise"),
+        pytest.param("", False, id="eof"),
+        pytest.param("stop\n", True, id="stop-during-start"),
+        pytest.param("ignored\nstop\n", True, id="after-noise-during-start"),
+        pytest.param("", True, id="eof-during-start"),
+        pytest.param("ctrl-c", False, id="ctrl-c-spends-one-allowance"),
+    ],
+)
 def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     tmp_path, monkeypatch, capsys, lines, during
 ):
+    if lines == "ctrl-c":
+        _check_attached_stop_deadline(tmp_path, monkeypatch)
+        return
 
     from scripts import run_local_portfolio_web
 
@@ -211,7 +224,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
             calls.append("start")
             return "http://127.0.0.1:12345/"
 
-        def stop(self):
+        def stop(self, **_allowance):
             calls.append("stop")
 
     launcher = run_local_portfolio_web.LocalPortfolioWebSession
@@ -226,6 +239,43 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
+
+
+def _check_attached_stop_deadline(tmp_path, monkeypatch):
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+
+    tick = 10.0
+    spent = []
+
+    def drain(*, timeout=30.0):
+        nonlocal tick
+        spent.append(timeout)
+        tick += timeout
+        return None
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    def teardown(*, deadline=None):
+        spent.append(30.0 if deadline is None else max(0.0, deadline - tick))
+
+    session = SimpleNamespace(
+        dispatcher=SimpleNamespace(_begin_drain=drain),
+        start=interrupt,
+        stop=teardown,
+    )
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(web_launcher.time, "monotonic", lambda: tick)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
+    )
+    assert (
+        web_launcher.main(
+            ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
+        )
+        == 0
+    )
+    assert spent == [30.0, 0.0]
 
 
 @WINDOWS

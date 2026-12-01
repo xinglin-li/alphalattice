@@ -5573,7 +5573,7 @@
           "register_pool(self, pool: T, *, name: str, host_lifetime: bool=False) -> T",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
           "kept_worker_admission(self) -> KeptWorkerAdmission | None",
-          "close_idle_loky(self) -> None"
+          "close_idle_loky(self, *, deadline: float | None=None) -> None"
         ],
         "KeptCallFactory": [
           "__call__(self, target: str, *, workers: int, cancelled: Callable[[], bool] | None=None, opens: Iterable[Path] | None=None, preload_models: bool=True) -> AbstractContextManager[KeptCalls]"

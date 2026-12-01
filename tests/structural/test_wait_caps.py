@@ -47,6 +47,7 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_wait_for_goal",
         "_wait",
         "_chain",
+        "_flow_allowance",
         "_committee_wait",
         "run",
     }, capped
@@ -59,7 +60,9 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
-    for name in capped - {"_sleep_before_read", "_wait", "_chain", "run"}:
+    # This helper only reads the clock and refuses expired requests.
+    assert not calls["_flow_allowance"] & {"pause", "_sleep_before_read", "_read_through_restarts"}
+    for name in capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"}:
         assert ("_sleep_before_read" in calls[name]) != (name in hosted), name
         if name != "_read_through_restarts":
             assert "_read_through_restarts" in calls[name], name
@@ -95,7 +98,10 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # the chained verbs: one deadline bounds every follow of a verb's Tasks, and each
             # follow takes that deadline as it is.
             "_chain",
+            "_flow_allowance",
             "_committee_wait",
+            # The transport spends one deadline on connect, request and reply.
+            "_exchange",
             # Gives its cap to _follow and spends only the remainder on a storage read.
             "run",
         )
@@ -136,6 +142,21 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/workspace_runtime/mutation_gate.py", "hold"),
             ("control/workspace_runtime/mutation_gate.py", "_wait_for_writer"),
             ("interface/local_application/dispatcher.py", "close"),
+            # The launcher sets one deadline, then spends its remainder on drain and teardown.
+            ("control/product_host/composition/web_launcher.py", "begin_stop"),
+            ("control/product_host/composition/web_launcher.py", "stopping"),
+            ("control/product_host/composition/web_launcher.py", "_serve"),
+            # A failed start uses the same deadline as the attached launcher's final teardown.
+            ("control/product_host/composition/local_web_session.py", "start"),
+            # Shutdown spends one allowance across its owners. A live owner keeps the lease.
+            ("control/product_host/composition/local_web_session.py", "stop"),
+            ("control/product_host/composition/local_web_session.py", "_teardown"),
+            # The socket constructor and HTTP factory pass along the deadline. Connecting
+            # spends its remainder. Retiring an old Host also uses a single deadline.
+            ("interface/local_application/thin_cli.py", "__init__"),
+            ("interface/local_application/thin_cli.py", "loopback_connection"),
+            ("interface/local_application/thin_cli.py", "_connect_by"),
+            ("interface/local_application/thin_cli.py", "_retire"),
             # A refused body's drain reads chunks within the socket's timeout and stops, closing
             # the connection, at its own overall deadline; it reads no shared state.
             ("interface/local_application/web.py", "_discard_announced_body"),

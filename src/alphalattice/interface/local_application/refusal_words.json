@@ -631,6 +631,17 @@
   "detail": "The Host failed on this request in a way it did not expect (`{subject}`; the same fingerprint means the same cause), and nothing it would have written was kept. Send the request once more; if it fails with the same fingerprint, report the request and the fingerprint, and go on with other work.",
   "next_action": "SEND_ONCE_MORE_THEN_REPORT_THE_FINGERPRINT"
  },
+ "local_web.host_stop_unavailable": {
+  "message_id": "local_web.host_stop_unavailable",
+  "detail": "local_web.host_stop_unavailable",
+  "next_action": "STOP_THE_HOST_FROM_ITS_LAUNCHER"
+ },
+ "local_web_session.writer_still_live": {
+  "message_id": "local_web_session.writer_still_live",
+  "detail": "local_web_session.writer_still_live",
+  "next_action": "READ_TASKS_BEFORE_RETRYING_HOST_STOP",
+  "next_requests": {"tasks": {"operation": "TASKS"}}
+ },
  "model_training.component_selection_invalid": {
   "message_id": "model_training.component_selection_invalid",
   "detail": "The requested component is not installed for model training. Read the research strategy controls and use the training request for your intended component.",
@@ -1185,6 +1196,11 @@
  "spawn.tree_memory_limit": {
   "message_id": "spawn.tree_memory_limit.recovery",
   "detail": "spawn.tree_memory_limit.recovery",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
+ "task_control.child_stop_deadline": {
+  "message_id": "task_control.child_stop_deadline",
+  "detail": "task_control.child_stop_deadline",
   "next_action": "READ_THE_RECOVERY_VIEW"
  },
  "task_control.child_start_failed": {

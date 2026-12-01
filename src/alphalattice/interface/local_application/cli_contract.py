@@ -56,7 +56,10 @@ from alphalattice.interface.local_application.thin_cli import (
     CLIENT_HEADER as CLIENT_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    DELIVERY_LOST,
+    HOST_ABORTED,
     HOST_RESIDENT_INVALID,
+    TREE_MEMORY_LIMIT,
     agent_session_values,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -1185,6 +1188,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "local_client.flow_deadline",
+        ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
+    ),
+    (
         "local_client.connection_unreadable",
         ClientRefusal(
             "NO_HOST",
@@ -1929,6 +1936,11 @@ def host_checked(detail: str, workspace: Path) -> str:
     return f"{worded(detail)} {words}"
 
 
+def _task_read_after_delivery(document: Mapping[str, Any]) -> dict[str, Any]:
+    task = document.get("task_id")
+    return {"operation": "STATUS", "task_id": task} if task else {"operation": "TASKS"}
+
+
 def client_failure(
     code: str,
     document: Mapping[str, Any],
@@ -1941,7 +1953,7 @@ def client_failure(
     known: dict[str, Any] = {}
     key = document.get("committee_key")
     member_retry = (
-        code == "local_client.connection_lost_task_may_still_run"
+        code == DELIVERY_LOST
         and not answered
         and document.get("operation") == "AGENT_ANSWER_SUBMIT"
         and isinstance(key, str)
@@ -1956,10 +1968,19 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
-    elif code == "local_client.connection_lost_task_may_still_run":
+    elif code == "local_client.flow_deadline":
+        known = {"next_requests": {"read": _task_read_after_delivery(document)}}
+    elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:
+        known = {
+            "transport_state": "CONFIRMED_HOST_LOSS",
+            "host_end_cause": code,
+            "next_requests": {"read": _task_read_after_delivery(document)},
+        }
+    elif code == DELIVERY_LOST:
         read = not answered and document.get("operation") in READ_OPERATIONS
         code = "local_client.connection_lost_read" if read else code
         known = {
+            "transport_state": "AMBIGUOUS",
             "transport_reason": "HTTP_WAIT_EXPIRED"
             if isinstance(cause, TimeoutError)
             else "CONNECTION_INTERRUPTED",
@@ -1971,9 +1992,14 @@ def client_failure(
                 else "Inspect the same Task before resubmitting work. For a read-only "
                 "request, --request-timeout may increase HTTP waiting, not the Task budget."
             ),
-            **({"next_requests": {"read": dict(document)}} if read else {}),
         }
+        if read:
+            known["next_requests"] = {"read": dict(document)}
+        elif not member_retry and (not answered or document.get("task_id")):
+            known["next_requests"] = {"read": _task_read_after_delivery(document)}
     refusal = client_refusal(code)
+    if code == DELIVERY_LOST and isinstance(cause, TimeoutError):
+        refusal = refusal._replace(detail=str(worded("local_client.request_deadline_ambiguous")))
     if member_retry:
         refusal = ClientRefusal(
             "NO_HOST",

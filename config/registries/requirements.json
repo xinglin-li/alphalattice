@@ -2457,6 +2457,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.inflight_host_loss_names_the_evidence": {
+      "description": "Under one exchange deadline the client preserves a Host reply, names a recorded abort or memory stop, or reports uncertain delivery and offers the Task read.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The holder drives the client transport, recorded Host end and loopback socket."
+    },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
       "owner": "alphalattice.interface.local_application",
@@ -2546,6 +2553,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The smoke module starts its commands through subprocess, which the unit layer refuses; this case calls only its pure diagnostic."
+    },
+    "local_application.strategy_build_bounds_flow_requests": {
+      "description": "Strategy build sends each operation within its remaining wait allowance and sends no operation after the flow deadline.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The flow uses the installed client with an injected clock and Host."
     },
     "local_application.strategy_build_bounds_host_reconnect": {
       "description": "A client follow bounds recovery by the Host's launch window, follows a Host that returns in time, and names the Task read without a stale status when the Host stays gone.",
@@ -3467,6 +3481,13 @@
       "layer": "integration",
       "seconds": 20
     },
+    "product_host.host_stop_spends_one_allowance": {
+      "description": "A Host stop spends one allowance across its live owners and refuses by name if there is no stop owner.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The holder exercises the composed shutdown and the ordinary external stop route."
+    },
     "product_host.only_explicit_plugins_activate_with_verified_bytes": {
       "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",
       "owner": "alphalattice.control.product_host",
@@ -3564,6 +3585,13 @@
       "layer": "integration",
       "seconds": 15,
       "lower_layer": "The proof is the probe's own entry over a real Portfolio publication and two real data roots; the unit layer cannot hold them."
+    },
+    "product_host.scoring_history_allows_task_heartbeats": {
+      "description": "The Task heartbeat can renew during the scoring history read, and an execution whose heartbeat stops is still observed as stale.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 4,
+      "lower_layer": "The holder runs concurrent scoring and heartbeat work through the real workspace log."
     },
     "product_host.storage_cleanup_takes_only_confirmed_eligible_targets": {
       "description": "A storage cleanup takes only a person's confirmation of its eligible targets, never a research input, a forged target or a redirected path.",

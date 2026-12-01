@@ -20,6 +20,8 @@
 "execution.timeout": {"owner": "alphalattice.kernel.execution", "category": "DEADLINE_EXCEEDED", "classification_note": "The execution reached its deadline and left its verified work available for recovery."},
 "spawn.tree_memory_limit": {"owner": "alphalattice.kernel.execution", "category": "RESOURCE_EXHAUSTED", "classification_note": "The process tree reached its registered memory budget. The report names its kind, limit and measured peak."},
 "spawn.host_aborted": {"owner": "alphalattice.control.product_host", "category": "UNAVAILABLE", "classification_note": "The serving Host recorded a native abort before it stopped. Its successor keeps the interrupted Task available for recovery."},
+"task_control.child_stop_deadline": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A child still used the Task's resources when its settlement deadline passed."},
+"local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
@@ -19597,6 +19599,11 @@
 "owner": "local_web",
 "category": "INTERNAL",
 "classification_note": "Incident fallback when no specific registered reason is safe to show; retains the safe incident fingerprint. A specific registered reason wins. No retry authority."
+},
+"local_web.host_stop_unavailable": {
+"owner": "local_web",
+"category": "FAILED_PRECONDITION",
+"classification_note": "This serving Host has no process owner that accepts a stop request."
 },
 "local_application.request_refused": {
 "owner": "local_application",

@@ -135,6 +135,51 @@
         "zh-CN": "此任务运行时，Host 达到内存上限并被终止，因此当时正在运行的阶段未记录。已验证的阶段仍会保留。恢复前请查看此任务的恢复视图。"
       }
     },
+    "task_control.child_stop_deadline": {
+      "owner": "alphalattice.control.task_control",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A child worker was still running when the Task's stop deadline expired. Read the Task's recovery view and check that the worker has ended before resuming.",
+        "zh-CN": "任务的停止期限已到，但仍有子进程在运行。请查看任务恢复视图，确认子进程已退出后再恢复任务。"
+      }
+    },
+    "local_client.flow_deadline": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This command reached its wait deadline before sending the next request. Read the state of any Task it already started.",
+        "zh-CN": "命令的等待期限已到，下一条请求尚未发送。请查看此前已启动的任务状态。"
+      }
+    },
+    "local_client.request_deadline_ambiguous": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The request reached its deadline before the Host answered. Its outcome is unknown. Read the Task's state before sending work again.",
+        "zh-CN": "请求期限已到，但 Host 尚未答复，结果未知。再次提交工作前，请先查看任务状态。"
+      }
+    },
+    "local_web.host_stop_unavailable": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This Host cannot accept a stop request. Stop it through the launcher that started it.",
+        "zh-CN": "此 Host 无法接受停止请求。请通过启动它的程序停止它。"
+      }
+    },
+    "local_web_session.writer_still_live": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host still owns work in this workspace. Read Task status before retrying the stop request.",
+        "zh-CN": "此 Host 仍有工作占用此工作区。重试停止请求前，请先查看任务状态。"
+      }
+    },
     "activity.storage_unavailable": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This Host's history is not recording, so it records no events and answers no activity; the Host that alphalattice serve starts records its history or refuses to start.", "zh-CN": "这个 Host 的历史没有在记录，因此不记录事件，也不回答活动；alphalattice serve 启动的 Host 会记录它的历史，否则拒绝启动。"}

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 CODE = "storage.managed_capacity_exceeded"
 DETAIL = "owner-private-detail-7b2e"
@@ -186,6 +187,10 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(module.yaml.YAMLError()), "research_authoring.document_unparsable"
     if name == "ChildStartFailed":
         return cls(OSError(5, DETAIL)), "task_control.child_start_failed"
+    if name == "DeliveryLost":
+        return cls(CODE, Path("."), 1.0), CODE
+    if name == "ChildStopDeadline":
+        return cls((SimpleNamespace(worker=1),)), "task_control.child_stop_deadline"
     if name == "SourceFileUnavailable":
         return cls("source_artifact_root", Path("."), OSError(2, DETAIL)), (
             "evidence_review.source_file_unavailable:source_artifact_root"

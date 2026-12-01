@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8928c1ee3a67da2d1bff340563226d629ed80c5316b3ed7eb9ddcd6ed867ee28",
+   "successor": "blake3:667196a9be11b86c82eeb8469b71b342b8d2a35d9026ca39219d15b1a85ca893",
+   "change": "Keep Task stops bounded and report confirmed Host exits",
+   "reason": "Equal values: bounded stops, named Host-loss answers and a Host identity renewed for each start change the source of three strategy roles, which take new implementation identities while every value is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f8d8e4cce24a14dc22d3a30bf2eaf1ecc79dc5358613441eafb2eb49d6dd04ba",
+   "successor": "blake3:aab04780d64faf1fad1561ba17ec8a31af8f480e1faa61387b1a8a027f833b51",
+   "change": "Keep Task stops bounded and report confirmed Host exits",
+   "reason": "Equal values: bounded stops, named Host-loss answers and a Host identity renewed for each start change the source of three strategy roles, which take new implementation identities while every value is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:4cdbb5b74e2e736845922fc2e48ae387cd6304508b0995a3b6785e3937056cd3",
+   "successor": "blake3:b22fbb020642abc1ff1c4e05d98ecef6be075b23a28c7b4201c9c4a43021ba25",
+   "change": "Keep Task stops bounded and report confirmed Host exits",
+   "reason": "Equal values: bounded stops, named Host-loss answers and a Host identity renewed for each start change the source of three strategy roles, which take new implementation identities while every value is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  }
+ ]
+}

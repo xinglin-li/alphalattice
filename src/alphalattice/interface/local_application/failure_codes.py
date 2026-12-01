@@ -50,6 +50,8 @@ class LocalResearchClientError(ValueError):
     """The available sibling paths when a saved answer lacks the requested section."""
     binding_context: dict[str, Any] | None = None
     next_commands: list[str] | None = None
+    transport_request: dict[str, Any] | None = None
+    transport_timeout: float | None = None
 
 
 def safe_failure_code(value: object) -> str | None:

@@ -1005,12 +1005,46 @@ def test_cli_saves_owner_refusals_and_rejects_removed_submit_commands(live, tmp_
     assert live.web.application.external_token not in transcript
 
 
-@pytest.mark.parametrize("fault", ("incomplete_body", "timeout_body", "timeout_open"))
+_INFLIGHT_HOST_CASES = {
+    "reply": (None, None),
+    "abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
+    "memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "unrecorded": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "unbound-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "replacement-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "replacement-memory": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+}
+
+
+@pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence")
+@pytest.mark.parametrize(
+    "fault",
+    (
+        "incomplete_body",
+        "timeout_body",
+        "timeout_open",
+        "body_deadline",
+        "reply",
+        "abort",
+        "memory",
+        "unrecorded",
+        "unbound-abort",
+        "replacement-abort",
+        "replacement-memory",
+    ),
+)
 def test_cli_reports_an_interrupted_response_body_without_retrying_work(
-    read_only_live, monkeypatch, capsys, tmp_path, fault
+    request, monkeypatch, capsys, tmp_path, fault
 ):
     from alphalattice.interface.local_application.cli import main
 
+    if fault == "body_deadline":
+        _check_loopback_body_deadline(monkeypatch)
+        return
+    if fault in _INFLIGHT_HOST_CASES:
+        _check_inflight_host_loss(tmp_path, monkeypatch, fault, *_INFLIGHT_HOST_CASES[fault])
+        return
+    read_only_live = request.getfixturevalue("read_only_live")
     tasks_before = read_only_live.session.task_control_registry.tasks()
 
     class InterruptedResponse:
@@ -1118,6 +1152,105 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert code == 4 and result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
     assert result["operation_outcome"] == "UNKNOWN" and member["committee_key"] not in output
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+
+
+def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
+    from alphalattice.interface.local_application import thin_cli
+    from alphalattice.interface.local_application.cli_contract import client_failure
+    from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
+
+    receipt = tmp_path / "host.ended"
+    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: receipt)
+    connection = LocalResearchConnection(
+        workspace=str(tmp_path),
+        workspace_id="fixture",
+        url="http://127.0.0.1:34100",
+        instance="a" * 16,
+        token="b" * 32,
+    )
+    monkeypatch.setattr(LocalResearchConnection, "read", lambda _path: connection)
+    request = {"operation": "CANCEL", "task_id": str(uuid4())}
+    reply = {"status": "CANCEL_REQUESTED", "task_id": request["task_id"]}
+
+    class Exchange:
+        def __init__(self, _host, _port, *, timeout):
+            assert timeout == 2.0
+
+        def request(self, *_args, **_kwargs):
+            instance = "c" * 16 if end.startswith("replacement-") else connection.instance
+            if end.endswith("abort"):
+                header = "" if end == "unbound-abort" else f"Host instance: {instance}\n"
+                trace = header + "Fatal Python error: Aborted\n"
+                receipt.with_suffix(".abort").write_bytes(trace.encode())
+            elif end.endswith("memory"):
+                record = {"failure_code": "spawn.tree_memory_limit", "instance": instance}
+                receipt.write_text(json.dumps(record), encoding="utf-8")
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda: json.dumps(reply).encode())
+
+        def close(self):
+            pass
+
+    def interrupted(_exchange):
+        if end == "unrecorded":
+            raise TimeoutError("fixture deadline")
+        raise http.client.RemoteDisconnected("fixture Host ended")
+
+    monkeypatch.setattr(http.client, "HTTPConnection", Exchange)
+    local = LocalResearchClient(tmp_path, timeout=2.0)
+    if end == "reply":
+        assert local.request(request) == reply
+        return
+    monkeypatch.setattr(Exchange, "getresponse", interrupted)
+    loss_codes = (
+        r"^(?:local_client\.connection_lost_task_may_still_run|"
+        r"spawn\.host_aborted|spawn\.tree_memory_limit)$"
+    )
+    with pytest.raises(LocalResearchClientError, match=loss_codes) as lost:
+        local.request(request)
+    record = {
+        "workspace": connection.workspace,
+        "instance": connection.instance,
+        "token": connection.token,
+    }
+    with pytest.raises(thin_cli.DeliveryLost, match=loss_codes) as relayed:
+        thin_cli.send(
+            record, Exchange("127.0.0.1", 34100, timeout=2.0), ["task", "list"], tmp_path, tmp_path
+        )
+    assert (str(lost.value), str(relayed.value)) == (code, code)
+    refusal, facts = client_failure(code, request, lost.value.__cause__, 2.0, False)
+    assert facts.get("transport_state") == state
+    assert facts["next_requests"]["read"] == {"operation": "STATUS", "task_id": request["task_id"]}
+    if end == "unrecorded":
+        assert facts["transport_reason"] == "HTTP_WAIT_EXPIRED"
+        assert "deadline" in str(refusal.detail).lower()
+    elif state == "AMBIGUOUS":
+        assert "host_end_cause" not in facts
+    else:
+        assert facts["host_end_cause"] == code
+
+
+def _check_loopback_body_deadline(monkeypatch):
+    """Readability of another body chunk cannot restart the HTTP allowance."""
+    import socket
+
+    from alphalattice.interface.local_application import thin_cli
+
+    tick = 10.0
+    monkeypatch.setattr(thin_cli, "monotonic", lambda: tick)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        with thin_cli._DeadlineSocket(12.0) as client:
+            client.connect(listener.getsockname())
+            writer, _ = listener.accept()
+            with writer, client.makefile("rb", buffering=0) as response:
+                writer.sendall(b"ab")
+                assert response.read(1) == b"a"
+                tick = 12.0
+                with pytest.raises(TimeoutError, match="Host exchange deadline"):
+                    response.read(1)
 
 
 def test_cli_refuses_timeout_values_outside_the_public_range(tmp_path, capsys, fake_host):

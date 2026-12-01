@@ -72,6 +72,7 @@ from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.thin_cli import (
+    ABORT_INSTANCE_PREFIX,
     ended_path,
     host_abort_path,
     host_ended,
@@ -248,6 +249,7 @@ class WorkspaceApplicationSession:
     processor: str
     scratch_epoch: str
     scratch_cleanup: dict[str, object]
+    host_instance: str | None = None
     _abort_recording: tuple[Path, BinaryIO] | None = field(default=None, init=False, repr=False)
 
     @staticmethod
@@ -407,7 +409,11 @@ class WorkspaceApplicationSession:
 
     @classmethod
     def acquire(
-        cls, workspace: Path, upgrade: UpgradeRunner | None = None
+        cls,
+        workspace: Path,
+        upgrade: UpgradeRunner | None = None,
+        *,
+        host_instance: str | None = None,
     ) -> WorkspaceApplicationSession:
         """Acquire one writer lease and reconcile/rebuild durable task state under that authority.
 
@@ -470,6 +476,7 @@ class WorkspaceApplicationSession:
                 processor=processor,
                 scratch_epoch=scratch_epoch,
                 scratch_cleanup=reclaim_task_scratch(root, scratch_epoch),
+                host_instance=host_instance,
             )
             session._record_native_abort()
             return session
@@ -478,7 +485,9 @@ class WorkspaceApplicationSession:
             raise
 
     @contextmanager
-    def reads(self, *, timeout_seconds: float | None = None) -> Iterator[bool]:
+    def reads(
+        self, *, timeout_seconds: float | None = None, task_log: bool = True
+    ) -> Iterator[bool]:
         """One read boundary for a projection that joins several read operations.
 
         Every operation inside opens the workspace's stores exactly as it
@@ -492,7 +501,9 @@ class WorkspaceApplicationSession:
         Task registry's read scope (its connection lock, then one read-only
         connection; a control-only writer queues at that lock), then the
         market store retained read-only when it exists (an unprepared
-        workspace has none yet). A write inside is refused by the owners'
+        workspace has none yet). A data-only projection sets `task_log=False`
+        so a long history read leaves the operational heartbeat writer free.
+        A write inside is refused by the owners'
         own rules, never upgraded; a writer that arrives afterward waits for
         the boundary. A writer already holding the gate is different: with
         a timeout, yield False without retaining either store. The caller can
@@ -510,7 +521,8 @@ class WorkspaceApplicationSession:
                 except TimeoutError:
                     yield False
                     return
-            holds.enter_context(self.task_control_registry.read_scope())
+            if task_log:
+                holds.enter_context(self.task_control_registry.read_scope())
             market = self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME
             if market.is_file():
                 holds.enter_context(retain_workspace_database(market, read_only=True))
@@ -530,6 +542,8 @@ class WorkspaceApplicationSession:
             path.unlink()
             trace = path.open("xb", buffering=0)
         try:
+            if self.host_instance is not None:
+                trace.write(ABORT_INSTANCE_PREFIX + self.host_instance.encode() + b"\n")
             faulthandler.enable(file=trace, all_threads=False, c_stack=False)
         except BaseException:
             trace.close()

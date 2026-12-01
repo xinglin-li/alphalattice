@@ -53,7 +53,7 @@ from alphalattice.kernel.resources import (
     worker_width,
 )
 
-from .child import ChildInterrupted, ChildStartFailed, stop_task_workers
+from .child import ChildInterrupted, ChildStartFailed, ChildStopDeadline, stop_task_workers
 from .contracts import (
     FAILURE_CODE_MAX_LENGTH,
     StageFailureCause,
@@ -195,6 +195,8 @@ def _bounded_raise(
         if (reason := stop_reason()) is not None:
             raise ExecutionStopped(reason)
         return result
+    except ChildStopDeadline:
+        raise
     except Exception as error:
         reason = stop_reason()
         if reason is not None and not isinstance(error, ExecutionStopped):
@@ -715,6 +717,16 @@ class TaskControlRunner:
             )
             self._publish_projection(task.task_id)
             return task
+        except ChildStopDeadline as error:
+            stopped = self.registry.mark_recovery_required(
+                task_id=task.task_id,
+                failure_code=error.failure_code,
+                failure_cause=_untyped_stage_cause(error, detail=str(error)),
+                failed_stage_id=pool.failed_stage_id if pool is not None else None,
+                observed_at=self._now(),
+            )
+            self._publish_projection(task.task_id)
+            return stopped
         except BaseException as error:
             reason = stop_reason()
             if reason == CANCELLED or (

@@ -843,7 +843,7 @@ class StrategyScoringApplication:
         selection_hash = workspace_observation_history_selection(
             binding, implementation=implementation
         )
-        with self.session.reads():
+        with self.session.reads(task_log=False):
             candidate = self.store.load_workspace_observation_history(scope_hash)
             history = None
             if candidate is not None:
@@ -941,7 +941,7 @@ class StrategyScoringApplication:
                     if observed_training.observation_hash != plan.source_identity_hash:
                         raise ValueError("strategy_score.recorded_training_source_mismatch")
                 else:
-                    with self.session.reads():
+                    with self.session.reads(task_log=False):
                         source, training = read_workspace_component_inputs(
                             self.session.workspace,
                             formation=plan.formation_session,
@@ -981,7 +981,7 @@ class StrategyScoringApplication:
             if plan.binding.source_kind == "RECORDED_INPUT_SNAPSHOT":
                 observation, source = self.store.load_frozen_observation(plan.source_identity_hash)
             else:
-                with self.session.reads():
+                with self.session.reads(task_log=False):
                     source = build_workspace_score_inputs(
                         self.session.workspace,
                         formation=plan.formation_session,

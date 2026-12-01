@@ -109,6 +109,9 @@ _TRACER: tuple[TracerProvider, RowsExporter] | None = None
 POLL_SECONDS = 0.5
 """How often the waiting parent reads the call's answer and the Task's cancellation."""
 
+CALL_CLOSE_SECONDS = spawn.REAP_TIMEOUT
+"""Local call-set close allowance when no execution stop deadline has been accepted."""
+
 WEDGED_SECONDS = 120.0
 """How long the worker owing a call may use no CPU at all before it is taken as wedged: a process
 blocked on a lock, a wait or I/O that never returns, suspended, or never started, is ended and
@@ -192,6 +195,20 @@ class ChildStartFailed(ChildInterrupted):
         """Keep a stable stop code and the original exception as the raised cause."""
         super().__init__(
             "task_control.child_start_failed", type_name=type(error).__name__, failure_class=None
+        )
+
+
+class ChildStopDeadline(ChildInterrupted):
+    """One or more child calls were still running at the Task's stop deadline."""
+
+    failure_code = "task_control.child_stop_deadline"
+
+    def __init__(self, outstanding: Iterable[_Submitted]) -> None:
+        workers = ", ".join(f"worker {item.worker}" for item in outstanding)
+        super().__init__(
+            f"{self.failure_code}: {workers}",
+            type_name=type(self).__name__,
+            failure_class=None,
         )
 
 
@@ -283,10 +300,11 @@ def _single_call(
     capability = scope is not None
     with ExitStack() as local:
         lifetime = local if scope is None else scope
-        folder = lifetime.enter_context(
-            tempfile.TemporaryDirectory(prefix="alphalattice-call-", dir=task_scratch_directory())
+        temporary = tempfile.TemporaryDirectory(
+            prefix="alphalattice-call-", dir=task_scratch_directory(), delete=capability
         )
-        flag = Path(folder) / "cancel"
+        lifetime.callback(temporary.cleanup)
+        flag = Path(temporary.name) / "cancel"
         with span("wait", "worker"):
             submitted = _submitted(
                 worker,
@@ -306,7 +324,16 @@ def _single_call(
             if exclusive is not None:
                 lifetime.callback(exclusive.finish)
                 lifetime.callback(interrupt_on_execution_stop(carry_cancellation(exclusive.stop)))
-            answer = _waited(submitted, flag, cancelled, exclusive=exclusive)
+            try:
+                answer = _waited(submitted, flag, cancelled, exclusive=exclusive)
+            except ChildStopDeadline:
+                if not capability:
+                    local.pop_all()
+                    retain_task_scratch_until(submitted.settled)
+                    submitted.future.add_done_callback(
+                        lambda _done: temporary.cleanup() if submitted.settled() else None
+                    )
+                raise
     absorb(answer.get("spans"))
     _traced(answer)
     return _answered(answer)
@@ -346,6 +373,7 @@ class ChildCalls:
         self._opens = None if opens is None else tuple(opens)
         self._made = 0
         self._pending: deque[_Submitted] = deque()
+        self._stop_by: float | None = None
         self._folder = tempfile.TemporaryDirectory(
             prefix="alphalattice-calls-", dir=task_scratch_directory(), delete=False
         )
@@ -401,6 +429,7 @@ class ChildCalls:
                     self._flag,
                     self._cancelled,
                     lambda: [item.pool for item in islice(self._pending, 1, None)],
+                    settle_by=self._settlement_deadline,
                 )
         except BaseException:
             if submitted.settled():
@@ -416,8 +445,13 @@ class ChildCalls:
         submitted.answer.unlink()
         return result
 
+    def _settlement_deadline(self) -> float:
+        if self._stop_by is None:
+            self._stop_by = _new_close_deadline()
+        return self._stop_by
+
     def close(self) -> None:
-        """Withdraw the calls not started; tell the running ones to cancel and wait for them."""
+        """Withdraw queued calls and give the live calls the remaining settlement allowance."""
         failure: BaseException | None = None
 
         def remember(error: BaseException, action: str) -> None:
@@ -437,23 +471,24 @@ class ChildCalls:
                 running.append(item)
         unconfirmed = set()
         if running:
+            deadline = self._settlement_deadline()
             pools = dict.fromkeys(item.pool for item in running)
             try:
                 _relay(self._flag, pools)
             except BaseException as error:
                 remember(error, "Relaying child call cancellation")
-            if failure is not None or stop_reason() is not None:
+            if failure is not None:
                 for pool in pools:
                     if _task_owns_pool(pool):
                         try:
-                            spawn.stop_pool(pool)
+                            spawn.stop_pool(pool, deadline=deadline)
                         except BaseException as error:
                             unconfirmed.add(pool)
                             remember(error, "Stopping a child call pool")
             draining = [item.future for item in running if item.pool not in unconfirmed]
             if draining:
                 try:
-                    futures.wait(draining)
+                    futures.wait(draining, timeout=max(0.0, deadline - time.monotonic()))
                 except BaseException as error:
                     remember(error, "Draining child calls")
         pending, self._pending = self._pending, deque()
@@ -462,7 +497,12 @@ class ChildCalls:
                 continue
             if item.pool not in unconfirmed and item.broken():
                 try:
-                    _retire_worker(item.worker, item.pool, wait_for_exit=True)
+                    _retire_worker(
+                        item.worker,
+                        item.pool,
+                        wait_for_exit=True,
+                        deadline=self._settlement_deadline(),
+                    )
                 except BaseException as error:
                     unconfirmed.add(item.pool)
                     remember(error, "Retiring a broken child worker")
@@ -473,7 +513,7 @@ class ChildCalls:
             retain_task_scratch_until(lambda: all(item.settled() for item in unsettled))
             if failure is not None:
                 raise failure
-            raise child_process.TreeNotStopped("spawn.tree_not_stopped: child call users remain")
+            raise ChildStopDeadline(unsettled)
 
         # Forget uses the call-set name as a key, after the calls that use the answer files.
         shipped, self._shipped = self._shipped, {}
@@ -578,6 +618,8 @@ def child_calls(
     except BaseException as error:
         try:
             calls.close()
+        except ChildStopDeadline as cleanup:
+            raise cleanup from error
         except BaseException as cleanup:
             error.add_note(f"Closing child calls: {cleanup}")
         raise
@@ -724,6 +766,11 @@ def retire_idle_workers() -> None:
         _retire_idle(worker, pool, scheduled=False)
 
 
+def _new_close_deadline() -> float:
+    deadline = stop_deadline()
+    return time.monotonic() + CALL_CLOSE_SECONDS if deadline is None else deadline
+
+
 def _waited(
     submitted: _Submitted,
     flag: Path,
@@ -731,6 +778,7 @@ def _waited(
     sharing: Callable[[], Iterable[ProcessPoolExecutor]] = tuple,
     *,
     exclusive: _ExclusiveStop | None = None,
+    settle_by: Callable[[], float] | None = None,
 ) -> dict[str, Any]:
     """Wait for a call's answer, relaying the Task's cancellation while it runs to its worker
     and to the workers of ``sharing``, the other calls running under the same flag."""
@@ -745,22 +793,29 @@ def _waited(
         )
     except ExecutionStopped:  # already timed out
         release = _unheld
-    if stop_reason() is not None:
-        _relay(flag, {submitted.pool, *sharing()})
     try:
         if exclusive is not None:
             exclusive.check()
         # The answer ends the wait at once; each POLL_SECONDS without one relays a cancel only
         # the Task's predicate knows and samples the worker's CPU for the wedge.
-        while (answer := _answer(submitted.future)) is None:
+        answer = None
+        while answer is None:
+            if exclusive is None:
+                host_stopping = stop_requested()
+                if host_stopping or stop_reason() is not None or (cancelled and cancelled()):
+                    deadline = (settle_by or _new_close_deadline)()
+                    _relay(flag, {submitted.pool, *sharing()})
+                    remaining = max(0.0, deadline - time.monotonic())
+                    if (answer := _answer(submitted.future, timeout=remaining)) is None:
+                        raise ChildStopDeadline((submitted,))
+                    if host_stopping and answer.get("type") == "ExecutionStopped":
+                        checkpoint()
+                    return answer
+            answer = _answer(submitted.future)
+            if answer is not None:
+                break
             if exclusive is not None:
                 exclusive.check()
-            elif (reason := stop_reason()) is not None or (cancelled is not None and cancelled()):
-                _relay(flag, {submitted.pool, *sharing()})
-                if _task_owns_pool(submitted.pool):
-                    spawn.stop_pool(submitted.pool)
-                    _retire_worker(submitted.worker, submitted.pool, wait_for_exit=True)
-                    raise ExecutionStopped(reason or CANCELLED) from None
             progress = _progressed(submitted.pool, progress)
             if time.monotonic() - progress[1] > WEDGED_SECONDS:
                 raise _ended_wedged(submitted) from None
@@ -773,7 +828,7 @@ def _waited(
         # The future keeps this exception; its traceback holds these frames, which hold the
         # future and its retired pool, a cycle only a collection would end.
         broken.__traceback__ = None
-        raise _ended(submitted.worker, submitted.pool) from None
+        raise _ended(submitted.worker, submitted.pool, deadline=stop_deadline()) from None
     finally:
         release()
 
@@ -844,10 +899,10 @@ def _relay(flag: Path, pools: Iterable[ProcessPoolExecutor]) -> None:
             bell.set()
 
 
-def _answer(future: Future[Any]) -> dict[str, Any] | None:
-    """The call's answer, or None while it has none after POLL_SECONDS."""
+def _answer(future: Future[Any], *, timeout: float | None = None) -> dict[str, Any] | None:
+    """The call's answer within its caller's remaining allowance."""
     try:
-        answer: dict[str, Any] = future.result(timeout=POLL_SECONDS)
+        answer: dict[str, Any] = future.result(timeout=POLL_SECONDS if timeout is None else timeout)
     except FutureTimeout:
         return None
     return answer
@@ -885,9 +940,11 @@ def _terminate_processes(pool: ProcessPoolExecutor) -> None:
     spawn.stop_pool(pool)
 
 
-def _ended(worker: _WorkerKey, pool: ProcessPoolExecutor) -> ChildInterrupted:
+def _ended(
+    worker: _WorkerKey, pool: ProcessPoolExecutor, *, deadline: float | None = None
+) -> ChildInterrupted:
     """The interruption for a worker that ended; the next call to its place starts a new one."""
-    _retire_worker(worker, pool, wait_for_exit=True)
+    _retire_worker(worker, pool, wait_for_exit=True, deadline=deadline)
     return ChildInterrupted(
         "task_control.child_process_ended", type_name="BrokenProcessPool", failure_class=None
     )
@@ -940,11 +997,14 @@ def stop_task_workers() -> None:
         if owned is None:
             return
         pools = tuple(owned.pools.items())
+    if not pools:
+        return
+    deadline = _new_close_deadline()
     failure: BaseException | None = None
     stopped = []
     for worker, pool in pools:
         try:
-            _terminate_processes(pool)
+            spawn.stop_pool(pool, deadline=deadline)
         except BaseException as error:
             if failure is None:
                 failure = error
@@ -954,7 +1014,7 @@ def stop_task_workers() -> None:
             stopped.append((worker, pool))
     for worker, pool in stopped:
         try:
-            _join_worker(pool, cancel_futures=True)
+            _join_worker(pool, cancel_futures=True, deadline=deadline)
         except BaseException as error:
             if failure is None:
                 failure = error
@@ -1050,13 +1110,17 @@ def _worker(
 
 
 def _retire_worker(
-    worker: _WorkerKey, pool: ProcessPoolExecutor, *, wait_for_exit: bool = False
+    worker: _WorkerKey,
+    pool: ProcessPoolExecutor,
+    *,
+    wait_for_exit: bool = False,
+    deadline: float | None = None,
 ) -> None:
     """Retire the worker at `worker` if it is still the one that ended, never its replacement."""
     # On a broken or terminated pool the manager joins the process. The Task keeps
     # its grant until that exit completes, including when a call loses its reply.
     if wait_for_exit:
-        _join_worker(pool, cancel_futures=False)
+        _join_worker(pool, cancel_futures=False, deadline=deadline)
     with _WORKER_LOCK:
         workers = _kept_workers(worker)
         if workers.get(worker) is pool:
@@ -1067,8 +1131,20 @@ def _retire_worker(
         pool.shutdown(wait=False, cancel_futures=False)
 
 
-def _join_worker(pool: ProcessPoolExecutor, *, cancel_futures: bool) -> None:
+def _join_worker(
+    pool: ProcessPoolExecutor, *, cancel_futures: bool, deadline: float | None = None
+) -> None:
     """Keep a successful join on the executor that owned the worker."""
+    if deadline is not None:
+        state = vars(pool)
+        manager = state.get("_task_child_manager") or state.get("_executor_manager_thread")
+        if manager is not None:
+            state["_task_child_manager"] = manager
+            pool.shutdown(wait=False, cancel_futures=cancel_futures)
+            manager.join(timeout=max(0.0, deadline - time.monotonic()))
+            if manager.is_alive():
+                raise child_process.TreeNotStopped("spawn.tree_not_stopped: child manager remains")
+            state.pop("_task_child_manager", None)
     pool.shutdown(wait=True, cancel_futures=cancel_futures)
     vars(pool)["_task_child_joined"] = True
 

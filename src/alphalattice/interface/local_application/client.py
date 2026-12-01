@@ -87,7 +87,6 @@ from alphalattice.interface.local_application.thin_cli import (
     ENDPOINT_FOLDER as ENDPOINT_FOLDER,
 )
 from alphalattice.interface.local_application.thin_cli import (
-    HOST_ABORTED,
     HOST_READY_SECONDS,
     OPERATIONS_PATH,
     agent_session_values,
@@ -95,8 +94,9 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
     connection_path,
     connection_port,
+    delivery_loss,
     endpoint_path,
-    host_ended,
+    loopback_connection,
     matches_host_build,
     start_host,
 )
@@ -438,8 +438,9 @@ class LocalResearchClient:
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port
-        wait = self.timeout if timeout is None else max(0.1, min(self.timeout, timeout))
-        exchange = http.client.HTTPConnection("127.0.0.1", port, timeout=wait)
+        wait = self.timeout if timeout is None else max(0.0, min(self.timeout, timeout))
+        deadline = time.monotonic() + wait
+        exchange = loopback_connection(port, wait, deadline)
         named = document or {}
         operation = str(named.get("operation", ""))
         progress = None
@@ -482,17 +483,15 @@ class LocalResearchClient:
             # Nothing listens on the recorded port: the request never reached a Host.
             raise LocalResearchClientError("local_client.service_not_running") from error
         except (TimeoutError, OSError, http.client.HTTPException) as error:
-            if ended := host_ended(self.workspace):
-                raise LocalResearchClientError(
-                    "spawn.host_aborted" if ended == HOST_ABORTED else "spawn.tree_memory_limit"
-                ) from error
-            raise LocalResearchClientError(
-                "local_client.connection_lost_task_may_still_run"
-            ) from error
+            lost = LocalResearchClientError(
+                delivery_loss(self.workspace, instance=connection.instance)
+            )
+            lost.transport_request, lost.transport_timeout = document, wait
+            raise lost from error
         finally:
             if progress is not None:
                 progress.cancel()
-                progress.join()
+                progress.join(timeout=max(0.0, deadline - time.monotonic()))
             exchange.close()
         if expect_html and status_code < 300:
             if response.headers.get_content_type() != "text/html":
@@ -2584,6 +2583,15 @@ def _codex_thread() -> str:
 _UNIT_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
+def _flow_allowance(deadline: float, document: dict[str, Any]) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        expired = LocalResearchClientError("local_client.flow_deadline")
+        expired.transport_request = document
+        raise expired
+    return remaining
+
+
 @dataclass
 class _Chain:
     """One verb's requests and Task waits under one deadline, until its first stop."""
@@ -2599,6 +2607,7 @@ class _Chain:
     followed_answer: dict[str, Any] | None = None
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
+        _flow_allowance(self.deadline, document)
         if document.get("task_id"):
             self.receipt(self.client, None, {"operation": "STATUS", "task_id": document["task_id"]})
         _write_progress(
@@ -2609,7 +2618,7 @@ class _Chain:
                 "task_id": document.get("task_id"),
             }
         )
-        body = self.client.request(document)
+        body = self.client.request(document, timeout=_flow_allowance(self.deadline, document))
         self.steps.append(
             {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
         )
@@ -2725,7 +2734,10 @@ def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> 
             codex_queue_readiness,
         )
 
-        observer = client.activity().get("observer", {})
+        activity = {"operation": "ACTIVITY_LIST"}
+        observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
+            "observer", {}
+        )
         path = codex_command()[0]
         ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
         if not ready.get("present"):
@@ -3763,7 +3775,11 @@ def run(
         return answered(client, outcome_of(body))
     except LocalResearchClientError as error:
         code = str(error)
-        failed = (code, document, error.__cause__, args.request_timeout, body is not None)
+        failed_document = error.transport_request or document
+        actual_timeout = (
+            args.request_timeout if error.transport_timeout is None else error.transport_timeout
+        )
+        failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
         refusal, transport = failure_with_hosts(*failed, Path(args.workspace), LocalResearchClient)
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt

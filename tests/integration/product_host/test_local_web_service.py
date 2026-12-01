@@ -3067,8 +3067,8 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
     order: list[str] = []
     breach_paths: list[Path | None] = []
 
-    def current_tree(kind, *, ended=None):
-        assert kind == "host"
+    def current_tree(kind, *, ended=None, host_instance=None):
+        assert kind == "host" and len(host_instance) == 32
         breach_paths.append(ended)
         return nullcontext()
 
@@ -3108,7 +3108,7 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
             self.stop_host()
             return "http://127.0.0.1:12345/"
 
-        def stop(self):
+        def stop(self, **_allowance):
             order.append("stopped")
 
     monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)

@@ -17,19 +17,22 @@ import base64
 import http.client
 import json
 import os
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Buffer, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from typing import Final, NamedTuple
+from time import monotonic
+from typing import Final, Literal, NamedTuple
 from urllib.parse import urlsplit
 
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import (
     INSTALLATION_SETTING,
     LAUNCH_SETTING,
@@ -105,7 +108,7 @@ commands the Host offers back start with; and as ALPHALATTICE_INSTALLATION, the 
 installation kind, which the Host's words for that caller name."""
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
-_DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
+DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
 TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
@@ -149,6 +152,11 @@ class Invocation(NamedTuple):
 
 class DeliveryLost(ValueError):
     """The Host may have executed the command, so it cannot be run again."""
+
+    def __init__(self, code: str, workspace: Path, timeout: float) -> None:
+        """Keep the workspace and exchange allowance needed for the recovery answer."""
+        super().__init__(code)
+        self.workspace, self.timeout = workspace, timeout
 
 
 def _installed_build(package: Path) -> tuple[str, dict[str, str]]:
@@ -352,11 +360,11 @@ def ended_path(workspace: Path) -> Path:
 def host_abort_path(workspace: Path) -> Path:
     """Where the serving Host's fatal handler records an abort, beside its endpoint."""
     abort = connection_path(workspace).with_suffix(".abort")
-    _existing_abort_receipt(abort)
+    _existing_end_receipt(abort)
     return abort
 
 
-def _existing_abort_receipt(path: Path) -> bool:
+def _existing_end_receipt(path: Path) -> bool:
     """Check the literal sibling in the endpoint's already confined directory."""
     try:
         info = path.lstat()
@@ -371,24 +379,57 @@ def _existing_abort_receipt(path: Path) -> bool:
     return True
 
 
-def host_ended(workspace: Path) -> str | None:
-    """Read the stop the last Host recorded. Only a known receipt establishes a cause."""
+ABORT_INSTANCE_PREFIX: Final = b"Host instance: "
+
+
+def host_ended(
+    workspace: Path, *, instance: str | None = None
+) -> Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None:
+    """Read the recorded end. An in-flight client must match its addressed Host instance."""
     path = ended_path(workspace)
+    record = None
     try:
-        record = json.loads(path.read_bytes())
+        if _existing_end_receipt(path):
+            with path.open("rb") as memory_file:
+                record = json.loads(memory_file.read(4097))
     except (OSError, ValueError):
-        record = None
-    if isinstance(record, dict) and record.get("failure_code") == TREE_MEMORY_LIMIT:
+        pass
+    if (
+        isinstance(record, dict)
+        and record.get("failure_code") == TREE_MEMORY_LIMIT
+        and (instance is None or record.get("instance") == instance)
+    ):
         return TREE_MEMORY_LIMIT
     try:
         abort = path.with_suffix(".abort")
-        if _existing_abort_receipt(abort):
+        if _existing_end_receipt(abort):
             with abort.open("rb") as trace:
-                if trace.readline(48).rstrip(b"\r\n") == b"Fatal Python error: Aborted":
+                line = trace.readline(160).rstrip(b"\r\n")
+                if line.startswith(ABORT_INSTANCE_PREFIX):
+                    if instance is not None and line != ABORT_INSTANCE_PREFIX + instance.encode():
+                        return None
+                    line = trace.readline(48).rstrip(b"\r\n")
+                elif instance is not None:
+                    return None
+                if line == b"Fatal Python error: Aborted":
                     return HOST_ABORTED
     except OSError:
         pass
     return None
+
+
+def delivery_loss(
+    workspace: Path, *, instance: str
+) -> Literal[
+    "local_client.connection_lost_task_may_still_run",
+    "spawn.host_aborted",
+    "spawn.tree_memory_limit",
+]:
+    """Only a readable end receipt turns a broken exchange into a confirmed Host loss."""
+    try:
+        return host_ended(workspace, instance=instance) or DELIVERY_LOST
+    except (OSError, ValueError):
+        return DELIVERY_LOST
 
 
 def endpoint_path(root: Path, workspace: Path) -> Path:
@@ -513,10 +554,59 @@ def _endpoint(path: Path) -> dict[str, str] | None:
     return dict(record)
 
 
+class _DeadlineSocket(socket.socket):
+    """Every socket operation spends the same loopback exchange deadline."""
+
+    def __init__(self, deadline: float) -> None:
+        super().__init__(socket.AF_INET, socket.SOCK_STREAM)
+        self.deadline = deadline
+
+    def _remaining(self) -> None:
+        seconds = self.deadline - monotonic()
+        if seconds <= 0:
+            raise TimeoutError("Host exchange deadline")
+        self.settimeout(seconds)
+
+    def connect(self, address: tuple[object, ...] | str | Buffer) -> None:
+        self._remaining()
+        super().connect(address)
+
+    def sendall(self, data: Buffer, flags: int = 0) -> None:
+        self._remaining()
+        super().sendall(data, flags)
+
+    def recv_into(self, buffer: Buffer, nbytes: int = 0, flags: int = 0) -> int:
+        self._remaining()
+        return super().recv_into(buffer, nbytes, flags)
+
+
+def _connect_by(
+    deadline: float, address: tuple[str, int], _timeout: float, source: None
+) -> socket.socket:
+    assert source is None
+    transport = _DeadlineSocket(deadline)
+    try:
+        transport.connect(address)
+    except BaseException:
+        transport.close()
+        raise
+    return transport
+
+
+def loopback_connection(
+    port: int | None, timeout: float, deadline: float
+) -> http.client.HTTPConnection:
+    """Use one deadline for connect, request, response headers and every body read."""
+    exchange = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    if hasattr(exchange, "_create_connection"):
+        exchange._create_connection = partial(_connect_by, deadline)
+    return exchange
+
+
 def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConnection | None:
     """A connection to the record's Host, or None when nothing answers at its port."""
     port = urlsplit(record["url"]).port
-    exchange = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    exchange = loopback_connection(port, timeout, monotonic() + timeout)
     exchange.auto_open = 0  # a closed connection never reopens, to whatever holds the port then
     try:
         exchange.connect()
@@ -680,6 +770,10 @@ def _retire(
     timeout: float,
 ) -> None:
     """Ask only the authenticated old Host to stop, then wait for discovery to retire."""
+    deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
+    transport = getattr(exchange, "sock", None)
+    if isinstance(transport, _DeadlineSocket):
+        deadline = transport.deadline = min(deadline, transport.deadline)
     try:
         exchange.request(
             "POST",
@@ -702,7 +796,10 @@ def _retire(
         current = _endpoint(path)
         return current is None or current["instance"] != record["instance"]
 
-    wait_until(retired, timeout=min(timeout, START_SECONDS), what="the old Host to stop")
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Host stop deadline")
+    wait_until(retired, timeout=remaining, what="the old Host to stop")
 
 
 def connect_current_host(
@@ -799,16 +896,20 @@ def send(
         response = exchange.getresponse()
         answer = json.loads(response.read())
         if not isinstance(answer, dict):
-            raise ValueError(_DELIVERY_LOST)
+            raise ValueError(DELIVERY_LOST)
         if _refused_before_dispatch(response.status, answer):
             return None
         code = answer["exit"]
         if response.status != 200 or answer.get("cli") != "complete" or type(code) is not int:
-            raise ValueError(_DELIVERY_LOST)
+            raise ValueError(DELIVERY_LOST)
         stdout = base64.b64decode(answer["stdout"], validate=True)
         stderr = base64.b64decode(answer["stderr"], validate=True)
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
-        raise DeliveryLost(host_ended(workspace) or _DELIVERY_LOST) from error
+        raise DeliveryLost(
+            delivery_loss(workspace, instance=record["instance"]),
+            workspace,
+            getattr(exchange, "timeout", DEFAULT_HTTP_WAIT_SECONDS),
+        ) from error
     finally:
         exchange.close()
     streams = (sys.stdout, sys.stderr)  # noqa: TID251  # write the returned console bytes

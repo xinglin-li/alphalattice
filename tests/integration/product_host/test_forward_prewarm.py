@@ -184,6 +184,53 @@ def test_bounded_stop_retains_session_until_the_read_has_ended(tmp_path: Path, m
     assert session.session is None and session.forward_prewarm is None
 
 
+@pytest.mark.proves("product_host.host_stop_spends_one_allowance")
+@pytest.mark.parametrize(
+    ("timeout", "allowance"), [(None, 30.0), (2.0, 2.0)], ids=["host-default", "caller-bound"]
+)
+def test_host_stop_spends_one_allowance_across_its_owners(
+    tmp_path, monkeypatch, timeout, allowance
+):
+    from alphalattice.control.product_host.composition import local_web_session
+
+    tick = 10.0
+    monkeypatch.setattr(local_web_session, "monotonic", lambda: tick, raising=False)
+    session = LocalPortfolioWebSession(
+        workspace=tmp_path, workspace_manifest=SimpleNamespace(workspace_id="stop"), resolver=None
+    )
+    spent = []
+
+    def prewarm_close(*, timeout):
+        nonlocal tick
+        spent.append(timeout)
+        tick += 1.0
+        return True
+
+    def request_stop(*, timeout):
+        spent.append(timeout)
+        return False
+
+    session.forward_prewarm = SimpleNamespace(close=prewarm_close)
+    session.web = SimpleNamespace(stop=request_stop)
+    with pytest.raises(LocalWebSessionError, match=r"local_web_session\.writer_still_live"):
+        session.stop(timeout=timeout)
+    assert spent == [allowance, allowance - 1.0]
+
+
+@pytest.mark.proves("product_host.host_stop_spends_one_allowance")
+@pytest.mark.untyped_failure  # The base misroutes this request to an untyped assertion.
+def test_host_stop_without_a_process_owner_is_a_named_refusal(read_only_live):
+    """A recorded-operations Host that cannot stop answers through the stop route."""
+    from alphalattice.interface.local_application.cli_contract import refusal_code
+    from alphalattice.interface.local_application.client import LocalResearchClient
+
+    assert read_only_live.operations.stop_host is None
+    answer = LocalResearchClient(read_only_live.workspace).request({"operation": "HOST_STOP"})
+    assert answer["status"] == "REFUSED"
+    assert refusal_code(answer) == "local_web.host_stop_unavailable"
+    assert answer["detail"] and answer["next_action"] == "STOP_THE_HOST_FROM_ITS_LAUNCHER"
+
+
 def test_shared_forward_read_preserves_exact_refusal_and_service_caller():
     task_id = uuid4()
     refusal = {"status": "REFUSED", "failure_code": "artifact_tampered"}

@@ -49,7 +49,9 @@ Set `ALPHALATTICE_HOST_RESIDENT=1` in the environment for future launches,
 including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
 `--no-resident` to use idle shutdown for one launch. Any other value is refused
 when the Host starts. These choices apply when a new Host starts. Use
-`alphalattice host stop` to stop a running Host.
+`alphalattice host stop` to stop a running Host. While the Host stops, its
+reply names the Tasks that are still settling. If its shutdown deadline expires,
+the Host retains its workspace lease until the live work can be settled.
 
 A resident Host releases its database connections and writer lease after two
 idle minutes and reopens them on the next request. After thirty idle minutes
@@ -207,6 +209,13 @@ Host, it ends with the current Task's read command. For a detached Host, the fol
 allows the launcher's ready window to reconnect. A shorter `--max-wait` still ends
 at its cap. If the reconnect window ends first, restart the Host as needed and run
 the offered command to read the same Task before resubmitting.
+
+`--request-timeout` bounds one HTTP exchange from connection through the reply.
+An interrupted exchange reports a recorded abort or memory stop for the Host
+it addressed. When the receipt cannot identify that Host, the
+answer marks delivery as uncertain. Read the offered Task or task list before
+resending work. Agent verbs spend their `--max-wait` allowance on each request,
+including the Activity read for `--notify codex-queue`.
 
 The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
 `review continue` follow each Task they start to its end. On Claude Code, run a

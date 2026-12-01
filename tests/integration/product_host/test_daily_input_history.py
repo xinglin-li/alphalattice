@@ -416,7 +416,7 @@ def test_a_renewing_component_keeps_its_training_columns_on_a_day_it_does_not_re
     owner = SimpleNamespace(
         _authority=lambda _: inference,
         store=SimpleNamespace(load_workspace_observation_history=lambda _: held),
-        session=SimpleNamespace(reads=nullcontext, workspace=None),
+        session=SimpleNamespace(reads=lambda *, task_log=True: nullcontext(), workspace=None),
         clock=lambda: OBSERVED_AT,
     )
     prepare = scoring.StrategyScoringApplication.prepare_inputs

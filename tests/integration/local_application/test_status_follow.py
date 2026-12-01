@@ -886,7 +886,7 @@ def test_a_pending_plan_explains_validation_once_without_changing_json_stdout(
         return SimpleNamespace(
             start=start,
             cancel=lambda: finished.append("cancel"),
-            join=lambda: finished.append("join"),
+            join=lambda timeout=None: finished.append("join"),
         )
 
     monkeypatch.setattr(client_module, "Timer", timer)
@@ -1202,6 +1202,8 @@ class _ScriptedHost:
         self.sent.append(document)
         book = {"result_hash": "b" * 64}
         match document["operation"]:
+            case "ACTIVITY_LIST":
+                return self.activity()
             case "CONTROLS":
                 return {
                     "status": "CONTROLS",
@@ -2268,12 +2270,21 @@ def _build(host: _BuildHost) -> dict[str, Any]:
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
+@pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
+@pytest.mark.parametrize(
+    "case", ["complete", "flow-deadline", "receipt-deadline", "notify-deadline"]
+)
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
+    monkeypatch,
+    case,
 ) -> None:
     """requirement (fewer agent steps): one call trains, runs the Alpha and then the Risk study,
     each admitted beside no unfinished Task as training's owner requires, then plans from the
     filled declaration, prepares and installs, naming the book review next."""
+    if case != "complete":
+        _check_strategy_flow_deadline(tmp_path, monkeypatch, case)
+        return
     answer = _build(_BuildHost(tmp_path / "workspace"))
 
     assert answer["status"] == "STRATEGY_INSTALLED"
@@ -2307,3 +2318,48 @@ def test_a_stopped_strategy_build_names_each_study_it_started_once(
         ("t-alpha-G6", "LIGHT"),
         *risk,
     ]
+
+
+def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
+    tick = 19.25
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: tick))
+    host = _BuildHost(tmp_path)
+    waits = []
+    request = host.request
+
+    def timed(document, *, timeout=None):
+        waits.append(timeout)
+        if document["operation"] == "ACTIVITY_LIST":
+            return {"observer": {}}
+        return request(document, timeout=timeout)
+
+    monkeypatch.setattr(host, "request", timed)
+    if case == "notify-deadline":
+        from alphalattice.interface.local_application import native_bridge
+
+        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setattr(
+            host, "activity", lambda: timed({"operation": "ACTIVITY_LIST"}), raising=False
+        )
+        args = SimpleNamespace(max_wait=0.75, notify="codex-queue", output=None)
+        with pytest.raises(client_module.LocalResearchClientError, match="codex_queue_unavailable"):
+            client_module._build_steps(host, args)
+        assert waits == [0.75]
+        return
+
+    def receipt(*_):
+        nonlocal tick
+        tick = 20.0
+
+    flow = client_module._Chain(host, "strategy_build", 20.0, receipt=receipt)
+    document = {"operation": "RESEARCH_STRATEGY_CONTROLS"}
+    if case == "flow-deadline":
+        assert "next_requests" in flow.send("controls", document)
+        tick = 20.0
+    else:
+        document["task_id"] = "fixture"
+    with pytest.raises(
+        client_module.LocalResearchClientError, match=r"local_client\.flow_deadline"
+    ):
+        flow.send("controls", document)
+    assert waits == ([0.75] if case == "flow-deadline" else [])

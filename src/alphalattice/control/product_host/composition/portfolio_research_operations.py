@@ -1308,15 +1308,14 @@ class PortfolioResearchOperations:
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
-        if (
-            caller == "EXTERNAL_AUTOMATION"
-            and request.operation == "HOST_STOP"
-            and (stop := self.stop_host) is not None
-        ):
+        if caller == "EXTERNAL_AUTOMATION" and request.operation == "HOST_STOP":
             # Shutdown needs the process and its Activity log, even while its workspace is lent.
             with self.dispatcher.serving_request(resume_writer=False):
                 return self._execute_observed(
-                    request, caller=caller, agent_execution=agent_execution, process_stop=stop
+                    request,
+                    caller=caller,
+                    agent_execution=agent_execution,
+                    process_stop=self._host_stop,
                 )
         run = partial(
             self._execute_request, request, caller=caller, agent_execution=agent_execution
@@ -5555,6 +5554,12 @@ class PortfolioResearchOperations:
                 return {"status": "REFUSED", **located_failure(error, "workspace_backup.refused")}
             return backup_answer(backups, generation)
 
+    def _host_stop(self) -> dict[str, object]:
+        """Ask the serving process owner to stop, or name its absence."""
+        if (stop := self.stop_host) is None:
+            return refused("local_web.host_stop_unavailable", for_stop=True)
+        return stop()
+
     def _client_operation(
         self, request: PortfolioResearchOperationRequest, *, caller: OperationCaller
     ) -> dict[str, object] | None:
@@ -5563,7 +5568,7 @@ class PortfolioResearchOperations:
         operation = request.operation
         if operation in {"WORKSPACE_SHOW", "OPERATION_LIST"}:
             return self.client_session(request, caller=caller)
-        answered = {"CPU_BUDGET_SHOW": self.cpu_budget, "HOST_STOP": self.stop_host}
+        answered = {"CPU_BUDGET_SHOW": self.cpu_budget, "HOST_STOP": self._host_stop}
         if (answer := answered.get(operation)) is not None:
             return answer()
         if operation == "USAGE_READING":

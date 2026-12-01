@@ -1491,7 +1491,7 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path,
             self._processes.clear()
 
     monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool: pool.terminate())
+    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: pool.terminate())
     execution = UUID(int=3)
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))
     with use_resource_lease(lease), execution_cancellation(execution):
@@ -1552,14 +1552,83 @@ def test_a_shared_argument_ships_once_to_each_worker_of_a_call_set() -> None:
             assert second.answer()["length"] == 10
 
 
+def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
+    """Take a late reply inside the close budget and name a worker still live at its end."""
+    monkeypatch.setattr(child, "task_scratch_directory", lambda: tmp_path)
+    retained = []
+    monkeypatch.setattr(child, "retain_task_scratch_until", retained.append)
+    calls = child.ChildCalls("owner:call", workers=1)
+
+    class Pool:
+        """Provide the weak-referenceable identity the relay addresses."""
+
+    class Reply(Future):
+        def result(self, timeout=None):
+            if entry == "host-stop" and self.running():
+                assert calls._flag.is_file() and timeout is not None and timeout > 0
+                if not finishes:
+                    raise child.FutureTimeout
+                self.set_result({"status": "OK", "result": "settled"})
+            return super().result(timeout=timeout)
+
+    future = Reply()
+    assert future.set_running_or_notify_cancel()
+    calls._pending.append(child._Submitted(1, Pool(), future))
+    wait = child.futures.wait
+
+    def draining(pending, *, timeout=None):
+        assert calls._flag.is_file() and timeout is not None and timeout > 0
+        if finishes:
+            future.set_result({"status": "OK"})
+        return wait(pending, timeout=0)
+
+    monkeypatch.setattr(child, "futures", SimpleNamespace(wait=draining))
+    if entry == "host-stop":
+        with host_stop_scope(lambda: True):
+            if finishes:
+                assert calls.answer() == "settled"
+            else:
+                with pytest.raises(ChildInterrupted, match=r"task_control\.child_stop_deadline"):
+                    calls.answer()
+        if finishes:
+            calls.close()
+            return
+    if finishes:
+        calls.close()
+        assert future.result(timeout=0) == {"status": "OK"}
+        assert not calls._flag.exists() and not retained
+    else:
+        with pytest.raises(ChildInterrupted, match=r"task_control\.child_stop_deadline.*worker 1"):
+            calls.close()
+        assert calls._flag.is_file()
+        assert len(retained) == 1 and not retained[0]()
+        future.set_result({"status": "OK"})
+        assert retained[0]()
+        calls.close()
+
+
 @pytest.mark.proves("task_control.ahead_children_follow_their_owner")
 @pytest.mark.parametrize(
-    "fault", ["flag", "first-pool", "broken-before-close", "breaks-in-teardown"]
+    "fault",
+    [
+        "flag",
+        "first-pool",
+        "broken-before-close",
+        "breaks-in-teardown",
+        "close-reply",
+        "close-deadline",
+        "host-stop-reply",
+        "host-stop-deadline",
+    ],
 )
 def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_path, fault):
     """Closing keeps shared paths until both live call users have drained despite a stop error."""
     from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 
+    if fault.endswith(("-reply", "-deadline")):
+        entry, _, outcome = fault.rpartition("-")
+        _check_child_call_deadline(tmp_path, monkeypatch, outcome == "reply", entry)
+        return
     failure = OSError("cancel_failed")
     task, epoch, next_epoch = uuid4(), str(uuid4()), str(uuid4())
     can_join = False
@@ -1578,20 +1647,25 @@ def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_pa
     first, second = Future(), Future()
     assert first.set_running_or_notify_cancel() and second.set_running_or_notify_cancel()
 
-    def wait_for_users(pending):
+    def wait_for_users(pending, *, timeout):
+        assert timeout > 0
         for user in pending:
-            user.set_result(answer.read_bytes())  # A live user's last access precedes its result.
-        return wait(pending)
+            if user is second or fault == "flag":
+                user.set_result(
+                    answer.read_bytes()
+                )  # A live user's last access precedes its result.
+        return wait(pending, timeout=0)
 
     def signal(path, *args, **options):
         if fault == "flag" and path == calls._flag:
             raise failure
         touch(path, *args, **options)
 
-    def stop(pool):
+    def stop(pool, *, deadline):
+        assert deadline > 0
         stopped.append(pool)
         if pool is pool_a and not can_join and fault in {"first-pool", "breaks-in-teardown"}:
-            if fault == "breaks-in-teardown" and stopped.count(pool_a) == 2:
+            if fault == "breaks-in-teardown":
                 first.set_exception(BrokenProcessPool("worker lost its reply during teardown"))
             raise failure
 
@@ -1622,9 +1696,16 @@ def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_pa
                 first.set_exception(BrokenProcessPool("worker lost its reply before close"))
 
     try:
-        with pytest.raises(OSError, match="cancel_failed") as raised:
+        missed_reply = fault in {"first-pool", "breaks-in-teardown"}
+        error = ChildInterrupted if missed_reply else OSError
+        match = "task_control.child_stop_deadline" if missed_reply else "cancel_failed"
+        with pytest.raises(error, match=match) as raised:
             unwind_calls()
-        assert raised.value is failure and second.result(timeout=10) == b"partial answer"
+        if missed_reply:
+            assert any("cancel_failed" in note for note in raised.value.__notes__)
+        else:
+            assert raised.value is failure
+        assert second.result(timeout=10) == b"partial answer"
         assert set(stopped) == {pool_a, pool_b}
         if fault != "flag":
             assert joined == [pool_b]

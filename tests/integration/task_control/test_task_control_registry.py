@@ -1185,13 +1185,13 @@ def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.Mo
         port.close()
 
 
-@pytest.mark.parametrize("ready", [False, True])
+@pytest.mark.parametrize("case", ["cancelled", "ready", "child-deadline"])
 def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
     tmp_path: Path,
-    ready: bool,
+    case: str,
     monkeypatch,
 ) -> None:
-    """Control: Checkpoints cancel."""
+    """An accepted cancellation settles only after its workers, or names the child still live."""
     now = datetime(2026, 8, 10, 17, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
@@ -1204,8 +1204,19 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
         observed_at=now,
     )
     adapter = _CancellingTaskAdapter(
-        registry=registry, observed_at=now + timedelta(seconds=1), ready=ready
+        registry=registry, observed_at=now + timedelta(seconds=1), ready=case == "ready"
     )
+    if case == "child-deadline":
+        from alphalattice.kernel.execution.cancel import cancel_execution
+
+        cancel_stage = adapter.execute_stage
+
+        def missed_child_deadline(**inputs):
+            cancel_stage(**inputs)
+            cancel_execution(inputs["execution"].execution_id)
+            raise child.ChildStopDeadline([SimpleNamespace(worker=1)])
+
+        monkeypatch.setattr(adapter, "execute_stage", missed_child_deadline)
     settled = False
 
     def join(**_options):
@@ -1240,8 +1251,18 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
         result = runner.run_next()
     finally:
         runner.close()
-    assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
-    assert adapter.executed == (["resolve_inputs"] if ready else [])
+    if case == "child-deadline":
+        assert result is not None and result.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        assert result.failure_code == "task_control.child_stop_deadline"
+        (failed,) = [
+            item
+            for item in registry.work_items(result.task_id)
+            if item.stage_id == "resolve_inputs"
+        ]
+        assert "worker 1" in failed.failure_cause.detail
+    else:
+        assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
+    assert adapter.executed == (["resolve_inputs"] if case == "ready" else [])
 
 
 @pytest.mark.parametrize("boundary", ["claim", "final-receipt"])

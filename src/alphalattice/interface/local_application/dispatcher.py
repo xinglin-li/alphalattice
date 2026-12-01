@@ -46,7 +46,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
     stage_digests,
 )
-from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS, host_stop_scope
 from alphalattice.capabilities.domain_contracts.source_identity import source_role_acquisition
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
@@ -58,7 +58,13 @@ from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, r
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import EVENTS, ExecutionLane, ExecutionPool, prefer_task
+from alphalattice.kernel.execution import (
+    EVENTS,
+    ExecutionLane,
+    ExecutionPool,
+    child_process,
+    prefer_task,
+)
 
 
 class _DispatcherClosed(RuntimeError):
@@ -381,14 +387,19 @@ class LocalBackgroundDispatcher:
         if self.closing:
             raise _DispatcherClosed("local_application.dispatcher_closed")
 
-    def _begin_drain(self) -> None:
+    def _begin_drain(self, *, timeout: float = HOST_STOP_SECONDS) -> list[str] | None:
         """Refuse new top-level work while admitted handoffs finish. The drain is an event for each
         executing Task: a work item waiting on its Task's events reads the Host's stop at once."""
-        with self._lock:
+        if not self._lock.acquire(timeout=max(0.0, timeout)):
+            return None
+        try:
             self._closed = True
             executing = tuple(self._executing)
+        finally:
+            self._lock.release()
         for task_id in executing:
             EVENTS.publish(("task", str(task_id)))
+        return sorted(str(task_id) for task_id in executing)
 
     def run_between_tasks(self, action: Callable[[], None]) -> None:
         """Try for an exclusive idle slice while the caller holds its owner's guards."""
@@ -586,16 +597,33 @@ class LocalBackgroundDispatcher:
     def close(self, *, timeout: float | None = None) -> bool:
         """Refuse new admissions and wait for the dispatcher's own commands to settle."""
         deadline = None if timeout is None else time.monotonic() + timeout
-        with self._lock:
+        if not self._lock.acquire(timeout=-1.0 if timeout is None else max(0.0, timeout)):
+            return False
+        try:
             self._closed = True
             while self._admitting or self._pending:
                 left = None if deadline is None else deadline - time.monotonic()
                 if getattr(self._depth, "worker", False) or (left is not None and left <= 0):
                     return False
                 self._lock.wait(left)
-            scope, self._threads = self._threads, None
+            scope = self._threads
+        finally:
+            self._lock.release()
         if scope is not None:
-            scope.close()
+            try:
+                scope.close(deadline=deadline)
+            except child_process.TreeNotStopped:
+                return False
+            # Admissions are closed. The owner stays reachable if this caller has no time
+            # left to clear it; a later close can reap the same already-closed scope.
+            left = -1.0 if deadline is None else max(0.0, deadline - time.monotonic())
+            if not self._lock.acquire(timeout=left):
+                return False
+            try:
+                if self._threads is scope:
+                    self._threads = None
+            finally:
+                self._lock.release()
         return True
 
     @property

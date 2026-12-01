@@ -219,7 +219,8 @@ def test_a_failed_task_worker_stop_leaves_only_that_pool_owned(monkeypatch):
     lease = object()
     monkeypatch.setattr(child, "current_resource_lease", lambda: lease)
 
-    def stop(pool):
+    def stop(pool, *, deadline):
+        assert deadline > 0
         if pool is first:
             raise failure
         stopped.append(pool)

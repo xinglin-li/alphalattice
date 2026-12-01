@@ -16,6 +16,7 @@ from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from threading import Event, Lock, Thread
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from urllib.parse import urlencode
 from uuid import UUID
@@ -23,6 +24,7 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -192,7 +194,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.finalization_led
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.execution import Timers, execution_port
+from alphalattice.kernel.execution import Timers, child_process, execution_port
 
 if TYPE_CHECKING:
     from alphalattice.control.data_platform.readiness import SourceLoader
@@ -748,11 +750,13 @@ class LocalPortfolioWebSession:
     web: LocalWebService | None = field(default=None, init=False)
     client_connection: LocalResearchConnection | None = field(default=None, init=False, repr=False)
     launched_detached: bool = field(default=False, init=False)
+    host_instance: str | None = field(default=None, kw_only=True)
     _history: bool = field(default=False, init=False, repr=False)
     _kept: Callable[[], None] | None = field(default=None, init=False, repr=False)
     """The end of this Host's storage session: each workspace file opened once while it serves."""
     resumed_task_ids: tuple[UUID, ...] = field(default=(), init=False)
     stop_requested: Callable[[], bool] = field(default=bool, init=False)
+    shutdown_deadline: Callable[[], float] | None = field(default=None, init=False, repr=False)
     _workspace_review_authority: bool = field(default=False, init=False)
     _official_source: OfficialSourceAdmission | None = field(default=None, init=False)
 
@@ -786,6 +790,7 @@ class LocalPortfolioWebSession:
         clock: Callable[[], datetime] = _utc_now,
         official_source: OfficialSourceAdmission | None = None,
         upgrade: UpgradeRunner | None = None,
+        host_instance: str | None = None,
     ) -> LocalPortfolioWebSession:
         """Ordinary composition: one path in, verified manifest and catalog out.
 
@@ -812,6 +817,7 @@ class LocalPortfolioWebSession:
             review_authority=review_authority,
             clock=clock,
             upgrade=upgrade,
+            host_instance=host_instance,
         )
         value._workspace_review_authority = (
             review_authority is None and admitted.manifest.evidence_review is not None
@@ -823,6 +829,8 @@ class LocalPortfolioWebSession:
         """Acquire, compose, bind -- or leave nothing behind: a failure part-way tears down what
         already started (the history, a lease, a non-daemon worker) in a healthy stop's order,
         and is re-raised, so no held workspace is left with no URL to stop it through."""
+        if self.host_instance is None:
+            self.host_instance = secrets.token_hex(16)
         try:
             # The session writes the market store (its data updates): it opens writable once, at
             # its first use, the history's own reads included.
@@ -832,8 +840,14 @@ class LocalPortfolioWebSession:
             )
             self._history = True
             return self._start()
-        except BaseException:
-            self._teardown(timeout=None)
+        except BaseException as error:
+            deadline = (
+                monotonic() + HOST_STOP_SECONDS
+                if self.shutdown_deadline is None
+                else self.shutdown_deadline()
+            )
+            if not self._teardown(deadline=deadline):
+                error.add_note("local_web_session.writer_still_live")
             raise
 
     def _keep_databases(self) -> None:
@@ -907,7 +921,7 @@ class LocalPortfolioWebSession:
         its progress on /api/upgrade, and its acknowledgement, which the CLI's `upgrade show` and
         `upgrade acknowledge` reach through /api/client/operations. Every other path and
         operation refuses `upgrade.in_progress` with the progress."""
-        web = workspace_web(self.workspace, None)
+        web = workspace_web(self.workspace, self.host_instance)
         serve_assets(web, ASSET_ROOT)
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
@@ -1014,8 +1028,12 @@ class LocalPortfolioWebSession:
         )
         from .workspace_activity import WorkspaceActivity  # lazy: full Host only
 
+        instance = self.host_instance
+        assert instance is not None
         self.plugins = PluginRegistry(self.workspace)
-        session = WorkspaceApplicationSession.acquire(self.workspace, self.upgrade).__enter__()
+        session = WorkspaceApplicationSession.acquire(
+            self.workspace, self.upgrade, host_instance=instance
+        ).__enter__()
         self.session = session
         # The one holder of the workspace manifest every application reads; the operations
         # refresh it when a publication moves the manifest.
@@ -1169,7 +1187,7 @@ class LocalPortfolioWebSession:
             workspace=self.workspace,
             workspace_id=self.workspace_id,
             gate=session.mutation_gate,
-            instance=secrets.token_hex(16),
+            instance=instance,
             clock=self.clock,
         )
         self.activity = activity
@@ -1468,43 +1486,56 @@ class LocalPortfolioWebSession:
                     verified[kind] = cast(LocalApplicationCommand, command)
         return _RecoveryCommands(factories, verified)
 
-    def stop(self, *, timeout: float | None = None) -> None:
+    def stop(self, *, timeout: float | None = None, deadline: float | None = None) -> None:
         """Join writers before releasing the workspace lease.
 
+        Continue the launcher's deadline when it has already begun draining.
         A bounded stop that cannot finish raises and retains the lease for a retry.
         """
-        if self.dispatcher is not None:
-            self.dispatcher._begin_drain()
-        if not self._teardown(timeout=timeout):
+        if deadline is None:
+            allowance = HOST_STOP_SECONDS if timeout is None else min(timeout, HOST_STOP_SECONDS)
+            deadline = monotonic() + max(0.0, allowance)
+        if (
+            self.dispatcher is not None
+            and self.dispatcher._begin_drain(timeout=max(0.0, deadline - monotonic())) is None
+        ):
+            raise LocalWebSessionError("local_web_session.writer_still_live")
+        if not self._teardown(deadline=deadline):
             raise LocalWebSessionError("local_web_session.writer_still_live")
 
-    def _teardown(self, *, timeout: float | None) -> bool:
+    def _teardown(self, *, deadline: float) -> bool:
         """Join work and requests before releasing the lease. True when complete."""
+
+        def remaining() -> float:
+            return max(0.0, deadline - monotonic())
 
         quiet = True
         if self._upgrading is not None:
-            self._upgrading.join(timeout)
+            self._upgrading.join(remaining())
             if self._upgrading.is_alive():
                 return False
         if self.forward_prewarm is not None:
-            quiet = self.forward_prewarm.close(timeout=timeout) and quiet
+            quiet = self.forward_prewarm.close(timeout=remaining()) and quiet
         if self.operations is not None:
             self.operations.supervisor.stop()
-            quiet = self.operations.stop_file_scrub(timeout) and quiet
+            quiet = self.operations.stop_file_scrub(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
-            quiet = automation.close(timeout=timeout) and quiet
+            quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
             # After its jobs' owners, a failed start's as well: the thread they armed ends here.
-            quiet = self._timers.close(timeout=timeout) and quiet
+            quiet = self._timers.close(timeout=remaining()) and quiet
         if self.dispatcher is not None:
-            quiet = self.dispatcher.close(timeout=timeout) and quiet
+            quiet = self.dispatcher.close(timeout=remaining()) and quiet
         if self.web is not None and quiet:
             # Read-only status stays available while the owned work reaches a safe point.
             # Request threads are joined before the workspace lease is released.
-            quiet = self.web.stop(timeout=timeout) and quiet
+            quiet = self.web.stop(timeout=remaining()) and quiet
         if not quiet:
             return False
-        execution_port().close_idle_loky()
+        try:
+            execution_port().close_idle_loky(deadline=deadline)
+        except child_process.TreeNotStopped:
+            return False
         if self.activity is not None:
             # After the worker: its command-return observation is the last
             # append this service makes. Closed before the lease is released.
@@ -1538,6 +1569,7 @@ class LocalPortfolioWebSession:
         self.forward_prewarm = None
         self.native_usage_reader = None
         self._timers = None
+        self.host_instance = None
         return True
 
     def __enter__(self) -> LocalPortfolioWebSession:
@@ -2032,7 +2064,7 @@ def build_local_web_application(
             except ValidationError as error:
                 action = partial(invalid_operation, payload, error)
             else:
-                if request.operation == "HOST_STOP" and operations.stop_host is not None:
+                if request.operation == "HOST_STOP":
                     return operations.execute(request, caller="EXTERNAL_AUTOMATION")
                 action = partial(recorded_operation, request)
         route = web.routes["POST", OPERATIONS_PATH]

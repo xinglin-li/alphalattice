@@ -68,6 +68,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     agent_surface_manifest,
     answer_json,
+    client_failure,
     client_refusal,
     command_table,
     count_launch,
@@ -103,7 +104,10 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import serving_workspace_notice
 from alphalattice.interface.local_application.read_views import summary_display
-from alphalattice.interface.local_application.thin_cli import DEFAULT_HTTP_WAIT_SECONDS
+from alphalattice.interface.local_application.thin_cli import (
+    DEFAULT_HTTP_WAIT_SECONDS,
+    DeliveryLost,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import client
@@ -2062,11 +2066,32 @@ def _refused(
     return EXIT_CODES[refusal.outcome]
 
 
-def delivery_lost(arguments: list[str], error: ValueError) -> int:
+def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
     """Report an uncertain Host outcome without executing the command again."""
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
-        return _refused(str(error), time.perf_counter())
+        started = time.perf_counter()
+        code = str(error)
+        refusal, facts = client_failure(
+            code, {}, error.__cause__, error.timeout, False, error.workspace
+        )
+        print(
+            answer_json(
+                envelope(
+                    operation=None,
+                    outcome=refusal.outcome,
+                    body=None,
+                    elapsed_seconds=time.perf_counter() - started,
+                    status="REFUSED",
+                    failure_code=code,
+                    detail=refusal.detail,
+                    next_action=refusal.next_action,
+                    next_requests=facts.pop("next_requests", None),
+                    **facts,
+                )
+            )
+        )
+        return EXIT_CODES[refusal.outcome]
     finally:
         ANSWER_LANGUAGE.reset(language)
 

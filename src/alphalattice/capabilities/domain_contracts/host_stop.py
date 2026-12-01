@@ -4,6 +4,9 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+HOST_STOP_SECONDS = 30.0
+"""The Host owner's allowance to settle its Tasks, requests and held workers."""
+
 _STOP: ContextVar[Callable[[], bool]] = ContextVar("host_stop", default=bool)
 
 

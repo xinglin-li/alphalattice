@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from threading import Condition, Lock, Thread, local
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from weakref import WeakKeyDictionary
@@ -26,6 +27,7 @@ from .cancel import (
     cancel_execution,
     execution_cancellation,
     interrupt_on_execution_stop,
+    stop_deadline,
     stop_reason,
 )
 from .port import (
@@ -192,16 +194,21 @@ class ExecutionPool:
                 except Exception:
                     _LOG.exception("The idle fold executor did not shut down")
 
-    def _close_idle_loky(self) -> None:
+    def _close_idle_loky(self, *, deadline: float | None = None) -> None:
         if (idle := self._idle_loky) is not None:
             self._loky_timer.arm(None)
-            _shutdown_loky(idle.workers, kill=False)
+            _shutdown_loky(idle.workers, kill=False, deadline=deadline)
             self._idle_loky = None
 
-    def close_idle_loky(self) -> None:
+    def close_idle_loky(self, *, deadline: float | None = None) -> None:
         """Close this Host's idle fold executor after its active Tasks have stopped."""
-        with self._loky_lock:
-            self._close_idle_loky()
+        timeout = -1.0 if deadline is None else max(0.0, deadline - monotonic())
+        if not self._loky_lock.acquire(timeout=timeout):
+            raise TreeNotStopped("spawn.tree_not_stopped: idle fold executor owner still busy")
+        try:
+            self._close_idle_loky(deadline=deadline)
+        finally:
+            self._loky_lock.release()
 
     def _loky_backend(self, *, name: str) -> Any:
         from joblib._memmapping_reducer import (  # lazy: only the fold pool maps arrays
@@ -441,15 +448,32 @@ class ExecutionPool:
         """Stop the matching live execution."""
         cancel_execution(execution_id)
 
-    def close(self) -> None:
+    def close(self, *, deadline: float | None = None) -> None:
         """Drain admitted work and join the Host's workers."""
         if getattr(self._local, "running", False):
             raise RuntimeError("a worker cannot close its execution pool")
-        with self._condition:
+
+        def remaining() -> float | None:
+            return None if deadline is None else max(0.0, deadline - monotonic())
+
+        left = remaining()
+        if not self._condition.acquire(timeout=-1.0 if left is None else left):
+            raise TreeNotStopped("spawn.tree_not_stopped: execution pool owner still busy")
+        try:
             self._closing = True
-            self._condition.wait_for(lambda: self._running == 0)
-        self.close_idle_loky()
-        self._pool.shutdown()
+            if not self._condition.wait_for(lambda: self._running == 0, timeout=remaining()):
+                raise TreeNotStopped("spawn.tree_not_stopped: execution pool still running")
+        finally:
+            self._condition.release()
+        self.close_idle_loky(deadline=deadline)
+        if deadline is None:
+            self._pool.shutdown()
+            return
+        self._pool.shutdown(wait=False)
+        for thread in self._pool._threads:
+            thread.join(remaining())
+            if thread.is_alive():
+                raise TreeNotStopped("spawn.tree_not_stopped: execution pool worker still running")
 
 
 _PROCESS_LOCK = Lock()
@@ -463,11 +487,12 @@ def _signal_loky_shutdown(workers: Any, *, kill: bool) -> None:
         wakeup.wakeup()
 
 
-def _shutdown_loky(workers: Any, *, kill: bool) -> None:
+def _shutdown_loky(workers: Any, *, kill: bool, deadline: float | None = None) -> None:
     manager_thread = workers._executor_manager_thread
     _signal_loky_shutdown(workers, kill=kill)
     if manager_thread is not None:
-        manager_thread.join(timeout=REAP_TIMEOUT)
+        remaining = REAP_TIMEOUT if deadline is None else max(0.0, deadline - monotonic())
+        manager_thread.join(timeout=min(REAP_TIMEOUT, remaining))
         if manager_thread.is_alive():
             raise TreeNotStopped("spawn.tree_not_stopped: fold executor manager still running")
     workers.shutdown(wait=True, kill_workers=kill)
@@ -484,15 +509,17 @@ def _own_task_executor(
 
     def end(*, wait: bool = True, cancel_futures: bool = False) -> None:
         nonlocal retiring
-        if not wait:
+        deadline = stop_deadline() if wait and isinstance(pool, ProcessPoolExecutor) else None
+        if not wait or deadline is not None:
             # ProcessPoolExecutor clears the manager handle even on an asynchronous shutdown.
             retiring = getattr(native, "_executor_manager_thread", None) or retiring
-        shutdown(wait=wait, cancel_futures=cancel_futures)
+        shutdown(wait=wait and deadline is None, cancel_futures=cancel_futures)
         if not wait:
             native.shutdown, native.submit = end, guarded
             return
         if retiring is not None:
-            retiring.join(timeout=REAP_TIMEOUT)
+            remaining = REAP_TIMEOUT if deadline is None else max(0.0, deadline - monotonic())
+            retiring.join(timeout=remaining)
             if retiring.is_alive():
                 raise TreeNotStopped("spawn.tree_not_stopped: executor manager still running")
             retiring = None
