@@ -132,10 +132,10 @@ class MarketReferenceMaintainer:
         if parent_range is None:
             return ReferenceRefreshOutcome("blocked", None, "feature.parent_raw_history_missing")
         start = parent_range[0]
-        bars = self.market_data.raw_bars(reference.listing_id, through=as_of_session)
-        full_backfill = not bars or bars[0].session_date > parent_range[0]
-        if bars and not full_backfill:
-            start = max(start, bars[-1].session_date - timedelta(days=45))
+        known = self.market_data.raw_bar_sessions(reference.listing_id, through=as_of_session)
+        full_backfill = not known or known[0] > parent_range[0]
+        if known and not full_backfill:
+            start = max(start, known[-1] - timedelta(days=45))
         payload = None
         hydration = None
         last_error: ProviderFetchError | None = None
@@ -182,8 +182,10 @@ class MarketReferenceMaintainer:
                     ),
                     observed_at=observed_at,
                 )
-                bars = self.market_data.raw_bars(reference.listing_id, through=as_of_session)
-                if not bars:
+                bars = self.market_data.raw_bar_tables(
+                    {reference.listing_id: None}, through=as_of_session
+                )[reference.listing_id]
+                if not bars.num_rows:
                     raise ValueError("SPY refresh persisted no bars")
                 receipt = self.market_data.reusable_action_audit_receipt(
                     reference.manifest,
@@ -192,11 +194,10 @@ class MarketReferenceMaintainer:
                     requested_as_of=as_of_session,
                     now=observed_at,
                 )
+                sessions = bars.column("session_date").to_numpy().tolist()
                 if receipt is None:
                     scoped_sessions = {
-                        item.session_date
-                        for item in bars
-                        if start <= item.session_date <= as_of_session
+                        session for session in sessions if start <= session <= as_of_session
                     }
                     if (
                         hydration is not None
@@ -233,7 +234,12 @@ class MarketReferenceMaintainer:
             revision = canonical_hash(
                 {
                     "reference": SPY_REFERENCE_ID,
-                    "raw_sessions": [(bar.session_date.isoformat(), bar.close) for bar in bars],
+                    "raw_sessions": [
+                        (session.isoformat(), close)
+                        for session, close in zip(
+                            sessions, bars.column("close").to_numpy().tolist(), strict=True
+                        )
+                    ],
                     "action_receipt": receipt.receipt_hash,
                 }
             )
@@ -244,7 +250,7 @@ class MarketReferenceMaintainer:
                 symbol=reference.symbol,
                 revision_hash=revision,
                 action_audit_receipt_hash=receipt.receipt_hash,
-                latest_session=bars[-1].session_date,
+                latest_session=sessions[-1],
                 observed_at=observed_at,
             )
         except ActionAuditScopeInsufficient:

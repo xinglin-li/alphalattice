@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 import pytest
+from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_inputs.tradability.contracts import (
@@ -266,7 +267,7 @@ def test_current_tradability_reuse_binds_schedule_and_source_watermark() -> None
 
 @pytest.mark.parametrize("historical_coverage", [False, True])
 def test_market_only_tradability_has_identical_outputs_to_the_risk_projection(
-    tmp_path, monkeypatch, historical_coverage
+    tmp_path, historical_coverage
 ):
     from alphalattice.capabilities.portfolio_inputs.tradability import surface
 
@@ -287,17 +288,17 @@ def test_market_only_tradability_has_identical_outputs_to_the_risk_projection(
         assert selected is manifest and listing_ids == ("A",)
         return (SimpleNamespace(listing_id="A"),)
 
+    def read(starts, *, through):
+        assert starts == {"A": sessions[0]} and through == sessions[23]
+        return {"A": pa.Table.from_pylist([asdict(_bar(s)) for s in sessions[:24]])}
+
     market = SimpleNamespace(
         load_universe_manifest_revision=load,
         listing_scope=scope,
+        raw_bar_tables=read,
         execution_source_watermark=lambda *a, **k: {
             "watermark_hash": fixture_digest("Portfolio inputs b")
         },
-    )
-    monkeypatch.setattr(
-        surface,
-        "_read_raw_bar_table",
-        lambda *a, **k: pa.Table.from_pylist([asdict(_bar(s)) for s in sessions]),
     )
     risk = PortfolioTradabilityRiskInputs(
         fixture_digest("Portfolio inputs c"),
@@ -333,7 +334,7 @@ def test_market_only_tradability_has_identical_outputs_to_the_risk_projection(
 
 
 def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A built surface states every row as the cell rule states it."""
 
@@ -341,8 +342,8 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
 
     from alphalattice.capabilities.portfolio_inputs.tradability import surface
 
-    sessions = tuple(date(2020, 1, 1) + timedelta(days=i) for i in range(32))
-    formations = sessions[19:29]
+    sessions = tuple(date(2020, 1, 1) + timedelta(days=i) for i in range(60))
+    formations = sessions[19:29] + sessions[51:53]
     listings = ("A", "B", "C")
     bars: list[RawDailyBar] = []
     for index, session in enumerate(sessions):
@@ -364,7 +365,19 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
                 )
             )
     table = pa.Table.from_pylist([asdict(bar) for bar in bars])
-    monkeypatch.setattr(surface, "_read_raw_bar_table", lambda *a, **k: table)
+
+    def read(starts, *, through):
+        assert starts == dict.fromkeys(listings, sessions[0]) and through == sessions[53]
+        return {
+            listing: table.filter(
+                pc.and_(
+                    pc.equal(table["listing_id"], listing),
+                    pc.less_equal(table["session_date"], through),
+                )
+            )
+            for listing in starts
+        }
+
     manifest = SimpleNamespace(
         revision_sha256=fixture_digest("Portfolio inputs a"),
         profile=SimpleNamespace(market_profile_id="fixture"),
@@ -373,6 +386,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda revision: manifest,
         listing_scope=lambda selected, *, listing_ids: manifest.listings,
+        raw_bar_tables=read,
         execution_source_watermark=lambda *a, **k: {
             "watermark_hash": fixture_digest("Portfolio inputs b")
         },
@@ -389,7 +403,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     builder = HistoricalTradabilityBuilder(market_store=market, artifact_root=tmp_path)
     published = builder.build(market_inputs=inputs)
     positions = {session: index for index, session in enumerate(sessions)}
-    bar_map = surface._bar_map(table, listings)
+    bar_map = {(bar.session_date, bar.listing_id): bar for bar in bars}
     compared = 0
     for kind, chunks in (
         ("DECISION", published.decision.chunks),

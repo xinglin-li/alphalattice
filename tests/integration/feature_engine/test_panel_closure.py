@@ -1402,12 +1402,12 @@ def test_development_overlay_reuses_base_and_feeds_exact_dynamic_view(
         connection.close()
     oracle = tuple(
         tuple(
-            float(bar.close) * float(bar.volume)
-            for bar in transport_repository.raw_bars(
-                listing_id,
-                start=transport_sessions[0],
-                through=transport_sessions[-1],
-            )
+            float(bar["close"]) * float(bar["volume"])
+            for bar in transport_repository.raw_bar_tables(
+                {listing_id: transport_sessions[0]}, through=transport_sessions[-1]
+            )[listing_id]
+            .select(["close", "volume"])
+            .to_pylist()
         )
         for listing_id in ("A", "B")
     )

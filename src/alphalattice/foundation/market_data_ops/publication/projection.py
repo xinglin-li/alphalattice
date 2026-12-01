@@ -12,6 +12,8 @@ from fractions import Fraction
 from typing import Final, Literal
 
 import numpy as np
+import pyarrow as pa
+from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -320,16 +322,6 @@ def provider_adjusted_close_evidence_hash(
     return tagged_blake3(integrity_blake3(text.encode("utf-8")))
 
 
-def _actions_by_session(
-    bars: tuple[RawDailyBar, ...], actions: tuple[CorporateActionEvent, ...]
-) -> tuple[dict[date, float], dict[date, float]]:
-    multipliers, dividends = _action_factors([item.session_date for item in bars], actions)
-    return (
-        {item.session_date: multipliers.get(item.session_date, 1.0) for item in bars},
-        {item.session_date: dividends.get(item.session_date, 0.0) for item in bars},
-    )
-
-
 def _action_factors(
     ordered: Sequence[date], actions: tuple[CorporateActionEvent, ...]
 ) -> tuple[dict[date, float], dict[date, float]]:
@@ -368,8 +360,46 @@ def _action_factors(
     return multipliers, dividends
 
 
+def _projection_inputs(
+    bars: Iterable[RawDailyBar] | pa.Table,
+) -> (
+    tuple[
+        str,
+        Sequence[date],
+        Sequence[float],
+        Sequence[float],
+        Sequence[float],
+        Sequence[float],
+        Sequence[int],
+    ]
+    | None
+):
+    """The ordered session and OHLCV columns of one listing's bars."""
+    names = ("session_date", "open", "high", "low", "close", "volume")
+    if isinstance(bars, pa.Table):
+        if not bars.num_rows:
+            return None
+        listings = bars.column("listing_id")
+        if pc.count_distinct(listings).as_py() != 1:
+            raise ValueError("projection accepts exactly one listing")
+        sessions, opens, highs, lows, closes, volumes = (
+            bars.column(name).to_numpy().tolist() for name in names
+        )
+        return listings[0].as_py(), sessions, opens, highs, lows, closes, volumes
+    ordered = tuple(sorted(bars, key=lambda bar: bar.session_date))
+    if not ordered:
+        return None
+    listing = ordered[0].listing_id
+    if any(bar.listing_id != listing for bar in ordered):
+        raise ValueError("projection accepts exactly one listing")
+    sessions, opens, highs, lows, closes, volumes = (
+        [getattr(bar, name) for bar in ordered] for name in names
+    )
+    return listing, sessions, opens, highs, lows, closes, volumes
+
+
 def project_research_series(
-    bars: Iterable[RawDailyBar],
+    bars: Iterable[RawDailyBar] | pa.Table,
     actions: Iterable[CorporateActionEvent],
     *,
     daily_price_basis: DailyPriceBasis = "unadjusted",
@@ -385,69 +415,62 @@ def project_research_series(
     corrupt prices and volume; their OHLCV is projected unchanged. A supplied
     action digest must describe the exact events passed as actions.
     """
-    ordered_bars = tuple(sorted(bars, key=lambda item: item.session_date))
-    if not ordered_bars:
+    inputs = _projection_inputs(bars)
+    if inputs is None:
         return ()
-    listing_ids = {item.listing_id for item in ordered_bars}
-    if len(listing_ids) != 1:
-        raise ValueError("projection accepts exactly one listing")
+    listing, sessions, opens, highs, lows, closes, volumes = inputs
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
-    if any(item.listing_id != ordered_bars[0].listing_id for item in ordered_actions):
+    if any(item.listing_id != listing for item in ordered_actions):
         raise ValueError("action listing does not match bar listing")
-    multipliers, dividends = _actions_by_session(ordered_bars, ordered_actions)
+    split_by_session, cash_by_session = _action_factors(sessions, ordered_actions)
+    multipliers = [split_by_session.get(session, 1.0) for session in sessions]
+    dividends = [cash_by_session.get(session, 0.0) for session in sessions]
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
     projection_multipliers = (
-        multipliers
-        if daily_price_basis == "unadjusted"
-        else {session: 1.0 for session in multipliers}
+        multipliers if daily_price_basis == "unadjusted" else [1.0] * len(sessions)
     )
     digest = action_set_hash(ordered_actions) if action_digest is None else action_digest
 
     later_multiplier = 1.0
     split_adjusted: list[tuple[float, float, float, float, float]] = [
-        (0.0, 0.0, 0.0, 0.0, 0.0) for _ in ordered_bars
+        (0.0, 0.0, 0.0, 0.0, 0.0) for _ in sessions
     ]
-    for index in range(len(ordered_bars) - 1, -1, -1):
-        bar = ordered_bars[index]
+    for index in range(len(sessions) - 1, -1, -1):
         split_adjusted[index] = (
-            bar.open / later_multiplier,
-            bar.high / later_multiplier,
-            bar.low / later_multiplier,
-            bar.close / later_multiplier,
-            float(bar.volume) * later_multiplier,
+            opens[index] / later_multiplier,
+            highs[index] / later_multiplier,
+            lows[index] / later_multiplier,
+            closes[index] / later_multiplier,
+            float(volumes[index]) * later_multiplier,
         )
-        later_multiplier *= projection_multipliers[bar.session_date]
+        later_multiplier *= projection_multipliers[index]
 
-    total_return = [0.0 for _ in ordered_bars]
+    total_return = [0.0 for _ in sessions]
     total_return[-1] = split_adjusted[-1][3]
-    for index in range(len(ordered_bars) - 1, 0, -1):
-        current = ordered_bars[index]
-        previous = ordered_bars[index - 1]
+    for index in range(len(sessions) - 1, 0, -1):
         gross_return = (
-            projection_multipliers[current.session_date]
-            * (current.close + dividends[current.session_date])
-            / previous.close
+            projection_multipliers[index] * (closes[index] + dividends[index]) / closes[index - 1]
         )
         if gross_return <= 0:
-            raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", current.session_date.isoformat())
+            raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", sessions[index].isoformat())
         total_return[index - 1] = total_return[index] / gross_return
 
-    anchor = ordered_bars[-1].session_date
+    anchor = sessions[-1]
     return tuple(
         ProjectedBar(
-            listing_id=bar.listing_id,
-            session_date=bar.session_date,
-            open_raw=bar.open,
-            high_raw=bar.high,
-            low_raw=bar.low,
-            close_raw=bar.close,
-            volume_raw=bar.volume,
-            cash_dividend=dividends[bar.session_date],
-            new_shares_per_old_share=multipliers[bar.session_date],
-            split_ratio=multipliers[bar.session_date],
+            listing_id=listing,
+            session_date=session,
+            open_raw=opens[index],
+            high_raw=highs[index],
+            low_raw=lows[index],
+            close_raw=closes[index],
+            volume_raw=volumes[index],
+            cash_dividend=dividends[index],
+            new_shares_per_old_share=multipliers[index],
+            split_ratio=multipliers[index],
             open_split_adjusted=split_adjusted[index][0],
             high_split_adjusted=split_adjusted[index][1],
             low_split_adjusted=split_adjusted[index][2],
@@ -457,7 +480,7 @@ def project_research_series(
             action_set_hash=digest,
             anchor_session=anchor,
         )
-        for index, bar in enumerate(ordered_bars)
+        for index, session in enumerate(sessions)
     )
 
 
@@ -522,7 +545,7 @@ AS_TRADED_FIELDS: Final = tuple(item.name for item in fields(AsTradedBar))[1:]
 
 
 def project_as_traded_series(
-    bars: Iterable[RawDailyBar],
+    bars: Iterable[RawDailyBar] | pa.Table,
     actions: Iterable[CorporateActionEvent],
     *,
     daily_price_basis: DailyPriceBasis = "unadjusted",
@@ -551,16 +574,15 @@ def project_as_traded_series(
         ValueError: Bars of more than one listing, an action of another listing, or an
             unsupported price basis.
     """
-    ordered = tuple(sorted(bars, key=lambda item: item.session_date))
-    if not ordered:
+    inputs = _projection_inputs(bars)
+    if inputs is None:
         return ()
-    if len({item.listing_id for item in ordered}) != 1:
-        raise ValueError("projection accepts exactly one listing")
+    listing, sessions, opens, highs, lows, closes, volumes = inputs
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
     ratios: list[tuple[date, float, bool]] = []
     for event in actions:
-        if event.listing_id != ordered[0].listing_id:
+        if event.listing_id != listing:
             raise ValueError("action listing does not match bar listing")
         if event.action_kind in {"CAPITAL_GAIN", "SPIN_OFF"}:
             raise FeatureAdmissionBlocked(
@@ -581,25 +603,23 @@ def project_as_traded_series(
         return value
 
     rows = []
-    for bar in ordered:
+    for index, session in enumerate(sessions):
         later = (
-            product(r for when, r, _ in ratios if when > bar.session_date)
+            product(r for when, r, _ in ratios if when > session)
             if daily_price_basis == "split_adjusted"
             else 1.0
         )
         rows.append(
             AsTradedBar(
-                session_date=bar.session_date,
-                open_as_traded=bar.open * later,
-                high_as_traded=bar.high * later,
-                low_as_traded=bar.low * later,
-                close_as_traded=bar.close * later,
-                volume_as_traded=float(bar.volume) / later,
-                price_adjustment_index=product(
-                    r for when, r, _ in ratios if when <= bar.session_date
-                ),
+                session_date=session,
+                open_as_traded=opens[index] * later,
+                high_as_traded=highs[index] * later,
+                low_as_traded=lows[index] * later,
+                close_as_traded=closes[index] * later,
+                volume_as_traded=float(volumes[index]) / later,
+                price_adjustment_index=product(r for when, r, _ in ratios if when <= session),
                 share_count_index=product(
-                    r for when, r, share in ratios if share and when <= bar.session_date
+                    r for when, r, share in ratios if share and when <= session
                 ),
             )
         )

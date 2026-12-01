@@ -22,7 +22,6 @@ from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -37,8 +36,9 @@ from .artifacts import (
     chunk_identity,
     rows_intact,
 )
-from .compile import _action_dividends, _schema, derive_causal_execution_row
+from .compile import ExecutionOpens, _action_dividends, _schema, derive_causal_execution_row
 from .contracts import (
+    CapturedMarketBar,
     CausalExecutionOutcomeChunk,
     CausalExecutionOutcomeManifest,
     CausalExecutionOutcomeMarker,
@@ -116,6 +116,12 @@ def _qa_source_manifest(
     return manifest
 
 
+def _captured_market_bars(table: pa.Table) -> map[CapturedMarketBar]:
+    """Materialize the listing's current columns only at the sealed QA record boundary."""
+    columns = (column.to_numpy().tolist() for column in table.itercolumns())
+    return map(CapturedMarketBar, *columns)
+
+
 def read_local_qa_market_snapshot(
     *,
     store: MarketDataRepository,
@@ -139,12 +145,12 @@ def read_local_qa_market_snapshot(
     covered = store.manifest_raw_range(manifest)
     if covered is None or through > covered[1] or start < covered[0]:
         raise ValueError("causal_outcomes.qa_source_support_absent")
-    bars: list[RawDailyBar] = []
+    bars: list[CapturedMarketBar] = []
     actions: list[CorporateActionEvent] = []
-    bars_by_listing = store.raw_bars_by_listing(listing_ids, start=start, through=through)
+    bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
-        bars.extend(bars_by_listing[listing])
+        bars.extend(_captured_market_bars(bars_by_listing[listing]))
         actions.extend(v for v in actions_by_listing[listing] if v.effective_date <= through)
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,
@@ -234,7 +240,7 @@ class PreparedLocalQASnapshotRows:
     _through: date = field(repr=False)
     _listing_ids: tuple[str, ...] = field(repr=False)
     _schedule: tuple[CausalExecutionSchedulePoint, ...] = field(repr=False)
-    _bars: tuple[RawDailyBar, ...] = field(repr=False)
+    _bars: tuple[CapturedMarketBar, ...] = field(repr=False)
     _actions: tuple[CorporateActionEvent, ...] = field(repr=False)
     _artifact_store: _ExecutionOutcomeArtifactStore | None = field(repr=False, compare=False)
     _completed: (
@@ -324,7 +330,7 @@ class PreparedLocalQASnapshotRows:
 
     def rows(
         self, *, sessions: tuple[date, ...], through: date
-    ) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+    ) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
         """Read the same bounded causal rows without resealing the captured input.
 
         Args:
@@ -358,7 +364,7 @@ def _local_qa_source_prefix_hash(
     through: date,
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
-    observations: tuple[RawDailyBar, ...],
+    observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     recipe_hash: str,
 ) -> str:
@@ -386,10 +392,10 @@ def _local_qa_snapshot_rows(
     maximum_through: date,
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
-    observations: tuple[RawDailyBar, ...],
+    observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     prepared: PreparedLocalQASnapshotRows | None = None,
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     if through > maximum_through or through not in {v.formation_session for v in schedule}:
         raise ValueError("causal_outcomes.qa_calendar_support_absent")
     axis = tuple(v.formation_session for v in schedule if v.formation_session <= through)
@@ -546,7 +552,7 @@ def local_qa_snapshot_rows(
     *,
     sessions: tuple[date, ...],
     through: date,
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     """Derive completed labels from raw or independently prepared recovery inputs."""
     if isinstance(snapshot, PreparedLocalQASnapshotRows):
         return snapshot.rows(sessions=sessions, through=through)
@@ -570,7 +576,7 @@ def read_local_qa_execution_rows(
     through: date,
     observed_at: datetime,
     retained_listing_ids: tuple[str, ...] = (),
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     """Derive completed QA observations from explicitly admitted local bars.
 
     This is not a development/holdout reader or publisher. The caller must hold
@@ -619,23 +625,25 @@ def read_local_qa_execution_rows(
         if v.formation_session in wanted
     )
     start = axis[max(0, axis.index(sessions[0]) - 20)]
-    bars: dict[tuple[date, str], RawDailyBar] = {}
+    bars: dict[tuple[date, str], CapturedMarketBar] = {}
     rows: list[dict[str, object]] = []
     dividend_axis = ExecutionOutcomeSessionAxis(axis)
-    bars_by_listing = store.raw_bars_by_listing(listing_ids, start=start, through=through)
+    bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
-        for bar in bars_by_listing[listing]:
-            bars[bar.session_date, listing] = bar
+        table = bars_by_listing[listing]
+        observations = ExecutionOpens(table)
         dividends = _action_dividends(actions_by_listing[listing], through=through)
+        for bar in _captured_market_bars(table):
+            bars[bar.session_date, listing] = bar
         for point in points:
             rows.append(
                 derive_causal_execution_row(
                     listing_id=listing,
                     symbol=listing,
                     point=point,
-                    entry_bar=bars.get((point.entry_session, listing)),
-                    holding_bar=bars.get((point.holding_end_session, listing)),
+                    entry_bar=observations.get(point.entry_session),
+                    holding_bar=observations.get(point.holding_end_session),
                     period_dividend_split_adjusted=period_dividend_for_point(
                         recipe=method,
                         dividends=dividends,
@@ -1326,14 +1334,12 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         axis = (point.formation_session, point.entry_session, point.holding_end_session)
         rows: list[dict[str, object]] = []
         ids = tuple(listing.listing_id for listing in listings)
-        bars_by_listing = self.market_store.raw_bars_by_listing(
-            ids, start=point.entry_session, through=point.holding_end_session
+        bars_by_listing = self.market_store.raw_bar_tables(
+            dict.fromkeys(ids, point.entry_session), through=point.holding_end_session
         )
         actions_by_listing = self.market_store.actions_by_listing(ids)
         for listing in listings:
-            by_session = {
-                value.session_date: value for value in bars_by_listing[listing.listing_id]
-            }
+            by_session = ExecutionOpens(bars_by_listing[listing.listing_id])
             dividends = _action_dividends(
                 actions_by_listing[listing.listing_id], through=point.holding_end_session
             )

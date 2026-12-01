@@ -7,6 +7,7 @@ import pytest
 
 from alphalattice.capabilities.data.enums import ExecutionVenueStatus
 from alphalattice.foundation.causal_outcomes.execution.compile import (
+    ExecutionOpen,
     causal_execution_simple_return,
     derive_causal_execution_row,
 )
@@ -28,6 +29,7 @@ def _bar(price: float, volume: int) -> RawDailyBar:
     "entry,holding,entry_venue,holding_venue,eligible",
     [
         (_bar(100.0, 10), _bar(110.0, 10), None, None, True),
+        (ExecutionOpen(100.0, 10), ExecutionOpen(110.0, 10), None, None, True),
         (
             _bar(100.0, 10),
             _bar(110.0, 10),
@@ -58,6 +60,7 @@ def _bar(price: float, volume: int) -> RawDailyBar:
     ],
     ids=(
         "unrestricted",
+        "arrow-open-and-volume",
         "verified",
         "entry-missing",
         "exit-missing",

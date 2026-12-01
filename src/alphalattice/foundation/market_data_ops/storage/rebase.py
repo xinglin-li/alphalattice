@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -28,6 +30,8 @@ from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 PRICES = ("open", "high", "low", "close")
 """The bar fields a rebase scales by its price factor; volume takes its volume factor."""
+_RAW_VALUES = (*PRICES, "volume")
+_BarValues = tuple[float, float, float, float, int]
 HALF = 0.5
 """A share count is rounded half away from zero, as the provider rounds it: floor(x + HALF)."""
 RAW_REBASES = "raw_rebases"
@@ -90,32 +94,67 @@ def disclosure(rebase: RawBarRebase) -> dict[str, Any]:
     }
 
 
-def _rescaled(bar: RawDailyBar, rebases: Iterable[RawBarRebase]) -> RawDailyBar:
+def _rescaled(values: _BarValues, rebases: Iterable[RawBarRebase]) -> _BarValues:
     for rebase in rebases:
-        bar = replace(
-            bar,
-            **{name: rebase.price(getattr(bar, name)) for name in PRICES},
-            volume=int(rebase.volume(bar.volume)),
+        open_price, high, low, close, volume = values
+        values = (
+            rebase.price(open_price),
+            rebase.price(high),
+            rebase.price(low),
+            rebase.price(close),
+            int(rebase.volume(volume)),
         )
-    return bar
+    return values
 
 
-def _difference(observed: RawDailyBar, expected: RawDailyBar) -> float:
-    prices = [abs(getattr(observed, n) / getattr(expected, n) - 1.0) for n in PRICES]
-    return float(max(*prices, abs(observed.volume - expected.volume) / max(expected.volume, 1)))
+def _difference(observed: RawDailyBar, expected: _BarValues) -> float:
+    *prices, volume = expected
+    price_differences = [
+        abs(getattr(observed, name) / value - 1.0)
+        for name, value in zip(PRICES, prices, strict=True)
+    ]
+    return float(max(*price_differences, abs(observed.volume - volume) / max(volume, 1)))
 
 
-def _agrees(observed: RawDailyBar, expected: RawDailyBar, agreement: tuple[float, float]) -> bool:
+def _agrees(observed: RawDailyBar, expected: _BarValues, agreement: tuple[float, float]) -> bool:
     """Whether each field is within the rule's agreement: relative, then absolute near zero."""
     return all(
-        abs(getattr(observed, n) - getattr(expected, n))
-        <= agreement[1] + agreement[0] * abs(getattr(expected, n))
-        for n in (*PRICES, "volume")
+        abs(getattr(observed, n) - value) <= agreement[1] + agreement[0] * abs(value)
+        for n, value in zip(_RAW_VALUES, expected, strict=True)
     )
 
 
+def last_bar_per_session(bars: pa.Table) -> pa.Table:
+    """Keep the last value in each same-session run, as the maintenance session map did."""
+    sessions = bars["session_date"]
+    if len(sessions) <= 1:
+        return bars
+    before_next = pc.not_equal(sessions.slice(0, len(sessions) - 1), sessions.slice(1))
+    if pc.all(before_next).as_py():
+        return bars
+    return bars.filter(pa.chunked_array([*before_next.chunks, pa.array([True])]))
+
+
+def _overlap(
+    stored: pa.Table, observed: Sequence[RawDailyBar]
+) -> Iterable[tuple[RawDailyBar, str, str, _BarValues]]:
+    """Gather only the stored values that match the provider's rows."""
+    sessions = stored["session_date"]
+    dates = pa.array([bar.session_date for bar in observed], type=sessions.type)
+    indices = pc.index_in(dates, value_set=sessions)
+    fields = ("listing_id", "provider", *_RAW_VALUES)
+    taken = stored.select(fields).take(pc.drop_null(indices))
+    positions = pc.indices_nonzero(pc.is_valid(indices)).to_numpy()
+    matched = (observed[position] for position in positions)
+    columns = (taken[field].to_numpy().tolist() for field in fields)
+    for bar, listing, provider, opening, high, low, close, volume in zip(
+        matched, *columns, strict=True
+    ):
+        yield bar, listing, provider, (opening, high, low, close, volume)
+
+
 def standing(
-    stored: Sequence[RawDailyBar],
+    stored: pa.Table,
     observed: Sequence[RawDailyBar],
     ex_dates: Collection[date],
     agreement: tuple[float, float],
@@ -127,41 +166,47 @@ def standing(
     """
     if not ex_dates or agreement[0] <= 0.0:
         return tuple(observed)
-    last, prior = max(ex_dates), {bar.session_date: bar for bar in stored}
-    return tuple(
-        before
-        if bar.session_date < last
-        and (before := prior.get(bar.session_date)) is not None
-        and _agrees(bar, before, agreement)
-        else bar
-        for bar in observed
-    )
+    last = max(ex_dates)
+    reused = {
+        bar.session_date: RawDailyBar(listing, provider, bar.session_date, *before)
+        for bar, listing, provider, before in _overlap(
+            stored, [bar for bar in observed if bar.session_date < last]
+        )
+        if _agrees(bar, before, agreement)
+    }
+    return tuple(reused.get(bar.session_date, bar) for bar in observed)
 
 
 def _of(
-    stored: Sequence[RawDailyBar], splits: Sequence[CorporateActionEvent], observed_at: datetime
+    stored: pa.Table, splits: Sequence[CorporateActionEvent], observed_at: datetime
 ) -> tuple[RawBarRebase, ...]:
     """Each split's rebase of the stored bars before it, in session order."""
-    first = stored[0]
+    sessions = stored["session_date"].to_numpy()
+    listing_id = stored["listing_id"][0].as_py()
+    provider = stored["provider"][0].as_py()
+    first = sessions.item(0)
+    ordered = sorted(splits, key=lambda item: item.effective_date)
+    cutoffs = np.array([split.effective_date for split in ordered], dtype=sessions.dtype)
+    ends = sessions.searchsorted(cutoffs)
     return tuple(
         RawBarRebase(
-            first.listing_id,
-            first.provider,
+            listing_id,
+            provider,
             split.effective_date,
-            first.session_date,
-            max(bar.session_date for bar in stored if bar.session_date < split.effective_date),
+            first,
+            sessions.item(end - 1),
             1.0 / float(split.new_shares_per_old_share or 1.0),
             float(split.new_shares_per_old_share or 1.0),
             0.0,
             observed_at,
         )
-        for split in sorted(splits, key=lambda item: item.effective_date)
-        if any(bar.session_date < split.effective_date for bar in stored)
+        for split, end in zip(ordered, ends, strict=True)
+        if end
     )
 
 
 def recognize(
-    stored: Sequence[RawDailyBar],
+    stored: pa.Table,
     observed: Sequence[RawDailyBar],
     splits: Sequence[CorporateActionEvent],
     agreement: tuple[float, float],
@@ -179,29 +224,29 @@ def recognize(
     can flip a tie or a rounded volume in a Feature, which the Feature engine's early cutoff
     finds and rebuilds, cell by cell.
     """
-    if agreement[0] <= 0.0 or not splits or not stored:
+    if agreement[0] <= 0.0 or not splits or not stored.num_rows:
         return None
     if observed_at.tzinfo is not None:  # as the store keeps it, so its receipt reads back
         observed_at = observed_at.astimezone(UTC).replace(tzinfo=None)
     rebases = _of(stored, splits, observed_at)
-    prior = {bar.session_date: bar for bar in stored}
-    written: dict[date, RawDailyBar] = {}
+    prior = last_bar_per_session(stored)
+    reused: dict[date, RawDailyBar] = {}
     largest = 0.0
-    for bar in observed:
-        before = prior.get(bar.session_date)
-        if before is None:
-            continue
+    for bar, listing, provider, before in _overlap(prior, observed):
         expected = _rescaled(before, (r for r in rebases if r.ex_date > bar.session_date))
         largest = max(largest, _difference(bar, expected))
         if not _agrees(bar, expected, agreement):
             return None
         if expected != before:
-            written[bar.session_date] = expected
-    if not written:
+            reused[bar.session_date] = RawDailyBar(listing, provider, bar.session_date, *expected)
+    if not reused:
         return None
-    bars = tuple(written.get(bar.session_date, bar) for bar in observed)
-    seen, last = {bar.session_date for bar in observed}, max(r.ex_date for r in rebases)
-    whole = all(bar.session_date in seen for bar in stored if bar.session_date < last)
+    bars = tuple(reused.get(bar.session_date, bar) for bar in observed)
+    last = max(r.ex_date for r in rebases)
+    sessions = stored["session_date"]
+    seen = pa.array([bar.session_date for bar in observed], type=sessions.type)
+    previous = pc.filter(sessions, pc.less(sessions, last))
+    whole = pc.all(pc.is_in(previous, value_set=seen), min_count=0).as_py()
     return bars, tuple(replace(r, largest_difference=largest) for r in rebases), whole
 
 
@@ -275,15 +320,20 @@ def rebase_disclosure(rebases: Sequence[RawBarRebase]) -> dict[str, Any]:
 
 
 def rebase_changes(
-    corrected: Sequence[date], rebases: Sequence[RawBarRebase], stored: Mapping[date, Any]
+    corrected: Sequence[date], rebases: Sequence[RawBarRebase], stored: pa.ChunkedArray
 ) -> list[date]:
     """A refresh's changed stored sessions: a rebased one is its rebase's, not a change.
 
     A split's rebase changes no stored return before its ex-date, so its change is the ex-date
     where it is stored: the windows that read across it.
     """
+    if not rebases:
+        return sorted(set(corrected))
     covered = {s for s in corrected if any(r.first_session <= s <= r.last_session for r in rebases)}
-    return sorted((set(corrected) - covered) | {r.ex_date for r in rebases if r.ex_date in stored})
+    ex_dates = pa.array([r.ex_date for r in rebases], type=stored.type)
+    present = pc.indices_nonzero(pc.is_in(ex_dates, value_set=stored)).to_numpy()
+    observed_ex_dates = {rebases[position].ex_date for position in present}
+    return sorted((set(corrected) - covered) | observed_ex_dates)
 
 
 def ex_date_deltas(

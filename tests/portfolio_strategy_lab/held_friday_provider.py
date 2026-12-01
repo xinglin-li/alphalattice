@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import asdict
 from datetime import UTC, datetime, time
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -145,27 +144,20 @@ def append_friday(provider, market, manifest, target):
     provider.fetch_current_sector = sector
     for index, listing in enumerate(listings):
         # Preserve the complete held name/key/payload and provider-symbol identity.
-        held = market.raw_bars(listing.listing_id, through=target)
-        assert held and held[-1].session_date < target
-        values = [
-            {
-                key: value
-                for key, value in asdict(bar).items()
-                if key not in {"listing_id", "provider"}
-            }
-            for bar in held
-        ]
+        held = market.raw_bar_tables({listing.listing_id: None}, through=target)[listing.listing_id]
+        values = held.drop_columns(["listing_id", "provider"]).to_pylist()
+        assert values and values[-1]["session_date"] < target
         # An asymmetric, nonconstant new observation, with no action or restatement.
         ratio = 1.0005 + (index % 7) * 0.0001
-        last = held[-1]
+        last = values[-1]
         values.append(
             {
                 "session_date": target,
-                "open": last.close * ratio * 0.999,
-                "high": last.close * ratio * 1.002,
-                "low": last.close * ratio * 0.998,
-                "close": last.close * ratio,
-                "volume": last.volume + index + 1,
+                "open": last["close"] * ratio * 0.999,
+                "high": last["close"] * ratio * 1.002,
+                "low": last["close"] * ratio * 0.998,
+                "close": last["close"] * ratio,
+                "volume": last["volume"] + index + 1,
             }
         )
         bars[listing.provider_symbol] = values

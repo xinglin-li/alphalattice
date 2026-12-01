@@ -1212,9 +1212,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
         market_profile_id="us-current-index-research"
     )
     retained_ids = tuple(listing.listing_id for listing in previous.listings)
-    history = {
-        listing_id: market.raw_bars(listing_id, through=NOW.date()) for listing_id in retained_ids
-    }
+    history = market.raw_bar_tables(dict.fromkeys(retained_ids), through=NOW.date())
     anchors = market.latest_action_audit_receipts(retained_ids, provider="yfinance")
     rolling = market.latest_action_audit_receipts(
         retained_ids, provider="yfinance", requested_as_of=NOW.date()
@@ -1282,7 +1280,9 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
     assert current.listing_for_symbol("NEW") is None
     assert market.membership_events("us-current-index-research") == ()
     for listing_id, bars in history.items():
-        assert market.raw_bars(listing_id, through=NOW.date()) == bars
+        assert market.raw_bar_tables({listing_id: None}, through=NOW.date())[listing_id].equals(
+            bars
+        )
         for receipt in (anchors[listing_id], rolling[listing_id]):
             assert (
                 market.verified_action_audit_receipt(
@@ -1332,7 +1332,7 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     )
     removed = previous.listing_for_symbol(SYMBOLS[0])
     assert removed is not None
-    assert market.raw_bars(removed.listing_id)[-1].session_date < NOW.date()
+    assert market.raw_bar_sessions(removed.listing_id)[-1] < NOW.date()
     candidate = _bootstrap(SYMBOLS[1:])
     provider = recording_provider(symbols=SYMBOLS, sector_size=len(SYMBOLS))
     panels = PanelStateRepository(market.database, market_data=market)
@@ -1391,7 +1391,7 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     events = market.membership_events("us-current-index-research")
     assert [(event.listing_id, event.kind) for event in events] == [(removed.listing_id, "EXIT")]
     assert events[0].effective_session > NOW.date()
-    assert market.raw_bars(removed.listing_id)[-1].session_date == NOW.date()
+    assert market.raw_bar_sessions(removed.listing_id)[-1] == NOW.date()
     current = market.current_quality_filtered_research_manifest(
         market_profile_id="us-current-index-research"
     )

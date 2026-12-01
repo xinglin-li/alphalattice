@@ -412,7 +412,7 @@ def derive_risk_return_rows(
     manifest: UniverseManifest,
     listing_id: str,
     symbol: str,
-    bars: Sequence[RawDailyBar],
+    bars: Sequence[RawDailyBar] | pa.Table,
     actions: Sequence[CorporateActionEvent],
     required_sessions: tuple[date, ...],
     traded_sessions: Sequence[date] | None = None,
@@ -496,11 +496,11 @@ def derive_risk_return_rows(
 
 def listing_sources(
     store: Any, listings: Sequence[Any], sessions: tuple[date, ...]
-) -> dict[str, tuple[tuple[Any, ...], tuple[Any, ...]]]:
+) -> dict[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]]:
     """Each listing's bars over `sessions` and its actions within them, from the store's bars and
     actions of every listing read at once."""
     ids = [listing.listing_id for listing in listings]
-    bars = store.raw_bars_by_listing(ids, start=sessions[0], through=sessions[-1])
+    bars = store.raw_bar_tables(dict.fromkeys(ids, sessions[0]), through=sessions[-1])
     actions = store.actions_by_listing(ids)
     return {
         listing_id: (
@@ -517,7 +517,7 @@ def listing_returns(
     manifest: UniverseManifest,
     listing: Any,
     sessions: tuple[date, ...],
-    sources: Mapping[str, tuple[tuple[Any, ...], tuple[Any, ...]]],
+    sources: Mapping[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]],
     traded_sessions: Sequence[date] | None = None,
 ) -> tuple[dict[str, object], ...]:
     """One listing's causal returns over `sessions`, from its bars and actions in `sources`."""

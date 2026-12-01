@@ -788,7 +788,7 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
     ), disclosure
     assert revision_provider.hydration_calls == ({"MSFT": 1, "AAPL": 1} if tail else {"MSFT": 1})
     if tail:
-        assert store.raw_bars(retained.listing_id)[-1].session_date == target
+        assert store.raw_bar_sessions(retained.listing_id)[-1] == target
         assert (
             store.provider_adjusted_closes(retained.listing_id, through=target)[-1].session_date
             == target
@@ -899,9 +899,11 @@ def test_same_session_membership_uses_its_unchanged_full_anchor_and_real_rolling
     )
     if anchor_state == "historical_bytes_changed":
         listing = manifest.listings[0]
-        old_bar = store.raw_bars(listing.listing_id, through=AS_OF)[0]
-        row = {key: getattr(old_bar, key) for key in ("open", "high", "low", "close", "volume")}
-        row.update(session_date=old_bar.session_date.isoformat(), volume=old_bar.volume + 1)
+        bars = store.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+        row = {key: bars[key][0].as_py() for key in ("open", "high", "low", "close", "volume")}
+        row.update(
+            session_date=bars["session_date"][0].as_py().isoformat(), volume=row["volume"] + 1
+        )
         counts = store.apply_validated_batch(
             manifest,
             sanitize_payload(
@@ -1382,8 +1384,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert provider.fallback_attempts == 1 and provider.fallback_adjusted_calls == {}
     assert live_workspace_connections(store.path) is None  # the Provider-failure exit
     failed = first.acquisition_manifest.listing_for_symbol("FAIL").listing_id
-    staged = store.onboarding_bars(first.onboarding_id, failed, through=AS_OF)
-    assert len(staged) == len(sessions) and store.raw_bars(failed) == ()
+    staged = store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF)
+    assert staged.num_rows == len(sessions) and store.raw_bar_sessions(failed) == ()
     audit = store.complete_action_audit
 
     def interrupted_commit(*args, **kwargs):
@@ -1428,8 +1430,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert not watcher.is_alive() and "error" not in seen, seen
     # The audit did its writes, then lost the transaction: neither canonical nor world
     # publishes the raw half, and another instance repeats the audit from the same payload.
-    assert store.raw_bars(failed) == ()
-    assert store.onboarding_bars(first.onboarding_id, failed, through=AS_OF) == staged
+    assert store.raw_bar_sessions(failed) == ()
+    assert store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF).equals(staged)
     assert history.store().lake.execute(
         "SELECT count(*) FROM lake.world.raw_bar WHERE listing_id = ?", [failed]
     ).fetchall() == [(0,)]
@@ -1439,8 +1441,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert completed.feature_ready == 4
     assert provider.hydration_calls == {"AAPL": 1, "BAD": 1, "FAIL": 1, "MSFT": 1}
     assert provider.fallback_attempts == 3 and provider.fallback_adjusted_calls == {"FAIL": 2}
-    assert store.onboarding_bars(first.onboarding_id, failed, through=AS_OF) == ()
-    assert len(store.raw_bars(failed)) == len(sessions)
+    assert store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF).num_rows == 0
+    assert len(store.raw_bar_sessions(failed)) == len(sessions)
     assert seen["live"] is None or seen["live"].read_only, seen
     assert seen["reader"].read_only and seen["state"] == "RAW_READY", seen
     assert seen["writer"] == "wrote"

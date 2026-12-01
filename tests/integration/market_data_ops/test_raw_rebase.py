@@ -6,6 +6,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
+import pyarrow.compute as pc
 import pytest
 
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -120,7 +121,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
             rebase_agreement=(1e-6, 1e-12), full_history_escalation_listing_ids=escalate,
         ).run(observed_at=NOW + timedelta(days=at))  # fmt: skip
 
-    prior = {b.session_date: b for b in store.raw_bars("listing-aapl", through=SESSIONS[-1])}
+    prior = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
     # The rebase reaches the full history, by approval; a retry, its new session stored, waits too.
     assert [run(frozenset()).failed for _ in range(2)] == [1, 1]
     if crash:
@@ -138,12 +139,14 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
         store.apply_validated_batch = apply  # type: ignore[method-assign]
     outcome = run(frozenset({"listing-aapl"}))
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
-    stored = {b.session_date: b for b in store.raw_bars("listing-aapl", through=SESSIONS[-1])}
-    for day, before in prior.items():
+    stored = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
+    aligned = stored.take(pc.index_in(prior["session_date"], value_set=stored["session_date"]))
+    assert aligned["session_date"].equals(prior["session_date"])
+    for i, day in enumerate(prior["session_date"].to_pylist()):
         scale = 1 / ratio if day < ex_date else 1.0
-        assert (stored[day].close, stored[day].volume) == (
-            before.close * scale,
-            round(before.volume / scale),
+        assert (aligned["close"][i].as_py(), aligned["volume"][i].as_py()) == (
+            prior["close"][i].as_py() * scale,
+            round(prior["volume"][i].as_py() / scale),
         )
     assert store.revision_count("listing-aapl") == 0  # no correction a session
     # A build that recovers its changes since a point reads the split from its rebase row.

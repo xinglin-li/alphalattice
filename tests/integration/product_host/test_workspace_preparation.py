@@ -1641,16 +1641,19 @@ def test_explicit_qualified_data_binding_creates_its_manifest_without_manual_jso
         assert market.manifest_raw_range(data.manifest) == market.market_reference_raw_range("SPY")
         listing_id = data.manifest.listings[0].listing_id
         for table, field, served in (
-            ("raw_daily_bar_current", "data_through", market.raw_bars),
+            ("raw_daily_bar_current", "data_through", market.raw_bar_sessions),
             (
                 "provider_adjusted_close_current",
                 "adjusted_through",
-                market.provider_adjusted_closes,
+                lambda listing, *, through: tuple(
+                    row.session_date
+                    for row in market.provider_adjusted_closes(listing, through=through)
+                ),
             ),
         ):
             with future_sample(market, live.session.mutation_gate, table, listing_id, late):
                 # The later row is world's, where the Host serves it, not only the stage's buffer.
-                assert late in {row.session_date for row in served(listing_id, through=late)}
+                assert late in served(listing_id, through=late)
                 mutated = held_bytes()
                 refused = live.operations.preparation.plan(requested_formation_session=through)
                 assert refused["source_inputs"][field] == str(through)

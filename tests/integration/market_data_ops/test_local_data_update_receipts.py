@@ -58,10 +58,9 @@ def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_so
     market = MarketDataRepository(workspace)
     manifest = audit_source[1]
     listing = manifest.listings[0]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
-    last = bars[-1]
-    original = {name: getattr(last, name) for name in ("open", "high", "low", "close", "volume")}
-    original["session_date"] = last.session_date.isoformat()
+    bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+    original = {name: bars[name][-1].as_py() for name in ("open", "high", "low", "close", "volume")}
+    original["session_date"] = bars["session_date"][-1].as_py().isoformat()
 
     def write(volume, label):
         batch = sanitize_payload(
@@ -80,14 +79,14 @@ def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_so
             provider="yfinance",
             actions=market.actions(listing.listing_id),
             adjusted_closes=market.provider_adjusted_closes(listing.listing_id, through=AS_OF),
-            history_start=bars[0].session_date,
+            history_start=bars["session_date"][0].as_py(),
             history_end=AS_OF,
             requested_as_of=AS_OF,
             observed_at=NOW,
         )[0]
 
     first = audit()
-    write(last.volume + 1, "same-time-correction")
+    write(original["volume"] + 1, "same-time-correction")
     second = audit()
     # Two receipts at one observation time. Whichever hash sorts first, the
     # reusable one is the receipt that proves the current bytes -- the second
@@ -102,7 +101,7 @@ def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_so
         now=NOW,
     )
     assert actual == second
-    write(last.volume + 2, "neither-receipt-matches")
+    write(original["volume"] + 2, "neither-receipt-matches")
     assert (
         market.reusable_action_audit_receipt(
             manifest,
@@ -129,7 +128,7 @@ def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_so
         )
         == ()
     )
-    write(last.volume + 1, "restore-rebind-source")
+    write(original["volume"] + 1, "restore-rebind-source")
     assert (
         market.bind_available_action_audit_receipts_to_manifest(
             child_manifest, requested_as_of=AS_OF, now=NOW
@@ -162,10 +161,9 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
     market = MarketDataRepository(workspace)
     parent = audit_source[1]
     listing = parent.listings[0]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
-    last = bars[-1]
-    original = {name: getattr(last, name) for name in ("open", "high", "low", "close", "volume")}
-    original["session_date"] = last.session_date.isoformat()
+    bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+    original = {name: bars[name][-1].as_py() for name in ("open", "high", "low", "close", "volume")}
+    original["session_date"] = bars["session_date"][-1].as_py().isoformat()
 
     def write(volume, label):
         batch = sanitize_payload(
@@ -181,7 +179,7 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
             provider="yfinance",
             actions=market.actions(listing.listing_id),
             adjusted_closes=market.provider_adjusted_closes(listing.listing_id, through=AS_OF),
-            history_start=bars[0].session_date,
+            history_start=bars["session_date"][0].as_py(),
             history_end=AS_OF,
             requested_as_of=AS_OF,
             observed_at=now,
@@ -230,7 +228,7 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
         assert validated == []
         # 2. The source is corrected after the binding: the child's copy no longer
         # proves the bytes, the parent audits again and holds new valid evidence.
-        write(last.volume + 1, "correction-after-binding")
+        write(original["volume"] + 1, "correction-after-binding")
         assert reusable(NOW) is None
         later = NOW + timedelta(hours=1)
         second = audit(later)
@@ -249,7 +247,7 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
         # The parent's evidence is already held, so nothing is re-judged, nothing
         # is bound, and the stale copies are not reused -- the acquisition path
         # must audit again.
-        write(last.volume + 2, "correction-without-audit")
+        write(original["volume"] + 2, "correction-without-audit")
         validated.clear()
         assert bind(later) == ()
         assert validated == []
@@ -258,7 +256,7 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
         # not taken because it is newest: the parent audits the corrected bytes,
         # the bytes move again before the child's cycle, and the binding refuses.
         third = audit(later + timedelta(minutes=1))
-        write(last.volume + 3, "correction-after-third-audit")
+        write(original["volume"] + 3, "correction-after-third-audit")
         validated.clear()
         assert bind(later + timedelta(minutes=2)) == ()
         assert validated == [listing.listing_id]
@@ -291,8 +289,8 @@ def test_older_ancestor_receipt_that_proves_the_current_bytes_is_not_pruned_by_i
     market = MarketDataRepository(workspace)
     parent = audit_source[1]
     listing = parent.listings[0]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
-    window_start = bars[-45].session_date
+    sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
+    window_start = sessions[-45]
 
     series_a = market.provider_adjusted_closes(listing.listing_id, through=AS_OF)
 
@@ -325,8 +323,8 @@ def test_older_ancestor_receipt_that_proves_the_current_bytes_is_not_pruned_by_i
 
     # 1. Evidence A at t1: the ancestor's full-history receipt; the child holds nothing.
     t1, t2, t3 = NOW, NOW + timedelta(hours=1), NOW + timedelta(hours=2)
-    full_a = audit(t1, start=bars[0].session_date, scale=1.0)
-    assert full_a.history_start == bars[0].session_date
+    full_a = audit(t1, start=sessions[0], scale=1.0)
+    assert full_a.history_start == sessions[0]
     # 2. The series moves to B inside the window; the ancestor's rolling audit
     # at t2 seals B, and the child binds that receipt (the full receipt no
     # longer proves the bytes, so it is refused at t2).
@@ -386,8 +384,8 @@ def test_a_later_full_audit_over_the_same_range_does_not_supersede_an_older_vali
     market = MarketDataRepository(workspace)
     parent = audit_source[1]
     listing = parent.listings[0]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
-    window_start = bars[-45].session_date
+    sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
+    window_start = sessions[-45]
     series_a = market.provider_adjusted_closes(listing.listing_id, through=AS_OF)
 
     def audit(now, *, start, tail_scale):
@@ -420,8 +418,8 @@ def test_a_later_full_audit_over_the_same_range_does_not_supersede_an_older_vali
     bind, full_history_answer, verifies = receipt_context(market, parent, child, listing)
 
     t1, t2, t3 = NOW, NOW + timedelta(hours=1), NOW + timedelta(hours=2)
-    full_a = audit(t1, start=bars[0].session_date, tail_scale=1.0)
-    full_b = audit(t2, start=bars[0].session_date, tail_scale=1.001)
+    full_a = audit(t1, start=sessions[0], tail_scale=1.0)
+    full_b = audit(t2, start=sessions[0], tail_scale=1.001)
     assert (full_a.history_start, full_a.history_end) == (full_b.history_start, full_b.history_end)
     assert (
         full_b.provider_adjusted_close_evidence_hash != full_a.provider_adjusted_close_evidence_hash
@@ -492,8 +490,9 @@ def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_so
     market = MarketDataRepository(workspace)
     manifest = audit_source[1]
     listing, other = manifest.listings[0], manifest.listings[1]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
-    window_start = bars[-20].session_date
+    bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+    sessions = bars["session_date"].to_pylist()
+    window_start = sessions[-20]
     source = replace(
         manifest, manifest_id=manifest.manifest_id + ":parent", revision_sha256="e" * 64
     )
@@ -518,7 +517,7 @@ def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_so
         requested_as_of=AS_OF,
         observed_at=NOW,
     )[0]
-    assert rolling.history_start == window_start > bars[0].session_date
+    assert rolling.history_start == window_start > sessions[0]
     # Governance that runs after the maintenance reads the audit sealed for
     # the session in the scope it was run; the chain seed still reads the
     # newest full-history audit. Both are the same owner's one scan.
@@ -527,7 +526,7 @@ def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_so
     )
     assert as_of[listing.listing_id] == rolling
     full = market.latest_action_audit_receipts((listing.listing_id,), provider="yfinance")
-    assert full[listing.listing_id].history_start == bars[0].session_date
+    assert full[listing.listing_id].history_start == sessions[0]
     child = replace(
         source,
         manifest_id=source.manifest_id + ":child",
@@ -588,10 +587,9 @@ def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_so
         )
     assert receipts(stale.revision_sha256) == []
     # Drifted evidence inside the audited window: a corrected bar refuses.
-    last = bars[-1]
-    payload = {name: getattr(last, name) for name in ("open", "high", "low", "close", "volume")}
-    payload["session_date"] = last.session_date.isoformat()
-    payload["volume"] = last.volume + 1
+    payload = {name: bars[name][-1].as_py() for name in ("open", "high", "low", "close", "volume")}
+    payload["session_date"] = sessions[-1].isoformat()
+    payload["volume"] += 1
     market.apply_validated_batch(
         manifest,
         sanitize_payload(manifest, "yfinance", {listing.symbol: [payload]}, [listing.symbol]),
@@ -636,9 +634,13 @@ def test_admission_diagnostic_covers_the_anchor_and_the_session_link(qualified, 
         market_profile_id="us-current-index-research"
     )
     listing = manifest.listings[0]
-    bars = market.raw_bars(listing.listing_id, through=AS_OF)
+    bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+    raw_closes = RawCloseSeries(
+        bars["session_date"].to_numpy().astype("datetime64[D]", copy=False),
+        bars["close"].to_numpy(),
+    )
     adjusted = market.provider_adjusted_closes(listing.listing_id, through=AS_OF)
-    old_session = bars[len(bars) // 2].session_date
+    old_session = raw_closes.session(len(raw_closes) // 2)
     # One historical adjusted close ten basis points off the provider's own
     # convention: a full-history audit records the mismatch on its receipt.
     perturbed = tuple(
@@ -654,14 +656,14 @@ def test_admission_diagnostic_covers_the_anchor_and_the_session_link(qualified, 
         provider="yfinance",
         actions=market.actions(listing.listing_id),
         adjusted_closes=perturbed,
-        history_start=bars[0].session_date,
+        history_start=raw_closes.session(0),
         history_end=AS_OF,
         requested_as_of=AS_OF,
         observed_at=NOW,
     )[0]
     assert full.max_adjusted_close_difference_bps > 5.0 and full.adjusted_close_mismatch_count
     # The next day's rolling link over the last twenty sessions is clean.
-    window_start = bars[-20].session_date
+    window_start = raw_closes.session(-20)
     link = audit_one(
         market,
         manifest,
@@ -696,9 +698,9 @@ def test_admission_diagnostic_covers_the_anchor_and_the_session_link(qualified, 
     evidence = FeatureInputQualityEvaluator().evaluate(
         admission=admission,
         provider="yfinance",
-        range_start=bars[0].session_date,
+        range_start=raw_closes.session(0),
         range_end=AS_OF,
-        raw_closes=RawCloseSeries.of((bar.session_date, bar.close) for bar in bars),
+        raw_closes=raw_closes,
         corporate_action_sessions=frozenset(),
         action_audit_completed=True,
         adjusted_diagnostic_max_bps=diagnostic,
@@ -889,7 +891,7 @@ def test_a_batch_audit_writes_what_each_listing_writes_alone(audit_source, tmp_p
         return MarketDataRepository(tmp_path / name)
 
     def observed(market, listing, drop=0):
-        bars = market.raw_bars(listing.listing_id, through=AS_OF)
+        sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
         return ActionAuditObservation(
             listing_id=listing.listing_id,
             provider="yfinance",
@@ -897,7 +899,7 @@ def test_a_batch_audit_writes_what_each_listing_writes_alone(audit_source, tmp_p
             adjusted_closes=market.provider_adjusted_closes(listing.listing_id, through=AS_OF)[
                 drop:
             ],
-            history_start=bars[0].session_date,
+            history_start=sessions[0],
             history_end=AS_OF,
             observed_at=NOW,
         )

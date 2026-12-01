@@ -444,7 +444,7 @@ def exercise_single_action_catchup(workspace, daily, monkeypatch, *, symbols):
             def forbidden(*_args, **_kwargs):
                 raise AssertionError("Recovery re-read live bars or repeated verified predictions")
 
-            guard.setattr(MarketDataRepository, "raw_bars", forbidden)
+            guard.setattr(MarketDataRepository, "raw_bar_tables", forbidden)
             if stage != "seal_inputs":
                 guard.setattr(AdmittedFrozenInference, "score", forbidden)
             recovered = LocalPortfolioWebSession.from_workspace(copied, clock=lambda: now)

@@ -31,7 +31,6 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
@@ -299,11 +298,6 @@ def _rows_by_listing(table: pa.Table, listing_ids: Sequence[str]) -> tuple[pa.Ta
     order = np.argsort(index, kind="stable")
     bounds = np.asarray(np.searchsorted(index[order], np.arange(len(listing_ids) + 1)))
     return table.take(order), bounds
-
-
-def _sessions(bars: Sequence[RawDailyBar]) -> np.ndarray:
-    sessions: np.ndarray = np.array([bar.session_date for bar in bars], dtype="datetime64[D]")
-    return sessions
 
 
 def _same_sessions(points: Sequence[ProviderAdjustedClosePoint], sessions: np.ndarray) -> bool:
@@ -1138,7 +1132,7 @@ class CurrentUniverseOnboarding:
     ) -> str | ProviderFetchError:
         """Reuse durable history and fetch only a retained listing's missing tail."""
         listing = self._listing(item.listing_id)
-        existing = self.store.raw_bars(item.listing_id, through=self.as_of_session)
+        existing = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
         if not existing:
             self._record_listing_failure(
                 item,
@@ -1147,7 +1141,7 @@ class CurrentUniverseOnboarding:
                 state="RAW_FAILED",
             )
             return "FAILED"
-        raw_through = existing[-1].session_date
+        raw_through = existing[-1]
         tail_acquired = raw_through < self.as_of_session
         if raw_through < self.as_of_session:
             overlap_start = max(self.history_start, raw_through - timedelta(days=45))
@@ -1258,12 +1252,12 @@ class CurrentUniverseOnboarding:
     ) -> ActionAuditReceipt | None:
         """Splice bounded fresh evidence onto durable history before publication."""
         with self._hold.released():
-            existing = self.store.raw_bars(item.listing_id, through=self.as_of_session)
-            bars = self.store.onboarding_bars(
-                self.onboarding_id, item.listing_id, through=self.as_of_session
+            existing = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
+            bars = self.store._onboarding_bar_table(
+                self.onboarding_id, (item.listing_id,), through=self.as_of_session
             )
             if evidence is None:
-                start = max(self.history_start, existing[-1].session_date - timedelta(days=45))
+                start = max(self.history_start, existing[-1] - timedelta(days=45))
                 listing = self._listing(item.listing_id)
                 evidence = HydrationEvidence(
                     daily_rows=(),
@@ -1309,7 +1303,7 @@ class CurrentUniverseOnboarding:
                             adjusted_closes=tuple(
                                 adjusted_by_session[key] for key in sorted(adjusted_by_session)
                             ),
-                            history_start=bars[0].session_date,
+                            history_start=bars.column("session_date")[0].as_py(),
                             history_end=self.as_of_session,
                             observed_at=observed_at,
                         ),
@@ -1551,20 +1545,24 @@ class CurrentUniverseOnboarding:
         evidence: HydrationEvidence | None = None,
     ) -> str | ProviderFetchError:
         listing = self._listing(item.listing_id)
-        pending = self.store.onboarding_bars(
-            self.onboarding_id, item.listing_id, through=self.as_of_session
+        bars = self.store._onboarding_bar_table(
+            self.onboarding_id, (item.listing_id,), through=self.as_of_session
         )
-        with self._hold.released():
-            bars = pending or self.store.raw_bars(
-                item.listing_id,
-                through=self.as_of_session,
-                cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
-            )
-        if not bars:
+        pending = bool(bars.num_rows)
+        if not pending:
+            with self._hold.released():
+                bars = self.store.raw_bar_tables(
+                    {item.listing_id: None},
+                    through=self.as_of_session,
+                    cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
+                )[item.listing_id]
+        if not bars.num_rows:
             self._record_listing_failure(
                 item, code="data.no_raw_history", observed_at=observed_at, state="AUDIT_FAILED"
             )
             return "FAILED"
+        bar_sessions = bars.column("session_date")
+        sessions = bar_sessions.to_numpy()
         with self._hold.released():
             receipt = (
                 None
@@ -1600,7 +1598,7 @@ class CurrentUniverseOnboarding:
                     receipt = self._complete_action_audit(
                         item,
                         listing.provider_symbol,
-                        _sessions(bars),
+                        sessions,
                         observed_at=observed_at,
                         evidence=evidence,
                     )
@@ -1629,10 +1627,10 @@ class CurrentUniverseOnboarding:
             adjusted = self.store.provider_adjusted_closes(
                 item.listing_id,
                 through=self.as_of_session,
-                start=bars[0].session_date,
+                start=bar_sessions[0].as_py(),
                 cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
             )
-        if not _same_sessions(adjusted, _sessions(bars)):
+        if not _same_sessions(adjusted, sessions):
             self._record_listing_failure(
                 item,
                 code="data.provider_adjusted_series_incomplete",
@@ -1685,13 +1683,13 @@ class CurrentUniverseOnboarding:
         )
         if anchor is None or link is None:
             return None
-        bars = self.store.raw_bars(item.listing_id, through=self.as_of_session)
-        if not bars or any(
+        sessions = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
+        if not sessions or any(
             not (
-                anchor.history_start <= bar.session_date <= anchor.history_end
-                or link.history_start <= bar.session_date <= link.history_end
+                anchor.history_start <= session <= anchor.history_end
+                or link.history_start <= session <= link.history_end
             )
-            for bar in bars
+            for session in sessions
         ):
             return None
         return link

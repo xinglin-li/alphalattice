@@ -677,19 +677,17 @@ def publish_market_session_marks(
 ) -> SessionMarkSurface:
     """Publish the local-bar projection shared by research and Campaign consumers."""
     bars_by_listing: dict[str, tuple[ProjectedBar, ...]] = {}
-    raw_by_listing = market.raw_bars_by_listing(
-        listing_ids, start=sessions[0], through=sessions[-1]
+    raw_by_listing = market.raw_bar_tables(
+        dict.fromkeys(listing_ids, sessions[0]), through=sessions[-1]
     )
-    if not all(raw_by_listing.values()):
+    if any(not bars.num_rows for bars in raw_by_listing.values()):
         raise SessionMarkError("market_data_ops.session_mark_source_absent")
     actions_by_listing = market.actions_by_listing(listing_ids)
     for listing in listing_ids:
         raw = raw_by_listing[listing]
-        actions = tuple(
-            v
-            for v in actions_by_listing[listing]
-            if raw[0].session_date <= v.effective_date <= raw[-1].session_date
-        )
+        axis = raw.column("session_date")
+        start, end = axis[0].as_py(), axis.slice(raw.num_rows - 1)[0].as_py()
+        actions = tuple(v for v in actions_by_listing[listing] if start <= v.effective_date <= end)
         projected = project_research_series(
             raw, actions, daily_price_basis=manifest.profile.daily_price_basis
         )

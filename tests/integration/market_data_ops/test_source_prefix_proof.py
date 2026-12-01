@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from datetime import UTC, date, datetime, timedelta
 
+import pyarrow.compute as pc
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -194,7 +195,7 @@ def test_market_prefix_retains_raw_provider_rows_numeric_bits_and_missing_keys(m
                FROM raw_daily_bar_current WHERE listing_id = ? AND session_date = ?""",
             [SCOPE[0], DAYS[0]],
         )
-    assert len(market.raw_bars(SCOPE[0], start=DAYS[0], through=DAYS[0])) == 2
+    assert market.raw_bar_tables({SCOPE[0]: DAYS[0]}, through=DAYS[0])[SCOPE[0]].num_rows == 2
     assert _proof(market) != before
     # An equal-numeric +0 -> -0 UPDATE may retain +0 in DuckDB. Use the
     # public bulk writer with a fractional neighbor and a nonzero transition,
@@ -223,11 +224,8 @@ def test_market_prefix_retains_raw_provider_rows_numeric_bits_and_missing_keys(m
             ingestion_id=f"market-prefix-zero-{stage}",
             observed_at=NOW,
         )
-        actual = next(
-            bar.open
-            for bar in market.raw_bars(SCOPE[0], start=DAYS[0], through=DAYS[0])
-            if bar.provider == "fixture"
-        )
+        bars = market.raw_bar_tables({SCOPE[0]: DAYS[0]}, through=DAYS[0])[SCOPE[0]]
+        actual = bars.filter(pc.equal(bars["provider"], "fixture"))["open"][0].as_py()
         assert struct.pack("!d", actual) == struct.pack("!d", opening)
         if stage == "positive":
             positive_zero = _proof(market)
@@ -275,10 +273,11 @@ def test_listing_set_reads_answer_each_listings_own_reads(market_source):
             [SCOPE[1], date(2026, 8, 10)],
         )
     for start, through in ((None, None), (DAYS[1], None), (DAYS[0], DAYS[1]), (DAYS[2], DAYS[1])):
-        assert market.raw_bars_by_listing(SCOPE, start=start, through=through) == {
-            listing: market.raw_bars(listing, start=start, through=through) for listing in SCOPE
+        assert market.raw_bar_tables(dict.fromkeys(SCOPE, start), through=through) == {
+            listing: market.raw_bar_tables({listing: start}, through=through)[listing]
+            for listing in SCOPE
         }
-    assert market.raw_bars_by_listing(("missing",)) == {"missing": ()}
+    assert market.raw_bar_tables({"missing": None})["missing"].num_rows == 0
     requested = {
         SCOPE[0]: ("fixture", DAYS[1], DAYS[1]),
         SCOPE[1]: ("provider-without-data", DAYS[0], DAYS[-1]),
@@ -291,10 +290,11 @@ def test_listing_set_reads_answer_each_listings_own_reads(market_source):
         )
     assert sessions == {SCOPE[0]: {DAYS[1]}, SCOPE[1]: set(), "missing": set()}
     requested = ("missing", *reversed(SCOPE))
-    expected = {listing: market.raw_bars(listing) for listing in requested}
-    actual = list(market.raw_bars_by_listing(requested, as_iterator=True))
-    assert actual == [(listing, expected[listing]) for listing in (*sorted(SCOPE), "missing")]
-    assert list(market.raw_bars_by_listing(requested).items()) == list(expected.items())
+    expected = {listing: market.raw_bar_tables({listing: None})[listing] for listing in requested}
+    sorted_scope = (*sorted(SCOPE), "missing")
+    actual = market.raw_bar_tables(dict.fromkeys(sorted_scope))
+    assert list(actual.items()) == [(listing, expected[listing]) for listing in sorted_scope]
+    assert list(market.raw_bar_tables(dict.fromkeys(requested)).items()) == list(expected.items())
     assert market.actions_by_listing(tuple(reversed(SCOPE))) == {
         listing: market.actions(listing) for listing in SCOPE
     }

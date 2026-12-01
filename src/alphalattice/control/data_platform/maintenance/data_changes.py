@@ -434,8 +434,10 @@ class WorkspaceDataChanges:
         removed = plan.change.removals if plan.change is not None else ()
         if row.listing_id in {v.listing_id for v in active.listings if v.symbol not in removed}:
             return None
-        bars = market.raw_bars(row.listing_id, through=plan.request.target_market_session)
-        if not bars:
+        sessions = market.raw_bar_sessions(
+            row.listing_id, through=plan.request.target_market_session
+        )
+        if not sessions:
             return None
         anchor = market.latest_action_audit_receipts(
             (row.listing_id,), provider=runner.provider.name
@@ -443,11 +445,11 @@ class WorkspaceDataChanges:
         if anchor is None:
             return None
         witnesses = [anchor]
-        if anchor.history_end < bars[-1].session_date:
+        if anchor.history_end < sessions[-1]:
             link = market.latest_action_audit_receipts(
                 (row.listing_id,),
                 provider=runner.provider.name,
-                requested_as_of=bars[-1].session_date,
+                requested_as_of=sessions[-1],
             ).get(row.listing_id)
             if link is None or link.mapping_revision != anchor.mapping_revision:
                 return None
@@ -468,10 +470,9 @@ class WorkspaceDataChanges:
             for receipt in witnesses
         ) or any(
             not any(
-                receipt.history_start <= bar.session_date <= receipt.history_end
-                for receipt in witnesses
+                receipt.history_start <= session <= receipt.history_end for receipt in witnesses
             )
-            for bar in bars
+            for session in sessions
         ):
             return None
         authority = runner.trading_session_authority
@@ -483,7 +484,7 @@ class WorkspaceDataChanges:
         missing = tuple(
             session
             for session in authority.sessions
-            if bars[-1].session_date < session <= plan.request.target_market_session
+            if sessions[-1] < session <= plan.request.target_market_session
             and row.listing_id in membership.members(session)
         )
         return RemovedMemberTail.seal(
@@ -491,7 +492,7 @@ class WorkspaceDataChanges:
             symbol=row.symbol,
             maintenance_id=row.maintenance_id,
             formation_manifest_revision=runner.manifest.revision_sha256,
-            last_verified_session=bars[-1].session_date,
+            last_verified_session=sessions[-1],
             target_session=plan.request.target_market_session,
             missing_sessions=missing,
             missing_session_count=len(missing),

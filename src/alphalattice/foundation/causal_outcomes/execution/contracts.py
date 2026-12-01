@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
-from typing import Literal, Self, cast
+from typing import Annotated, Literal, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
@@ -41,6 +42,28 @@ class CausalExecutionSchedulePoint(_Contract):
     actual_session_span: int = Field(ge=2)
 
 
+@dataclass(frozen=True, slots=True)
+class CapturedMarketBar:
+    """The existing sealed QA JSON representation of one market observation."""
+
+    listing_id: str
+    provider: str
+    session_date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
+def _captured_bar(value: object) -> object:
+    # A caller can still supply a provider observation at the artifact boundary.
+    return CapturedMarketBar(**asdict(value)) if isinstance(value, RawDailyBar) else value
+
+
+_CapturedBar = Annotated[CapturedMarketBar, BeforeValidator(_captured_bar)]
+
+
 class LocalQAMarketSnapshot(_Contract):
     """Source-exact daily observations; scheduled future dates are not observations."""
 
@@ -52,13 +75,16 @@ class LocalQAMarketSnapshot(_Contract):
     through: date
     ordered_listing_ids: tuple[str, ...]
     schedule: tuple[CausalExecutionSchedulePoint, ...]
-    bars: tuple[RawDailyBar, ...]
+    bars: tuple[_CapturedBar, ...]
     actions: tuple[CorporateActionEvent, ...]
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(cls, **values: object) -> Self:
         values.pop("content_hash", None)
+        bars = values.get("bars")
+        if isinstance(bars, tuple):
+            values["bars"] = tuple(_captured_bar(bar) for bar in bars)
         return seal_scoped_model(cls, values, field="content_hash", digest=canonical_hash)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -107,7 +133,7 @@ class LocalQAOutcomePreparationSourcePrefix(_Contract):
     listing_ids: tuple[str, ...] = Field(min_length=1)
     recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
     schedule: tuple[CausalExecutionSchedulePoint, ...]
-    bars: tuple[RawDailyBar, ...]
+    bars: tuple[_CapturedBar, ...]
     actions: tuple[CorporateActionEvent, ...]
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]

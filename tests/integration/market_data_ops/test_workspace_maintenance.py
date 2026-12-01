@@ -8,7 +8,7 @@ import os
 from concurrent.futures import ALL_COMPLETED
 from concurrent.futures import wait as futures_wait
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event, Thread, get_ident
@@ -18,6 +18,7 @@ from typing import Any, cast
 from unittest.mock import Mock
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
@@ -1680,13 +1681,13 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
         ("actions_by_listing", 2),
     ]
     assert all(
-        market_data.raw_bars(item.listing_id)[-1].session_date == date(2026, 7, 31)
+        market_data.raw_bar_sessions(item.listing_id)[-1] == date(2026, 7, 31)
         for item in manifest.listings
     )
     # The session-only projection the Feature build plans on is the same
     # ordered axis as the bars, with and without the through bound.
     for item in manifest.listings:
-        days = tuple(bar.session_date for bar in market_data.raw_bars(item.listing_id))
+        days = market_data.raw_bar_sessions(item.listing_id)
         assert market_data.raw_bar_sessions(item.listing_id) == days
         assert market_data.raw_bar_sessions(item.listing_id, through=date(2026, 7, 30)) == tuple(
             day for day in days if day <= date(2026, 7, 30)
@@ -3203,9 +3204,14 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
         _restatement_bar(date(2026, 7, 29), close=100.0),
         _restatement_bar(date(2026, 7, 30), close=101.0),
     )
+    outside = (
+        _restatement_bar(date(2026, 7, 28), close=97.0),
+        replace(qualified[0], listing_id="listing-other"),
+    )
+    qualified_table = pa.Table.from_pylist([asdict(bar) for bar in (*outside, *qualified)])
     unchanged = audit_bounded_restatements(
         candidate_bars=qualified,
-        qualified_bars=qualified,
+        qualified_bars=qualified_table,
         provider="fixture",
         listing_scope=("listing-aapl",),
         session_scope_start=date(2026, 7, 29),
@@ -3221,7 +3227,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
             qualified[1],
             _restatement_bar(date(2026, 7, 31), close=102.0),
         ),
-        qualified_bars=qualified,
+        qualified_bars=qualified_table,
         provider="fixture",
         listing_scope=("listing-aapl",),
         session_scope_start=date(2026, 7, 29),
@@ -3239,7 +3245,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="explicit ordered listing scope"):
         audit_bounded_restatements(
             candidate_bars=qualified,
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=(),
             session_scope_start=date(2026, 7, 29),
@@ -3248,7 +3254,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="session scope is reversed"):
         audit_bounded_restatements(
             candidate_bars=qualified,
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=("listing-aapl",),
             session_scope_start=date(2026, 7, 30),
@@ -3257,7 +3263,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="duplicate rows"):
         audit_bounded_restatements(
             candidate_bars=(qualified[0], qualified[0]),
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=("listing-aapl",),
             session_scope_start=date(2026, 7, 29),

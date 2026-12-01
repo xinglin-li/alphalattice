@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -32,6 +33,7 @@ def test_rebases_compose_in_session_order_and_refuse_what_no_split_explains() ->
     """Each bar before an ex-date is the stored one times the factors after it, in session order,
     for any ratio; a move no split explains is not a rebase."""
     stored = tuple(_bar(day) for day in SESSIONS[:10])
+    stored_table = pa.Table.from_pylist([asdict(bar) for bar in stored])
     first, second = SESSIONS[4], SESSIONS[8]
 
     def sent(bar: RawDailyBar, ratios: tuple[float, float]) -> RawDailyBar:
@@ -43,7 +45,7 @@ def test_rebases_compose_in_session_order_and_refuse_what_no_split_explains() ->
     splits = (_split(second, 2.0), _split(first, 4.0))
     resent = [sent(b, (4.0, 2.0)) for b in stored]
     agreement = (1e-6, 1e-12)
-    rebased = recognize(stored, resent, splits, agreement, NOW)
+    rebased = recognize(stored_table, resent, splits, agreement, NOW)
     assert rebased is not None
     bars, rebases, whole = rebased
     assert whole and [r.ex_date for r in rebases] == [first, second]
@@ -52,13 +54,13 @@ def test_rebases_compose_in_session_order_and_refuse_what_no_split_explains() ->
         b.close * f for b, f in zip(stored, factors, strict=True)
     ]
     gap = resent[:2] + resent[3:]  # a stored session the resend left out
-    gapped = recognize(stored, gap, splits, agreement, NOW)
+    gapped = recognize(stored_table, gap, splits, agreement, NOW)
     assert gapped is not None and gapped[2] is False
     for ratios in ((3.0, 2.0), (4.0, 0.5)):  # a 3-for-1, a 1-for-2 reverse: rebased as well
         odd = (_split(second, ratios[1]), _split(first, ratios[0]))
-        assert recognize(stored, [sent(b, ratios) for b in stored], odd, agreement, NOW)
+        assert recognize(stored_table, [sent(b, ratios) for b in stored], odd, agreement, NOW)
     moved = list(resent)
     moved[2] = replace(moved[2], close=moved[2].close * 1.01)
-    assert recognize(stored, moved, splits, agreement, NOW) is None
-    assert recognize(stored, resent, (), agreement, NOW) is None
-    assert recognize(stored, resent, splits, (0.0, 0.0), NOW) is None
+    assert recognize(stored_table, moved, splits, agreement, NOW) is None
+    assert recognize(stored_table, resent, (), agreement, NOW) is None
+    assert recognize(stored_table, resent, splits, (0.0, 0.0), NOW) is None

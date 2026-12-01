@@ -114,7 +114,7 @@ def test_a_daily_catchup_sees_a_dividend_restatement_behind_a_cached_chunk(
                 1,
                 "data.full_history_audit_approval_required",
             ), f"provider failures: {provider_failures}"
-            assert market.raw_bars("listing-aapl")[-1].session_date == NEXT
+            assert market.raw_bar_sessions("listing-aapl")[-1] == NEXT
             for method in ("daily", "hydration", "adjusted_close_history", "action_history"):
                 fields = {"symbols": ("AAPL",)} if method == "daily" else identity
                 fresh = getattr(provider, f"fetch_{method}")(

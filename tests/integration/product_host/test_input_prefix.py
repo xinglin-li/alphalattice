@@ -398,14 +398,14 @@ def test_invalid_future_action_does_not_advance_an_earlier_formation_refusal(inp
     )
     assert manifest is not None
     listing = manifest.listings[0].listing_id
-    bars = market.raw_bars(listing, start=DAYS[-1], through=DAYS[-1])
-    assert bars
+    bars = market.raw_bar_tables({listing: DAYS[-1]}, through=DAYS[-1])[listing]
+    assert bars.num_rows
     with market.database.connect(read_only=False) as connection:
         connection.execute(
             "INSERT INTO corporate_action_current VALUES "
             "(?, ?, ?, 'CAPITAL_GAIN', NULL, NULL, TRUE, 'synthetic-future-action', "
             "?, 'ACTIVE', ?)",
-            [listing, bars[0].provider, DAYS[-1], "a" * 64, OBSERVED_AT],
+            [listing, bars.column("provider")[0].as_py(), DAYS[-1], "a" * 64, OBSERVED_AT],
         )
     source_hash = workspace_score_source_identity(input_workspace)
     with pytest.raises(ValueError, match="unsupported corporate action"):

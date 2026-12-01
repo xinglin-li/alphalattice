@@ -17,6 +17,9 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.foundation.market_data_ops.publication.projection import action_set_hash
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
@@ -31,7 +34,6 @@ from alphalattice.foundation.market_data_ops.runtime.refresh import (
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     FailureEvidence,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -69,7 +71,9 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     market_update,
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import (
+    PRICES,
     RawBarRebase,
+    last_bar_per_session,
     rebase_changes,
     rebase_disclosure,
     recognize,
@@ -147,9 +151,9 @@ def current_universe_maintenance_id(
 
 
 _Chunk = list[CurrentUniverseMaintenanceListing]
-_Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, tuple[object, ...], date]
+_Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date]
 _Ready = tuple[
-    CurrentUniverseMaintenanceListing, ManifestListing, tuple[object, ...], date, HydrationEvidence
+    CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date, HydrationEvidence
 ]
 
 
@@ -565,7 +569,7 @@ class CurrentUniverseMaintenance:
         *,
         observed_at: datetime,
         connection: DuckDBPyConnection | None = None,
-    ) -> tuple[ManifestListing, tuple[object, ...], date] | None:
+    ) -> tuple[ManifestListing, pa.Table, date] | None:
         self._mutate(
             self.store.begin_current_universe_maintenance_listing_attempt,
             maintenance_id=self.maintenance_id,
@@ -575,10 +579,10 @@ class CurrentUniverseMaintenance:
         )
         listing = self._listing(item.listing_id)
         with span("read", "listing_raw_history"):
-            existing = self.store.raw_bars(
-                item.listing_id, through=self.as_of_session, _connection=connection
-            )
-        if not existing:
+            existing = self.store.raw_bar_tables(
+                {item.listing_id: None}, through=self.as_of_session, _connection=connection
+            )[item.listing_id]
+        if not existing.num_rows:
             self._record_failure(
                 item,
                 code="data.maintenance_missing_raw_history",
@@ -586,7 +590,8 @@ class CurrentUniverseMaintenance:
                 connection=connection,
             )
             return None
-        refresh_plan = normal_refresh_plan(existing[-1].session_date, self.as_of_session)
+        sessions = existing["session_date"]
+        refresh_plan = normal_refresh_plan(sessions[-1].as_py(), self.as_of_session)
         if refresh_plan.requires_explicit_approval and (
             listing.listing_id not in self.full_audit_listing_ids
         ):
@@ -601,11 +606,11 @@ class CurrentUniverseMaintenance:
         if refresh_start is None:
             raise AssertionError("a listing with raw history must have a refresh start")
         audit_start = (
-            existing[0].session_date
+            sessions[0].as_py()
             if listing.listing_id in self.full_audit_listing_ids
             else refresh_start
         )
-        return listing, tuple(existing), audit_start
+        return listing, existing, audit_start
 
     def _fetch_with_retry(
         self,
@@ -891,21 +896,20 @@ class CurrentUniverseMaintenance:
                 connection=connection,
             )
             return "FAILED"
-        before_bars = {bar.session_date: bar for bar in existing}
+        before_bars = last_bar_per_session(existing)
         # Only the latest adjusted session is wanted: the window from the audit start holds it
         # whenever the series reaches that far; a series that ends before is read whole.
         before_actions, before_adjusted = yield _Before(item.listing_id, audit_start)
         before_adjusted_through = max((p.session_date for p in before_adjusted), default=None)
-        batch = self._standing(batch, existing, before_actions)  # a re-rounded rescale stands
+        batch = self._standing(batch, before_bars, before_actions)  # a re-rounded rescale stands
         # Pure pre-admission observation: how the candidate batch disagrees with
         # already-qualified history, by content identity, before qualification
         # decides anything. It never writes; ``apply_validated_batch`` below
         # remains the only explicit qualification act.
         candidate_sessions = tuple(bar.session_date for bar in batch.bars)
-        qualified_bars = tuple(bar for bar in existing if isinstance(bar, RawDailyBar))
         restatement_observation = audit_bounded_restatements(
             candidate_bars=batch.bars,
-            qualified_bars=qualified_bars,
+            qualified_bars=existing,
             provider=self.provider.name,
             listing_scope=(item.listing_id,),
             session_scope_start=min(candidate_sessions),
@@ -924,7 +928,7 @@ class CurrentUniverseMaintenance:
         # are not knowable here and keep their existing post-audit check.
         if (
             restatement_observation.corrections
-            and audit_start != qualified_bars[0].session_date
+            and audit_start != existing["session_date"][0].as_py()
             and listing.listing_id not in self.full_history_escalation_listing_ids
         ):
             self._record_failure(
@@ -962,7 +966,7 @@ class CurrentUniverseMaintenance:
     def _bars_to_write(
         self,
         batch: SanitizedBatch,
-        stored: Sequence[object],
+        stored: pa.Table,
         hydration: HydrationEvidence,
         before: tuple[object, ...],
         observed_at: datetime,
@@ -984,15 +988,19 @@ class CurrentUniverseMaintenance:
             and a.new_shares_per_old_share not in (None, 1.0)
             and (a.effective_date, a.new_shares_per_old_share) not in known
         ]
-        bars = tuple(bar for bar in stored if isinstance(bar, RawDailyBar))
-        found = recognize(bars, batch.bars, splits, self.rebase_agreement, observed_at)
+        found = recognize(stored, batch.bars, splits, self.rebase_agreement, observed_at)
         rebases, waits = (found[1], False) if found and found[2] else ((), found is not None)
-        prior = {bar.session_date for bar in bars}
-        written = (
-            (found[0] if rebases else tuple(b for b in batch.bars if b.session_date not in prior))
-            if found
-            else batch.bars
-        )
+        written = batch.bars
+        if rebases and found:
+            written = found[0]
+        if waits:
+            sessions = stored["session_date"]
+            seen = pc.is_in(
+                pa.array([bar.session_date for bar in written], type=sessions.type),
+                value_set=sessions,
+            )
+            new = pc.indices_nonzero(pc.invert(seen)).to_numpy()
+            written = tuple(written[position] for position in new)
         if not written:  # a retry of a waiting rebase: its new sessions are already stored
             return None, waits
         return _Write(
@@ -1000,12 +1008,11 @@ class CurrentUniverseMaintenance:
         ), waits
 
     def _standing(
-        self, batch: SanitizedBatch, stored: Sequence[object], actions: Sequence[object]
+        self, batch: SanitizedBatch, stored: pa.Table, actions: Sequence[object]
     ) -> SanitizedBatch:
         """The batch, each resent bar before a known split that agrees with its stored one as it."""
         known = {a.effective_date for a in actions if a.action_kind == "SPLIT"}  # type: ignore[attr-defined]
-        bars = tuple(bar for bar in stored if isinstance(bar, RawDailyBar))
-        return replace(batch, bars=standing(bars, batch.bars, known, self.rebase_agreement))
+        return replace(batch, bars=standing(stored, batch.bars, known, self.rebase_agreement))
 
     def _rebases(
         self, listing_ids: Sequence[str], connection: DuckDBPyConnection | None
@@ -1046,7 +1053,7 @@ class CurrentUniverseMaintenance:
         hydration: HydrationEvidence,
         audit_start: date,
         written_from: date,
-        before_bars: dict[date, object],
+        before_bars: pa.Table,
         before_actions: tuple[object, ...],
         before_adjusted_through: date | None,
         write_counts: dict[str, int],
@@ -1056,22 +1063,19 @@ class CurrentUniverseMaintenance:
         waits: bool = False,
     ) -> _Steps:
         # The batch wrote only its own sessions: the bars before them are as they were read.
-        after = {session: bar for session, bar in before_bars.items() if session < written_from} | {
-            bar.session_date: bar
-            for bar in self.store.raw_bars(
-                item.listing_id,
-                start=written_from,
-                through=self.as_of_session,
-                _connection=connection,
-            )
-        }
-        bars = tuple(after[session] for session in sorted(after))
+        written = self.store.raw_bar_tables(
+            {item.listing_id: written_from}, through=self.as_of_session, _connection=connection
+        )[item.listing_id]
+        before_window = pc.less(before_bars["session_date"], written_from)
+        prefix = before_bars.slice(0, pc.sum(pc.cast(before_window, pa.int64())).as_py())
+        bars = pa.concat_tables([prefix, last_bar_per_session(written)])
+        first_session = bars["session_date"][0].as_py()
         force_full_audit = waits
         adjusted_return_change_sessions: set[date] = set()
         try:
             receipt, audit_counts, finished = yield _Audit(
                 self._observation(item, hydration, audit_start, observed_at, write_counts),
-                bars[0].session_date,
+                first_session,
             )
         except ProviderFetchError as exc:
             if connection is not None:
@@ -1084,7 +1088,7 @@ class CurrentUniverseMaintenance:
                             item.listing_id,
                             self.manifest.profile.market_profile_id,
                             exc.code,
-                            bars[0].session_date,
+                            first_session,
                             self.as_of_session,
                             observed_at,
                         ),
@@ -1105,7 +1109,7 @@ class CurrentUniverseMaintenance:
             # reconcile a session-set or same-day action ambiguity.  Escalate
             # exactly once to the already-required full-history hydration;
             # a full payload that remains ambiguous fails closed below.
-            if audit_start == bars[0].session_date:
+            if audit_start == first_session:
                 self._record_failure(
                     item, code="data.action_audit_invalid", observed_at=observed_at, exception=exc
                 )
@@ -1127,7 +1131,7 @@ class CurrentUniverseMaintenance:
             session <= before_adjusted_through for session in adjusted_return_change_sessions
         )
         needs_full = force_full_audit or (
-            audit_start != bars[0].session_date
+            audit_start != first_session
             and (
                 write_counts["corrected"] + write_counts["action_corrected"] > 0
                 or audit_counts["corrected"] + audit_counts["retracted"] > 0
@@ -1151,7 +1155,7 @@ class CurrentUniverseMaintenance:
                     ThreadPoolExecutor(max_workers=worker_width(1)), name="universe-write"
                 ) as pool:
                     hydration = pool.submit(
-                        self._fetch_with_retry, listing, bars[0].session_date, False
+                        self._fetch_with_retry, listing, first_session, False
                     ).result()
                 full_batch = sanitize_payload(
                     self.manifest,
@@ -1189,14 +1193,16 @@ class CurrentUniverseMaintenance:
                 receipt, audit_counts = self._mutate(
                     self.store.complete_action_audit,
                     self.manifest,
-                    self._observation(
-                        item, hydration, bars[0].session_date, observed_at, write_counts
-                    ),
+                    self._observation(item, hydration, first_session, observed_at, write_counts),
                 )[0]
-                audit_start = bars[0].session_date
-                bars = self.store.raw_bars(item.listing_id, through=self.as_of_session)
+                audit_start = first_session
+                bars = last_bar_per_session(
+                    self.store.raw_bar_tables({item.listing_id: None}, through=self.as_of_session)[
+                        item.listing_id
+                    ]
+                )
                 finished = self._finished_reads(
-                    {item.listing_id: (bars[0].session_date, receipt.receipt_hash)}, None
+                    {item.listing_id: (bars["session_date"][0].as_py(), receipt.receipt_hash)}, None
                 )[item.listing_id]
                 if finished.revision is not None:
                     adjusted_return_change_sessions.update(
@@ -1225,9 +1231,14 @@ class CurrentUniverseMaintenance:
                     rejected_history=hydration,
                 )
                 return "FAILED"
-        if {point.session_date for point in finished.adjusted} != {
-            bar.session_date for bar in bars
-        }:
+        raw_sessions = bars["session_date"]
+        adjusted_sessions = pc.unique(
+            pa.array([point.session_date for point in finished.adjusted], type=raw_sessions.type)
+        )
+        if (
+            len(adjusted_sessions) != len(raw_sessions)
+            or not pc.all(pc.is_in(adjusted_sessions, value_set=raw_sessions), min_count=0).as_py()
+        ):
             self._record_failure(
                 item,
                 code="data.provider_adjusted_series_incomplete",
@@ -1244,7 +1255,7 @@ class CurrentUniverseMaintenance:
             change_document=self._change_document(
                 listing_id=item.listing_id,
                 before_bars=before_bars,
-                after_bars={bar.session_date: bar for bar in bars},
+                after_bars=bars,
                 before_actions=before_actions,
                 after_actions=finished.actions,
                 audit_start=audit_start,
@@ -1333,8 +1344,8 @@ class CurrentUniverseMaintenance:
     def _change_document(
         *,
         listing_id: str,
-        before_bars: dict[date, object],
-        after_bars: dict[date, object],
+        before_bars: pa.Table,
+        after_bars: pa.Table,
         before_actions: tuple[object, ...],
         after_actions: tuple[object, ...],
         audit_start: date,
@@ -1352,20 +1363,23 @@ class CurrentUniverseMaintenance:
         observed_at: datetime,
         rebases: tuple[RawBarRebase, ...] = (),
     ) -> dict[str, object]:
-        def bar_payload(value: object) -> tuple[object, ...]:
-            return tuple(
-                getattr(value, name) for name in ("open", "high", "low", "close", "volume")
-            )
-
-        new_sessions = sorted(set(after_bars) - set(before_bars))
+        before_sessions = before_bars["session_date"]
+        after_sessions = after_bars["session_date"]
+        history_start = after_sessions[0].as_py()
+        history_end = after_sessions[-1].as_py()
+        prior = pc.index_in(after_sessions, value_set=before_sessions)
+        missing = pc.is_null(prior)
+        new_sessions = pc.filter(after_sessions, missing).to_numpy().tolist()
+        columns = ("session_date", "volume", *PRICES)
+        previous = before_bars.select(columns).take(pc.drop_null(prior))
+        shared = after_bars.select(columns).filter(pc.invert(missing))
+        different = pc.not_equal(previous["volume"], shared["volume"])
+        for price in PRICES:
+            different = pc.or_(different, pc.not_equal(previous[price], shared[price]))
         corrected = rebase_changes(
-            sorted(
-                session
-                for session in set(before_bars) & set(after_bars)
-                if bar_payload(before_bars[session]) != bar_payload(after_bars[session])
-            ),
+            pc.filter(shared["session_date"], different).to_numpy().tolist(),
             rebases,
-            before_bars,
+            before_sessions,
         )
         before_action_map = {
             (item.effective_date, item.action_kind): asdict(item) for item in before_actions
@@ -1396,9 +1410,9 @@ class CurrentUniverseMaintenance:
                 if key in disclosed
             },
             **rebase_disclosure(rebases),
-            "audit_scope": "FULL" if audit_start == min(after_bars) else "ROLLING",
-            "history_start": min(after_bars).isoformat(),
-            "history_end": max(after_bars).isoformat(),
+            "audit_scope": "FULL" if audit_start == history_start else "ROLLING",
+            "history_start": history_start.isoformat(),
+            "history_end": history_end.isoformat(),
             "window_start": audit_start.isoformat(),
             "provider_receipt_hash": provider_receipt_hash,
             "window_action_hash": action_set_hash(

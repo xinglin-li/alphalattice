@@ -174,7 +174,7 @@ def _build_revision_journey(root: Path, original_root: Path) -> dict:
         bootstrap = market.universe_bootstrap("us-current-index-research")
         old_members = market.load_universe_manifest_revision(bootstrap.manifest_revision)
         leaver = next(item for item in old_members.listings if item.symbol == symbols[0])
-        assert market.raw_bars(leaver.listing_id, through=NOW.date())[-1].session_date == NOW.date()
+        assert market.raw_bar_sessions(leaver.listing_id, through=NOW.date())[-1] == NOW.date()
         calls_at_departure = len(provider.calls)
         clock_now = effective_day
         effective_plan = _json(live, "/api/data-update/plan", method="POST", payload={})

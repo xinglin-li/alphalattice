@@ -8,12 +8,13 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import groupby
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 import numpy as np
 
@@ -37,6 +38,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.causal_outcomes.execution.compile import (
+    ExecutionOpens,
     _action_dividends,
     causal_execution_simple_return,
 )
@@ -71,7 +73,6 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -105,6 +106,7 @@ from alphalattice.investment.sector_research.inputs.surface import compile_secto
 
 if TYPE_CHECKING:
     import pandas as pd
+    import pyarrow as pa
 
     from alphalattice.capabilities.quant.sector_history import SectorHistory
     from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusion
@@ -587,15 +589,15 @@ def _bars(
     reads: tuple[tuple[tuple[str, ...], date], ...],
     through: date,
     connection: Any,
-) -> Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
-    """Each read's raw bars (`_reads`), relinquished after each listing is filled."""
+) -> Iterator[tuple[str, pa.Table]]:
+    """Stream one listing at a time through the shared Arrow read."""
     for ids, start in reads:
-        yield from cast(
-            "Iterator[tuple[str, tuple[RawDailyBar, ...]]]",
-            market.raw_bars_by_listing(
-                ids, start=start, through=through, _connection=connection, as_iterator=True
-            ),
-        )
+        with closing(
+            market.raw_bar_tables(
+                dict.fromkeys(ids, start), through=through, _connection=connection, as_iterator=True
+            )
+        ) as bars:
+            yield from bars
 
 
 def _fill_feature_values(
@@ -1033,8 +1035,7 @@ def _read_workspace_component_inputs(
                 actions = [actions_by_listing[listing] for listing in listings]
                 for values in (*ohlcv.values(), raw_simple):
                     values[:, restated] = np.nan
-                # Fill the arrays from one ordered bar read per history group without keeping
-                # those Python rows alive while preparing the Feature observations.
+                # Fill the arrays from one ordered bar read per history group.
                 for listing, bars in _bars(
                     market,
                     _reads(listings, sessions[return_start], rebuilt, sessions[0]),
@@ -1042,28 +1043,33 @@ def _read_workspace_component_inputs(
                     connection,
                 ):
                     column = listing_positions[listing]
-                    by_session = {bar.session_date: bar for bar in bars}
+                    observed_opens = ExecutionOpens(bars)
+                    source_rows = []
+                    target_rows = []
+                    for session, offset in observed_opens.offsets.items():
+                        if session in positions:
+                            source_rows.append(offset)
+                            target_rows.append(positions[session])
+                    for name, target in ohlcv.items():
+                        values = (
+                            observed_opens.opens if name == "open" else bars.column(name).to_numpy()
+                        )
+                        target[target_rows, column] = values[source_rows]
                     try:
                         dividends = _action_dividends(actions[column], through=formation)
                     except ValueError as error:
                         if proof is not None and _market_source_proof(market) != proof:
                             raise ValueError("strategy_score.source_revision_changed") from error
                         raise
-                    for bar in bars:
-                        if bar.session_date in positions:
-                            for name in ohlcv:
-                                value = getattr(bar, name)
-                                ohlcv[name][positions[bar.session_date], column] = (
-                                    np.nan if value is None else float(value)
-                                )
+
                     for row in range(0 if column in restated else return_start, len(sessions)):
                         session = sessions[row]
                         point = by_formation.get(session)
                         if point is None:
                             continue
                         value = causal_execution_simple_return(
-                            entry_bar=by_session.get(point.entry_session),
-                            holding_bar=by_session.get(point.holding_end_session),
+                            entry_bar=observed_opens.get(point.entry_session),
+                            holding_bar=observed_opens.get(point.holding_end_session),
                             period_dividend_split_adjusted=period_dividend_for_point(
                                 recipe=method,
                                 dividends=dividends,

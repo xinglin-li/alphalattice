@@ -1180,7 +1180,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     def read() -> tuple[object, ...]:
         before = uses["world"]
         values = (
-            store.raw_bars_by_listing(ids),
+            store.raw_bar_tables(dict.fromkeys(ids)),
             store.actions_by_listing(ids),
             store.provider_adjusted_closes("listing-aapl", through=NEW),
             store.listing_raw_ranges(ids),
@@ -1204,7 +1204,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
             "SELECT provider_symbol FROM provider_symbol_mapping ORDER BY provider_symbol"
         ).fetchall() == [("AAPL",), ("MSFT",)]
     host = [read()]
-    assert store.raw_bars("listing-aapl", cutoff_us=0) == ()
+    assert store.raw_bar_tables({"listing-aapl": None}, cutoff_us=0)["listing-aapl"].num_rows == 0
     receipt = store.latest_action_audit_receipt(listing_id="listing-aapl", provider="fixture")
     checked = []
     for _ in range(3):
@@ -1325,12 +1325,16 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     bars(store, manifest, (NEW,), 106.0, 4)  # a write no Host has published
     unseen = [read()]
     assert [read_[1] for read_ in (host[0], written[0], child[0])] == [4, 4, 4]
-    assert written[0][0][0]["listing-aapl"][-1].close == 103.0
-    assert (inside[0][0]["listing-aapl"][-1].close, inside[1]) == (104.0, 0)
-    assert (elsewhere[0][0]["listing-aapl"][-1].close, elsewhere[1]) == (103.0, 4)
-    assert (held[0], held[1][0][0]["listing-aapl"][-1].close, held[1][1]) == (1, 105.0, 4)
+    assert written[0][0][0]["listing-aapl"]["close"][-1].as_py() == 103.0
+    assert (inside[0][0]["listing-aapl"]["close"][-1].as_py(), inside[1]) == (104.0, 0)
+    assert (elsewhere[0][0]["listing-aapl"]["close"][-1].as_py(), elsewhere[1]) == (103.0, 4)
+    assert (held[0], held[1][0][0]["listing-aapl"]["close"][-1].as_py(), held[1][1]) == (
+        1,
+        105.0,
+        4,
+    )
     # world serves it, without the write no Host published
-    assert (unseen[0][0][0]["listing-aapl"][-1].close, unseen[0][1]) == (105.0, 4)
+    assert (unseen[0][0][0]["listing-aapl"]["close"][-1].as_py(), unseen[0][1]) == (105.0, 4)
 
 
 @pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")
@@ -1532,7 +1536,7 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     def read(copy: MarketDataRepository) -> tuple[object, ...]:
         before = uses["world"]
         values = (
-            copy.raw_bars_by_listing(["listing-aapl", "listing-msft"]),
+            copy.raw_bar_tables({"listing-aapl": None, "listing-msft": None}),
             copy.actions_by_listing(["listing-aapl"]),
             copy.provider_adjusted_closes("listing-aapl", through=NEW),
         )
@@ -1543,7 +1547,7 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     made = history.store().log.read("SELECT count(*) FROM selection")[0][0]
     assert (made, selected[1], unselected[1]) == (1, 3, 0)
     assert selected[0] == unselected[0]
-    assert [bar.close for bar in selected[0][0]["listing-aapl"]] == [101.0] * 4
+    assert selected[0][0]["listing-aapl"]["close"].to_pylist() == [101.0] * 4
 
 
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")

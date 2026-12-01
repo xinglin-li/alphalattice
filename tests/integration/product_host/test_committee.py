@@ -21,6 +21,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import numpy as np
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
@@ -145,8 +146,6 @@ EVIDENCE = {"state": "EVIDENCE_AUTHORITY_NOT_ADMITTED", "evidence_as_of": None}
 def _registered(listings: tuple[str, ...]) -> None:
     """The fixture's listings registered in world, as a market admission registers them: the
     catalog keeps Risk only over listings it holds."""
-    import pyarrow as pa
-
     from alphalattice.foundation.data_layer.chain import canonical
     from alphalattice.foundation.data_layer.store import stage
     from alphalattice.foundation.market_data_ops.storage.world import world_listing
@@ -221,7 +220,7 @@ def risk_source(
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda _revision: "universe",
         listing_scope=lambda _u, listing_ids: [SimpleNamespace(listing_id=v) for v in listing_ids],
-        raw_bars_by_listing=lambda ids, **_bounds: dict.fromkeys(ids, ()),
+        raw_bar_tables=lambda starts, **_bounds: dict.fromkeys(starts, pa.table({})),
         actions_by_listing=lambda ids: dict.fromkeys(ids, ()),
     )
     reader = SimpleNamespace(

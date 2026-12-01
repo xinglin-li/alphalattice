@@ -122,7 +122,7 @@ def test_first_use_judges_u0_from_rows_the_current_source_still_explains(
                     ingestion_id=f"correction:{listing.listing_id}",
                     observed_at=observed_at,
                 )
-                bars = market.raw_bars(listing.listing_id, through=AS_OF)
+                bar_sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
                 live.session.mutation_gate.run(
                     audit_one,
                     market,
@@ -133,10 +133,10 @@ def test_first_use_judges_u0_from_rows_the_current_source_still_explains(
                     adjusted_closes=provider.fetch_adjusted_close_history(
                         listing_id=listing.listing_id,
                         provider_symbol=symbol,
-                        start=bars[0].session_date,
+                        start=bar_sessions[0],
                         end=AS_OF,
                     ),
-                    history_start=bars[0].session_date,
+                    history_start=bar_sessions[0],
                     history_end=AS_OF,
                     requested_as_of=AS_OF,
                     observed_at=observed_at,

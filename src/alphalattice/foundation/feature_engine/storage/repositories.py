@@ -71,9 +71,9 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     DailyPriceBasis,
     FeatureAdmissionBlocked,
     ProjectedBar,
+    adjusted_ratio_columns,
     project_as_traded_series,
     project_research_series,
-    provider_adjusted_ratio_diagnostics,
 )
 from alphalattice.foundation.market_data_ops.returns.sector_revision_identity import (
     sector_revision_hash,
@@ -82,7 +82,6 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -99,7 +98,6 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _source_prefix_arrow_hash,
     _utc_aware,
     _utc_naive,
-    raw_bars_from_table,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
@@ -375,7 +373,7 @@ class FeatureSourceInputs:
 
     listing_id: str
     bars: pa.Table
-    """Its raw bars over the block's sessions, as ``MarketDataRepository.raw_bar_table`` reads."""
+    """Its raw bars over the block's sessions, as ``MarketDataRepository.raw_bar_tables`` reads."""
     actions: tuple[CorporateActionEvent, ...]
     """Every recorded corporate action of the listing."""
     adjusted_close: pa.Table
@@ -406,7 +404,7 @@ def projected_feature_frames(
         inputs = held.pop(listing_id, None) or feature.feature_source_inputs(
             manifest, listing_id=listing_id, through=through, start=start
         )
-        projected, _adjusted = _projected_feature_values(inputs, raw_bars_from_table(inputs.bars))
+        projected, _adjusted = _projected_feature_values(inputs)
         returns = pa.table(
             {
                 "session_date": pa.array([item.session_date for item in projected], pa.date32()),
@@ -433,8 +431,8 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
     Raises:
         ValueError: The provider's adjusted series does not cover the bars' sessions.
     """
-    bars = raw_bars_from_table(inputs.bars)
-    projected, adjusted_close = _projected_feature_values(inputs, bars)
+    bars = inputs.bars
+    projected, adjusted_close = _projected_feature_values(inputs)
     traded = (
         {
             item.session_date: item
@@ -462,16 +460,15 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
 
 
 def _projected_feature_values(
-    inputs: FeatureSourceInputs, bars: Sequence[RawDailyBar]
+    inputs: FeatureSourceInputs,
 ) -> tuple[tuple[ProjectedBar, ...], np.ndarray]:
     """Project the trading series and prove the provider's adjusted-close coverage."""
     import numpy as np  # lazy: align the provider's date axis only during projection
 
-    scoped_actions = tuple(
-        item
-        for item in inputs.actions
-        if bars[0].session_date <= item.effective_date <= bars[-1].session_date
-    )
+    bars = inputs.bars
+    sessions = bars.column("session_date")
+    first, last = sessions[0].as_py(), sessions[-1].as_py()
+    scoped_actions = tuple(item for item in inputs.actions if first <= item.effective_date <= last)
     projected = project_research_series(
         bars,
         scoped_actions,
@@ -925,9 +922,9 @@ class FeatureStateRepository(WorkspaceRepository):
         market = self._market_data
         market._assert_manifest_scope(manifest, (listing_id,))
         with market.market_reads(_connection, listings=(listing_id,)) as (reading, tables):
-            bars = market._raw_bar_table(
-                reading, listing_id, start=start, through=through, tables=tables
-            )
+            bars = market._raw_bar_tables(
+                reading, {listing_id: start}, through=through, tables=tables
+            )[listing_id]
             if not bars.num_rows:
                 raise ValueError("listing has no raw bars for feature materialization")
             first_session = cast(date, bars.column("session_date")[0].as_py())
@@ -2686,15 +2683,15 @@ class FeatureStateRepository(WorkspaceRepository):
                 connection, listing_id=listing_id, provider=provider
             ):
                 return None
-            raw_rows = connection.execute(
+            bars: pa.Table = connection.sql(
                 """
-                SELECT listing_id, provider, session_date, open, high, low, close, volume
-                FROM raw_daily_bar_current
+                SELECT session_date, close FROM raw_daily_bar_current
                 WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
                 ORDER BY session_date
                 """,
-                [listing_id, provider, receipt.history_start, receipt.history_end],
-            ).fetchall()
+                params=[listing_id, provider, receipt.history_start, receipt.history_end],
+            ).to_arrow_table()
+            sessions = bars.column("session_date").to_numpy()
             adjusted_rows = connection.execute(
                 """
                 SELECT session_date, adjusted_close
@@ -2704,14 +2701,13 @@ class FeatureStateRepository(WorkspaceRepository):
                 """,
                 [listing_id, provider, receipt.history_start, receipt.history_end],
             ).fetchall()
-            bars = tuple(RawDailyBar(*item) for item in raw_rows)
             adjusted = tuple(
                 ProviderAdjustedClosePoint(listing_id, provider, session, float(value))
                 for session, value in adjusted_rows
             )
             if (
-                not bars
-                or {item.session_date for item in bars} != {item.session_date for item in adjusted}
+                not bars.num_rows
+                or set(sessions.tolist()) != {item.session_date for item in adjusted}
                 or self._market_data._adjusted_evidence_digest(
                     listing_id, provider, receipt.history_start, receipt.history_end, adjusted
                 )
@@ -2723,19 +2719,21 @@ class FeatureStateRepository(WorkspaceRepository):
                 for item in actions
                 if receipt.history_start <= item.effective_date <= receipt.history_end
             )
-            diagnostics = provider_adjusted_ratio_diagnostics(
-                bars,
+            _, compared_sessions, _, _, differences = adjusted_ratio_columns(
+                listing_id,
+                provider,
+                sessions,
+                bars.column("close").to_numpy(),
                 scoped_actions,
                 adjusted,
                 daily_price_basis=manifest.profile.daily_price_basis,
             )
-            mismatches = tuple(item for item in diagnostics if item.difference_bps > 5.0)
+            mismatches = compared_sessions[differences > 5.0]
             if (
-                receipt.max_adjusted_close_difference_bps
-                != max((item.difference_bps for item in diagnostics), default=0.0)
+                receipt.max_adjusted_close_difference_bps != max(differences.tolist(), default=0.0)
                 or receipt.adjusted_close_mismatch_count != len(mismatches)
                 or receipt.first_adjusted_close_mismatch_session
-                != (mismatches[0].session_date if mismatches else None)
+                != (mismatches[0].item() if len(mismatches) else None)
             ):
                 return None
             all_rows = connection.execute(
@@ -4525,13 +4523,13 @@ class PanelStateRepository(WorkspaceRepository):
         receipt_hashes: set[str] = set()
         failures: list[FailureEvidence] = []
         prepared: list[tuple[str, tuple[object, ...], ActionAuditReceipt]] = []
-        bars_by_listing = self._market_data.raw_bars_by_listing(
-            [item.listing_id for item in selected], through=as_of_session
+        bars_by_listing = self._market_data.raw_bar_tables(
+            dict.fromkeys(item.listing_id for item in selected), through=as_of_session
         )
-        ready: list[tuple[ManifestListing, tuple[RawDailyBar, ...], ActionAuditReceipt]] = []
+        ready: list[tuple[ManifestListing, pa.Table, ActionAuditReceipt]] = []
         for listing in selected:
             bars = bars_by_listing[listing.listing_id]
-            if not bars:
+            if not bars.num_rows:
                 failures.append(
                     FailureEvidence(
                         listing.listing_id,
@@ -4556,7 +4554,7 @@ class PanelStateRepository(WorkspaceRepository):
                         listing.listing_id,
                         manifest.profile.market_profile_id,
                         "ACTION_AUDIT_REQUIRED",
-                        bars[0].session_date,
+                        bars.column("session_date")[0].as_py(),
                         as_of_session,
                         observed_at,
                     )
@@ -4579,7 +4577,7 @@ class PanelStateRepository(WorkspaceRepository):
                         listing.listing_id,
                         manifest.profile.market_profile_id,
                         exc.code,
-                        bars[0].session_date,
+                        bars.column("session_date")[0].as_py(),
                         as_of_session,
                         observed_at,
                     )
@@ -4591,7 +4589,7 @@ class PanelStateRepository(WorkspaceRepository):
                         listing.listing_id,
                         manifest.profile.market_profile_id,
                         "LISTING_REQUIRES_REVIEW:ADJ_CLOSE_RATIO_MISMATCH",
-                        bars[0].session_date,
+                        bars.column("session_date")[0].as_py(),
                         as_of_session,
                         observed_at,
                     )

@@ -124,7 +124,10 @@ def test_first_use_continues_after_recoverable_sector_exclusion(tmp_path: Path, 
         assert selection is not None and selection == selections[1]
         assert selection[0] == bundle.market_catalog_snapshot
         listing = child.listings[0].listing_id
-        assert bound.raw_bars(listing) == market.raw_bars(listing) != ()
+        source_bars = market.raw_bar_tables({listing: None})[listing]
+        assert source_bars.num_rows and bound.raw_bar_tables({listing: None})[listing].equals(
+            source_bars
+        )
         # A sealed Parquet body or manifest document is stored once, the binding's. The Panel's
         # closure is not among them: the workspace keeps it on its log, never as files, and the
         # binding's publisher writes the snapshot's closure into the binding alone.

@@ -1238,13 +1238,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_decision_cell::20": {
+"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_ADV20_SESSIONS::20": {
 "class": "METHOD",
-"count": 1
-},
-"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_decision_cell::20.0": {
-"class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The existing decision-tradability history has twenty sessions through formation."
 },
 "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_prepare_inputs::19": {
 "class": "METHOD",

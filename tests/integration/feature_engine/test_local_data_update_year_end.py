@@ -288,7 +288,12 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         assert status["lifecycle"] == "BLOCKED", status
         assert status["latest_failure_code"] == "data.full_history_audit_approval_required", status
         # Refused whole: the restated row is not applied, nothing is published.
-        held = {bar.session_date: bar.close for bar in market.raw_bars(corrected_listing)}
+        held = {
+            row["session_date"]: row["close"]
+            for row in market.raw_bar_tables({corrected_listing: None})[corrected_listing]
+            .select(["session_date", "close"])
+            .to_pylist()
+        }
         assert held[CORRECTED_SESSION] == original_close
         assert market.revision_count(corrected_listing) == revisions_before
         assert _json(live, "/api/data-update")["inputs"]["panel_through"] == (
@@ -323,7 +328,12 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         published = _json(live, "/api/data-update")
         assert published["status"] == "PUBLISHED"
         assert published["inputs"]["panel_through"] == DAY_TWO.date().isoformat()
-        corrected = {bar.session_date: bar.close for bar in market.raw_bars(corrected_listing)}
+        corrected = {
+            row["session_date"]: row["close"]
+            for row in market.raw_bar_tables({corrected_listing: None})[corrected_listing]
+            .select(["session_date", "close"])
+            .to_pylist()
+        }
         assert corrected[CORRECTED_SESSION] == pytest.approx(original_close * 1.003)
         assert market.revision_count(corrected_listing) == revisions_before + 1
         assert snapshot_count() == snapshots_after_day_one + 1

@@ -221,7 +221,7 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
         ingestion_id="qualified-history",
         observed_at=NOW,
     )
-    before = market.raw_bars("listing-aapl")
+    before = market.raw_bar_tables({"listing-aapl": None})["listing-aapl"]
     rejected = () if empty else ({**valid, "session_date": "2026-07-31", "volume": -1},)
     with pytest.raises(CorruptedPayload) as caught:
         sanitize_payload(manifest, "fixture", {"AAPL": rejected}, ("AAPL",))
@@ -265,7 +265,7 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
             "repaired_sessions": [],
         },
     }
-    assert market.raw_bars("listing-aapl") == before
+    assert market.raw_bar_tables({"listing-aapl": None})["listing-aapl"] == before
     assert market.manifest_raw_through(manifest) == date(2026, 7, 30)
 
 
@@ -843,7 +843,9 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
             for name in expired["next_requests"]
             if not name.startswith("continue:") and name != "pending"
         ] == []
-        before = MarketDataRepository(workspace).raw_bars(case["listing_ids"][0])
+        before = MarketDataRepository(workspace).raw_bar_tables({case["listing_ids"][0]: None})[
+            case["listing_ids"][0]
+        ]
         decision = _json(live, "/api/workspace/data-issues/confirm", method="POST", payload=choice)
         assert decision["status"] == "CONFIRMED_PENDING_REVALIDATION"
         assert decision["continuations"][0]["task_id"] == admitted["task_id"]
@@ -868,7 +870,12 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
         # Listing acquisition was already complete. SPY was still owed because
         # the first command stopped at quality before its benchmark phase.
         assert all(symbols == ("SPY",) for symbols, _start, _end in provider.calls[len(calls) :])
-        assert MarketDataRepository(workspace).raw_bars(case["listing_ids"][0]) == before
+        assert (
+            MarketDataRepository(workspace).raw_bar_tables({case["listing_ids"][0]: None})[
+                case["listing_ids"][0]
+            ]
+            == before
+        )
         assert len(live.session.task_control_registry.tasks()) == 1
         repeated = _json(live, "/api/data-update/run", method="POST", payload=request)
         assert repeated["status"] == "REUSED_EXACT" and repeated["task_id"] is None

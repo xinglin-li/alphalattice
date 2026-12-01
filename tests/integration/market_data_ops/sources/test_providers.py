@@ -18,7 +18,10 @@ from alphalattice.control.data_platform.readiness import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     publish_decision_successor,
 )
-from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
+from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    CapturedMarketBar,
+    LocalQAMarketSnapshot,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -82,7 +85,8 @@ def _actions(workspace):
 
 
 def _closes(workspace):
-    return {bar.session_date: bar.close for bar in workspace.market.raw_bars(LISTING)}
+    bars = workspace.market.raw_bar_tables({LISTING: None})[LISTING]
+    return dict(zip(bars["session_date"].to_pylist(), bars["close"].to_pylist(), strict=True))
 
 
 def _adjusted(workspace, through):
@@ -97,14 +101,14 @@ def _observations(n, workspace, through):
     Portfolio's daily observations read them, on the book's own schedule."""
     index = n.sessions.index(through)
     start = n.sessions[n.first - 1]
-    bars = workspace.market.raw_bars_by_listing((LISTING,), start=start, through=through)[LISTING]
+    bars = workspace.market.raw_bar_tables({LISTING: start}, through=through)[LISTING]
     actions = workspace.market.actions_by_listing((LISTING,))[LISTING]
     return LocalQAMarketSnapshot.create(
         source_hash=canonical_hash(["wire-replay"]),
         through=through,
         ordered_listing_ids=(LISTING,),
         schedule=n.schedule[n.first - 1 : index + 3],
-        bars=tuple(sorted(bars, key=lambda bar: bar.session_date)),
+        bars=tuple(CapturedMarketBar(**row) for row in bars.to_pylist()),
         actions=tuple(item for item in actions if item.effective_date <= through),
     )
 
@@ -181,7 +185,7 @@ def test_a_split_waits_for_approval_then_rebases_the_stored_bars(
     assert (ex, "SPLIT", None, ratio) in _actions(workspace)
     if case == "spin-off-price-adjustment":
         assert _actions(workspace) == [(ex, "SPLIT", None, ratio)]
-        bars = workspace.market.raw_bars(LISTING)
+        bars = workspace.market.raw_bar_tables({LISTING: None})[LISTING]
         actions = workspace.market.actions(LISTING)
         traded = project_as_traded_series(bars, actions, daily_price_basis="split_adjusted")
         previous = next(row for row in traded if row.session_date == replay.days[0])

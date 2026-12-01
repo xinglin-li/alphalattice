@@ -163,9 +163,10 @@ class HeldDataProvider:
         with market.database.retain(read_only=True):
             for listing_id in listings.values():
                 self.actions[listing_id] = market.actions(listing_id)
+                columns = ["session_date", "open", "high", "low", "close", "volume"]
+                bars = market.raw_bar_tables({listing_id: start})[listing_id]
                 self.bars[listing_id] = [
-                    (bar.session_date, bar.open, bar.high, bar.low, bar.close, bar.volume)
-                    for bar in market.raw_bars(listing_id, start=start)
+                    tuple(row[name] for name in columns) for row in bars.select(columns).to_pylist()
                 ]
                 self.adjusted[listing_id] = {
                     point.session_date: point.adjusted_close

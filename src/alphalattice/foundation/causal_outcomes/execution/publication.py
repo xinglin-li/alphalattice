@@ -32,7 +32,6 @@ from alphalattice.foundation.feature_engine.panels.semantic_index import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.execution import execution_port
@@ -503,20 +502,20 @@ class CausalExecutionOutcomePublisher:
             window = workers * DERIVATION_WINDOW_PER_WORKER
             # Each window's listings' bars in one read, so the bars held at once stay a window's.
             held_actions = self.store.actions_by_listing([v.listing_id for v in listings])
-            held_bars: dict[str, tuple[RawDailyBar, ...]] = {}
+            held_bars: dict[str, pa.Table] = {}
             for index, listing in enumerate(listings):
                 if listing.listing_id not in held_bars:
-                    held_bars = self.store.raw_bars_by_listing(
-                        [v.listing_id for v in listings[index : index + window]],
+                    held_bars = self.store.raw_bar_tables(
+                        dict.fromkeys(v.listing_id for v in listings[index : index + window]),
                         through=market_as_of,
                     )
-                bars = held_bars[listing.listing_id]
+                bars = held_bars.pop(listing.listing_id).select(["session_date", "open", "volume"])
                 actions = tuple(
                     value
                     for value in held_actions[listing.listing_id]
                     if value.effective_date <= market_as_of
                 )
-                raw_rows_read += len(bars)
+                raw_rows_read += bars.num_rows
                 action_rows_read += len(actions)
                 actions_by_listing[listing.listing_id] = actions
                 if pool is None:
@@ -537,9 +536,11 @@ class CausalExecutionOutcomePublisher:
                     oldest_id, oldest = in_flight.pop(0)
                     consume(oldest_id, oldest.result())
                 try:
+                    # Pickle includes the backing buffers of a slice. Send only this listing.
+                    worker_bars = bars.take(pa.array(range(bars.num_rows), type=pa.int32()))
                     future = pool.submit(
                         _derive_in_worker,
-                        (listing.listing_id, listing.symbol, tuple(bars), actions),
+                        (listing.listing_id, listing.symbol, worker_bars, actions),
                     )
                 except (OSError, MemoryError) as error:
                     raise ChildStartFailed(error) from error

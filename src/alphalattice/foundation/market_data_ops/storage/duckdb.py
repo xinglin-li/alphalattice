@@ -5,19 +5,19 @@ from __future__ import annotations
 import functools
 import json
 import math
-from bisect import bisect_left
-from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from collections.abc import Buffer, Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from io import RawIOBase
 from itertools import chain, groupby
 from pathlib import Path
-from typing import Any, Final, Protocol, TypeVar, cast
+from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
 
 import duckdb
 import numpy as np
 import pyarrow as pa
+from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests, stage_digest
 from alphalattice.control.workspace_runtime.database import (
@@ -54,7 +54,6 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     FailureEvidence,
     HealthSubject,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -109,7 +108,6 @@ def _evidence_number(value: float | None) -> object:
 
 
 FeaturePersistenceTimingSink = Callable[[str, float], None]
-_ONBOARDING_BARS = ", ".join(item.name for item in fields(RawDailyBar))
 _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEvent))
 _RAW_BAR_READ_ROWS: Final = 4_096
 _RAW_EVIDENCE_STAGE_ENTRIES: Final = 64
@@ -636,7 +634,8 @@ _RAW_BAR_COLUMNS = (
     "close",
     "volume",
 )
-"""A raw bar's columns, in ``RawDailyBar``'s field order."""
+"""The durable and staged raw-bar projection in provider field order."""
+_ONBOARDING_BARS = ", ".join(_RAW_BAR_COLUMNS)
 
 
 def _selected_provider_sql(mappings: str = "provider_symbol_mapping") -> str:
@@ -690,38 +689,6 @@ def _selected_providers(
             [list(listing_ids)],
         ).fetchall()
     }
-
-
-def _raw_bar_query(
-    listing_id: str,
-    *,
-    start: date | None,
-    through: date | None,
-    bars: str = "raw_daily_bar_current",
-) -> tuple[str, list[object]]:
-    """One listing's raw bars in `bars` within optional session bounds, in session order."""
-    sql = f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {bars} WHERE listing_id = ?"
-    params: list[object] = [listing_id]
-    if start is not None:
-        sql += " AND session_date >= ?"
-        params.append(start)
-    if through is not None:
-        sql += " AND session_date <= ?"
-        params.append(through)
-    return sql + " ORDER BY session_date", params
-
-
-def raw_bars_from_table(table: pa.Table) -> tuple[RawDailyBar, ...]:
-    """The bars ``MarketDataRepository.raw_bars`` reads, from the same rows read as columns.
-
-    Args:
-        table: One listing's raw bars, as ``MarketDataRepository._raw_bar_table`` reads them.
-
-    Returns:
-        Bars in session order.
-    """
-    columns = (table.column(name).to_pylist() for name in _RAW_BAR_COLUMNS)
-    return tuple(RawDailyBar(*row) for row in zip(*columns, strict=True))
 
 
 def _quality_admission(row: tuple[Any, ...]) -> CurrentUniverseQualityAdmission:
@@ -4580,22 +4547,12 @@ class MarketDataRepository(WorkspaceRepository):
                 _connection=connection,
             )
 
-    def onboarding_bars(
-        self, onboarding_id: str, listing_id: str, *, through: date
-    ) -> tuple[RawDailyBar, ...]:
-        """The pending unit's staged overlay on its durable history; empty without a stage."""
-        return raw_bars_from_table(
-            self._onboarding_bar_table(onboarding_id, (listing_id,), through=through).select(
-                list(_RAW_BAR_COLUMNS)
-            )
-        )
-
     def _onboarding_bar_table(
         self, onboarding_id: str, listing_ids: Sequence[str], *, through: date
     ) -> pa.Table:
-        """``onboarding_bars`` of many listings in one read, as columns: each staged listing's
-        overlay on its durable history, ordered by listing and session; a listing with no stage
-        has no rows. The chunk form a unit's quality and audit read, no object per bar."""
+        """Read each staged listing's overlay on durable history, in listing and session order.
+        A listing with no stage has no rows.
+        """
         with self._connect(read_only=True) as connection:
             table: pa.Table = connection.sql(
                 f"WITH staged AS (SELECT DISTINCT listing_id FROM onboarding_raw_stage"
@@ -7163,145 +7120,160 @@ class MarketDataRepository(WorkspaceRepository):
             ),
         )
 
-    def raw_bars(
+    @overload
+    def raw_bar_tables(
         self,
-        listing_id: str,
+        starts: Mapping[str, date | None],
         *,
-        start: date | None = None,
         through: date | None = None,
         cutoff_us: int = world_reads.LATEST,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> tuple[RawDailyBar, ...]:
-        """Read raw daily bars for one listing and optional session bounds.
+        as_iterator: Literal[False] = False,
+    ) -> dict[str, pa.Table]: ...
 
-        Args:
-            listing_id: Durable listing identity.
-            start: First included session, if bounded.
-            through: Last included session, if bounded.
-            cutoff_us: The reader's knowledge cutoff, also bounded by a research selection.
-            _connection: Existing read connection for a larger transaction.
+    @overload
+    def raw_bar_tables(
+        self,
+        starts: Mapping[str, date | None],
+        *,
+        through: date | None = None,
+        cutoff_us: int = world_reads.LATEST,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+        as_iterator: Literal[True],
+    ) -> Generator[tuple[str, pa.Table], None, None]: ...
 
-        Returns:
-            Bars in session order.
+    def raw_bar_tables(
+        self,
+        starts: Mapping[str, date | None],
+        *,
+        through: date | None = None,
+        cutoff_us: int = world_reads.LATEST,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+        as_iterator: bool = False,
+    ) -> dict[str, pa.Table] | Generator[tuple[str, pa.Table], None, None]:
+        """Read the requested listings as Arrow, with inclusive per-listing starts and one end.
 
+        A None bound leaves that end open. Each listing has a table in session order, empty
+        when it has no bars in the requested window. The supplied connection keeps the
+        caller's snapshot; a research copy remains bounded by its own selection.
+
+        With ``as_iterator``, consume one listing at a time in query order and close the
+        iterator before issuing another statement on the connection.
         """
-        with self.market_reads(_connection, cutoff_us=cutoff_us, listings=(listing_id,)) as (
+        if as_iterator:
+            return self._iter_raw_bar_tables(starts, through, cutoff_us, _connection)
+        if not starts:
+            return {}
+        with self.market_reads(_connection, cutoff_us=cutoff_us, listings=tuple(starts)) as (
             connection,
             tables,
         ):
-            rows = connection.execute(
-                *_raw_bar_query(listing_id, start=start, through=through, bars=tables["bars"])
-            ).fetchall()
-        return tuple(RawDailyBar(*row) for row in rows)
+            return self._raw_bar_tables(connection, starts, through=through, tables=tables)
 
-    def raw_bars_by_listing(
-        self,
-        listing_ids: Sequence[str],
+    @staticmethod
+    def _raw_bar_relation(
+        connection: duckdb.DuckDBPyConnection,
+        starts: Mapping[str, date | None],
         *,
-        start: date | None = None,
-        through: date | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-        as_iterator: bool = False,
-    ) -> dict[str, tuple[RawDailyBar, ...]] | Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
-        """``raw_bars`` of many listings in one read: each one's rows, filter and order.
-
-        Args:
-            listing_ids: Durable listing identities; each answers, empty without bars.
-            start: First included session, if bounded.
-            through: Last included session, if bounded.
-            _connection: Existing read connection for a larger transaction.
-            as_iterator: Read and yield one listing at a time.
-
-        Returns:
-            Each listing's bars in session order.
-        """
-        rows = self._iter_raw_bars_by_listing(
-            listing_ids, start=start, through=through, _connection=_connection
-        )
-        if as_iterator:
-            return rows
-        groups = dict(rows)
-        return {listing_id: groups[listing_id] for listing_id in listing_ids}
-
-    def _iter_raw_bars_by_listing(
-        self,
-        listing_ids: Sequence[str],
-        *,
-        start: date | None = None,
-        through: date | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> Iterator[tuple[str, tuple[RawDailyBar, ...]]]:
-        """Read each listing's bars in session order, holding one decoded listing at a time."""
-        sql = " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        params: list[object] = [list(listing_ids)]
-        if start is not None:
+        through: date | None,
+        tables: Mapping[str, str] = world_reads.WORKSPACE,
+    ) -> duckdb.DuckDBPyRelation:
+        listing_ids = list(starts)
+        sql = f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {tables['bars']}"
+        if len(listing_ids) == 1:
+            sql += " WHERE listing_id = ?"
+            params: list[object] = [listing_ids[0]]
+        else:
+            sql += " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
+            params = [listing_ids]
+        lower_bounds = set(starts.values())
+        if None not in lower_bounds:
             sql += " AND session_date >= ?"
-            params.append(start)
+            params.append(min(bound for bound in lower_bounds if bound is not None))
         if through is not None:
             sql += " AND session_date <= ?"
             params.append(through)
-        observed = set()
-        with self.market_reads(_connection, listings=listing_ids) as (connection, tables):
-            cursor = connection.execute(
-                f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {tables['bars']}{sql}"
-                " ORDER BY listing_id, session_date",
-                params,
+        if len(lower_bounds) > 1:
+            sql += (
+                " AND session_date >= coalesce("
+                "map_extract_value(map(?::VARCHAR[], ?::DATE[]), listing_id), DATE '-infinity')"
             )
-            rows = chain.from_iterable(
-                iter(functools.partial(cursor.fetchmany, _RAW_BAR_READ_ROWS), [])
-            )
-            for listing_id, group in groupby(rows, key=lambda row: row[0]):
-                observed.add(listing_id)
-                yield listing_id, tuple(RawDailyBar(*row) for row in group)
-        for listing_id in dict.fromkeys(listing_ids):
-            if listing_id not in observed:
-                yield listing_id, ()
+            params.extend((listing_ids, list(starts.values())))
+        order = "session_date" if len(listing_ids) == 1 else "listing_id, session_date"
+        return connection.sql(f"{sql} ORDER BY {order}", params=params)
 
     @staticmethod
-    def _raw_bar_table(
-        connection: duckdb.DuckDBPyConnection,
-        listing_id: str,
-        *,
-        start: date | None,
-        through: date | None,
-        tables: Mapping[str, str] = world_reads.WORKSPACE,
-    ) -> pa.Table:
-        """The rows ``raw_bars`` reads, as columns: a reader that hands a listing's bars to
-        another process builds no object per bar (``raw_bars_from_table`` builds them there)."""
-        query, parameters = _raw_bar_query(
-            listing_id, start=start, through=through, bars=tables["bars"]
-        )
-        table: pa.Table = connection.sql(query, params=parameters).to_arrow_table()
-        return table
+    def _listing_runs(listings: pa.Array) -> Iterator[tuple[str, int, int]]:
+        encoded = pc.run_end_encode(listings)
+        first = 0
+        for listing, last in zip(
+            encoded.values.to_pylist(), encoded.run_ends.to_pylist(), strict=True
+        ):
+            yield listing, first, last
+            first = last
 
     @staticmethod
     def _raw_bar_tables(
         connection: duckdb.DuckDBPyConnection,
-        starts: Mapping[str, date],
+        starts: Mapping[str, date | None],
         *,
-        through: date,
+        through: date | None,
         tables: Mapping[str, str] = world_reads.WORKSPACE,
     ) -> dict[str, pa.Table]:
-        """``_raw_bar_table`` of many listings in one read, each from its own start."""
+        """Execute the raw bar read on already resolved market relations."""
         if not starts:
             return {}
-        table: pa.Table = connection.sql(
-            f"SELECT {', '.join(_RAW_BAR_COLUMNS)} FROM {tables['bars']} "
-            "WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ? "
-            "ORDER BY listing_id, session_date",
-            params=[sorted(starts), min(starts.values()), through],
-        ).to_arrow_table()
-        listings = table.column("listing_id").to_pylist()
-        sessions = table.column("session_date").to_pylist()
+        relation = MarketDataRepository._raw_bar_relation(
+            connection, starts, through=through, tables=tables
+        )
+        if len(starts) == 1:
+            return {next(iter(starts)): relation.to_arrow_table(_RAW_BAR_READ_ROWS)}
+        table = relation.to_arrow_table()
         bounds: dict[str, tuple[int, int]] = {}
-        for index, listing in enumerate(listings):
-            bounds[listing] = (bounds.get(listing, (index, index))[0], index + 1)
-        out: dict[str, pa.Table] = {}
-        for listing, start in starts.items():
-            first, last = bounds.get(listing, (0, 0))
-            begin = bisect_left(sessions, start, first, last)
-            out[listing] = table.slice(begin, last - begin)
-        return out
+        offset = 0
+        # Each listing occupies one run, which can span adjacent Arrow chunks.
+        for chunk in table.column("listing_id").chunks:
+            for listing, first, last in MarketDataRepository._listing_runs(chunk):
+                begin = offset + first
+                bounds[listing] = (bounds.get(listing, (begin, begin))[0], offset + last)
+            offset += len(chunk)
+        result = dict.fromkeys(starts, table.slice(0, 0))
+        result.update(
+            (listing, table.slice(first, last - first)) for listing, (first, last) in bounds.items()
+        )
+        return result
+
+    def _iter_raw_bar_tables(
+        self,
+        starts: Mapping[str, date | None],
+        through: date | None,
+        cutoff_us: int,
+        connection: duckdb.DuckDBPyConnection | None,
+    ) -> Generator[tuple[str, pa.Table], None, None]:
+        """Fill one listing from bounded Arrow batches using the same selection query."""
+        if not starts:
+            return
+        remaining = dict.fromkeys(starts)
+        with self.market_reads(connection, cutoff_us=cutoff_us, listings=tuple(starts)) as (
+            reading,
+            tables,
+        ):
+            relation = self._raw_bar_relation(reading, starts, through=through, tables=tables)
+            with closing(relation), relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader:
+                slices = (
+                    (listing, batch.slice(first, last - first))
+                    for batch in reader
+                    for listing, first, last in self._listing_runs(batch.column("listing_id"))
+                )
+                for listing, group in groupby(slices, key=lambda item: item[0]):
+                    remaining.pop(listing)
+                    yield (
+                        listing,
+                        pa.Table.from_batches([batch for _, batch in group], schema=reader.schema),
+                    )
+                empty = reader.schema.empty_table()
+        for listing in remaining:
+            yield listing, empty
 
     def raw_bar_sessions_by_listing(
         self,
@@ -7320,20 +7292,30 @@ class MarketDataRepository(WorkspaceRepository):
         Returns:
             Each listing's ordered sessions.
         """
+        if not listing_ids:
+            return {}
+        single = len(listing_ids) == 1
+        axis = "list(session_date ORDER BY session_date)"
         with self.market_reads(_connection, listings=listing_ids) as (connection, tables):
-            sql = (
-                f"SELECT listing_id, session_date FROM {tables['bars']} "
-                "WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
-            )
-            params: list[object] = [list(listing_ids)]
+            if single:
+                sql = f"SELECT {axis} FROM {tables['bars']} WHERE listing_id = ?"
+                params: list[object] = [listing_ids[0]]
+            else:
+                sql = (
+                    f"SELECT listing_id, {axis} FROM {tables['bars']}"
+                    " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                )
+                params = [list(listing_ids)]
             if through is not None:
                 sql += " AND session_date <= ?"
                 params.append(through)
-            rows = connection.execute(sql + " ORDER BY listing_id, session_date", params).fetchall()
-        out: dict[str, list[date]] = {listing: [] for listing in listing_ids}
-        for listing, session in rows:
-            out[listing].append(session)
-        return {listing: tuple(sessions) for listing, sessions in out.items()}
+            if single:
+                (sessions,) = storage.first(connection.execute(sql, params))
+                return {listing_ids[0]: tuple(sessions or ())}
+            rows = connection.execute(sql + " GROUP BY listing_id", params).fetchall()
+        sessions: dict[str, tuple[date, ...]] = dict.fromkeys(listing_ids, ())
+        sessions.update((listing, tuple(axis)) for listing, axis in rows)
+        return sessions
 
     def raw_bar_sessions(
         self,
@@ -7342,7 +7324,7 @@ class MarketDataRepository(WorkspaceRepository):
         through: date | None = None,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> tuple[date, ...]:
-        """Return the ordered session axis of ``raw_bars`` without its bars.
+        """Return the ordered session axis of ``raw_bar_tables`` without its bars.
 
         The Feature build needs every listing's full calendar to plan its
         targets but none of the bar values for that; this is the same rows,

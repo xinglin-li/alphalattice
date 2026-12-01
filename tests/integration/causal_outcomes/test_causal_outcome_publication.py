@@ -27,6 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
@@ -54,7 +55,6 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
         PanelClosureArtifactStore,
     )
     from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
-    from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
     from alphalattice.investment.risk_research.surfaces.returns import (
         CausalRiskReturnReader,
         CausalRiskReturnSurfacePublisher,
@@ -71,24 +71,25 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
     reads = []
     missing_sessions = set()
 
-    def bars(listing, *, start, through, **_kwargs):
-        assert listing == "A"  # B's unrelated unavailable history must never be read.
-        assert start == scope[0] and through == scope[-1]
-        reads.append((start, through))
-        return tuple(
-            RawDailyBar(
-                listing_id=listing,
-                provider="fixture",
-                session_date=day,
-                open=100.0 + i,
-                high=101.0 + i,
-                low=99.0 + i,
-                close=100.0 + i,
-                volume=1000,
+    def bars(starts, *, through, **_kwargs):
+        assert starts == {"A": scope[0]}  # B's unrelated history must never be read.
+        assert through == scope[-1]
+        reads.append((scope[0], through))
+        held = [(i, day) for i, day in enumerate(scope) if day not in missing_sessions]
+        return {
+            "A": pa.table(
+                {
+                    "listing_id": ["A"] * len(held),
+                    "provider": ["fixture"] * len(held),
+                    "session_date": [day for _, day in held],
+                    "open": [100.0 + i for i, _ in held],
+                    "high": [101.0 + i for i, _ in held],
+                    "low": [99.0 + i for i, _ in held],
+                    "close": [100.0 + i for i, _ in held],
+                    "volume": [1000] * len(held),
+                }
             )
-            for i, day in enumerate(scope)
-            if day not in missing_sessions
-        )
+        }
 
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda _: manifest,
@@ -97,7 +98,7 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
         ),
         execution_source_watermark=lambda *a, **k: {"watermark_hash": digest},
         _connect=lambda **k: SimpleNamespace(close=lambda: None),
-        raw_bars_by_listing=lambda ids, **k: {listing: bars(listing, **k) for listing in ids},
+        raw_bar_tables=bars,
         actions_by_listing=lambda ids: dict.fromkeys(ids, ()),
     )
     resolver = ArtifactResolver(tmp_path / "artifacts")
@@ -386,7 +387,9 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
     files = sorted(path for path in Path(workspace.artifact_root).rglob("*") if path.is_file())
     with (
         patch.object(
-            MarketDataRepository, "raw_bars", side_effect=AssertionError("a source row was read")
+            MarketDataRepository,
+            "raw_bar_tables",
+            side_effect=AssertionError("a source row was read"),
         ),
         pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"),
     ):
@@ -491,7 +494,9 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     )
     listing = serial_workspace.manifest.listings[0]
     market_as_of = date.fromisoformat(str(panel["as_of_session"]))
-    bars = store.raw_bars(listing.listing_id, through=market_as_of)
+    bars = store.raw_bar_tables({listing.listing_id: None}, through=market_as_of)[
+        listing.listing_id
+    ]
     actions = tuple(
         value for value in store.actions(listing.listing_id) if value.effective_date <= market_as_of
     )
@@ -518,7 +523,7 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
         }
         assert set(variables.values()) == {"1"}, variables
         there = pool.submit(
-            _derive_in_worker, (listing.listing_id, listing.symbol, tuple(bars), actions)
+            _derive_in_worker, (listing.listing_id, listing.symbol, bars, actions)
         ).result()
         counts = pool.submit(numerical_thread_counts).result()
         record_property("native_thread_probe", {"variables": variables, "loaded": counts})
