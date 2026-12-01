@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import importlib.util
 import json
 import os
@@ -206,24 +205,6 @@ def plugin(workspace: Path, verb: str, name: str) -> dict[str, object]:
     return answer
 
 
-def _closed_output_pipe(error: OSError) -> bool:
-    """Windows may report EINVAL when flushing a pipe whose reader has closed."""
-    if isinstance(error, BrokenPipeError):
-        return True
-    if sys.platform != "win32" or error.errno != errno.EINVAL:
-        return False
-    import ctypes  # lazy: only Windows needs pipe-handle inspection.
-    import msvcrt  # lazy: only Windows has CRT handles.
-
-    try:
-        handle = msvcrt.get_osfhandle(sys.stdout.fileno())  # noqa: TID251  # inspect CLI pipe
-        return bool(
-            ctypes.windll.kernel32.GetFileType(ctypes.c_void_p(handle)) == 3
-        )  # FILE_TYPE_PIPE
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 def _install_storage_driver() -> None:
     """The process's DuckDB driver, installed in the storage port before the CLI or Host opens a
     file; the thin path above loads no DuckDB."""
@@ -330,17 +311,22 @@ def _run(argv: list[str] | None) -> int:
 
         return refuse_workspace_data_root(arguments, error)
     except OSError as error:
-        if not _closed_output_pipe(error):
+        from alphalattice.interface.local_application import (  # lazy: closed-pipe diagnosis
+            cli_contract,
+            cli_invocation,
+        )
+
+        if not cli_invocation.closed_output_pipe(error, sys.stdout):  # noqa: TID251
             raise
         # Avoid a second flush of buffered stdout during interpreter shutdown.
         with suppress(OSError, ValueError, AttributeError), open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), sys.stdout.fileno())  # noqa: TID251  # stop shutdown flush
-        from alphalattice.interface.local_application import cli_contract  # lazy: pipe refusal.
-
-        print(
-            cli_contract.worded("cli.output_pipe_closed"),
-            file=sys.stderr,  # noqa: TID251  # CLI stderr
-        )
+        stderr = sys.stderr  # noqa: TID251  # CLI stderr
+        try:
+            print(cli_contract.worded("cli.output_pipe_closed"), file=stderr, flush=True)
+        except OSError as diagnostic_error:
+            if not cli_invocation.closed_output_pipe(diagnostic_error, stderr):
+                raise
         return 1
     except ModuleNotFoundError as error:
         # A runtime dependency this interpreter lacks, named with the locked setup that

@@ -74,6 +74,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
+    analyst_bundle_actions,
     read_resumed,
     review_prepared,
     select_preparation,
@@ -2250,6 +2251,15 @@ def _entry_of(client: LocalResearchClient) -> tuple[str, ...]:
 _FollowReceipt = Callable[[LocalResearchClient, dict[str, Any] | None, dict[str, Any]], None]
 
 
+def _write_progress(body: dict[str, Any]) -> None:
+    output = cli_invocation.stream(error=True)
+    try:
+        print(json.dumps(body), file=output, flush=True)
+    except OSError as error:
+        if not cli_invocation.closed_output_pipe(error, output):
+            raise
+
+
 def _follow_receipt(
     client: LocalResearchClient,
     body: dict[str, Any] | None,
@@ -2278,18 +2288,14 @@ def _follow_receipt(
                     saved[:] = [output]
             recovery = {**read, "format": format, "output": str(_next_output(output))}
     finally:
-        print(
-            json.dumps(
-                {
-                    "task_id": read.get("task_id"),
-                    "read": f"{command(recovery, prefix=_entry_of(client))} --wait",
-                    **output_fields(written, replaced=replace),
-                    "follow": read,
-                    "returns": _follow_returns(),
-                }
-            ),
-            file=sys.stderr,  # noqa: TID251
-            flush=True,
+        _write_progress(
+            {
+                "task_id": read.get("task_id"),
+                "read": f"{command(recovery, prefix=_entry_of(client))} --wait",
+                **output_fields(written, replaced=replace),
+                "follow": read,
+                "returns": _follow_returns(),
+            }
         )
 
 
@@ -2594,17 +2600,13 @@ class _Chain:
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         if document.get("task_id"):
             self.receipt(self.client, None, {"operation": "STATUS", "task_id": document["task_id"]})
-        print(
-            json.dumps(
-                {
-                    "flow": self.name,
-                    "step": step,
-                    "operation": document["operation"],
-                    "task_id": document.get("task_id"),
-                }
-            ),
-            file=sys.stderr,  # noqa: TID251
-            flush=True,
+        _write_progress(
+            {
+                "flow": self.name,
+                "step": step,
+                "operation": document["operation"],
+                "task_id": document.get("task_id"),
+            }
         )
         body = self.client.request(document)
         self.steps.append(
@@ -2681,10 +2683,17 @@ class _Chain:
             for name, request in offered_requests(current).items()
             if name.startswith("analyst_bundle") and isinstance(request, dict)
         }
+        units = {
+            name: name.removeprefix("analyst_bundle").lstrip("_") or "book" for name in requests
+        }
+        progress = current.get("coverage_progress") or {}
+        known_units = {
+            row["unit_id"]
+            for row in progress.get("units", ())
+            if row.get("state") in {"PREPARED", "ANALYZED", "REVIEWED"}
+        }
         expected: dict[str, str | None] = {
-            "analyst-"
-            + _UNIT_NAME.sub("-", n.removeprefix("analyst_bundle").lstrip("_") or "book"): None
-            for n in requests
+            "analyst-" + _UNIT_NAME.sub("-", unit): None for unit in (*units.values(), *known_units)
         }
         expected[BUNDLE_WORKSPACE] = (
             json.dumps({"workspace": str(self.client.workspace.resolve())}) + "\n"
@@ -2693,7 +2702,7 @@ class _Chain:
             _bundle_output(root, expected)
         bundles = []
         for name, request in requests.items():
-            unit = name.removeprefix("analyst_bundle").lstrip("_") or "book"
+            unit = units[name]
             written = self.bundle(
                 "analyst_bundle",
                 request,
@@ -2904,7 +2913,8 @@ def _review_published(
 
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Submit written answers to their first correction or publication, then follow its offer."""
-    folders = _answer_folders(Path(args.bundle_root).resolve(), args.strategy_package_id)
+    root = Path(args.bundle_root).resolve()
+    folders = _answer_folders(root, args.strategy_package_id)
     chain = _chain(client, args, "review_continue")
     receipts: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
@@ -2966,6 +2976,22 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         return _review_published(chain, args, evidence, receipts)
     dossier_request = chain.offered(evidence, "dossier")
     if dossier_request is None:
+        collection = root.parent if folders == [root] else root
+        if (collection / BUNDLE_WORKSPACE).is_file():
+            bundles = chain.bundles(evidence, collection)
+            if isinstance(bundles, dict):
+                return bundles
+            if bundles:
+                actions = analyst_bundle_actions(chain, bundles)
+                if "next_action" not in actions:
+                    return actions
+                return {
+                    "status": "BOOK_REVIEW_READY",
+                    "receipts": receipts,
+                    "analyst_bundles": bundles,
+                    "steps": chain.steps,
+                    **actions,
+                }
         return chain.stop("evidence", evidence)
     dossier = chain.send("dossier", dossier_request)
     cro_request = offered_requests(dossier).get("cro_bundle")

@@ -444,17 +444,55 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
             assert submitted["disposition"] == "ADMITTED"
             service.drain()
             if answered == 1:
-                # Honest partial along the way: one unit analysed, the rest
-                # prepared, and the review offered over what is there.
                 partial = service.evidence_cro()
-                assert partial["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
-                assert partial["coverage_progress"]["units_analyzed"] == 1
-                assert partial["coverage_progress"]["units_prepared"] == SMALL_UNITS
-                assert "1 of" in partial["explanation"]
-                assert (
-                    len([k for k in partial["next_requests"] if k.startswith("packet_")])
-                    == SMALL_UNITS - 1
+                progress = partial["coverage_progress"]
+                assert progress["units_analyzed"] == 1
+                assert progress["units_prepared"] == SMALL_UNITS
+                waiting = [
+                    row["unit_id"] for row in progress["units"] if row["state"] == "PREPARED"
+                ]
+                assert len(waiting) == SMALL_UNITS - 1
+                offers = partial["next_requests"]
+                assert "dossier" not in offers
+                assert [packet["evidence_unit_id"] for packet in packets.values()] == ids
+                assert [key for key in offers if key.startswith("analyst_bundle_")] == [
+                    f"analyst_bundle_{unit}" for unit in waiting
+                ]
+                unfinished = service.get("/api/cro/dossier?" + urllib.parse.urlencode(selected))
+                assert "cro_bundle" not in unfinished.get("next_requests", {})
+                assert unfinished["submission_template"] == {}
+                assert any(
+                    "still await an accepted Analyst answer" in word
+                    and all(unit in word for unit in waiting)
+                    for word in unfinished["coverage_words"]
                 )
+                partial_dossier = unfinished["dossier"]
+                finding = partial_dossier["findings"][0]
+                package = run_one(
+                    service,
+                    {
+                        "operation": "CRO_REVIEW_FINDING",
+                        "finding_handle": finding["finding_handle"],
+                        "review_dossier_hash": partial_dossier["dossier_hash"],
+                        **selected,
+                    },
+                )
+                assert package.get("status") == "FINDING_EVIDENCE_PACKAGE", package
+                assert package["finding"] == finding
+                assert (
+                    package["producing_publication"]["analysis_publication_hash"]
+                    == (partial_dossier["evidence_children"][0]["analysis_publication_hash"])
+                )
+                refused = run_one(
+                    service,
+                    {
+                        "operation": "AGENT_BUNDLE_PREPARE",
+                        "agent_role": "CRO",
+                        "bundle_directory": str(tmp_path / "unfinished-cro"),
+                        **selected,
+                    },
+                )
+                assert refused["disposition"] == "REFUSED_AWAITING_ALTERNATIVE_EVIDENCE"
         analyses = service.review.artifacts.values(
             "analysis-publications", AlternativeEvidenceAnalysisPublication
         )
@@ -942,7 +980,11 @@ def test_units_prepared_under_two_packages_say_why_they_cannot_be_reviewed_toget
         # the preview its row names is offered bound.
         offered = section["next_requests"]
         assert not {f"packet_{pending}", f"analyst_bundle_{pending}"} & set(offered), offered
-        assert offered["preview"] == {**offered["dossier"], "operation": "EVIDENCE_PREVIEW"}
+        assert "dossier" not in offered
+        assert offered["preview"] == {
+            "operation": "EVIDENCE_PREVIEW",
+            "result_hash": second.result_hash(),
+        }
         # Its Analyst's answer is refused naming what moved, with its unit and the way on.
         refusal = run_one(
             second,

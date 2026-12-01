@@ -8246,7 +8246,7 @@
     "name": "submission_template",
     "kind": "object",
     "required": true,
-    "meaning": "The `CRO_REVIEW_SUBMIT` document an answer completes: the book, dossier hash, policy hash, schema hash and read time."
+    "meaning": "The `CRO_REVIEW_SUBMIT` document an answer completes: the book, dossier hash, policy hash, schema hash and read time. This object is empty while a prepared unit awaits an Analyst answer."
    },
    {
     "name": "claim",
@@ -8258,7 +8258,7 @@
     "name": "coverage_words",
     "kind": "array",
     "required": false,
-    "meaning": "The dossier's coverage in words: reviewed, quiet and unreached kept apart. A quiet holding filed nothing in the window, was checked and had nothing to read; it is not unread and not a finding of no risk. Only the unreached share was not read."
+    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A quiet holding was checked and filed nothing in the window."
    },
    {
     "name": "review_state_words",
@@ -8282,7 +8282,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The exact book's current native CRO bundle request, after its Evidence reading has offered this resolved dossier; fill only bundle_directory."
+    "meaning": "The exact book's current native CRO bundle request when all prepared units have Analyst answers. Fill only bundle_directory."
    },
    {
     "name": "issuer_checks",

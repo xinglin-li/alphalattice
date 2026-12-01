@@ -732,6 +732,7 @@
     "alphalattice.control.task_control.scratch": "Open a scratch folder for a verified read-only capability.",
     "alphalattice.foundation.data_layer.history_runtime": "Read the Host catalog only when a capability is invoked on request.",
     "alphalattice.interface.local_application.capability_options": "Build a capability command's options from its input schema only when that command runs with them.",
+    "alphalattice.interface.local_application.cli_invocation": "Diagnose a closed stream on the CLI error path without loading invocation support on the thin startup path.",
     "alphalattice.control.workspace_runtime.verified_facts": "Read verified plugin source bytes when a capability is requested.",
     "alphalattice.kernel.execution": "Report cancellation inside a kept capability worker.",
     "alphalattice.kernel.egress.http -> httpx": "Load the outbound HTTP backend only when a source opens or reads its session.",

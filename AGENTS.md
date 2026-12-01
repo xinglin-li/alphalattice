@@ -298,8 +298,9 @@ again; the review acquires the rest. An install whose issuers all filed nothing 
 eight as `install`. Where none is offered, the answer says why and the way on.
 Without `--update` it reviews the strategy's whole-support book instead, when someone asks for that.
 Each Analyst, and then the CRO, submits its own answer with its bundle's key and takes the Host's corrections itself; once
-they return their receipts, the second reads their accepted answers and writes the
-CRO's bundle, and the third publishes the review. Each stops at the first answer
+they return their receipts, the second reads their accepted answers and writes any
+outstanding Analyst bundles. Once each prepared unit has an accepted answer, it writes
+the CRO's bundle. The third command publishes the review. Each stops at the first answer
 that needs another step; follow its `next_action`. Wait for each as the first use
 says. Once the date's review is published, `research-update show` offers its
 committee. So does your continue on an earlier bundle when it is refused as stale or

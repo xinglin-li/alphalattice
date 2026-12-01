@@ -390,8 +390,9 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     RoleCommand(
         'review continue --dir "<out>/analysts" --cro-dir "<out>/cro"',
-        "Submits the answers in the folder, follows them, then writes the CRO's bundle or, after "
-        "the CRO, offers a dated review's committee (its report once closed) and, with --package, "
+        "Submits and follows the answers in the folder. It writes any outstanding Analyst "
+        "bundles and offers the CRO only after every prepared unit has an answer. After the CRO "
+        "it offers a dated review's committee (its report once closed) and, with --package, "
         "the activation offer.",
         ("--cro-dir",),
     ),

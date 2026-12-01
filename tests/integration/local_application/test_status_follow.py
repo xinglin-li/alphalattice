@@ -1351,7 +1351,9 @@ def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
     )
 
 
-@pytest.mark.parametrize("preparation", ["ready", "pending-again", "pending-at-cap"])
+@pytest.mark.parametrize(
+    "preparation", ["ready", "pending-again", "pending-at-cap", "closed-output"]
+)
 def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preparation: str
 ) -> None:
@@ -1368,7 +1370,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
     marker.unlink()
     host = _ScriptedHost(tmp_path / "workspace")
-    host.second_pending = preparation != "ready"
+    host.second_pending = preparation.startswith("pending-")
     if preparation == "pending-at-cap":
         tick = 0.0
         request = host.request
@@ -1388,7 +1390,25 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "detail": "AAPL filing rejected heading_path",
         "next_action": "REPORT_THE_CAUSE_AND_READ_COVERAGE",
     }
-    answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+
+    class ClosingPipe:
+        def write(self, value: str) -> int:
+            if (tmp_path / "analysts" / "analyst-u1" / "README.md").is_file():
+                raise BrokenPipeError("the reader closed after the first bundle")
+            return len(value)
+
+        def flush(self) -> None:
+            pass
+
+    try:
+        with monkeypatch.context() as output:
+            if preparation == "closed-output":
+                pipe = ClosingPipe()
+                output.setattr(client_module.sys, "stdout", pipe)
+                output.setattr(client_module.sys, "stderr", pipe)
+            answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+    except BrokenPipeError:
+        pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
         assert answer["wait_status"] == "MAX_WAIT_TASK_CONTINUES"
         assert answer["wait_event"]["event"] == "MAX_WAIT_REACHED"
@@ -1670,16 +1690,67 @@ def _continue_args(root: Path, **fields: Any) -> SimpleNamespace:
     )
 
 
-def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(tmp_path: Path) -> None:
+@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
+def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
+    tmp_path: Path, partial: bool
+) -> None:
     """requirement: one call submits every Analyst answer within the Host's
     waiting places, follows each publication, and writes the CRO's offered bundle with its
     answer path and submit command."""
     host = _ReviewHost(tmp_path / "workspace", places=1)
-    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2")
+    root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
+    if partial:
+        set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
+        workspace = host.workspace.resolve()
+        (root / "workspace.json").write_bytes(
+            (json.dumps({"workspace": str(workspace)}) + "\n").encode()
+        )
+        request = host.request
+
+        def pending(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+            if document["operation"] == "ANALYST_READS":
+                assert document["analyst_reads_bundles"] == 1
+                return analyst_reads_answer(host.workspace, document["analyst_reads_bundles"])
+            if document["operation"] != "EVIDENCE_CRO":
+                return request(document, timeout)
+            return {
+                "coverage_progress": {
+                    "units": [
+                        {"unit_id": "u1", "state": "ANALYZED"},
+                        {"unit_id": "u2", "state": "PREPARED"},
+                    ]
+                },
+                "next_requests": {
+                    "analyst_bundle_u2": {
+                        "operation": "AGENT_BUNDLE_PREPARE",
+                        "agent_role": "ANALYST",
+                        "evidence_unit_id": "u2",
+                        **host.BOOK,
+                    }
+                },
+            }
+
+        host.request = pending
     (tmp_path / "cro").mkdir()
     answer = client_module._continue_steps(  # type: ignore[arg-type]
         host, _continue_args(root, cro_root=tmp_path / "cro")
     )
+
+    if partial:
+        assert (root / "analyst-u2" / "README.md").is_file()
+        assert (answer["status"], answer["next_action"]) == (
+            "BOOK_REVIEW_READY",
+            "READ_EACH_BUNDLE_HERE",
+        )
+        assert answer["analyst_reads"] == "IN_SESSION" and "ask_now" not in answer
+        assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u2"]
+        assert [receipt["task_id"] for receipt in answer["receipts"]] == ["t-analyst-u1"]
+        assert [d["agent_role"] for d in host.sent if d["operation"] == "AGENT_BUNDLE_PREPARE"] == [
+            "ANALYST"
+        ]
+        assert json.loads((root / "analyst-u1" / "answer.json").read_bytes()) == {"findings": []}
+        assert not list((tmp_path / "cro").iterdir())
+        return
 
     assert answer["status"] == "CRO_BUNDLE_READY" and answer["next_action"] == "DISPATCH_CRO"
     # The second answer met a full queue: the first publication was followed, then it was sent.

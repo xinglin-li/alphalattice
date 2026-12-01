@@ -16,6 +16,8 @@ SQL comparison. If recall reports missing models, use those other history reads 
 follow the [model pack setup](references/goals.md) when it is authorized. Check recalled
 lessons against the cited results.
 
+Save the output from long-running commands. Use `head` or `tail` only on the saved output after the command finishes.
+
 Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.
 Select `factor.prediction_horizon_sessions` in the declaration from `alphalattice study controls`.
 For a roughly monthly holding period, choose 21. State the chosen horizon before the study.
@@ -68,7 +70,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice strategy build`: Runs the strategy's required Alpha and Risk studies on their defaults, then prepares and installs it.
 - `alphalattice strategy-book controls --package <package>`: The installed strategy's activation, book, horizon and review standing.
 - `alphalattice strategy-book review --package <package> --dir "<out>/analysts"`: Runs or reuses the whole-support book, prepares its Evidence, writes the Analyst bundles.
-- `alphalattice review continue --dir "<out>/analysts" --cro-dir "<out>/cro"`: Submits the answers in the folder, follows them, then writes the CRO's bundle or, after the CRO, offers a dated review's committee (its report once closed) and, with --package, the activation offer.
+- `alphalattice review continue --dir "<out>/analysts" --cro-dir "<out>/cro"`: Submits and follows the answers in the folder. It writes any outstanding Analyst bundles and offers the CRO only after every prepared unit has an answer. After the CRO it offers a dated review's committee (its report once closed) and, with --package, the activation offer.
 - `alphalattice committee open --update <task>`: Opens the committee on a date's positions; offers each specialist's bundle.
 - `alphalattice bundle prepare --role ALPHA --task <task> --dir "<out>/committee/alpha"`: A specialist's bundle; on a date's update, its view of the positions and the floor.
 - `alphalattice committee wait --update <task> --role PM --key <key>`: Waits, as one member, for what the floor addresses to it, the settled debate, or its close.

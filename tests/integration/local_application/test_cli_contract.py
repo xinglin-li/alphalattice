@@ -2051,7 +2051,7 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
     import sys
 
     from alphalattice.control.product_host.composition import entry
-    from alphalattice.interface.local_application import cli
+    from alphalattice.interface.local_application import cli, cli_invocation
 
     class ClosedPipe(io.StringIO):
         def write(self, text):
@@ -2066,7 +2066,7 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
             code = None
     assert code is not None and code != 0
     assert "pipe" in capsys.readouterr().err.lower()
-    assert not entry._closed_output_pipe(PermissionError("not a pipe failure"))
+    assert not cli_invocation.closed_output_pipe(PermissionError("not a pipe failure"), sys.stdout)
     if sys.platform == "win32":
         import ctypes
         import errno
@@ -2076,10 +2076,10 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
         with monkeypatch.context() as changed:
             changed.setattr(msvcrt, "get_osfhandle", lambda _: 42)
             changed.setattr(ctypes.windll.kernel32, "GetFileType", lambda _: 3)
-            changed.setattr(sys, "stdout", SimpleNamespace(fileno=lambda: 1))
-            assert entry._closed_output_pipe(OSError(errno.EINVAL, "closed"))
+            output = SimpleNamespace(fileno=lambda: 1)
+            assert cli_invocation.closed_output_pipe(OSError(errno.EINVAL, "closed"), output)
             changed.setattr(ctypes.windll.kernel32, "GetFileType", lambda _: 1)
-            assert not entry._closed_output_pipe(OSError(errno.EINVAL, "other"))
+            assert not cli_invocation.closed_output_pipe(OSError(errno.EINVAL, "other"), output)
 
 
 @pytest.mark.proves("product_host.a_capability_runs_through_the_door_and_its_projections")

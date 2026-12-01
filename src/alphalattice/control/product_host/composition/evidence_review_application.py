@@ -480,6 +480,20 @@ def with_analyst_bundles(requests: dict[str, dict[str, str]]) -> dict[str, dict[
 
 
 @dataclass(frozen=True, slots=True)
+class _PreparedAnalystWork:
+    task: TaskRecord
+    units: tuple[str, ...]
+
+    @property
+    def detail(self) -> str:
+        return (
+            "Prepared Evidence units "
+            + ", ".join(self.units)
+            + " still await an accepted Analyst answer."
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
 
@@ -3059,8 +3073,12 @@ class EvidenceReviewApplication:
         resolved: ResolvedBookScope | None = None,
     ) -> PortfolioReviewDossier | ReviewOutcome:
         """Read the dossier at the same cutoff its delivery and submission bind."""
-        dossier, _cutoff = self._review_dossier_read(
-            chosen, evidence_as_of=evidence_as_of, read_at=read_at, resolved=resolved
+        dossier, _cutoff, _awaiting = self._review_dossier_read(
+            chosen,
+            evidence_as_of=evidence_as_of,
+            read_at=read_at,
+            resolved=resolved,
+            for_review=True,
         )
         return dossier
 
@@ -3071,7 +3089,10 @@ class EvidenceReviewApplication:
         evidence_as_of: datetime | None = None,
         read_at: datetime | None = None,
         resolved: ResolvedBookScope | None = None,
-    ) -> tuple[PortfolioReviewDossier | ReviewOutcome, datetime | None]:
+        for_review: bool = False,
+    ) -> tuple[
+        PortfolioReviewDossier | ReviewOutcome, datetime | None, _PreparedAnalystWork | None
+    ]:
         """The book's review dossier. With no run and no current analysis its cutoff is the
         time it is read: ``read_at``, the time a bundle or a first part sealed, so every later
         read of that review resolves the same dossier; the clock only for a first read.
@@ -3088,6 +3109,7 @@ class EvidenceReviewApplication:
                     lifecycle=str(active.lifecycle.value),
                 ),
                 None,
+                None,
             )
         try:
             selections = self._select_evidence_for_review(resolved, evidence_as_of=evidence_as_of)
@@ -3096,6 +3118,7 @@ class EvidenceReviewApplication:
                 ReviewOutcome(
                     disposition="REFUSED_EVIDENCE_SELECTION_AMBIGUOUS", detail=AMBIGUOUS_EXPLANATION
                 ),
+                None,
                 None,
             )
         current = [
@@ -3119,6 +3142,7 @@ class EvidenceReviewApplication:
                 default=read_at or self.clock(),
             )
         )
+        awaiting = self._prepared_without_answers(resolved.scope, run, selections)
         issues = self.review_publications.open_issues(
             frozenset(resolved.scope.ordered_entity_ids), as_of=cutoff
         )
@@ -3147,6 +3171,7 @@ class EvidenceReviewApplication:
                         ),
                     ),
                     cutoff,
+                    awaiting,
                 )
             if "SUPERSEDED" in dispositions:
                 return (
@@ -3159,13 +3184,26 @@ class EvidenceReviewApplication:
                         ),
                     ),
                     cutoff,
+                    awaiting,
                 )
             return (
                 ReviewOutcome(
                     disposition="REFUSED_AWAITING_ALTERNATIVE_EVIDENCE",
-                    detail="No current Alternative Evidence analysis answers this issuer scope.",
+                    detail=awaiting.detail
+                    if awaiting is not None
+                    else "No current Alternative Evidence analysis answers this issuer scope.",
                 ),
                 cutoff,
+                awaiting,
+            )
+        if awaiting is not None and for_review:
+            return (
+                ReviewOutcome(
+                    disposition="REFUSED_AWAITING_ALTERNATIVE_EVIDENCE",
+                    detail=awaiting.detail,
+                ),
+                cutoff,
+                awaiting,
             )
         nothing_filed = () if run is None else run.nothing_filed
         if len(selections) == 1 and not nothing_filed and not carried and not lost and not issues:
@@ -3182,9 +3220,10 @@ class EvidenceReviewApplication:
                         evidence=selected.evidence,
                     ),
                     cutoff,
+                    awaiting,
                 )
             except ValidationError as error:
-                return (_dossier_refused(chosen, error), cutoff)
+                return (_dossier_refused(chosen, error), cutoff, awaiting)
         # A book wider than one unit: every unit with a current analysis is read exactly; every unit
         # without one is named, with its reason, and stays in the coverage denominator. Complete and
         # partial are told apart by the coverage the dossier reports, never by rounding.
@@ -3207,7 +3246,7 @@ class EvidenceReviewApplication:
             unreviewed.append((unit_id, entities, reason))
         mixed = _cutoffs_differ(chosen, children, carried)
         if mixed is not None:
-            return (mixed, cutoff)
+            return (mixed, cutoff, awaiting)
         try:
             return (
                 compile_portfolio_coverage_dossier(
@@ -3222,9 +3261,39 @@ class EvidenceReviewApplication:
                     open_issues=issues,
                 ),
                 cutoff,
+                awaiting,
             )
         except ValidationError as error:
-            return (_dossier_refused(chosen, error), cutoff)
+            return (_dossier_refused(chosen, error), cutoff, awaiting)
+
+    def _prepared_without_answers(
+        self,
+        scope: PortfolioIssuerScope,
+        run: AlternativeEvidenceCoverageRun | None,
+        selections: dict[str, _CurrentEvidenceSelection],
+    ) -> _PreparedAnalystWork | None:
+        """Read the unfinished Analyst work from this preparation's receipts."""
+        adapter = self.evidence_task_adapter
+        if adapter is None or run is None:
+            return None
+        answered = {
+            value.evidence.publication.obligation_hash
+            for value in selections.values()
+            if value.disposition == "CURRENT" and value.evidence is not None
+        }
+        missing = tuple(
+            unit.unit_id for unit in run.units if unit.obligation.obligation_hash not in answered
+        )
+        if not missing:
+            return None
+        for task in self._run_tasks(scope, evidence_as_of=run.evidence_as_of):
+            if task.input.payload.get("run_hash") == run.run_hash:
+                states = adapter.unit_states(task)
+                units = tuple(
+                    unit_id for unit_id in missing if states[unit_id]["state"] == "PREPARED"
+                )
+                return _PreparedAnalystWork(task, units) if units else None
+        return None
 
     def _sealed_run(
         self, scope: PortfolioIssuerScope, *, evidence_as_of: datetime | None
