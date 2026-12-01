@@ -1602,7 +1602,9 @@ def test_bound_input_runs_reopens_and_replays_the_real_factor_owner(
         )
 
 
-def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path, published) -> None:
+def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(
+    inputs: Path, published, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """requirement: each kind's controls, and a refusal that means a prerequisite result
     is missing, name the flow's prerequisites on the input: the completed studies it holds,
     what is missing and the requests allowed next."""
@@ -1612,6 +1614,59 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path,
     with _session(root) as live:
         controls = _json(live, "/api/experiments/controls")
         factor, factor_binding = controls["prerequisites"], controls["input_binding_hash"]
+        document = controls["template"]
+        document["factor"]["prediction_horizon_sessions"] = "1"
+        refused = live.operations.execute(
+            Request(operation="EXPERIMENT_PLAN", experiment_document=document)
+        )
+        assert (
+            refused["failure_code"] == "factor_research.authoring_prediction_horizon_not_installed"
+        )
+        assert refused["fields"] == [["factor", "prediction_horizon_sessions"]]
+        assert refused["next_requests"]["controls"]["operation"] == "EXPERIMENT_CONTROLS"
+        document["factor"]["prediction_horizon_sessions"] = 1
+        explicit = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": document}
+        )
+        del document["factor"]["prediction_horizon_sessions"]
+        implicit = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": document}
+        )
+        assert explicit["status"] == implicit["status"] == "PLANNED"
+        assert explicit["plan_hash"] == implicit["plan_hash"]
+        assert explicit["program"] == implicit["program"]
+
+        from alphalattice.foundation.causal_outcomes.execution.publication import (
+            CausalExecutionOutcomePublisher,
+        )
+
+        def no_publication(*_args, **_kwargs):
+            pytest.fail("Factor PLAN called the outcome publisher")
+
+        long_plans = {}
+        with monkeypatch.context() as guard:
+            guard.setattr(CausalExecutionOutcomePublisher, "publish_daily", no_publication)
+            for horizon in (5, 21):
+                declared = deepcopy(document)
+                declared["factor"]["prediction_horizon_sessions"] = horizon
+                plan = live.operations.execute(
+                    Request(operation="EXPERIMENT_PLAN", experiment_document=declared)
+                )
+                assert plan["status"] == "PLANNED", plan
+                assert plan["numerical_call_count"] == 0
+                long_plans[horizon] = plan
+                declared["factor"]["factor_ids"] = ["unregistered-factor"]
+                invalid = live.operations.execute(
+                    Request(operation="EXPERIMENT_PLAN", experiment_document=declared)
+                )
+                assert invalid["status"] == "REFUSED", invalid
+                assert (
+                    invalid["failure_code"]
+                    == "factor_research.authoring_factor_id_not_in_inventory"
+                )
+                assert invalid["fields"] == [["factor", "factor_ids"]]
+                assert invalid["next_requests"]["controls"]["operation"] == "EXPERIMENT_CONTROLS"
+
         assert (factor["flow"], factor["missing"]) == ("FACTOR_STUDY", [])
         assert task_id in [row["task_id"] for row in factor["present"]["FACTOR_STUDY"]]
         assert factor["next_requests"]["plan"]["operation"] == "EXPERIMENT_PLAN"
@@ -1663,6 +1718,123 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path,
             "input_binding_hash": factor_binding,
         }
         assert unknown["fields"] == [["input_binding_hash"]] and unknown["detail"]
+
+        plan = long_plans[5]
+        request = {"experiment_plan_hash": plan["plan_hash"]}
+        started = _json(live, "/api/experiments/run", method="POST", payload=request)
+        live.dispatcher.drain_for_tests()
+        long_task = started["task_id"]
+        saved = _json(live, f"/api/experiments/readback?task_id={long_task}")
+        assert saved["status"] == "EXPERIMENT_PUBLISHED", (
+            live.dispatcher.failure(UUID(long_task)) or saved
+        )
+        assert saved["program"] == plan["program"]
+        assert saved["result"]["evidence_report"]["prediction_horizon_sessions"] == 5
+        with monkeypatch.context() as guard:
+            guard.setattr(CausalExecutionOutcomePublisher, "publish_daily", no_publication)
+            repeated = _json(live, "/api/experiments/run", method="POST", payload=request)
+        assert repeated["status"] == "REUSED_EXACT", repeated
+        _assert_factor_replay_refuses_another_source(live, long_task, saved, monkeypatch)
+
+
+def _assert_factor_replay_refuses_another_source(live, task_id, report, monkeypatch):
+    """Even a fully resealed Factor result must use the Plan's outcome source."""
+    from alphalattice.control.research_program.authoring.workflow import ResearchEvidenceStore
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.causal_outcomes.execution.publication import (
+        CausalExecutionOutcomePublisher,
+    )
+    from alphalattice.foundation.causal_outcomes.execution.readers import (
+        DevelopmentOnlyExecutionOutcomeReader,
+    )
+    from alphalattice.foundation.factor_research.experiments.development_evidence import (
+        FactorDevelopmentReceipt,
+        publish_factor_development_evidence,
+        publish_factor_development_receipt,
+    )
+    from alphalattice.foundation.factor_research.experiments.verification import (
+        FactorEvidenceVerifier,
+    )
+    from alphalattice.foundation.factor_research.programs.program import (
+        FactorResearchDeterministicEvidence,
+    )
+    from alphalattice.foundation.factor_research.programs.sealed import seal_contract
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    experiments = live.operations.experiments
+    task = experiments.session.task_control_registry.task(UUID(task_id))
+    plan, _ = experiments._of(task)
+    output = live.workspace / plan.document["experiment"]["output_workspace"]
+    artifacts = live.workspace / "artifacts"
+    receipt = FactorDevelopmentReceipt.model_validate_json(json.dumps(report["receipt"]))
+    child = FactorResearchDeterministicEvidence.model_validate_json(json.dumps(report["result"]))
+    preparation = receipt.input_binding.outcome_preparation
+    assert preparation is not None
+    reader = DevelopmentOnlyExecutionOutcomeReader(artifacts)
+    method = reader.resolve_method_seal(child.program.causal_outcome_snapshot_hash).binding
+    assert method is not None
+    source, source_artifacts = factor_input_paths(live.workspace, plan.binding.binding_hash)
+    other = CausalExecutionOutcomePublisher(
+        store=MarketDataRepository(source),
+        resolver=ArtifactResolver(source_artifacts),
+        artifact_root=artifacts,
+        mutation_gate=experiments.session.mutation_gate,
+    ).publish_daily(
+        panel_manifest_ref=preparation.source_panel_ref,
+        completed_at=datetime.now(UTC),
+        recipe_id=method.recipe_id,
+        source_input_binding_hash=fixture_digest("another archived Factor input"),
+    )
+    assert other.manifest.snapshot_hash != child.program.causal_outcome_snapshot_hash
+    moved = {
+        "causal_outcome_snapshot_hash": other.manifest.snapshot_hash,
+        "causal_outcome_manifest_ref": other.manifest_artifact.uri,
+    }
+    spec = seal_contract(
+        type(child.program),
+        "program_hash",
+        **(child.program.model_dump(exclude={"program_hash"}) | moved),
+    )
+    substituted_child = seal_contract(
+        type(child),
+        "checkpoint_hash",
+        **(child.model_dump(exclude={"checkpoint_hash"}) | {"program": spec}),
+    )
+    binding = seal_contract(
+        type(receipt.input_binding),
+        "binding_hash",
+        **(receipt.input_binding.model_dump(exclude={"binding_hash"}) | moved),
+    )
+    substituted = FactorDevelopmentReceipt.create(
+        program=receipt.program,
+        input_binding=binding,
+        checkpoint_hash=substituted_child.checkpoint_hash,
+    )
+    publish_factor_development_evidence(
+        output, substituted_child.model_dump(mode="json"), substituted_child.checkpoint_hash
+    )
+    uri = publish_factor_development_receipt(output, substituted)
+    original = ResearchEvidenceStore(output).load_for_program(receipt.program_hash)
+    assert original is not None
+    evidence = type(original).create(
+        **(
+            original.model_dump(exclude={"evidence_hash"})
+            | {"artifact_uris": (uri,), "desk_input_binding_hash": binding.binding_hash}
+        )
+    )
+    verifier = FactorEvidenceVerifier(outcome_artifact_root=artifacts)
+    inputs = {
+        "program": plan.program,
+        "evidence": evidence,
+        "authority": plan.authority,
+        "output_workspace": output,
+    }
+    with monkeypatch.context() as mutation:
+        mutation.setattr(type(preparation), "matches_seal", lambda *_args: True)
+        verifier.verify(**inputs)
+        assert verifier.verified_readback == (substituted, substituted_child)
+    with pytest.raises(AuthoringError, match="factor_evidence_outcome_mismatch"):
+        verifier.verify(**inputs)
 
 
 @pytest.mark.proves("factor_research.curation_and_handoff_are_durable_without_execution")

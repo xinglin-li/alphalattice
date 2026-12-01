@@ -31,7 +31,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from types import MappingProxyType
-from typing import Literal, Protocol, Self, cast
+from typing import Final, Literal, Protocol, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -46,7 +46,8 @@ from .contracts import (
 )
 
 ONE_SESSION_RECIPE_ID = "NEXT_OPEN_TO_OPEN_ONE_SESSION"
-FIVE_SESSION_RECIPE_ID = "NEXT_OPEN_TO_OPEN_FIVE_SESSION"
+FIVE_SESSION_RECIPE_ID: Final = "NEXT_OPEN_TO_OPEN_FIVE_SESSION"
+TWENTY_ONE_SESSION_RECIPE_ID: Final = "NEXT_OPEN_TO_OPEN_TWENTY_ONE_SESSION"
 
 _FIVE_SESSION_FORMULA_ID = (
     "formation-close-next-common-open-fifth-following-common-open-simple-return"
@@ -227,14 +228,7 @@ def build_one_session_recipe() -> ExecutionOutcomeMethodRecipe:
 
 
 def build_five_session_recipe() -> ExecutionOutcomeMethodRecipe:
-    """Build the five-session candidate from formation close to exit T+6.
-
-    Installed so the seam is real rather than hypothetical. It is deliberately
-    not admitted to publication in this Gate -- see the publisher's admission
-    policy -- because a span of six sessions overlaps labels across the
-    development/sealed-holdout boundary and the embargo rule for that is Stage 1
-    scientific policy, not infrastructure.
-    """
+    """Build the development-only five-session method with exit at T+6."""
     return _seal_recipe(
         recipe_id=FIVE_SESSION_RECIPE_ID,
         entry_offset_sessions=1,
@@ -245,6 +239,24 @@ def build_five_session_recipe() -> ExecutionOutcomeMethodRecipe:
         exit_timing="FIFTH_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
         corporate_action_identity=_ACTION_ID,
         return_formula_identity=_FIVE_SESSION_FORMULA_ID,
+    )
+
+
+def build_twenty_one_session_recipe() -> ExecutionOutcomeMethodRecipe:
+    """Build the development-only twenty-one-session method with exit at T+22."""
+    exit_offset = 22
+    return _seal_recipe(
+        recipe_id=TWENTY_ONE_SESSION_RECIPE_ID,
+        entry_offset_sessions=1,
+        exit_offset_sessions=exit_offset,
+        actual_session_span=exit_offset,
+        maturity_lag_sessions=exit_offset,
+        entry_timing="NEXT_COMMON_SESSION_OFFICIAL_OPEN",
+        exit_timing="TWENTY_FIRST_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
+        corporate_action_identity=_ACTION_ID,
+        return_formula_identity=(
+            "formation-close-next-common-open-twenty-first-following-common-open-simple-return"
+        ),
     )
 
 
@@ -348,9 +360,19 @@ class ExecutionOutcomeMethodCatalog:
         return _rederive_recipe(recipe)
 
 
-def build_installed_execution_outcome_method_catalog() -> ExecutionOutcomeMethodCatalog:
-    """Construct the explicit installed catalog; no discovery, no mutation."""
-    return ExecutionOutcomeMethodCatalog((build_one_session_recipe(), build_five_session_recipe()))
+def build_installed_execution_outcome_method_catalog(
+    recipe_id: str = ONE_SESSION_RECIPE_ID,
+) -> ExecutionOutcomeMethodCatalog:
+    """Select the installed catalog bound by the requested method's seals."""
+    recipes: tuple[ExecutionOutcomeMethodRecipe, ...] = (
+        build_one_session_recipe(),
+        build_five_session_recipe(),
+    )
+    if recipe_id == TWENTY_ONE_SESSION_RECIPE_ID:
+        # The established seals commit the full ordered catalog. The new method
+        # binds the expanded catalog so older seals still resolve to their exact authority.
+        recipes += (build_twenty_one_session_recipe(),)
+    return ExecutionOutcomeMethodCatalog(recipes)
 
 
 def _ordered_axis(sessions: Sequence[date]) -> tuple[date, ...]:
@@ -744,10 +766,12 @@ def build_installed_execution_outcome_publication_policy() -> ExecutionOutcomePu
     return ExecutionOutcomePublicationPolicy(**values, policy_hash=canonical_hash(values))
 
 
-def build_development_only_execution_outcome_publication_policy() -> (
-    ExecutionOutcomePublicationPolicy
-):
-    """Development-only admission for the five-session method.
+def build_development_only_execution_outcome_publication_policy(
+    recipe_id: Literal[
+        "NEXT_OPEN_TO_OPEN_FIVE_SESSION", "NEXT_OPEN_TO_OPEN_TWENTY_ONE_SESSION"
+    ] = FIVE_SESSION_RECIPE_ID,
+) -> ExecutionOutcomePublicationPolicy:
+    """Development-only admission for one overlapping-label method.
 
     Separate from the one-session policy rather than an extra id inside it, for
     two reasons that both matter. Its label semantics genuinely differ -- a
@@ -758,7 +782,7 @@ def build_development_only_execution_outcome_publication_policy() -> (
     """
     values: dict[str, object] = {
         "kind": "ExecutionOutcomePublicationPolicy",
-        "admitted_recipe_ids": (FIVE_SESSION_RECIPE_ID,),
+        "admitted_recipe_ids": (recipe_id,),
         "development_split_semantics": "OVERLAPPING_MULTI_SESSION_LABEL",
     }
     return ExecutionOutcomePublicationPolicy(**values, policy_hash=canonical_hash(values))
@@ -811,16 +835,21 @@ class ExecutionOutcomePublicationPolicyCatalog:
         return policy
 
 
-def build_installed_execution_outcome_publication_policy_catalog() -> (
-    ExecutionOutcomePublicationPolicyCatalog
-):
-    """Both installed policies; no discovery and no mutation."""
-    return ExecutionOutcomePublicationPolicyCatalog(
-        (
-            build_installed_execution_outcome_publication_policy(),
-            build_development_only_execution_outcome_publication_policy(),
-        )
+def build_installed_execution_outcome_publication_policy_catalog(
+    recipe_id: str = ONE_SESSION_RECIPE_ID,
+) -> ExecutionOutcomePublicationPolicyCatalog:
+    """Build the publication catalog admitted for the requested method."""
+    policies: tuple[ExecutionOutcomePublicationPolicy, ...] = (
+        build_installed_execution_outcome_publication_policy(),
+        build_development_only_execution_outcome_publication_policy(),
     )
+    if recipe_id == TWENTY_ONE_SESSION_RECIPE_ID:
+        policies += (
+            build_development_only_execution_outcome_publication_policy(
+                TWENTY_ONE_SESSION_RECIPE_ID
+            ),
+        )
+    return ExecutionOutcomePublicationPolicyCatalog(policies)
 
 
 class ExecutionOutcomeMethodSealMarker(_Contract):

@@ -1,4 +1,4 @@
-"""Label-availability-aware one-session Factor Research split compiler."""
+"""Compile Factor Research splits with label-availability checks."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from alphalattice.capabilities.validation.contracts import (
 )
 from alphalattice.capabilities.validation.enums import SplitMode
 from alphalattice.capabilities.validation.splitting import build_research_split, verify_plan_hash
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.inputs.execution_target import FactorTargetSurface
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -36,9 +37,9 @@ class FactorWalkForwardPolicy(_Contract):
     Attributes:
         kind: Split-policy discriminator.
         mode: Rolling training-window mode.
-        prediction_horizon_sessions: One-session prediction horizon.
+        prediction_horizon_sessions: Sessions between entry and exit.
         train_sessions: Number of source sessions in each training interval.
-        purge_sessions: One-session separation for training labels.
+        purge_sessions: Separation for training labels and the sealed holdout.
         validation_sessions: Number of sessions in each validation interval.
         step_sessions: Distance between consecutive fold starts.
         embargo_sessions: Additional excluded sessions after validation.
@@ -49,9 +50,9 @@ class FactorWalkForwardPolicy(_Contract):
 
     kind: Literal["FactorWalkForwardPolicy"] = "FactorWalkForwardPolicy"
     mode: Literal["ROLLING"] = "ROLLING"
-    prediction_horizon_sessions: Literal[1] = 1
+    prediction_horizon_sessions: FactorHorizon = 1
     train_sessions: int = Field(default=756, ge=2)
-    purge_sessions: Literal[1] = 1
+    purge_sessions: int = Field(default=1, ge=1)
     validation_sessions: int = Field(default=252, ge=1)
     step_sessions: int = Field(default=252, ge=1)
     embargo_sessions: int = Field(default=0, ge=0)
@@ -71,6 +72,8 @@ class FactorWalkForwardPolicy(_Contract):
         """
         if self.step_sessions < self.validation_sessions + self.embargo_sessions:
             raise ValueError("Factor walk-forward step is too short")
+        if self.purge_sessions != _purge_sessions(self.prediction_horizon_sessions):
+            raise FactorWalkForwardBoundaryError("factor_research.label_purge_incomplete")
         expected = canonical_hash(self.model_dump(mode="json", exclude={"policy_hash"}))
         if self.policy_hash != expected:
             raise ValueError("Factor walk-forward policy hash is invalid")
@@ -119,6 +122,12 @@ class FactorWalkForwardPlan(_Contract):
         return self
 
 
+def _purge_sessions(horizon: int) -> int:
+    # A longer return exits at T + horizon + 1. Keep that opening outside the
+    # sealed tail and preserve the frozen one-session boundary.
+    return horizon + 1 if horizon > 1 else 1
+
+
 def build_factor_walk_forward_policy(
     **overrides: int,
 ) -> FactorWalkForwardPolicy:
@@ -134,6 +143,7 @@ def build_factor_walk_forward_policy(
         ValueError: An override is unknown or violates horizon, bounds, or fold spacing.
     """
     values = {
+        "purge_sessions": _purge_sessions(overrides.get("prediction_horizon_sessions", 1)),
         "train_sessions": 756,
         "validation_sessions": 252,
         "step_sessions": 252,
@@ -299,6 +309,10 @@ def compile_factor_walk_forward_plan(
     )
     if any(session not in schedule for session in consumed):
         raise FactorWalkForwardBoundaryError("factor_research.label_availability_incomplete")
+    if policy.prediction_horizon_sessions > 1 and any(
+        schedule[session][0] >= formal.sealed_holdout.first_session for session in consumed
+    ):
+        raise FactorWalkForwardBoundaryError("factor_research.label_reaches_sealed_holdout")
     panel_positions = {session: index for index, session in enumerate(panel_sessions)}
     availability_rows: list[dict[str, object]] = []
     for window in formal.windows:

@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -35,6 +36,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
     FactorInventoryEntry,
+    FactorOutcomePreparation,
     factor_desk_program_hash,
 )
 from alphalattice.foundation.factor_research.programs.program import (
@@ -121,6 +123,11 @@ class FactorDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
     feature_panel_manifest_ref: str = Field(min_length=1)
     causal_outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     causal_outcome_manifest_ref: str = Field(min_length=1)
+    outcome_preparation: FactorOutcomePreparation | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """The source and method commitment for an outcome prepared by the admitted Task."""
+
     target_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
     walk_forward_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
     screening_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -149,7 +156,9 @@ class FactorDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
         screening_policy_hash: str,
         redundancy_policy_hash: str,
         authority_hash: str,
+        outcome_preparation: FactorOutcomePreparation | None = None,
     ) -> Self:
+        """Seal the actual execution inputs and any pre-execution outcome commitment."""
         values = {
             "kind": "FactorDevelopmentInputBinding",
             "selected_factor_ids": list(selected_factor_ids),
@@ -164,6 +173,8 @@ class FactorDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
             "redundancy_policy_hash": redundancy_policy_hash,
             "authority_hash": authority_hash,
         }
+        if outcome_preparation is not None:
+            values["outcome_preparation"] = asdict(outcome_preparation)
         return cls(
             selected_factor_ids=tuple(selected_factor_ids),
             context_factors=tuple(context_factors),
@@ -176,6 +187,7 @@ class FactorDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
             screening_policy_hash=screening_policy_hash,
             redundancy_policy_hash=redundancy_policy_hash,
             authority_hash=authority_hash,
+            outcome_preparation=outcome_preparation,
             binding_hash=str(canonical_hash(values)),
         )
 

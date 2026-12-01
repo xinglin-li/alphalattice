@@ -415,6 +415,11 @@ class DevelopmentOnlyExecutionOutcomeManifest(_Contract):
     development_chunks: tuple[CausalExecutionOutcomeChunk, ...] = Field(min_length=1)
     development_formation_count: int = Field(ge=1)
     maturity_lag_sessions: int = Field(ge=2)
+    source_input_binding_hash: str | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda value: value is None
+    )
+    """The immutable archived research input used when publication has a source binding."""
+
     limitations: tuple[str, ...]
     snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
 

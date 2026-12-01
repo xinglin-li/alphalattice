@@ -3,9 +3,10 @@ Last checked: 2026-11-23 against 0.2.9
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
-Factor studies screen returns one trading session ahead. For a monthly prediction
-question, your agent says up front that the available Factor study gives a one-day
-screen and reports what that screen found.
+Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.
+To study a roughly monthly holding period, set `factor.prediction_horizon_sessions`
+to `21` in the declaration from `alphalattice study controls`. The report uses that
+horizon, accounts for overlapping returns and adjusts for the full factor family.
 
 ```mermaid
 flowchart LR

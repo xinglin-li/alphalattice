@@ -21,10 +21,11 @@ different question than the compiler asked.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     DeskProgramCompilation,
@@ -34,7 +35,13 @@ from alphalattice.protocols.research_authoring.contracts import (
     refuse_unknown_section_keys,
 )
 
+if TYPE_CHECKING:
+    from alphalattice.foundation.causal_outcomes.execution.methods import (
+        ExecutionOutcomeMethodBinding,
+    )
+
 FACTOR_EXPERIMENT_KIND = "factor.screening-development"
+FACTOR_HORIZONS: tuple[FactorHorizon, ...] = get_args(FactorHorizon)
 INSTALLED_SCREENING_POLICIES = ("BENJAMINI_YEKUTIELI_FDR",)
 INSTALLED_REDUNDANCY_POLICIES = ("ABSOLUTE_CORRELATION_CLUSTER",)
 
@@ -66,12 +73,25 @@ class FactorSection(DeskSection):
     identity is resolved by the Host and none of it may arrive as document text.
     """
 
+    prediction_horizon_sessions: FactorHorizon = 1
+    """The number of exchange sessions from entry to exit, defaulting to one."""
     factor_ids: list[str]
     """The Factors screened, each in the installed inventory, in the order written."""
     screening_policy: str
     """The installed screening policy that judges each Factor."""
     redundancy_policy: str
     """The installed redundancy policy that sets near duplicates aside."""
+
+
+def factor_horizon(section: Mapping[str, Any]) -> FactorHorizon:
+    """Read the declared horizon from an authored Factor section."""
+    horizon = section.get("prediction_horizon_sessions", 1)
+    if type(horizon) is not int or horizon not in FACTOR_HORIZONS:
+        raise AuthoringError(
+            "factor_research.authoring_prediction_horizon_not_installed",
+            expected={"factor.prediction_horizon_sessions": list(FACTOR_HORIZONS)},
+        )
+    return cast(FactorHorizon, horizon)
 
 
 _IDENTITY_BEARING_TOKENS = ("hash", "uri", "path", "root", "snapshot", "handle", "identity")
@@ -83,15 +103,48 @@ however well meant -- to supply an identity that is not theirs to supply.
 """
 
 
+@dataclass(frozen=True, slots=True)
+class FactorOutcomePreparation:
+    """The archived source and installed method for outcomes an admitted Task prepares."""
+
+    source_outcome_snapshot_hash: str
+    source_panel_ref: str
+    recipe_catalog_hash: str
+    publication_policy_hash: str
+    source_input_binding_hash: str
+
+    def matches_seal(
+        self,
+        source_input_binding_hash: str | None,
+        method: ExecutionOutcomeMethodBinding | None,
+    ) -> bool:
+        """Require the archived input and installed policy on the outcome seal."""
+        return (
+            source_input_binding_hash == self.source_input_binding_hash
+            and method is not None
+            and method.catalog_hash == self.recipe_catalog_hash
+            and method.publication_policy_hash == self.publication_policy_hash
+        )
+
+
 def factor_execution_input_hash(
-    panel_snapshot_hash: str, outcome_snapshot_hash: str, policy_hashes: tuple[str, ...]
+    panel_snapshot_hash: str,
+    outcome_snapshot_hash: str,
+    policy_hashes: tuple[str, ...],
+    *,
+    outcome_preparation: FactorOutcomePreparation | None = None,
 ) -> str:
     """The same pre-execution input commitment at admission and readback."""
+    outcome = (
+        {"outcome_snapshot_hash": outcome_snapshot_hash}
+        if outcome_preparation is None
+        else {"outcome_preparation": asdict(outcome_preparation)}
+    )
     return str(
         canonical_hash(
             {
                 "panel_snapshot_hash": panel_snapshot_hash,
-                "outcome_snapshot_hash": outcome_snapshot_hash,
+                **outcome,
                 "policy_hashes": policy_hashes,
             }
         )
@@ -208,7 +261,9 @@ def factor_catalog_hash(entries: tuple[FactorInventoryEntry, ...]) -> str:
     )
 
 
-def factor_parameter_domain_hash(*, screening_policy: str, redundancy_policy: str) -> str:
+def factor_parameter_domain_hash(
+    *, screening_policy: str, redundancy_policy: str, horizon: FactorHorizon = 1
+) -> str:
     """The admissible space of the chosen method: the one screening and one redundancy
     policy the Program names, each a closed method with no free parameter.
 
@@ -222,6 +277,7 @@ def factor_parameter_domain_hash(*, screening_policy: str, redundancy_policy: st
             {
                 "screening_policies": [screening_policy],
                 "redundancy_policies": [redundancy_policy],
+                **({"prediction_horizon_sessions": horizon} if horizon != 1 else {}),
             }
         )
     )
@@ -232,6 +288,7 @@ def factor_method_binding_hash(
     catalog_hash: str,
     screening_policy: str,
     redundancy_policy: str,
+    horizon: FactorHorizon = 1,
 ) -> str:
     """What method this Program runs: the installed axis and the chosen policies."""
 
@@ -242,7 +299,9 @@ def factor_method_binding_hash(
                 "screening_policy": screening_policy,
                 "redundancy_policy": redundancy_policy,
                 "parameter_domain_hash": factor_parameter_domain_hash(
-                    screening_policy=screening_policy, redundancy_policy=redundancy_policy
+                    screening_policy=screening_policy,
+                    redundancy_policy=redundancy_policy,
+                    horizon=horizon,
                 ),
             }
         )
@@ -333,10 +392,12 @@ class FactorExperimentCompiler:
         document: Mapping[str, Any],
         authority: ResolvedResearchAuthority,
     ) -> DeskProgramCompilation:
+        """Bind the declared horizon and installed choices to the admitted study."""
         section = document.get("factor")
         if not isinstance(section, dict):
             raise AuthoringError("factor_research.authoring_section_missing")
         _refuse_unadmitted_keys(section)
+        horizon = factor_horizon(section)
 
         requested = section.get("factor_ids")
         if not isinstance(requested, list) or not requested:
@@ -362,12 +423,13 @@ class FactorExperimentCompiler:
         # ordinary Factor moves the catalog identity without touching source.
         catalog_hash = factor_catalog_hash(self._entries)
         parameter_domain_hash = factor_parameter_domain_hash(
-            screening_policy=str(screening), redundancy_policy=str(redundancy)
+            screening_policy=str(screening), redundancy_policy=str(redundancy), horizon=horizon
         )
         method_binding_hash = factor_method_binding_hash(
             catalog_hash=catalog_hash,
             screening_policy=str(screening),
             redundancy_policy=str(redundancy),
+            horizon=horizon,
         )
         desk_program_hash = factor_desk_program_hash(
             envelope_hash=envelope.envelope_hash,
@@ -407,13 +469,16 @@ def _refuse_unadmitted_keys(section: Mapping[str, Any]) -> None:
 __all__ = [
     "DEVELOPMENT_CONTEXT_AXIS_CEILING",
     "FACTOR_EXPERIMENT_KIND",
+    "FACTOR_HORIZONS",
     "INSTALLED_REDUNDANCY_POLICIES",
     "INSTALLED_SCREENING_POLICIES",
     "FactorExperimentCompiler",
+    "FactorHorizon",
     "FactorInventoryEntry",
     "FactorSection",
     "factor_catalog_hash",
     "factor_desk_program_hash",
+    "factor_horizon",
     "factor_inventory_from_panel_manifest",
     "factor_method_binding_hash",
     "factor_parameter_domain_hash",

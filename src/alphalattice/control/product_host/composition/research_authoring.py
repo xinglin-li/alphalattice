@@ -171,13 +171,17 @@ def build_research_program_workflow(
         # is the source, sits inside it, or contains it. The document's declared
         # baseline is caller input and cannot answer for this.
         source_workspace=workspace,
-        verifiers=installed_desk_verifiers(verifier_kinds),
+        verifiers=installed_desk_verifiers(
+            verifier_kinds, outcome_artifact_root=workspace_root / "artifacts"
+        ),
         trials=trial_history,
     )
 
 
 def installed_desk_verifiers(
     kinds: tuple[str, ...] | None = None,
+    *,
+    outcome_artifact_root: Path | None = None,
 ) -> tuple[DeskEvidenceVerifier, ...]:
     """Install one evidence verifier per Desk that publishes artifacts.
 
@@ -195,10 +199,9 @@ def installed_desk_verifiers(
     ``evidence_verifier_not_installed`` rather than papered over -- which was the
     right answer only for as long as nothing walked the graph.
 
-    Every one takes no arguments, including Factor's. That is not a convenience:
-    a verifier assembled from caller-supplied inputs is one a caller can point at
-    the wrong artifacts, and the whole point is that the sealed Program and the
-    Host-resolved authority are the sides the graph did not produce.
+    Factor reopens a deferred outcome seal under the Host's artifact root.
+    The sealed Program and Host-resolved authority establish which source and
+    method the verifier may accept.
     """
     selected = (
         kinds
@@ -230,7 +233,7 @@ def installed_desk_verifiers(
             )
         )
     if "factor.screening-development" in selected:
-        verifiers.append(FactorEvidenceVerifier())
+        verifiers.append(FactorEvidenceVerifier(outcome_artifact_root=outcome_artifact_root))
     if "portfolio.policy-development" in selected:
         from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
             PortfolioExperimentVerifier,

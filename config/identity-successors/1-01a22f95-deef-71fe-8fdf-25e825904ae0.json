@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:a8bd84375989bf2f457b386fe5b75bb35ac8cd8fe250af4c700007f70659e65c",
+   "successor": "blake3:1a026db9a020bd5825726971853d0ebb41fe3f13cfa28118ce32a1a1d673ff2f",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:5fb814c2fec38d5400635ea9784fbcf1caca427b375410d08bda03935a21ac08",
+   "successor": "blake3:f0387277c4d500421ff3eaf8a13cc678712593d3f5102b05756446ade24df9ee",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:0e24ad5cc9027fff6ad6a8d82e234d98f7476d4e7c1b22a9fc67c1739db2d461",
+   "successor": "blake3:fe037c5c90686c63c1107ec44b38c97533fc9bf908dad99e825801e544962062",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:5f36f59f60bc3628ee4a6ddc9779997bd570be55e8798299e56afcf0d4b7d7c9",
+   "successor": "blake3:2d157f5c19c0e3cbd5605b1d4b3e6c5e74e568f4e55c9ec778158df83098df23",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:527c884a49dbb5c740566041cd2ae6b5a3fce93e6f81581d5252164b8d9ddad7",
+   "successor": "blake3:d7a30c52820fa18d23a1851594a1064540f722f6302cc990b3c2fcd393140cdb",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:83a286ee172c055935337d981c0538ff04e6f270807c0abe5d2f0486f87bf254",
+   "successor": "blake3:a63f72176ae620fe3b3611768982fe1d372f59adb432a6eb16902549878097e4",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:f98ab187460943440cc572b2ffcbce693c773601621da5bc12b20d23875810b4",
+   "successor": "blake3:b88e33d77b7cb298b56d251427f7ac6abbf80112977932e5dc7c87f2244a02dc",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9ef9372649d162a92f1491b9809bde7841f46a9117ed12cbf06677c3599365f9",
+   "successor": "blake3:9b24d6e16a38a7ba7675d4d99a3e892140d50aaeeea2f207e3e4329012240a7c",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:4669418fe185f6245b1d6fe0fe90cfeb1b5a83e03c4852b33b471a66e1cc0c34",
+   "successor": "blake3:792132caff1aff78a2db265c9f4c51219a6e445acddc0e5078e615bffc3b9e18",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:ab10e795464e28bce9eb2fd5ffcd254f802fd0950a1335074745a39dfdb4c4d5",
+   "successor": "blake3:0bbee659546ac9813002a86a8d3bdef74205e78554b00a049e6dc75dfa839745",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:ca8895dc841f7f9c1111bed613405a2aef3522073d6b482be22a70777b17784b",
+   "successor": "blake3:c5b684b8724ce1840d3bb26abae9db412646be5365271e6d12c60149a7e9393c",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0477b08b7a04655b865144727137a91e5aa70ec7cee681fb99e7bd009d4c69e3",
+   "successor": "blake3:ba2032896bb1e1dd5dde87199afa86447f8a00a2e805baf45d91d7cf30f61308",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:94380c5dd7f3f6a0210348119b8ced1db598454293ea0f2dae854dd42cb89646",
+   "successor": "blake3:5898c1c76fe6fd1b38c7984febcfe91c858388d69428cf240a04e6f5001272f6",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:15893cbec870e292da4ed8fa35d83fef1d5eac0e54e2799c24feb04e4bf3e466",
+   "successor": "blake3:2c34573d3615b30924be2252783e79ed17a46a2115ef7f6e2aaacd15c84d68d9",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:31cb4a3c86b888015fe12513b1aebfcc861449a505b77c9cd5acff74b44f0999",
+   "successor": "blake3:f3aeda67cd30f2d5797359b3cda9c582ec416506cb81f5ea3c6dd27c979cf763",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:31cb4a3c86b888015fe12513b1aebfcc861449a505b77c9cd5acff74b44f0999",
+   "successor": "blake3:f3aeda67cd30f2d5797359b3cda9c582ec416506cb81f5ea3c6dd27c979cf763",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:22f9348a6741c20a6e0cf1bcd58b619422f4c70000348e36b9bac93886df4471",
+   "successor": "blake3:dc85e1f6996867a6955559a028ddabcd7e0e752885bedc1e117e0368a8086171",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:3445d3bbe8e74cc047fb196e9ac119b227a017b56c299440551c500310981bbd",
+   "successor": "blake3:107832c7b98108ac3b8793194313a14ae6d559f392343f4e2f9680ef56d7db86",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:40e4479f0ce8c8175a0db3f0668ba3734c069480d5e377b8becb4a7167a044a1",
+   "successor": "blake3:31b2aa5a1cb263005b5489bff05602ff75484c19922b9fb7b041b440ae972763",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:7a4dfdfc8cc6e8a5f999c4771756b0fa271fceef007ed977ea9c186e1c1e74a0",
+   "successor": "blake3:6365a8e67454392d1cb772486f7ea47330d227f31f0f2cf1bd0f69783f34f988",
+   "change": "Add 5- and 21-session prediction horizons to Factor studies",
+   "reason": "Factor studies use their declared horizon, only one-session evidence offers the Alpha handoffs, and a long-horizon outcome seal is bound to its authorized source and method; the clean replay at this head found every stored result equal"
+  }
+ ]
+}

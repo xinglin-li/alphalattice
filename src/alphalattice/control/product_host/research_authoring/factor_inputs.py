@@ -49,12 +49,22 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.causal_outcomes.execution.methods import ONE_SESSION_RECIPE_ID
+from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    DevelopmentOnlyExecutionOutcomeManifest,
+)
+from alphalattice.foundation.causal_outcomes.execution.methods import (
+    FIVE_SESSION_RECIPE_ID,
+    ONE_SESSION_RECIPE_ID,
+    TWENTY_ONE_SESSION_RECIPE_ID,
+    build_installed_execution_outcome_method_catalog,
+    build_installed_execution_outcome_publication_policy_catalog,
+)
 from alphalattice.foundation.causal_outcomes.execution.publication import (
     CausalExecutionOutcomePublisher,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
+    DevelopmentOnlyExecutionOutcomeReader,
 )
 from alphalattice.foundation.data_layer import history, inputs
 from alphalattice.foundation.data_layer.backup import (
@@ -70,6 +80,9 @@ from alphalattice.foundation.factor_research.experiments.authoring import (
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
     FactorExperimentCompiler,
+    FactorHorizon,
+    FactorOutcomePreparation,
+    factor_horizon,
     factor_inventory_from_panel_manifest,
 )
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -89,7 +102,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel import storage
+from alphalattice.kernel import clock, storage
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
@@ -1456,6 +1469,7 @@ def factor_workflow(
     document: Mapping[str, Any],
     bundle: FactorInputBundle | None = None,
     feature_input: ResolvedDevelopmentFeatureInput | None = None,
+    mutation_gate: WorkspaceMutationGate | None = None,
 ) -> tuple[ResearchProgramWorkflow, ResolvedResearchAuthority, dict[str, Any]]:
     """Resolve once; compiler, executor and caller consume this same authority.
 
@@ -1494,11 +1508,20 @@ def factor_workflow(
         else dict(resolver.load_feature_panel_manifest(str(authority.panel_manifest_ref)))
     )
     inventory = factor_inventory_from_panel_manifest(panel)
+    section = document.get("factor")
+    if not isinstance(section, dict):
+        raise AuthoringError("factor_research.authoring_section_missing")
+    horizon = factor_horizon(section)
     executor = build_factor_executor(
         workspace=source,
         artifact_root=source / "artifacts",
         envelope=envelope,
         causal_outcome_snapshot_handle=bundle.outcome_snapshot_hash,
+        horizon=horizon,
+        outcome_artifact_root=workspace / "artifacts" if horizon != 1 else None,
+        outcome_source_panel_ref=resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash),
+        source_input_binding_hash=bundle.binding_hash,
+        mutation_gate=mutation_gate,
         resolved_panel=panel,
         feature_input=feature_input,
     )
@@ -1548,6 +1571,10 @@ def build_factor_executor(
     resolved_panel: dict[str, Any] | None = None,
     feature_input: ResolvedDevelopmentFeatureInput | None = None,
     walk_forward_policy: Any | None = None,
+    horizon: FactorHorizon = 1,
+    outcome_source_panel_ref: str | None = None,
+    source_input_binding_hash: str | None = None,
+    mutation_gate: WorkspaceMutationGate | None = None,
 ) -> FactorExperimentExecutor:
     """The Factor factory shared by legacy Desk installation and Local Web. A caller that
     states no policy gets the workspace standard's (`factor_scale_policies`)."""
@@ -1585,24 +1612,122 @@ def build_factor_executor(
             )
         )
     outcome_root = outcome_artifact_root or artifact_root
-    reader = CausalExecutionOutcomeDevelopmentReader(outcome_root)
-    outcome = resolve_published_execution_outcome(
-        artifact_root=outcome_root,
+    source_root = outcome_root if horizon == 1 else artifact_root
+    source_reader = CausalExecutionOutcomeDevelopmentReader(source_root)
+    source_outcome = resolve_published_execution_outcome(
+        artifact_root=source_root,
         listing_set_hash=str(resolved_panel.get("listing_set_hash", "")),
         snapshot_handle=causal_outcome_snapshot_handle,
     )
+    source_snapshot_hash = source_outcome.snapshot_hash
+    reader: CausalExecutionOutcomeDevelopmentReader | DevelopmentOnlyExecutionOutcomeReader
+    reader = source_reader
+    target_policy = None
+    outcome_preparation = None
+    prepare_outcome: Callable[[], tuple[str, str]] | None = None
+    if horizon != 1:
+        if (
+            outcome_source_panel_ref is None
+            or source_input_binding_hash is None
+            or mutation_gate is None
+        ):
+            raise AuthoringError("factor_research.horizon_outcome_source_required")
+        from ....foundation.factor_research.evaluation.oos_evidence import (  # lazy: long horizon
+            FactorEvidencePolicy,
+        )
+        from ....foundation.factor_research.inputs.execution_target import (  # lazy: long horizon
+            build_factor_target_policy_for_method,
+        )
+        from ....foundation.factor_research.programs.sealed import (  # lazy: long horizon
+            seal_contract,
+        )
+        from ....foundation.factor_research.programs.walk_forward import (  # lazy: long horizon
+            build_factor_walk_forward_policy,
+        )
+
+        recipe_id = FIVE_SESSION_RECIPE_ID if horizon == 5 else TWENTY_ONE_SESSION_RECIPE_ID
+        catalog = build_installed_execution_outcome_method_catalog(recipe_id)
+        recipe = catalog.resolve(recipe_id)
+        policies = build_installed_execution_outcome_publication_policy_catalog(recipe_id)
+        policy = policies.resolve(recipe_id)
+        policy.admit(recipe)
+        prepared_source = FactorOutcomePreparation(
+            source_outcome_snapshot_hash=source_snapshot_hash,
+            source_panel_ref=outcome_source_panel_ref,
+            recipe_catalog_hash=catalog.binding.catalog_hash,
+            publication_policy_hash=policy.policy_hash,
+            source_input_binding_hash=source_input_binding_hash,
+        )
+        outcome_preparation = prepared_source
+        target_policy = build_factor_target_policy_for_method(recipe)
+        development_reader = DevelopmentOnlyExecutionOutcomeReader(outcome_root)
+        reader = development_reader
+
+        def publish_outcome(
+            gate: WorkspaceMutationGate = mutation_gate,
+        ) -> tuple[str, str]:
+            published = CausalExecutionOutcomePublisher(
+                store=MarketDataRepository(workspace),
+                resolver=ArtifactResolver(artifact_root),
+                artifact_root=outcome_root,
+                mutation_gate=gate,
+            ).publish_daily(
+                panel_manifest_ref=prepared_source.source_panel_ref,
+                completed_at=clock.utc_now(),
+                recipe_id=recipe_id,
+                source_input_binding_hash=prepared_source.source_input_binding_hash,
+            )
+            if not isinstance(
+                published.manifest, DevelopmentOnlyExecutionOutcomeManifest
+            ) or not prepared_source.matches_seal(
+                published.manifest.source_input_binding_hash, published.method_binding
+            ):
+                raise AuthoringError("research_authoring.factor_evidence_outcome_mismatch")
+            if published.manifest.listing_set_hash != resolved_panel.get("listing_set_hash"):
+                raise AuthoringError("research_experiment.outcome_panel_listing_mismatch")
+            snapshot_hash = published.manifest.snapshot_hash
+            return snapshot_hash, development_reader.manifest_uri(snapshot_hash)
+
+        prepare_outcome = publish_outcome
+        evidence = evidence_policy or FactorEvidencePolicy.model_construct()
+        evidence_policy = seal_contract(
+            FactorEvidencePolicy,
+            "policy_hash",
+            **(
+                evidence.model_dump(exclude={"policy_hash"})
+                | {"prediction_horizon_sessions": horizon}
+            ),
+        )
+        walk_forward = walk_forward_policy or build_factor_walk_forward_policy()
+        walk_forward_policy = build_factor_walk_forward_policy(
+            **{
+                name: getattr(walk_forward, name)
+                for name in (
+                    "train_sessions",
+                    "validation_sessions",
+                    "step_sessions",
+                    "embargo_sessions",
+                    "sealed_holdout_sessions",
+                    "minimum_folds",
+                )
+            },
+            prediction_horizon_sessions=horizon,
+        )
     return FactorExperimentExecutor(
         panel_manifest=resolved_panel,
         feature_reader=feature_input.reader
         if feature_input
         else FeaturePanelReader(ArtifactResolver(artifact_root)),
         outcome_reader=reader,
-        outcome_snapshot_hash=outcome.snapshot_hash,
-        outcome_manifest_ref=reader.manifest_uri(outcome.snapshot_hash),
+        outcome_snapshot_hash=source_snapshot_hash,
+        outcome_manifest_ref=source_reader.manifest_uri(source_snapshot_hash),
+        outcome_preparation=outcome_preparation,
+        prepare_outcome=prepare_outcome,
         frozen_at=datetime.combine(
             envelope.sessions.as_of.session, datetime.min.time(), tzinfo=UTC
         ),
         inventory=factor_inventory_from_panel_manifest(resolved_panel),
+        target_policy=target_policy,
         evidence_policy=evidence_policy,
         redundancy_policy=redundancy_policy,
         walk_forward_policy=walk_forward_policy,
@@ -1670,6 +1795,12 @@ def normalize_input_document(
     if set(value) != {"experiment", section_name} or not isinstance(value["experiment"], dict):
         raise AuthoringError("research_experiment.document_invalid")
     section = value["experiment"]
+    if (
+        section_name == "factor"
+        and isinstance(factor := value["factor"], dict)
+        and factor_horizon(factor) == 1
+    ):
+        factor.pop("prediction_horizon_sessions", None)
     handles = (
         {source_handle}
         if source_handle is not None

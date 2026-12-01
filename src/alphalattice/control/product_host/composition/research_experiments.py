@@ -136,12 +136,14 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
+    FACTOR_HORIZONS,
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
     factor_inventory_from_panel_manifest,
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.research_foundation.contracts import ResearchFoundationAdmission
+from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     LocalBackgroundDispatcher,
@@ -1037,6 +1039,7 @@ class ResearchExperimentApplication:
         if prepared is not None:
             template["experiment"]["data_snapshot_handle"] = prepared.source_handle
         template["factor"]["factor_ids"] = [v.factor_id for v in inventory]
+        template["factor"]["prediction_horizon_sessions"] = 1
 
         controls = [
             {
@@ -1073,6 +1076,13 @@ class ResearchExperimentApplication:
                     )
                 ),
             ),
+            {
+                "path": ["factor", "prediction_horizon_sessions"],
+                "label": worded("factor_research.prediction_horizon_label"),
+                "type": "select",
+                "options": FACTOR_HORIZONS,
+                "value": template["factor"]["prediction_horizon_sessions"],
+            },
             {
                 "path": ["factor", "screening_policy"],
                 "label": "Screening policy",
@@ -1800,6 +1810,7 @@ class ResearchExperimentApplication:
                 document=normalized,
                 bundle=bundle,
                 feature_input=feature_input,
+                mutation_gate=self.session.mutation_gate,
             )
             sealed = workflow.prepare(normalized, actor_kind=ActorKind.HUMAN, actor_id="preview")
         plan = ExperimentPlan.create(
@@ -2399,6 +2410,7 @@ class ResearchExperimentApplication:
                 workspace=self.session.workspace,
                 binding_hash=plan.binding.binding_hash,
                 document=plan.document,
+                mutation_gate=self.session.mutation_gate,
                 feature_input=self._feature_input(
                     plan.document["experiment"]["data_snapshot_handle"], plan.binding.binding_hash
                 ),
@@ -4296,24 +4308,23 @@ class ResearchExperimentApplication:
                     if result.decision.model_dump(mode="json") in previous
                     else "CURATION_PUBLISHED",
                     "decision": result.decision.model_dump(mode="json"),
-                    "next_requests": {
-                        # The Alpha handoff on this decision, filled, so the receipt travels
-                        # by --from and is never copied.
-                        "handoff": {
-                            "operation": "EXPERIMENT_HANDOFF_PREVIEW",
-                            "task_id": str(request.task_id),
-                            "curation_receipt_hash": result.decision.receipt_hash,
-                            "research_input_id": plan.binding.input_id,
-                            "input_binding_hash": plan.binding.binding_hash,
-                        },
-                        "foundation-preview": {
-                            "operation": "EXPERIMENT_FOUNDATION_PREVIEW",
-                            "task_id": str(request.task_id),
-                            "curation_receipt_hash": result.decision.receipt_hash,
-                            "research_input_id": plan.binding.input_id,
-                            "input_binding_hash": plan.binding.binding_hash,
-                        },
-                    },
+                    "next_requests": (
+                        {
+                            name: {
+                                "operation": operation,
+                                "task_id": str(request.task_id),
+                                "curation_receipt_hash": result.decision.receipt_hash,
+                                "research_input_id": plan.binding.input_id,
+                                "input_binding_hash": plan.binding.binding_hash,
+                            }
+                            for name, operation in (
+                                ("handoff", "EXPERIMENT_HANDOFF_PREVIEW"),
+                                ("foundation-preview", "EXPERIMENT_FOUNDATION_PREVIEW"),
+                            )
+                        }
+                        if checkpoint.evidence_report.prediction_horizon_sessions == 1
+                        else {}
+                    ),
                     "task": None,
                     "numerical_call_count": 0,
                 }

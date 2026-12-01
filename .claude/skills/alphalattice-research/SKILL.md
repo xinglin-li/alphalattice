@@ -16,9 +16,9 @@ SQL comparison. If recall reports missing models, use those other history reads 
 follow the [model pack setup](references/goals.md) when it is authorized. Check recalled
 lessons against the cited results.
 
-Factor studies screen returns one trading session ahead. Say that horizon before
-the study. For a monthly prediction question, describe the available result as a
-one-day screen and keep the conclusion to that horizon.
+Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.
+Select `factor.prediction_horizon_sessions` in the declaration from `alphalattice study controls`.
+For a roughly monthly holding period, choose 21. State the chosen horizon before the study.
 
 At first use and any refusal naming a missing dependency, follow Open the workspace in the research-agent guide to run the doctor for the active installation. Fill each missing item by its `who_decides`, disclose locked repairs, and relay one question before an outside-lock install.
 

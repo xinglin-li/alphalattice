@@ -124,11 +124,12 @@ def gross_decile_spread(scores: FloatArray, targets: FloatArray) -> float | None
     return _clean_zero(result) if math.isfinite(result) else None
 
 
-def newey_west_mean_test(values: FloatArray) -> NeweyWestResult:
+def newey_west_mean_test(values: FloatArray, *, minimum_lag: int = 0) -> NeweyWestResult:
     """Test a series mean using a deterministic Newey-West lag.
 
     Args:
         values: Finite observations in time order.
+        minimum_lag: Minimum bandwidth for a known overlapping return window.
 
     Returns:
         Mean, lag, information ratio and test results.
@@ -146,7 +147,8 @@ def newey_west_mean_test(values: FloatArray) -> NeweyWestResult:
     icir = None
     if sample_std > 0.0 and math.isfinite(sample_std):
         icir = _clean_zero(mean / sample_std)
-    lag = min(count - 1, math.floor(4.0 * (count / 100.0) ** (2.0 / 9.0)))
+    lag = math.floor(4.0 * (count / 100.0) ** (2.0 / 9.0))
+    lag = min(count - 1, max(minimum_lag, lag))
     centered = source - mean
     long_run_variance = float(np.dot(centered, centered) / count)
     for offset in range(1, lag + 1):

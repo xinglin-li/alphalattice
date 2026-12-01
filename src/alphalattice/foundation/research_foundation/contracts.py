@@ -59,7 +59,7 @@ class ResearchFoundationBinding(_ContractModel):
     factor_research_program_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     factor_research_evidence_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     factor_research_redundancy_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
-    prediction_horizon_sessions: Literal[1] | None = None
+    prediction_horizon_sessions: Literal[1, 5, 21] | None = None
     execution_timing: Literal["NEXT_COMMON_SESSION_OPEN"] | None = None
     target_semantics: Literal["LOG_EXECUTION_RETURN"] | None = None
     sector_revision: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
@@ -214,7 +214,7 @@ class PreResearchDeskSafeProjection(_ContractModel):
     factor_candidate_slate_hash: str
     research_desk_factor_input_hash: str
     factor_research_program_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
-    prediction_horizon_sessions: Literal[1] | None = None
+    prediction_horizon_sessions: Literal[1, 5, 21] | None = None
     execution_timing: Literal["NEXT_COMMON_SESSION_OPEN"] | None = None
     target_semantics: Literal["LOG_EXECUTION_RETURN"] | None = None
     sector_point_in_time_qualified: Literal[False] | None = None

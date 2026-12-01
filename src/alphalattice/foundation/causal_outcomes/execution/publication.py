@@ -296,6 +296,7 @@ class CausalExecutionOutcomePublisher:
         panel_manifest_ref: str,
         completed_at: datetime,
         recipe_id: str = ONE_SESSION_RECIPE_ID,
+        source_input_binding_hash: str | None = None,
     ) -> PublishedCausalExecutionOutcome:
         """Publish one DAILY outcome snapshot under one installed method.
 
@@ -303,14 +304,17 @@ class CausalExecutionOutcomePublisher:
         cannot present a method that wears an installed id while carrying
         different offsets: the Host resolves the id in its own catalog and
         re-derives the recipe's identity before anything else happens.
+
+        A development-only publisher on an archived input seals its binding
+        alongside the derived outcome so reopening can prove the source.
         """
         started = perf_counter()
         if completed_at.tzinfo is None or completed_at.utcoffset() is None:
             raise ValueError("causal execution publication clock must be timezone-aware")
-        catalog = build_installed_execution_outcome_method_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(recipe_id)
         recipe = catalog.resolve(recipe_id)
         catalog_binding = catalog.binding
-        policies = build_installed_execution_outcome_publication_policy_catalog()
+        policies = build_installed_execution_outcome_publication_policy_catalog(recipe_id)
         # Admission before any source read: an installed-but-unadmitted method
         # must not cause a single bar or action row to be touched. Resolution is
         # by the method's own id, so which admission applies is a fact about the
@@ -390,6 +394,7 @@ class CausalExecutionOutcomePublisher:
             market_as_of=market_as_of,
             schedule_hash=schedule_hash,
             watermark_hash=watermark_hash,
+            source_input_binding_hash=source_input_binding_hash,
             recipe=recipe,
             catalog=catalog,
             catalog_hash=catalog_binding.catalog_hash,
@@ -631,6 +636,7 @@ class CausalExecutionOutcomePublisher:
                 **shared,
                 "kind": "DevelopmentOnlyExecutionOutcomeSnapshot",
                 "allowed_scope": "DEVELOPMENT_ONLY",
+                "source_input_binding_hash": source_input_binding_hash,
                 # Carried on the snapshot because a consumer deriving an embargo
                 # needs the span, and reading it back off the method catalog
                 # would mean trusting that the catalog still says what it said
@@ -796,6 +802,7 @@ class CausalExecutionOutcomePublisher:
         market_as_of: date,
         schedule_hash: str,
         watermark_hash: str,
+        source_input_binding_hash: str | None,
         recipe: ExecutionOutcomeMethodRecipe,
         catalog: ExecutionOutcomeMethodCatalog,
         catalog_hash: str,
@@ -829,6 +836,10 @@ class CausalExecutionOutcomePublisher:
             and value.schedule_hash == schedule_hash
             and value.corporate_action_identity == _ACTION_ID
             and value.snapshot_hash in receipt_by_snapshot
+            and (
+                not isinstance(value, DevelopmentOnlyExecutionOutcomeManifest)
+                or value.source_input_binding_hash == source_input_binding_hash
+            )
         ]
         if not values:
             return None

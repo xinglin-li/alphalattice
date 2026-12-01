@@ -1,5 +1,10 @@
 {
 "entries": {
+"factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
+"factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},
+"factor_research.label_reaches_sealed_holdout": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"Refuse a development label whose holding interval reaches the reserved holdout."},
+"factor_research.program_horizon_mismatch": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The declared study, target, split and evidence must use the same session horizon."},
+"research_experiment.outcome_panel_listing_mismatch": {"owner":"research_experiment","category":"FAILED_PRECONDITION","classification_note":"Use longer-horizon outcomes derived on the admitted Feature Panel's listing axis."},
 "door.operation_unknown": {"owner": "alphalattice.kernel.door", "category": "NOT_FOUND", "classification_note": "Choose a registered operation from operation list."},
 "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "Two families registered the same operation. Repair the Host installation."},
 "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "The Host is missing a registered operation. Repair the Host installation."},

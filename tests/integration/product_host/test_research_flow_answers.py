@@ -427,7 +427,7 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
     assert nothing["flow"] == "ALPHA_STUDY"
     assert nothing["needs"] == ["CURATED_FACTOR_STUDY"] and nothing["detail"]
     fresh = {"task_id": "f-2", "curation_receipt_hashes": []}
-    uncurated = of("ALPHA_STUDY", FACTOR_STUDY=[fresh])
+    uncurated = of("ALPHA_STUDY", FACTOR_STUDY=[fresh], ALPHA_FACTOR_STUDY=[fresh])
     assert uncurated["next_requests"] == {
         "curation": {"operation": "EXPERIMENT_CURATION", "task_id": "f-2"}
     }
@@ -463,7 +463,7 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
         "risk"
         not in of("BOOK", ALPHA_STUDY=alpha, RISK_STUDY=[{"task_id": "r-1"}])["next_requests"]
     )
-    trial = of("FEATURE_TRIAL", FACTOR_STUDY=[fresh])
+    trial = of("FEATURE_TRIAL", FACTOR_STUDY=[fresh], ALPHA_FACTOR_STUDY=[fresh])
     assert trial["missing"] == ["ALPHA_STUDY"] and set(trial["next_requests"]) == {"curation"}
     assert of("FEATURE_TRIAL", ALPHA_STUDY=alpha)["next_requests"] == {}
     review = of("BOOK_REVIEW", BOOK=[{"task_id": "p-1", "alpha_task_id": "a-1"}])
@@ -486,6 +486,7 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
         alpha_source=None,
         portfolio_source=None,
         output_workspace=folder,
+        horizon=1,
     ):
         task = SimpleNamespace(task_id=f"t-{n}", admitted_at=start + timedelta(minutes=n))
         plan = SimpleNamespace(
@@ -493,7 +494,10 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
             program=SimpleNamespace(kind=kind),
             alpha_source=alpha_source,
             portfolio_source=portfolio_source,
-            document={"experiment": {"output_workspace": output_workspace}},
+            document={
+                "experiment": {"output_workspace": output_workspace},
+                "factor": {"prediction_horizon_sessions": horizon},
+            },
         )
         return (task, plan)
 
@@ -523,6 +527,18 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
     assert held["ALPHA_STUDY"] == [{"task_id": "t-3", "factor_task_id": "t-1"}]
     assert [row["task_id"] for row in held["RISK_STUDY"]] == [f"t-{n}" for n in range(16, 11, -1)]
     assert held["BOOK"] == [{"task_id": "t-30", "alpha_task_id": "t-3"}]
+    for horizon in (5, 21):
+        task, plan = study(31, "factor.screening-development", horizon=horizon)
+        long_held = holdings(
+            (task,), lambda _task, selected=plan: selected, binding_hash=binding, workspace=tmp_path
+        )
+        long_answer = prerequisites("ALPHA_STUDY", long_held, input_id="in-1", binding_hash=binding)
+        assert long_answer["present"]["FACTOR_STUDY"] == [
+            {"task_id": "t-31", "curation_receipt_hashes": [receipt_hash]}
+        ]
+        assert long_answer["missing"] == ["CURATED_FACTOR_STUDY"]
+        assert set(long_answer["next_requests"]) == {"factor"}
+
     receipts = tmp_path / "factor-0" / FACTOR_DEVELOPMENT_CURATION_CATEGORY / "checkpoint"
     receipts.mkdir(parents=True)
     (receipts / (blake3_filename("blake3:" + "c" * 64) + ".json")).write_text(

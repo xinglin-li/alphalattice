@@ -1,4 +1,4 @@
-"""Complete-fold out-of-sample evidence for one-session Factor Research."""
+"""Complete-fold out-of-sample evidence for Factor Research."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from alphalattice.foundation.factor_research.evaluation.rank_correlation import 
     ordinal_percentile_columns,
     stable_column_orders,
 )
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.inputs.execution_target import FactorTargetSurface
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.foundation.factor_research.programs.walk_forward import FactorWalkForwardPlan
@@ -83,7 +84,7 @@ class FactorEvidencePolicy(_Contract):
     """Sealed rules for orientation, coverage and OOS classification."""
 
     kind: Literal["FactorEvidencePolicy"] = "FactorEvidencePolicy"
-    prediction_horizon_sessions: Literal[1] = 1
+    prediction_horizon_sessions: FactorHorizon = 1
     orientation_source: Literal["TRAINING_MEAN_DAILY_SPEARMAN"] = "TRAINING_MEAN_DAILY_SPEARMAN"
     evaluation_source: Literal["VALIDATION_ONLY"] = "VALIDATION_ONLY"
     fdr_method: Literal["BENJAMINI_YEKUTIELI"] = "BENJAMINI_YEKUTIELI"
@@ -209,6 +210,9 @@ class FactorOosEvidenceReport(_Contract):
     target_surface_hash: str = Field(pattern=BLAKE3_PATTERN)
     walk_forward_plan_hash: str = Field(pattern=BLAKE3_PATTERN)
     evidence_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
+    prediction_horizon_sessions: FactorHorizon = Field(
+        default=1, exclude_if=lambda horizon: horizon == 1
+    )
     hypothesis_count: int = Field(ge=1)
     factor_ids: tuple[str, ...] = Field(min_length=1)
     items: tuple[FactorOosEvidenceItem, ...] = Field(min_length=1)
@@ -260,7 +264,9 @@ class _FactorComputation:
 
 
 def build_factor_evidence_policy(
-    *, minimum_cross_section_observations: int = 100
+    *,
+    minimum_cross_section_observations: int = 100,
+    prediction_horizon_sessions: FactorHorizon = 1,
 ) -> FactorEvidencePolicy:
     """Seal the fixed OOS evidence rules with the requested observation floor.
 
@@ -274,6 +280,7 @@ def build_factor_evidence_policy(
         FactorEvidencePolicy,
         "policy_hash",
         minimum_cross_section_observations=minimum_cross_section_observations,
+        prediction_horizon_sessions=prediction_horizon_sessions,
     )
 
 
@@ -704,11 +711,18 @@ def compute_factor_oos_evidence(
     raw_p_values: list[tuple[str, float]] = []
     ic_tests = []
     spread_tests = []
+    overlap_lag = policy.prediction_horizon_sessions - 1
     for factor_id, computation in zip(factor_ids, computations, strict=True):
         ic_values: FloatArray = np.asarray(computation.validation_ics, dtype=np.float64)
         spread_values: FloatArray = np.asarray(computation.validation_spreads, dtype=np.float64)
-        ic_test = newey_west_mean_test(ic_values) if ic_values.size else None
-        spread_test = newey_west_mean_test(spread_values) if spread_values.size else None
+        ic_test = (
+            newey_west_mean_test(ic_values, minimum_lag=overlap_lag) if ic_values.size else None
+        )
+        spread_test = (
+            newey_west_mean_test(spread_values, minimum_lag=overlap_lag)
+            if spread_values.size
+            else None
+        )
         ic_tests.append(ic_test)
         spread_tests.append(spread_test)
         raw_p_values.append((factor_id, ic_test.p_value if ic_test is not None else 1.0))
@@ -773,6 +787,7 @@ def compute_factor_oos_evidence(
         target_surface_hash=target_surface.manifest.surface_hash,
         walk_forward_plan_hash=plan.plan_hash,
         evidence_policy_hash=policy.policy_hash,
+        prediction_horizon_sessions=policy.prediction_horizon_sessions,
         hypothesis_count=len(factor_ids),
         factor_ids=factor_ids,
         items=tuple(items),

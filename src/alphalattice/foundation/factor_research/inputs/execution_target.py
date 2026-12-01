@@ -22,6 +22,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ExecutionOutcomeMethodBinding,
     ExecutionOutcomeMethodError,
+    ExecutionOutcomeMethodRecipe,
     ExecutionOutcomeMethodSeal,
     ExecutionOutcomeMethodSealMarker,
     build_installed_execution_outcome_method_catalog,
@@ -121,6 +122,7 @@ class FactorTargetPolicy(_Contract):
     exit_timing: Literal[
         "FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
         "FIFTH_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
+        "TWENTY_FIRST_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
     ] = "FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN"
     """Widened to the union of installed exit timings, never respelled: the
     frozen value keeps its exact string and its position as the default, so the
@@ -305,7 +307,7 @@ def build_factor_target_policy() -> FactorTargetPolicy:
 
 
 def build_factor_target_policy_for_method(
-    binding: ExecutionOutcomeMethodBinding,
+    binding: ExecutionOutcomeMethodBinding | ExecutionOutcomeMethodRecipe,
 ) -> FactorTargetPolicy:
     """The projection policy for one resolved outcome method, derived not spelled.
 
@@ -444,7 +446,7 @@ def _resolve_outcome_method(
         binding = ExecutionOutcomeMethodBinding.model_validate(
             outcome_method.binding.model_dump(mode="json")
         )
-        catalog = build_installed_execution_outcome_method_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(binding.recipe_id)
         try:
             recipe = verify_execution_outcome_method_seal_marker(
                 seal_marker=seal_marker,
@@ -456,7 +458,9 @@ def _resolve_outcome_method(
                 binding_ref=seal_marker.binding_ref,
                 catalog=catalog,
                 expected_catalog_hash=catalog.binding.catalog_hash,
-                policies=build_installed_execution_outcome_publication_policy_catalog(),
+                policies=build_installed_execution_outcome_publication_policy_catalog(
+                    binding.recipe_id
+                ),
             )
         except ExecutionOutcomeMethodError as error:
             raise FactorTargetBoundaryError(

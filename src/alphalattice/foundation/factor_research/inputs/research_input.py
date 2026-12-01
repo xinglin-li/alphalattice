@@ -13,6 +13,7 @@ from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorOosEvidenceReport,
 )
 from alphalattice.foundation.factor_research.evaluation.redundancy import FactorRedundancyStructure
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
@@ -145,11 +146,11 @@ class FactorRedundancyClusterReference(_Contract):
 
 
 class FactorHorizonResearchInput(_Contract):
-    """Seal complete one-session evidence dispositions for downstream Alpha modeling.
+    """Seal complete horizon-specific evidence dispositions for downstream Alpha modeling.
 
     Attributes:
         kind: Research-input discriminator.
-        horizon_sessions: One-session prediction horizon.
+        horizon_sessions: Sessions between entry and exit.
         formation_frequency: Daily formation schedule.
         execution_timing: Next-common-session open entry.
         evidence_report_hash: Qualified complete evidence report.
@@ -165,7 +166,7 @@ class FactorHorizonResearchInput(_Contract):
     """
 
     kind: Literal["FactorHorizonResearchInput"] = "FactorHorizonResearchInput"
-    horizon_sessions: Literal[1] = 1
+    horizon_sessions: FactorHorizon = 1
     formation_frequency: Literal["DAILY"] = "DAILY"
     execution_timing: Literal["NEXT_COMMON_SESSION_OPEN"] = "NEXT_COMMON_SESSION_OPEN"
     evidence_report_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -345,6 +346,7 @@ def compile_factor_horizon_research_input(
     return seal_contract(
         FactorHorizonResearchInput,
         "input_hash",
+        horizon_sessions=evidence.prediction_horizon_sessions,
         evidence_report_hash=evidence.report_hash,
         redundancy_structure_hash=redundancy.structure_hash,
         proposal_hash=proposal.proposal_hash,

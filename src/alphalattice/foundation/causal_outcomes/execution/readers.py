@@ -763,47 +763,7 @@ class CausalExecutionOutcomeDevelopmentReader:
         manifest = CausalExecutionOutcomeManifest.model_validate(
             self.artifacts.load_json(category="manifests", uri=manifest_ref)
         )
-        schedule_columns = (
-            "sequence",
-            "formation_session",
-            "formation_close_at",
-            "entry_session",
-            "entry_open_at",
-            "holding_end_session",
-            "holding_end_open_at",
-            "actual_session_span",
-        )
-        tables = tuple(
-            self.artifacts.read_chunk(chunk, columns=["listing_id", *schedule_columns])
-            for chunk in manifest.development_chunks
-        )
-        if not tables:
-            raise ValueError("causal execution development schedule is absent")
-        grouped = (
-            pa.concat_tables(tables)
-            .group_by(schedule_columns)
-            .aggregate([("listing_id", "count")])
-            .sort_by([("sequence", "ascending")])
-        )
-        rows = grouped.to_pylist()
-        expected_listing_count = len(manifest.listing_ids)
-        if len(rows) != manifest.development_formation_count or any(
-            row["listing_id_count"] != expected_listing_count for row in rows
-        ):
-            raise ValueError("causal execution development schedule is inconsistent")
-        points = tuple(
-            CausalExecutionSchedulePoint.model_validate(
-                {name: row[name] for name in schedule_columns}
-            )
-            for row in rows
-        )
-        if tuple(value.sequence for value in points) != tuple(
-            range(points[0].sequence, points[0].sequence + len(points))
-        ) or tuple(value.formation_session for value in points) != tuple(
-            sorted({value.formation_session for value in points})
-        ):
-            raise ValueError("causal execution development schedule is inconsistent")
-        return pa.Table.from_pylist([value.model_dump(mode="python") for value in points])
+        return _development_schedule(self.artifacts, manifest)
 
     def available_development_sessions(
         self,
@@ -917,6 +877,51 @@ class CausalExecutionOutcomeDevelopmentReader:
         return cast(CausalExecutionOutcomeMarker, matches[0])
 
 
+def _development_schedule(
+    artifacts: _ExecutionOutcomeArtifactStore,
+    manifest: CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest,
+) -> pa.Table:
+    schedule_columns = (
+        "sequence",
+        "formation_session",
+        "formation_close_at",
+        "entry_session",
+        "entry_open_at",
+        "holding_end_session",
+        "holding_end_open_at",
+        "actual_session_span",
+    )
+    tables = tuple(
+        artifacts.read_chunk(chunk, columns=["listing_id", *schedule_columns])
+        for chunk in manifest.development_chunks
+    )
+    if not tables:
+        raise ValueError("causal execution development schedule is absent")
+    grouped = (
+        pa.concat_tables(tables)
+        .group_by(schedule_columns)
+        .aggregate([("listing_id", "count")])
+        .sort_by([("sequence", "ascending")])
+    )
+    rows = grouped.to_pylist()
+    expected_listing_count = len(manifest.listing_ids)
+    if len(rows) != manifest.development_formation_count or any(
+        row["listing_id_count"] != expected_listing_count for row in rows
+    ):
+        raise ValueError("causal execution development schedule is inconsistent")
+    points = tuple(
+        CausalExecutionSchedulePoint.model_validate({name: row[name] for name in schedule_columns})
+        for row in rows
+    )
+    if tuple(value.sequence for value in points) != tuple(
+        range(points[0].sequence, points[0].sequence + len(points))
+    ) or tuple(value.formation_session for value in points) != tuple(
+        sorted({value.formation_session for value in points})
+    ):
+        raise ValueError("causal execution development schedule is inconsistent")
+    return pa.Table.from_pylist([value.model_dump(mode="python") for value in points])
+
+
 class DevelopmentOnlyExecutionOutcomeReader:
     """Read one development-only snapshot, with no sealed-holdout capability at all.
 
@@ -964,6 +969,10 @@ class DevelopmentOnlyExecutionOutcomeReader:
         manifest = self._manifest_by_ref(manifest_ref)
         return _rows_for_sessions(self.artifacts, manifest.development_chunks, sessions)
 
+    def read_development_schedule(self, manifest_ref: str) -> pa.Table:
+        """Read the shared, per-formation schedule of a development-only snapshot."""
+        return _development_schedule(self.artifacts, self._manifest_by_ref(manifest_ref))
+
     def available_development_sessions(
         self, manifest_ref: str, *, holding_end_through: date
     ) -> tuple[date, ...]:
@@ -1006,8 +1015,8 @@ class DevelopmentOnlyExecutionOutcomeReader:
         binding = ExecutionOutcomeMethodBinding.model_validate(
             self.artifacts.load_json(category=METHOD_BINDING_CATEGORY, uri=seal_marker.binding_ref)
         )
-        catalog = build_installed_execution_outcome_method_catalog()
-        policies = build_installed_execution_outcome_publication_policy_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(binding.recipe_id)
+        policies = build_installed_execution_outcome_publication_policy_catalog(binding.recipe_id)
         if policies.resolve(binding.recipe_id).publication_scope != "DEVELOPMENT_ONLY":
             # A method whose admission covers a sealed holdout has no business
             # publishing under a contract that carries none.

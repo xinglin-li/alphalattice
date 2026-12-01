@@ -76,11 +76,12 @@ def _source_table(
     listing_ids: tuple[str, ...],
     *,
     missing_listing: str | None = None,
+    exit_offset: int = 2,
 ) -> pa.Table:
     rows: list[dict[str, object]] = []
     for sequence, formation in enumerate(formations, 1):
         entry_session = formation + timedelta(days=1)
-        holding_end = formation + timedelta(days=2)
+        holding_end = formation + timedelta(days=exit_offset)
         for listing_index, listing_id in enumerate(listing_ids):
             entry_open = 100.0 + listing_index
             holding_open = entry_open + sequence
@@ -95,7 +96,7 @@ def _source_table(
                 "entry_open_at": _open_timestamp(entry_session, 13),
                 "holding_end_session": holding_end,
                 "holding_end_open_at": _open_timestamp(holding_end, 13),
-                "actual_session_span": 2,
+                "actual_session_span": exit_offset,
                 "entry_status": (
                     "NO_OFFICIAL_OPEN" if missing else "ASSUMED_ELIGIBLE_FROM_DAILY_BAR"
                 ),

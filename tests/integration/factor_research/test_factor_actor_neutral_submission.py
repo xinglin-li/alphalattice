@@ -371,13 +371,20 @@ def test_a_recorded_curation_reads_without_recompiling_or_current_admission(monk
 
     # A curation the release before DIRECTIONAL_NOT_CONFIRMED sealed still verifies as current.
     sealed_checkpoint = _as_sealed_before_the_unconfirmed_class(_checkpoint())
-    admitted = admit_factor_research_curation(
-        checkpoint=sealed_checkpoint,
-        review_binding_hash=CASE_REVIEW_BINDING_HASH,
-        proposal=_proposal(sealed_checkpoint),
-        actor_kind=ActorKind.HUMAN,
-        actor_id="researcher@example.test",
-    )
+
+    def recorded_dossier(*args, **kwargs):
+        kwargs["recorded_one_session_words"] = True
+        return build_factor_research_decision_dossier(*args, **kwargs)
+
+    with monkeypatch.context() as recorded:
+        recorded.setattr(decisions, "build_factor_research_decision_dossier", recorded_dossier)
+        admitted = admit_factor_research_curation(
+            checkpoint=sealed_checkpoint,
+            review_binding_hash=CASE_REVIEW_BINDING_HASH,
+            proposal=_proposal(sealed_checkpoint),
+            actor_kind=ActorKind.HUMAN,
+            actor_id="researcher@example.test",
+        )
     sealed_decision = seal_contract(
         FactorResearchReviewDecisionReceipt,
         "receipt_hash",
@@ -385,10 +392,12 @@ def test_a_recorded_curation_reads_without_recompiling_or_current_admission(monk
         actor_submission=admitted.actor_submission,
         decision_policy_hash=_EARLIER_POLICY,
     )
-    earlier_dossier = build_factor_research_decision_dossier(
+    earlier_dossier = recorded_dossier(
         sealed_checkpoint, review_binding_hash=CASE_REVIEW_BINDING_HASH
     )
     assert f"\n{_EARLIER_PARAGRAPH}\n" in earlier_dossier.projection.content
+    assert "Five- and twenty-one-session horizons" in earlier_dossier.projection.content
+    assert earlier_dossier.dossier_hash == sealed_decision.submission.dossier_hash
     # The same case classified today names the later class, and its dossier says what it means.
     current = _checkpoint()
     assert {item.classification for item in current.evidence_report.items} == {
@@ -398,6 +407,7 @@ def test_a_recorded_curation_reads_without_recompiling_or_current_admission(monk
         current, review_binding_hash=CASE_REVIEW_BINDING_HASH
     )
     assert "DIRECTIONAL_NOT_CONFIRMED means" in dossier.projection.content
+    assert "Five- and twenty-one-session horizons" not in dossier.projection.content
     verify_factor_research_curation(
         decision=sealed_decision,
         checkpoint=sealed_checkpoint,

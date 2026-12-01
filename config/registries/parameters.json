@@ -12409,6 +12409,31 @@
 "count": 1,
 "description": "The fewest finite pairs a decile spread needs; with fewer, the spread is not computed and returns None."
 },
+"src/alphalattice/foundation/causal_outcomes/execution/methods.py::exit_offset::22": {
+"class": "METHOD",
+"count": 1,
+"description": "The exit is 22 common sessions from formation, after entry at the next open and a 21-session hold."
+},
+"src/alphalattice/foundation/factor_research/inputs/__init__.py::FactorHorizon::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Admit a five-session holding period for weekly Factor evidence."
+},
+"src/alphalattice/foundation/research_foundation/contracts.py::prediction_horizon_sessions::5": {
+"class": "METHOD",
+"count": 2,
+"description": "Retain the declared Factor evidence horizon in the foundation and its report."
+},
+"src/alphalattice/foundation/factor_research/inputs/__init__.py::FactorHorizon::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Admit a twenty-one-session holding period for roughly monthly Factor evidence."
+},
+"src/alphalattice/foundation/research_foundation/contracts.py::prediction_horizon_sessions::21": {
+"class": "METHOD",
+"count": 2,
+"description": "Retain the declared Factor evidence horizon in the foundation and its report."
+},
 "src/alphalattice/capabilities/validation/screening_statistics.py::lag::100.0": {
 "class": "METHOD",
 "count": 1,

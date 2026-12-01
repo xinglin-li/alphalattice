@@ -2066,6 +2066,13 @@
       "layer": "integration",
       "seconds": 30
     },
+    "factor_research.declared_horizon_reaches_sealed_evidence": {
+      "description": "A Factor study uses the declared method-bound target horizon to purge its folds and adjust the entire out-of-sample evidence family for overlapping returns.",
+      "owner": "alphalattice.foundation.factor_research",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The case checks the interaction of the installed target method, split policy and out-of-sample estimator."
+    },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
       "owner": "alphalattice.foundation.feature_engine",

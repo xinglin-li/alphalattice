@@ -47,10 +47,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+from alphalattice.foundation.causal_outcomes.execution.readers import (
+    DevelopmentOnlyExecutionOutcomeReader,
+)
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
+    FactorHorizon,
     FactorInventoryEntry,
     factor_catalog_hash,
     factor_execution_input_hash,
@@ -86,7 +90,9 @@ class FactorEvidenceVerifier:
 
     kind = FACTOR_EXPERIMENT_KIND
 
-    def __init__(self) -> None:
+    def __init__(self, *, outcome_artifact_root: Path | None = None) -> None:
+        """Read deferred outcome seals only from the Host's artifact root."""
+        self._outcome_artifact_root = outcome_artifact_root
         self.verified_readback: (
             tuple[FactorDevelopmentReceipt, FactorResearchDeterministicEvidence] | None
         ) = None
@@ -153,7 +159,9 @@ class FactorEvidenceVerifier:
         inventory = self._admitted_inventory(receipt=receipt, program=program)
         self._verify_program_lineage(receipt=receipt, program=program)
         self._verify_authority(receipt=receipt, program=program, authority=authority)
-        method_refusal = self._method_binding_refusal(program=program)
+        method_refusal = self._method_binding_refusal(
+            program=program, horizon=child.evidence_report.prediction_horizon_sessions
+        )
         if method_refusal is not None and not recorded_readback:
             raise AuthoringError(method_refusal)
         # The deep receipt/child cross-check the Desk already owns: selected axis
@@ -257,8 +265,8 @@ class FactorEvidenceVerifier:
             # means one of the two was constructed without its own validator.
             raise AuthoringError("factor_research.evidence_program_content_mismatch")
 
-    @staticmethod
     def _verify_authority(
+        self,
         *,
         receipt: FactorDevelopmentReceipt,
         program: SealedResearchProgram,
@@ -284,6 +292,7 @@ class FactorEvidenceVerifier:
                     binding.screening_policy_hash,
                     binding.redundancy_policy_hash,
                 ),
+                outcome_preparation=binding.outcome_preparation,
             )
         ):
             raise AuthoringError("factor_research.execution_input_binding_mismatch")
@@ -293,9 +302,29 @@ class FactorEvidenceVerifier:
             raise AuthoringError("factor_research.evidence_panel_not_this_authority")
         if binding.feature_panel_manifest_ref != authority.panel_manifest_ref:
             raise AuthoringError("factor_research.evidence_panel_not_this_authority")
+        preparation = binding.outcome_preparation
+        if preparation is not None:
+            refusal = "research_authoring.factor_evidence_outcome_mismatch"
+            if self._outcome_artifact_root is None:
+                raise AuthoringError(refusal)
+            outcomes = DevelopmentOnlyExecutionOutcomeReader(self._outcome_artifact_root)
+            snapshot_hash = binding.causal_outcome_snapshot_hash
+            if binding.causal_outcome_manifest_ref != outcomes.manifest_uri(snapshot_hash):
+                raise AuthoringError(refusal)
+            try:
+                manifest = outcomes.load_manifest(snapshot_hash)
+                method = outcomes.resolve_method_seal(snapshot_hash).binding
+            except (OSError, ValueError) as error:
+                raise AuthoringError(refusal) from error
+            if manifest.snapshot_hash != snapshot_hash or not preparation.matches_seal(
+                manifest.source_input_binding_hash, method
+            ):
+                raise AuthoringError(refusal)
 
     @staticmethod
-    def _method_binding_refusal(*, program: SealedResearchProgram) -> str | None:
+    def _method_binding_refusal(
+        *, program: SealedResearchProgram, horizon: FactorHorizon = 1
+    ) -> str | None:
         """Why this build does not install the sealed method, or None when it does.
 
         The method binding and its parameter domain are reproduced by searching the
@@ -310,10 +339,11 @@ class FactorEvidenceVerifier:
                 catalog_hash=program.catalog_hash,
                 screening_policy=screening,
                 redundancy_policy=redundancy,
+                horizon=horizon,
             )
             == program.method_binding_hash
             and factor_parameter_domain_hash(
-                screening_policy=screening, redundancy_policy=redundancy
+                screening_policy=screening, redundancy_policy=redundancy, horizon=horizon
             )
             == program.parameter_domain_hash
             for screening in INSTALLED_SCREENING_POLICIES

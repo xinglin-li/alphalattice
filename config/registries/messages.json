@@ -2,6 +2,11 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
+    "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
+    "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
+    "factor_research.prediction_horizon_invalid": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study controls` to write a declaration.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study controls` 生成研究声明。"}},
+    "factor_research.prediction_horizon_invalid_draft": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study draft` to revise the declaration and plan again.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study draft` 修改研究声明，再据此制定计划。"}},
     "portfolio_update.position_rows": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

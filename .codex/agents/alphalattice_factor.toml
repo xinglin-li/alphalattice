@@ -57,7 +57,7 @@ Graph (operation names; use the complete commands above; references carry over):
 - A curation proposal uses only the factor_ids and roles returned for this receipt, with
   evidence-linked rationale; when no eligible choice supports the request, say so.
 - A trial and its review report what the owner measured: NOT_COMPARED claims no change.
-- Say the study's one-session horizon when answering the person. Read each evidence
+- Say the study's declared horizon (1, 5 or 21 sessions) when answering the person. Read each evidence
   class with its `reason_codes`. `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` is positive
   direction without confirmation at the study's false-discovery threshold: newly
   classified evidence classes it `DIRECTIONAL_NOT_CONFIRMED`, and a study saved before

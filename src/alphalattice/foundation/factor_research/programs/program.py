@@ -1,4 +1,4 @@
-"""Deterministic one-session Factor Research program composition."""
+"""Deterministic Factor Research program composition."""
 
 from __future__ import annotations
 
@@ -14,12 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
+    DevelopmentOnlyExecutionOutcomeManifest,
 )
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ExecutionOutcomeMethodSeal,
-)
-from alphalattice.foundation.causal_outcomes.execution.readers import (
-    CausalExecutionOutcomeDevelopmentReader,
 )
 from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorEvidencePolicy,
@@ -61,7 +59,11 @@ class _FeatureReader(Protocol):
 
 
 class _OutcomeReader(Protocol):
-    def load_manifest(self, snapshot_hash: str) -> CausalExecutionOutcomeManifest: ...
+    def load_manifest(
+        self, snapshot_hash: str
+    ) -> CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest: ...
+
+    def resolve_method_seal(self, snapshot_hash: str) -> ExecutionOutcomeMethodSeal: ...
 
     def read_development_sessions(
         self, manifest_ref: str, sessions: tuple[date, ...]
@@ -133,6 +135,12 @@ class FactorResearchProgramSpec(_Contract):
             raise ValueError("Factor Research program listing sample is invalid")
         if self.frozen_at.tzinfo is None or self.frozen_at.utcoffset() is None:
             raise ValueError("Factor Research program clock is invalid")
+        if not (
+            self.target_policy.prediction_horizon_sessions
+            == self.walk_forward_policy.prediction_horizon_sessions
+            == self.evidence_policy.prediction_horizon_sessions
+        ):
+            raise FactorResearchProgramBoundaryError("factor_research.program_horizon_mismatch")
         expected = canonical_hash(self.model_dump(mode="json", exclude={"program_hash"}))
         if self.program_hash != expected:
             raise ValueError("Factor Research program hash is invalid")
@@ -200,6 +208,11 @@ class FactorResearchDeterministicEvidence(_Contract):
         """
         if self.target_surface_manifest.quality_hash != self.target_quality.quality_hash:
             raise ValueError("Factor deterministic checkpoint target lineage is invalid")
+        if (
+            self.evidence_report.prediction_horizon_sessions
+            != self.program.evidence_policy.prediction_horizon_sessions
+        ):
+            raise FactorResearchProgramBoundaryError("factor_research.program_horizon_mismatch")
         if self.evidence_report.factor_ids != self.program.factor_ids:
             raise ValueError("Factor deterministic checkpoint evidence axis is invalid")
         if self.redundancy_structure.factor_ids != self.program.factor_ids:
@@ -440,7 +453,7 @@ __all__ = [
 
 
 def _resolved_outcome_seal(
-    outcome_reader: CausalExecutionOutcomeDevelopmentReader,
+    outcome_reader: _OutcomeReader,
     snapshot_hash: str,
 ) -> ExecutionOutcomeMethodSeal | None:
     """Resolve the snapshot's method authority, or ``None`` for legacy evidence.

@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.foundation.factor_research.experiments.authoring import (
+    FACTOR_HORIZONS,
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
 )
@@ -26,6 +27,7 @@ from alphalattice.interface.local_application.cli_contract import (
     NETWORK_ACCESS_REFUSALS,
     refusal_words,
     schema_request,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.portfolio_research import (
@@ -319,6 +321,10 @@ _FACTOR_POLICIES = {
     "factor_research.authoring_redundancy_policy_not_installed": (
         "redundancy_policy",
         INSTALLED_REDUNDANCY_POLICIES,
+    ),
+    "factor_research.authoring_prediction_horizon_not_installed": (
+        "prediction_horizon_sessions",
+        FACTOR_HORIZONS,
     ),
 }
 """A Factor policy field and what is installed for it."""
@@ -889,6 +895,12 @@ def explain(
                 }
             },
         }
+    if base == "factor_research.authoring_factor_id_not_in_inventory":
+        return {
+            "detail": worded("factor_research.unknown_factor_choice"),
+            "fields": [["factor", "factor_ids"]],
+            "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}},
+        }
     if base in _FACTOR_POLICIES:
         field, installed = _FACTOR_POLICIES[base]
         way = (
@@ -898,11 +910,18 @@ def explain(
             else "`study controls` writes a new study's declaration with them, and "
             "`study draft` a continuation's."
         )
+        detail = (
+            worded(
+                "factor_research.prediction_horizon_invalid_draft"
+                if origin
+                else "factor_research.prediction_horizon_invalid"
+            )
+            if field == "prediction_horizon_sessions"
+            else f"`factor.{field}` names no installed policy: it is missing or misspelled. "
+            f"Installed: {', '.join(f'`{name}`' for name in installed)}. {way}"
+        )
         return {
-            "detail": (
-                f"`factor.{field}` names no installed policy: it is missing or misspelled. "
-                f"Installed: {', '.join(f'`{name}`' for name in installed)}. {way}"
-            ),
+            "detail": detail,
             "fields": [["factor", field]],
             "next_requests": {"draft": {"operation": "EXPERIMENT_DRAFT", "task_id": origin}}
             if origin

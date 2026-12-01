@@ -7,9 +7,8 @@ For a requested window, universe, model or clock change, the [request index](int
 
 - Data, Feature and Outcome preparation produce an explicit input revision. New source data never changes an experiment's sealed input.
 - Factor findings plus explicit curation can produce a non-current Foundation. Alpha and Risk are upstream peers; Portfolio consumes what its recipe declares.
-- Factor measures evidence one trading session ahead. Tell the person this before
-  using a one-day screen for a monthly prediction question. In the study readback,
-  report the class with its `reason_codes`. The reason says whether the adjusted
+- Factor measures evidence over the declared horizon of 1, 5 or 21 sessions, default 1.
+  State that horizon. In the study readback, report the class with its `reason_codes`. The reason says whether the adjusted
   q-value met the study's false-discovery threshold. Newly classified evidence with
   positive mean IC and spread after the support checks is `POSITIVE_OOS_EVIDENCE` when
   it did and `DIRECTIONAL_NOT_CONFIRMED` when it did not; a study saved before that
