@@ -112,6 +112,7 @@ def _build_revision_journey(root: Path, original_root: Path) -> dict:
             method="POST",
             payload={"task_id": old_task, "input_binding_hash": anchor.binding_hash},
         )
+        assert same_draft["document"]["factor"]["prediction_horizon_sessions"] == 1
         same_plan = _json(
             live,
             "/api/experiments/plan",

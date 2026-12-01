@@ -164,7 +164,7 @@ def append_friday(provider, market, manifest, target):
         listing_bars[listing.listing_id] = values
         actions[listing.listing_id] = market.actions(listing.listing_id)
         prior = market.provider_adjusted_closes(listing.listing_id, through=target)
-        assert prior and prior[-1].session_date == last.session_date
+        assert prior and prior[-1].session_date == last["session_date"]
         adjusted[listing.listing_id] = (
             *prior,
             ProviderAdjustedClosePoint(

@@ -2544,6 +2544,9 @@ class ResearchExperimentApplication:
             self.session.workspace, binding.binding_hash, verify=prior.alpha_source is None
         )
         document = json.loads(json.dumps(prior.document))
+        if prior.program.kind == FACTOR_EXPERIMENT_KIND:
+            # The sealed one-session document omits its default for identity compatibility.
+            document["factor"].setdefault("prediction_horizon_sessions", 1)
         # A document authored under an earlier Host may carry the Host's own identity;
         # a draft never does.
         document["experiment"].pop("envelope_hash", None)
