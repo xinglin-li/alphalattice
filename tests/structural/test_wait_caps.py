@@ -131,8 +131,10 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/workspace_runtime/database.py", "wait"),
             # Sets and restores the request's deadline; it does not wait itself.
             ("control/workspace_runtime/mutation_gate.py", "request_deadline"),
-            # Foreground waits are bounded; background Tasks wait because no person awaits them.
+            # A foreground hold sets its deadline. The shared acquisition uses the time
+            # left for both hold and try_hold, and only background holds wait without it.
             ("control/workspace_runtime/mutation_gate.py", "hold"),
+            ("control/workspace_runtime/mutation_gate.py", "_wait_for_writer"),
             ("interface/local_application/dispatcher.py", "close"),
             # A refused body's drain reads chunks within the socket's timeout and stops, closing
             # the connection, at its own overall deadline; it reads no shared state.

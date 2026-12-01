@@ -58,7 +58,7 @@ from alphalattice.control.workspace_runtime.database import (
     open_workspace_database,
 )
 from alphalattice.control.workspace_runtime.lock import LOCK_SUFFIX
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate, gate_subject
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
@@ -1137,26 +1137,39 @@ def take_automatic_backup(
     *,
     clock: Callable[[], datetime],
     gate: WorkspaceMutationGate,
+    tasks_waiting: Callable[[], bool],
     stop: Callable[[], bool],
 ) -> None:
     """Take a waiting automatic backup in the Host's idle time, at below-normal priority, after
     the collection of removed workspaces' backups (`collect_removed_backups`).
 
-    It holds the workspace's write gate, and leaves the backup waiting whenever ``stop`` says a
-    Task waits or the Host closes (checked between tables and folders) or the gate stays busy.
+    It checks for Tasks before idle work and again under the writer gate. New Task admissions
+    need the same gate, so the copy checkpoints can yield to its waiters or to Host shutdown.
 
     Args:
         workspace: The workspace directory.
         clock: The time the generation and its outcome are stamped with.
         gate: The workspace's mutation gate.
-        stop: Whether to leave the backup waiting now.
+        tasks_waiting: Whether a Task already holds or awaits its running place.
+        stop: Whether the Host is stopping.
     """
-    if stop():
+
+    def should_stop() -> bool:
+        return gate.has_waiters() or stop()
+
+    if should_stop() or tasks_waiting():
         return
-    with below_normal_thread():
+    with below_normal_thread(), gate_subject("WORKSPACE_BACKUP"):
         collect_removed_backups()
         if (last_automatic_attempt(workspace) or {}).get("status") == "PENDING":
-            _take(workspace, clock=clock, gate=gate, stop=stop, wait_seconds=1.0)
+            _take(
+                workspace,
+                clock=clock,
+                gate=gate,
+                stop=should_stop,
+                wait_seconds=1.0,
+                tasks_waiting=tasks_waiting,
+            )
 
 
 def settle_automatic_backup(
@@ -1196,6 +1209,7 @@ def _take(
     gate: WorkspaceMutationGate,
     stop: Callable[[], bool],
     wait_seconds: float,
+    tasks_waiting: Callable[[], bool] | None = None,
 ) -> str | None:
     try:
         with (
@@ -1203,6 +1217,8 @@ def _take(
             WorkspaceDatabase(workspace).retain(read_only=False),
             span("copy", "held_state_backup"),
         ):
+            if tasks_waiting is not None and tasks_waiting():
+                return None
             WorkspaceBackups(
                 workspace,
                 workspace_id=read_research_workspace_manifest(workspace).workspace_id,

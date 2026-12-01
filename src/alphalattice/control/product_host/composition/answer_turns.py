@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.interface.local_application.activity import OperationSpan, refusal_code
@@ -46,6 +46,15 @@ def bounded_answer_turn(
 CURRENT_OPERATION: ContextVar[OperationSpan | None] = ContextVar(
     "host_current_operation", default=None
 )
+
+
+def name_gate_holder(holder: dict[str, object] | None) -> None:
+    """Record on this operation the writer its busy answer waited behind."""
+    current = CURRENT_OPERATION.get()
+    if current is not None and holder is not None:
+        current.subject["gate_holder_operation"] = holder["operation"]
+        current.subject["gate_holder_task_id"] = holder["task_id"]
+        current.subject["gate_holder_held_us"] = int(cast(float, holder["held_seconds"]) * 1e6)
 
 
 def finish_observation(

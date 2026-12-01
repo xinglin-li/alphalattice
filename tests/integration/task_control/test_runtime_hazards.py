@@ -34,7 +34,11 @@ from alphalattice.control.task_control.registry import (
     resolve_task_control_database,
 )
 from alphalattice.control.workspace_runtime import database
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.mutation_gate import (
+    GateBusy,
+    WorkspaceMutationGate,
+    gate_subject,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.kernel.execution import EVENTS
 from tests.workspace_task_runner.lock_order import LockOrder, lock_order, record_lock_order
@@ -101,9 +105,10 @@ def test_a_session_read_defers_while_a_writer_holds_the_gate(
 
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         held, release = Event(), Event()
+        task_id = uuid4()
 
         def write() -> None:
-            with session.mutation_gate.hold():
+            with gate_subject("WORKSPACE_PREPARE_RUN", task_id), session.mutation_gate.hold():
                 held.set()
                 assert release.wait(10)
 
@@ -123,14 +128,18 @@ def test_a_session_read_defers_while_a_writer_holds_the_gate(
             safety = Timer(5, release.set)
             safety.start()
             try:
-                with pytest.raises(mutation_gate.GateBusy) as background:
+                with pytest.raises(mutation_gate.GateBusy) as busy:
                     session.mutation_gate.run(lambda: pytest.fail("gate was stolen"))
                 assert (
-                    owner_failure_code(background.value)
-                    == failure_code_from(background.value)
+                    owner_failure_code(busy.value)
+                    == failure_code_from(busy.value)
                     == "workspace_context.writer_busy"
                 )
-                assert refusal_words(str(background.value))["next_requests"]["activity"] == {
+                assert busy.value.holder is not None
+                assert busy.value.holder["operation"] == "WORKSPACE_PREPARE_RUN"
+                assert busy.value.holder["task_id"] == str(task_id)
+                assert not session.mutation_gate.has_waiters()
+                assert refusal_words(str(busy.value))["next_requests"]["activity"] == {
                     "operation": "ACTIVITY_RECENT"
                 }
                 with (
@@ -327,9 +336,10 @@ def test_host_stop_reaches_a_concurrent_task_and_keeps_it_recoverable(tmp_path: 
                 return 2
 
             def execute_stage(self, *, task, execution, work_item):
-                entered.set()
-                assert release.wait(10)
-                checkpoint()
+                with session.mutation_gate.hold():
+                    entered.set()
+                    assert release.wait(10)
+                    checkpoint()
                 return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
         adapter = Adapter()
@@ -360,8 +370,19 @@ def test_host_stop_reaches_a_concurrent_task_and_keeps_it_recoverable(tmp_path: 
             with EVENTS.subscribed(("task", str(task_id))) as moved:
                 dispatcher._begin_drain()
                 assert moved.heard  # the drain is the executing Task's event: its waits read it
+            with (
+                pytest.raises(GateBusy) as busy,
+                session.mutation_gate.try_hold(timeout_seconds=0.05),
+            ):
+                pytest.fail("the stopping Task still held the writer")
+            assert busy.value.holder is not None
+            assert busy.value.holder["task_id"] == str(task_id)
             release.set()
             assert dispatcher.close(timeout=10)
+            with gate_subject("RESEARCH_UPDATE_PLAN"), session.mutation_gate.hold():
+                assert (holder := session.mutation_gate.holder()) and holder[
+                    "operation"
+                ] == "RESEARCH_UPDATE_PLAN"
             assert registry.task(task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
             stopping.clear()
             assert runner.recover(task_id).lifecycle is TaskLifecycle.SUCCEEDED

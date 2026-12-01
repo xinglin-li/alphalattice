@@ -43,6 +43,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
 )
 from alphalattice.control.product_host.composition.answer_turns import (
     finish_observation,
+    name_gate_holder,
 )
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -1229,7 +1230,8 @@ class PortfolioResearchOperations:
                 self.workspace_session.workspace,
                 clock=self.dispatcher.clock,
                 gate=self.workspace_session.mutation_gate,
-                stop=lambda: self.dispatcher.closing or self._tasks_wait(),
+                tasks_waiting=self._tasks_wait,
+                stop=lambda: self.dispatcher.closing,
             )
 
     @staticmethod
@@ -1766,7 +1768,24 @@ class PortfolioResearchOperations:
                         else self._recovery_admission_answer(source, normalized, body)
                     )
         except BaseException as error:
-            if isinstance(error, TaskRecordAuthorityError):
+            if isinstance(error, GateBusy) and request.operation in {
+                "EVIDENCE_PREPARE",
+                "EVIDENCE_REFRESH",
+                "RESEARCH_UPDATE_PLAN",
+            }:
+                body = {
+                    "status": "REFUSED",
+                    "failure_code": error.code,
+                    **refusal_words(error.code),
+                }
+                if (holder := error.holder) is not None:
+                    name_gate_holder(holder)
+                    writer = ", ".join(
+                        str(holder[key]) for key in ("operation", "task_id") if holder[key]
+                    )
+                    if writer:
+                        body["detail"] = f"{body['detail']} ({writer})"
+            elif isinstance(error, TaskRecordAuthorityError):
                 body = {
                     **refused("task_control.database_authority_unreadable"),
                     "refusals": [

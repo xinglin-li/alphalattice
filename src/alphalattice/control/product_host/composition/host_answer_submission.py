@@ -18,6 +18,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
     SUBMISSION_WAIT_SECONDS,
     AnswerTurnBusy,
     bounded_answer_turn,
+    name_gate_holder,
 )
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
@@ -61,15 +62,6 @@ from alphalattice.protocols.actor_execution.bundles import answer_read
 def answer_deadline() -> float:
     """Bound every gate wait of a keyed answer, including its first bind."""
     return monotonic() + float(SUBMISSION_WAIT_SECONDS)
-
-
-def _name_holder(holder: dict[str, object] | None) -> None:
-    """Record on this operation whom its busy answer waited behind, where the gate named one."""
-    current = CURRENT_OPERATION.get()
-    if current is not None and holder is not None:
-        current.subject["gate_holder_operation"] = holder["operation"]
-        current.subject["gate_holder_task_id"] = holder["task_id"]
-        current.subject["gate_holder_held_us"] = int(cast(float, holder["held_seconds"]) * 1e6)
 
 
 def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, object]:
@@ -165,7 +157,7 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
                 )
     except (AnswerTurnBusy, GateBusy) as busy:
         if isinstance(busy, GateBusy):
-            _name_holder(busy.holder)
+            name_gate_holder(busy.holder)
         return {
             "status": "REFUSED",
             "answer_status": "REFUSED",
@@ -405,7 +397,7 @@ def submit_evidence_analysis(
                     raise
         waited = max(0.0, monotonic() - started_wait)
         holder = self.workspace_session.mutation_gate.holder()
-        _name_holder(holder)
+        name_gate_holder(holder)
         # The gate's own record names the holder; an unnamed holder stays unmeasured, never guessed.
         named = str((holder or {}).get("operation") or "UNMEASURED")
         current = CURRENT_OPERATION.get()

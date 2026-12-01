@@ -129,8 +129,9 @@ def test_a_wake_submission_and_shutdown_share_the_same_boundary(
 
 
 @pytest.mark.proves("composition.observation_writes_do_not_wait_for_workspace_mutations")
+@pytest.mark.parametrize("foreground", [False, True], ids=["background", "foreground-pair"])
 def test_observation_entry_and_refusal_do_not_wait_for_workspace_mutations(
-    tmp_path: Path, recording_history: str
+    tmp_path: Path, recording_history: str, foreground: bool
 ) -> None:
     """The Host can record a busy refusal while another workspace mutation is held."""
     gate = WorkspaceMutationGate()
@@ -164,40 +165,45 @@ def test_observation_entry_and_refusal_do_not_wait_for_workspace_mutations(
         assert activity.read(ActivityReadQuery())["items"][0]["payload"]["phase"] == "REQUESTED"
         counts = activity.refusals(days=1)["refusals"]
         assert counts[0]["failure_code"] == "workspace.mutation_busy"
-        entered = threading.Event()
-        acquired = threading.Event()
-        release = threading.Event()
+        operations = (
+            {"EVIDENCE_REFRESH": None, "RESEARCH_UPDATE_PLAN": None}
+            if foreground
+            else {"WAITING_TASK": "waiting-task"}
+        )
+        acquired: list[str] = []
 
-        def wait_for_writer() -> None:
-            with background_task("WAITING_TASK", "waiting-task"):
-                entered.set()
-                with gate.hold():
-                    acquired.set()
-                    release.wait(5)
+        def wait_for_writer(operation: str, task_id: str | None) -> None:
+            scope = gate_subject if foreground else background_task
+            with scope(operation, task_id), gate.hold():
+                acquired.append(operation)
 
-        with gate_subject("REAL_WRITER", "holder-task"), gate.hold():
-            waiter = threading.Thread(target=wait_for_writer, name="waiting-thread")
-            waiter.start()
-            assert entered.wait(2)
-            writer = None
-            for _ in range(100):
-                writer = activity.recent().get("workspace_writer")
-                if writer and writer["waiters"]:
-                    break
-                threading.Event().wait(0.01)
-            assert writer is not None
-            assert writer["holder"]["operation"] == "REAL_WRITER"
-            assert writer["holder"]["task_id"] == "holder-task"
-            assert writer["waiters"][0]["operation"] == "WAITING_TASK"
-            assert writer["waiters"][0]["task_id"] == "waiting-task"
-            assert activity.read(ActivityReadQuery())["workspace_writer"]["waiters"]
+        waiters = [
+            threading.Thread(target=wait_for_writer, args=(operation, task_id))
+            for operation, task_id in operations.items()
+        ]
         try:
-            assert acquired.wait(3)
-            assert "workspace_writer" not in activity.recent()
+            with gate_subject("REAL_WRITER", "holder-task"), gate.hold():
+                for waiter in waiters:
+                    waiter.start()
+                for _ in range(100):
+                    writer = activity.recent().get("workspace_writer")
+                    if writer and len(writer["waiters"]) == len(waiters):
+                        break
+                    threading.Event().wait(0.01)
+                assert writer is not None
+                assert writer["holder"]["operation"] == "REAL_WRITER"
+                assert writer["holder"]["task_id"] == "holder-task"
+                assert gate.has_waiters()
+                assert {row["operation"]: row["task_id"] for row in writer["waiters"]} == operations
+                assert activity.read(ActivityReadQuery())["workspace_writer"]["waiters"]
+                assert not acquired
         finally:
-            release.set()
-            waiter.join(timeout=5)
-        assert not waiter.is_alive()
+            for waiter in waiters:
+                waiter.join(timeout=5)
+        assert sorted(acquired) == sorted(operations)
+        assert not any(waiter.is_alive() for waiter in waiters)
+        assert not gate.has_waiters()
+        assert "workspace_writer" not in activity.recent()
     finally:
         activity.close()
 
