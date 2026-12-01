@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:8b99a359766294fc032520a0ed6e52ec7dac860adee310bcd90833755f8dc72d",
+   "successor": "blake3:a8bd84375989bf2f457b386fe5b75bb35ac8cd8fe250af4c700007f70659e65c",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:ac11ada425e97dd2f0005ed1be8a8998e9ee0f29b6172e6346ecd628dff3fe30",
+   "successor": "blake3:5fb814c2fec38d5400635ea9784fbcf1caca427b375410d08bda03935a21ac08",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:ac7b3c2caafc812ccd897cacac29048a1407bdbf273ec75eaaf0a2a49a250e29",
+   "successor": "blake3:0e24ad5cc9027fff6ad6a8d82e234d98f7476d4e7c1b22a9fc67c1739db2d461",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:de0553041d2d54c71b03f20104901fc30ec44f101197bcfc0e6c1cf4edeae2ce",
+   "successor": "blake3:527c884a49dbb5c740566041cd2ae6b5a3fce93e6f81581d5252164b8d9ddad7",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c3f0126b1b271de331b9621a249996b0c5227aafe7886de3b9590478da1f6f08",
+   "successor": "blake3:83a286ee172c055935337d981c0538ff04e6f270807c0abe5d2f0486f87bf254",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b539a51538c0fdafc7361012df3a1b14e0ec2872b3bb70e6ca2e9e5e4363e29e",
+   "successor": "blake3:f98ab187460943440cc572b2ffcbce693c773601621da5bc12b20d23875810b4",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e7af3c679418b0f8e1809c6643eff9798d4703b1f645160df88d67bfd92d4980",
+   "successor": "blake3:9ef9372649d162a92f1491b9809bde7841f46a9117ed12cbf06677c3599365f9",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:000529fc2c906461f8469d94974dd2ea5655edf57c4bea3314ed4d76efb9f633",
+   "successor": "blake3:4669418fe185f6245b1d6fe0fe90cfeb1b5a83e03c4852b33b471a66e1cc0c34",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:5beb9bbb37ff85d5d54e4ecb414e700e811d64aa6a54ae09846056b0122aafbb",
+   "successor": "blake3:ca8895dc841f7f9c1111bed613405a2aef3522073d6b482be22a70777b17784b",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:54ba50e4ac7f0e96f04d47dcac3dbd66912fc8b2236b261395eda627d7a43202",
+   "successor": "blake3:0477b08b7a04655b865144727137a91e5aa70ec7cee681fb99e7bd009d4c69e3",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:4a441969bf42407354f4fc68fb7915b92ce9f68040a2eab74fa13b658d75d1f1",
+   "successor": "blake3:94380c5dd7f3f6a0210348119b8ced1db598454293ea0f2dae854dd42cb89646",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b3d3d8ac1652c32f48e0f4acb44f2545a3bfa182080df6023a8197860bdc2368",
+   "successor": "blake3:31cb4a3c86b888015fe12513b1aebfcc861449a505b77c9cd5acff74b44f0999",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b3d3d8ac1652c32f48e0f4acb44f2545a3bfa182080df6023a8197860bdc2368",
+   "successor": "blake3:31cb4a3c86b888015fe12513b1aebfcc861449a505b77c9cd5acff74b44f0999",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:fffe403c18fa6991fa43e1d646a33f15d2309281b37a91b28180895a4a5fee45",
+   "successor": "blake3:22f9348a6741c20a6e0cf1bcd58b619422f4c70000348e36b9bac93886df4471",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:e79f33c8f6ff4dc99ff4933dd465c5e64b32dcf85884a4252a8918cfaebcbd5d",
+   "successor": "blake3:40e4479f0ce8c8175a0db3f0668ba3734c069480d5e377b8becb4a7167a044a1",
+   "change": "Reduce memory use in Alpha qualification, selection and targets",
+   "reason": "Research reads count fold availability in one Arrow reduction and keep their targets; the clean replay at this head found every stored result equal, so the fifteen roles move by source only"
+  }
+ ]
+}

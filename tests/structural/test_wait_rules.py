@@ -111,6 +111,21 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     assert check_counts.main(["--staged"]) == 1
     assert "rose above its base's count" in capsys.readouterr().err
 
+    crossings = tmp_path / check_counts.ROW_CROSSINGS.baseline
+    ledger = json.loads(crossings.read_text(encoding="utf-8"))
+    kept = "src/alphalattice/c.py::row-crossing[fetchall]"
+    removed = "src/alphalattice/d.py::row-crossing[to_pylist]"
+    ledger["counts"] = {kept: 2, removed: 1}
+    ledger["admissions"] = {
+        kept: {"reason": "paired development replay", "paired_slowdown_ms": {"publish": 0.125}},
+        removed: {"reason": "the conversion has since been removed"},
+    }
+    crossings.write_text(json.dumps(ledger), encoding="utf-8")
+    check_counts.write(check_counts.ROW_CROSSINGS, {kept: 1})
+    lowered = json.loads(crossings.read_text(encoding="utf-8"))
+    assert lowered["counts"] == {kept: 1}
+    assert lowered["admissions"] == {kept: ledger["admissions"][kept]}
+
     calls = []
     monkeypatch.setattr(
         check_counts.spawn,

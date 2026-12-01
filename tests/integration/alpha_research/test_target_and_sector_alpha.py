@@ -77,9 +77,10 @@ def test_alpha_target_lanes_share_sector_treatment_and_preserve_economic_return(
     lane: AlphaTargetLane,
 ) -> None:
     source, sectors = _source()
+    chunked = pa.concat_tables([source.slice(10), source.slice(0, 10)])
     policy = build_alpha_target_policy(lane=lane, sector_revision=fixture_digest("sector revision"))
     surface = compile_alpha_target_surface(
-        source_table=source,
+        source_table=chunked,
         policy=policy,
         sector_by_listing_id=sectors,
     )
@@ -325,6 +326,8 @@ def test_canonical_target_bounds_the_residual_then_repairs_the_sector_mean() -> 
 
     sessions = (date(2026, 1, 5), date(2026, 1, 6))
     source = _canonical_source(sessions, _CANONICAL_LISTINGS, outlier=0.90)
+    width = len(_CANONICAL_LISTINGS)
+    source = pa.concat_tables([source.slice(width), source.slice(0, width)])
     recipe = build_canonical_alpha_target_recipe(
         execution_outcome_recipe_id="NEXT_OPEN_TO_OPEN_ONE_SESSION",
         sector_revision=fixture_digest("sector revision"),
@@ -332,7 +335,9 @@ def test_canonical_target_bounds_the_residual_then_repairs_the_sector_mean() -> 
     surface = compile_canonical_alpha_target_surface(
         source_table=source, recipe=recipe, sector_by_listing_id=_CANONICAL_SECTORS
     )
-    shape = (len(sessions), len(_CANONICAL_LISTINGS))
+    assert surface.formation_sessions == sessions
+    assert surface.ordered_listing_ids == _CANONICAL_LISTINGS
+    shape = (len(sessions), width)
     columns = {
         name: np.asarray(
             surface.targets[name].to_numpy(zero_copy_only=False), dtype=np.float64
@@ -470,6 +475,8 @@ def test_total_return_target_bounds_and_centers_universe_without_sector_demean()
             row["fit_target"] = float(row["fit_target"]) + 0.04
             row["simple_economic_return"] = float(np.expm1(float(row["fit_target"])))
     source = pa.Table.from_pylist(payload)
+    width = len(_CANONICAL_LISTINGS)
+    source = pa.concat_tables([source.slice(width), source.slice(0, width)])
     recipe = build_total_return_alpha_target_recipe(
         execution_outcome_recipe_id="NEXT_OPEN_TO_OPEN_ONE_SESSION"
     )
@@ -488,9 +495,11 @@ def test_total_return_target_bounds_and_centers_universe_without_sector_demean()
     assert np.allclose(actual, expected, rtol=0.0, atol=1e-15)
     assert np.allclose(np.mean(actual, axis=1), 0.0, atol=1e-15)
     assert np.allclose(np.std(actual, axis=1, ddof=1), 1.0, atol=1e-15)
-    assert surface.targets["holding_end_session"].to_pylist() == [
-        session + timedelta(days=1) for session in sessions for _listing in _CANONICAL_LISTINGS
-    ]
+    holding_ends = [session + timedelta(days=1) for session in sessions for _ in range(width)]
+    assert surface.targets["holding_end_session"].to_pylist() == holding_ends
+    assert surface.lane_identity.holding_end_sessions_hash == canonical_hash(
+        [day.isoformat() for day in holding_ends]
+    )
     assert (
         surface.targets["simple_economic_return"].to_numpy().tobytes()
         == source.sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])[

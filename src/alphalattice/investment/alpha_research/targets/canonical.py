@@ -39,6 +39,7 @@ from typing import Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -49,7 +50,7 @@ from alphalattice.capabilities.quant.sector_history import sector_positions
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 from .catalog import AlphaTargetCatalog, build_installed_alpha_target_catalog
-from .execution_outcome import AlphaTargetBoundaryError
+from .execution_outcome import AlphaTargetBoundaryError, _target_axes
 from .sector_runs import below_sector_sample, demean_by_run
 from .standardization import (
     CROSS_SECTIONAL_STD_Z_DDOF,
@@ -374,10 +375,7 @@ def compile_canonical_alpha_target_surface(
     standardization = catalog.resolve(recipe.standardization_id)
 
     ordered = _ordered(source_table)
-    session_values = tuple(cast(list[date], ordered["formation_session"].to_pylist()))
-    listing_values = tuple(str(value) for value in ordered["listing_id"].to_pylist())
-    sessions = tuple(sorted(set(session_values)))
-    listings = tuple(sorted(set(listing_values)))
+    sessions, listings = _target_axes(ordered)
     if ordered.num_rows != len(sessions) * len(listings):
         raise AlphaTargetBoundaryError("alpha_research.canonical_target_surface_incomplete")
     if set(listings) - set(sector_by_listing_id):
@@ -437,15 +435,15 @@ def compile_canonical_alpha_target_surface(
         ("RESIDUAL_DISPERSION_NONFINITE", cast(BoolArray, ~np.isfinite(dispersion))),
         ("RESIDUAL_DISPERSION_ZERO", cast(BoolArray, dispersion == 0.0)),
     )
-    assigned: BoolArray = np.zeros(len(sessions), dtype=np.bool_)
-    reasons: list[str | None] = [None] * len(sessions)
-    for reason, raw_mask in reason_masks:
-        mask = np.asarray(raw_mask & ~assigned, dtype=np.bool_)
-        for index in np.flatnonzero(mask):
-            reasons[int(index)] = reason
-        assigned |= mask
-
-    available = ~assigned
+    reasons = pc.case_when(
+        pa.StructArray.from_arrays(
+            [pa.array(mask) for _, mask in reason_masks],
+            names=[reason for reason, _ in reason_masks],
+        ),
+        *(reason for reason, _ in reason_masks),
+    )
+    available_column = pc.is_null(reasons)
+    available = available_column.to_numpy(zero_copy_only=False)
     admitted = np.where(available[:, None] & finite & np.isfinite(fit_values), fit_values, np.nan)
     valid = np.isfinite(admitted)
     # An unavailable formation carries no scale rather than a zero: a consumer
@@ -483,11 +481,9 @@ def compile_canonical_alpha_target_surface(
             "cross_sectional_dispersion": pa.array(
                 admitted_dispersion, mask=~available, type=pa.float64()
             ),
-            "eligible_listing_count": pa.array(
-                [int(value) for value in eligible_counts], type=pa.int64()
-            ),
-            "available": pa.array([bool(value) for value in available], type=pa.bool_()),
-            "unavailable_reason": pa.array(reasons, type=pa.string()),
+            "eligible_listing_count": pa.array(eligible_counts, type=pa.int64()),
+            "available": available_column,
+            "unavailable_reason": reasons,
         }
     ).combine_chunks()
 
@@ -686,12 +682,17 @@ def seal_canonical_alpha_target_evidence(
     if recipe_binding.target_recipe_hash != surface.recipe.recipe_hash:
         raise AlphaTargetBoundaryError("alpha_research.canonical_target_evidence_recipe_mismatch")
     table = surface.dispersion
-    available = tuple(bool(value) for value in cast(list[bool], table["available"].to_pylist()))
-    raw_scales = cast(list[float | None], table["cross_sectional_dispersion"].to_pylist())
+    available_column = table["available"]
+    available = tuple(bool(value) for value in available_column.to_pylist())
     scales = tuple(
-        float(value) if flag and value is not None else None
-        for value, flag in zip(raw_scales, available, strict=True)
+        cast(
+            list[float | None],
+            pc.if_else(
+                available_column, pc.cast(table["cross_sectional_dispersion"], pa.float64()), None
+            ).to_pylist(),
+        )
     )
+    reasons = cast(list[str | None], table["unavailable_reason"].to_pylist())
     identity = surface.lane_identity
     values: dict[str, object] = {
         "kind": "CanonicalAlphaTargetEvidence",
@@ -703,7 +704,7 @@ def seal_canonical_alpha_target_evidence(
         "formation_sessions": [value.isoformat() for value in surface.formation_sessions],
         "cross_sectional_dispersion": list(scales),
         "available": list(available),
-        "unavailable_reasons": cast(list[str | None], table["unavailable_reason"].to_pylist()),
+        "unavailable_reasons": reasons,
         "cross_sectional_dispersion_identity": identity.cross_sectional_dispersion_identity,
         "redemeaned_residual_identity": identity.redemeaned_residual_identity,
         "raw_log_execution_return_identity": identity.raw_log_execution_return_identity,
@@ -718,7 +719,7 @@ def seal_canonical_alpha_target_evidence(
         formation_sessions=surface.formation_sessions,
         cross_sectional_dispersion=scales,
         available=available,
-        unavailable_reasons=tuple(cast(list[str | None], table["unavailable_reason"].to_pylist())),
+        unavailable_reasons=tuple(reasons),
         cross_sectional_dispersion_identity=identity.cross_sectional_dispersion_identity,
         redemeaned_residual_identity=identity.redemeaned_residual_identity,
         raw_log_execution_return_identity=identity.raw_log_execution_return_identity,

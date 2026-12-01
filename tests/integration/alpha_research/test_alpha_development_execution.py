@@ -198,6 +198,12 @@ def test_shared_score_rows_bind_positions_availability_and_unique_cells():
     )
     with pytest.raises(ValueError, match="availability_mismatch"):
         read_development_score_rows(store, numerical_result_hash="n", fold_surface_hash="f")
+    for unknown in (None, "UNKNOWN"):
+        scores = scores.set_column(
+            2, "availability", pa.chunked_array([["SCORED"], [unknown]], type=pa.string())
+        )
+        with pytest.raises(ValueError, match="availability_mismatch"):
+            read_development_score_rows(store, numerical_result_hash="n", fold_surface_hash="f")
     validation = validation.set_column(2, "listing_id", pa.array(["A", "A"]))
     with pytest.raises(ValueError, match="duplicate_row"):
         read_development_score_rows(store, numerical_result_hash="n", fold_surface_hash="f")

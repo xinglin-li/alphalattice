@@ -145,16 +145,22 @@ def write(ratchet: Ratchet, counts: dict[str, int]) -> None:
     """Each key to its own baseline file; the private file only when it holds a key or exists."""
     for name in ratchet.sides:
         side = {k: n for k, n in sorted(counts.items()) if _side(ratchet, k) == name}
-        if name == ratchet.sides[1] and not side and not (ROOT / name).is_file():
+        destination = ROOT / name
+        if name == ratchet.sides[1] and not side and not destination.is_file():
             continue
-        payload = {
+        payload: dict[str, object] = {
             "schema": f"alphalattice.{Path(ratchet.baseline).stem}.v1",
             "rule": ratchet.rule,
             "counts": side,
         }
-        (ROOT / name).write_text(
-            json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
+        if ratchet is ROW_CROSSINGS and destination.is_file():
+            old = json.loads(destination.read_text(encoding="utf-8"))
+            admissions = {
+                key: value for key, value in old.get("admissions", {}).items() if key in side
+            }
+            if admissions:
+                payload["admissions"] = admissions
+        destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def judge(

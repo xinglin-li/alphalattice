@@ -6,8 +6,13 @@ from inspect import signature
 from types import MappingProxyType
 
 import numpy as np
+import pyarrow as pa
+import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.investment.alpha_research.candidates.qualification import (
+    admitted_fold_validation_rows,
+)
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (
     fold_role_materialization_key,
     materialize_panel_feature_projection,
@@ -107,3 +112,28 @@ def test_shared_role_cache_mutates_source_recipe_and_consuming_windows() -> None
         assert control not in signature(fold_role_materialization_key).parameters
         assert control not in type(plan).__dataclass_fields__
         assert fold_role_materialization_key(plan, role, training, transforms) == key
+
+
+@pytest.mark.proves("alpha_research.qualification_folds_admit_finite_available_pairs")
+@pytest.mark.parametrize("target_column", ["target", "economic_return"])
+def test_fold_validation_uses_only_available_finite_pairs(target_column: str) -> None:
+    """Requirement: qualification preserves keys for only finite, available pairs."""
+    session = date(2026, 1, 2)
+    columns = {
+        "formation_session": [session] * 8,
+        "listing_id": list("ABCDEFGH"),
+        "target": [10.0] * 8,
+        "feature_available": [True, False, True, True, None, True, True, True],
+        "outcome_available": [True, True, True, True, True, False, True, True],
+    }
+    columns[target_column] = [1.5, 2.0, None, float("inf"), 5.0, 6.0, -0.0, 8.0]
+    validation = pa.table(columns)
+    scores = pa.table({"score": pa.chunked_array([[3.0, 2.0, 3.0], [4.0, 5.0, 6.0, -1.0, None]])})
+    keys, returns, predictions = admitted_fold_validation_rows(
+        fold_index=2, validation_table=validation, score_table=scores
+    )
+    assert keys == ((2, session, "A"), (2, session, "G"))
+    assert returns.tolist() == [1.5, -0.0]
+    assert np.signbit(returns[-1])
+    assert predictions.tolist() == [3.0, -1.0]
+    assert not returns.flags.writeable and not predictions.flags.writeable

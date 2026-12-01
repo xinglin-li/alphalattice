@@ -776,9 +776,9 @@ def test_calibration_shrinkage_is_dimensionless() -> None:
 
 
 def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> None:
-    values = np.asarray([0.1, -0.2], dtype=np.float64)
+    values = np.asarray([0.1, -0.2, -0.0], dtype=np.float64)
     values.setflags(write=False)
-    rows = ("2026-01-01|A", "2026-01-01|B")
+    rows = ("2026-01-02|B|C", "2026-01-01|A", "2026-01-02|A")
     value_hash = alpha_model_array_content_hash(values)
     axis_hash = str(canonical_hash(rows))
     artifact_hash = alpha_campaign_prediction_artifact_hash(
@@ -821,6 +821,7 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
     assert loaded_values == pytest.approx(values)
     from alphalattice.investment.alpha_research.experiments.selected_scores import (
         project_alpha_selected_rows,
+        project_alpha_selected_scores,
     )
 
     class Document:
@@ -834,7 +835,17 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
     dossier = Document(
         {
             "dossier_hash": fixture_digest("a"),
-            "program": {"horizons": [{"horizon_sessions": 1}]},
+            "program": {
+                "program_hash": fixture_digest("1"),
+                "horizons": [
+                    {
+                        "horizon_sessions": 1,
+                        "target_evidence_hash": fixture_digest("7"),
+                        "target_recipe_binding_hash": fixture_digest("8"),
+                        "outcome_method_binding_hash": fixture_digest("9"),
+                    }
+                ],
+            },
             "trial_evidence": [evidence.model_dump(mode="json")],
             "inner_selection_records": [
                 {
@@ -848,7 +859,10 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
         }
     )
     decision = Document(
-        {"submission": {"dossier_hash": fixture_digest("a"), "selected_method_ids": ["RIDGE"]}}
+        {
+            "receipt_hash": fixture_digest("b"),
+            "submission": {"dossier_hash": fixture_digest("a"), "selected_method_ids": ["RIDGE"]},
+        }
     )
     resolved = project_alpha_selected_rows(
         dossier=dossier,
@@ -856,6 +870,14 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
         horizon_sessions=1,
     )
     assert tuple(resolved.predicted_z) == pytest.approx(values)
+    assert resolved.row_axis_hash == canonical_hash(
+        {
+            "kind": "AlphaSelectedRowAxis",
+            "horizon_sessions": 1,
+            "ordered_fold_row_counts": [3],
+            "row_ids": canonical_hash(rows),
+        }
+    )
     assert (
         tuple(
             f"{day.isoformat()}|{listing}"
@@ -863,6 +885,19 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
         )
         == rows
     )
+    projection, matrix = project_alpha_selected_scores(
+        dossier=dossier,
+        decision=decision,
+        horizon_sessions=1,
+    )
+    assert projection.ordered_listing_ids == ("A", "B|C")
+    assert tuple(day.isoformat() for day in projection.formation_sessions) == (
+        "2026-01-01",
+        "2026-01-02",
+    )
+    assert (projection.resolved_cell_count, projection.unresolved_cell_count) == (3, 1)
+    np.testing.assert_array_equal(matrix, [[-0.2, np.nan], [-0.0, 0.1]])
+    assert np.signbit(matrix[1, 0])
 
 
 """The superseded comparison used a privately declared artifact root."""

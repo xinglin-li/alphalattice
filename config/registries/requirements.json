@@ -34,6 +34,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.canonical_target_reports_the_first_unavailability": {
+      "description": "A canonical target names the first applicable unavailability reason and withholds unavailable target values.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.current_artifacts_full_proof_refuses_tamper": {
       "description": "If full proof passed an Alpha artifact changed under its name, or a first read passed Feature values their preparation does not declare, an export or the scrub would carry bytes its commitment no longer names.",
       "owner": "alphalattice.investment.alpha_research",
@@ -47,6 +53,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
+    },
+    "alpha_research.development_fold_counts_scored_labels": {
+      "description": "Development fold readback counts scored labels across nullable Arrow string chunks.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.foundation_feature_axis_is_frozen": {
       "description": "An Alpha compiler refuses a foundation feature axis that is narrowed, reordered or changed.",
@@ -80,6 +92,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.qualification_folds_admit_finite_available_pairs": {
+      "description": "Fold qualification keeps only ordered keys for available finite pairs of scores and returns under both supported target schemas.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.sealed_selection_survives_added_members": {
       "description": "If members added later could move a sealed inner selection, an Alpha study's recorded choice would stop matching the evidence it came from.",
       "owner": "alphalattice.investment.alpha_research",
@@ -92,6 +110,12 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Sector reader is composed at the Host's research-authoring boundary, which the unit layer cannot import."
+    },
+    "alpha_research.total_return_requires_valid_source_keys": {
+      "description": "The total-return target refuses duplicate formation and listing keys and holding ends that are not later than formation.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.verification_hash_covers_every_executed_module": {
       "description": "If an executed scoring or outcome module sat outside the verified hash, changed code would keep an old identity and pass as already verified.",

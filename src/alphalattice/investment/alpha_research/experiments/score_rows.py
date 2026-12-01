@@ -23,6 +23,8 @@ from .development_contracts import (
 if TYPE_CHECKING:
     from .development_evidence import AlphaDevelopmentVerifiedGraph
 
+_SCORE_AVAILABILITY = pa.array(["SCORED", "FEATURE_INCOMPLETE"], type=pa.string())
+
 
 @dataclass(frozen=True, slots=True)
 class DevelopmentScoreRows:
@@ -99,16 +101,14 @@ def _join_score_rows(
     listings = tuple(str(v) for v in validation["listing_id"].to_pylist())
     if len(set(zip(sessions, listings, strict=True))) != len(sessions):
         raise CanonicalScoreSurfaceError("alpha_research.score_duplicate_row")
-    values = np.asarray(
-        scores["score"].combine_chunks().to_numpy(zero_copy_only=False), dtype=np.float64
-    )
-    flags = scores["availability"].combine_chunks()
+    values = np.asarray(scores["score"].to_numpy(zero_copy_only=False), dtype=np.float64)
+    flag_codes = pc.index_in(scores["availability"], value_set=_SCORE_AVAILABILITY)
     available = np.asarray(
-        pc.fill_null(pc.equal(flags, "SCORED"), False).to_numpy(zero_copy_only=False),
+        pc.fill_null(pc.equal(flag_codes, 0), False).to_numpy(zero_copy_only=False),
         dtype=np.bool_,
     )
     if (
-        set(pc.unique(flags).to_pylist()) - {"SCORED", "FEATURE_INCOMPLETE"}
+        flag_codes.null_count
         or np.isinf(values).any()
         or not np.array_equal(np.isfinite(values), available)
     ):

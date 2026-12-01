@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -87,6 +88,11 @@ from .workspace_history import (
 )
 
 _OHLCV = frozenset({"open", "high", "low", "close", "volume"})
+
+
+def count_scored_development_rows(availability: pa.ChunkedArray) -> int:
+    """Count the scored rows in a development fold's availability column."""
+    return int(pc.sum(pc.equal(availability, "SCORED"), min_count=0).as_py())
 
 
 class _Earlier:
@@ -1560,9 +1566,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             if catalog_folds is None
                             else catalog_scores[authority.score_chunk.content_hash]
                         )
-                    scored_row_count += sum(
-                        str(value) == "SCORED" for value in score_table["availability"].to_pylist()
-                    )
+                    scored_row_count += count_scored_development_rows(score_table["availability"])
                     score_hashes.append(authority.score_chunk.content_hash)
                 if authority.estimator_state_hash is not None:
                     state = self.load_any_development_estimator_state(
@@ -1901,4 +1905,5 @@ __all__ = [
     "AlphaCurrentArtifactStore",
     "PublishedAlphaCurrentRuntime",
     "build_current_candidate_score_child",
+    "count_scored_development_rows",
 ]

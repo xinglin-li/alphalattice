@@ -80,16 +80,16 @@
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-crossing[fetchall]": 19,
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::row-crossing[fetchall]": 2,
     "src/alphalattice/investment/alpha_research/candidates/artifacts.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/investment/alpha_research/candidates/qualification.py::row-crossing[to_pylist]": 7,
+    "src/alphalattice/investment/alpha_research/candidates/qualification.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::row-crossing[to_pylist]": 9,
     "src/alphalattice/investment/alpha_research/experiments/execution.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/investment/alpha_research/experiments/score_rows.py::row-crossing[to_pylist]": 3,
-    "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::row-crossing[to_pylist]": 2,
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::row-crossing[to_pylist]": 9,
+    "src/alphalattice/investment/alpha_research/experiments/score_rows.py::row-crossing[to_pylist]": 2,
+    "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::row-crossing[to_pylist]": 1,
+    "src/alphalattice/investment/alpha_research/publication/artifacts.py::row-crossing[to_pylist]": 8,
     "src/alphalattice/investment/alpha_research/simple_signal/materialization.py::row-crossing[to_pylist]": 3,
-    "src/alphalattice/investment/alpha_research/targets/canonical.py::row-crossing[to_pylist]": 6,
+    "src/alphalattice/investment/alpha_research/targets/canonical.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/investment/alpha_research/targets/execution_outcome.py::row-crossing[to_pylist]": 2,
-    "src/alphalattice/investment/alpha_research/targets/total_return.py::row-crossing[to_pylist]": 3,
+    "src/alphalattice/investment/alpha_research/targets/total_return.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/alpha_research/targets/unbounded.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/portfolio_strategy_lab/inputs/development.py::row-crossing[to_pylist]": 7,
@@ -103,5 +103,22 @@
     "src/alphalattice/investment/sector_research/targets/execution.py::row-crossing[to_pylist]": 4,
     "src/alphalattice/kernel/storage/port.py::row-crossing[fetchall]": 1,
     "src/alphalattice/oversight/model_validation/protected_gate.py::row-crossing[to_pylist]": 1
+  },
+  "admissions": {
+    "src/alphalattice/investment/alpha_research/publication/artifacts.py::row-crossing[to_pylist]": {
+      "reason": "Single-formation current score chunks already publish as Parquet. Exact Arrow digest and axis checks were slower on the 17-listing development chunk.",
+      "evidence": {
+        "file": "research-paired-summary.json",
+        "sha256": "47e5c9644cf8d33b90b04565d8013287720f237409f497f83e4db3439526d37d",
+        "pairs": 4
+      },
+      "paired_slowdown_ms": {
+        "publish_current_candidate_score_chunk": 1.285,
+        "resolve_current_candidate_score_chunk": 0.947,
+        "resolve_historical_selected_score_chunk": 1.508,
+        "current_candidate_score_lineage": 0.103,
+        "current_selected_score_lineage": 0.191
+      }
+    }
   }
 }

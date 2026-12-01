@@ -12,6 +12,7 @@ from typing import TypedDict, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.alpha_modeling.adapters.regularized_linear import (
     RegularizedLinearParameters,
@@ -213,42 +214,35 @@ def _current_refit(
     )
 
 
-def _fold_validation_rows(
+def admitted_fold_validation_rows(
     *,
     fold_index: int,
     validation_table: pa.Table,
     score_table: pa.Table,
 ) -> tuple[tuple[tuple[int, date, str], ...], FloatArray, FloatArray]:
-    # Kept local to this owner so PyArrow tables never enter the durable Graph state.
-    validation = validation_table
-    scores_source = score_table
-    sessions = tuple(validation["formation_session"].to_pylist())
-    listings = tuple(str(value) for value in validation["listing_id"].to_pylist())
-    target_column = "economic_return" if "economic_return" in validation.column_names else "target"
-    targets: FloatArray = np.asarray(
-        [
-            float(value) if value is not None else np.nan
-            for value in validation[target_column].to_pylist()
-        ],
-        dtype=np.float64,
+    """Return the ordered keys and immutable finite pairs admitted for a fold."""
+    target_column = (
+        "economic_return" if "economic_return" in validation_table.column_names else "target"
     )
-    scores: FloatArray = np.asarray(
-        [
-            float(value) if value is not None else np.nan
-            for value in scores_source["score"].to_pylist()
-        ],
-        dtype=np.float64,
+    targets = validation_table[target_column]
+    scores = score_table["score"]
+    admitted = pc.and_kleene(
+        pc.and_kleene(validation_table["feature_available"], validation_table["outcome_available"]),
+        pc.and_kleene(pc.is_finite(targets), pc.is_finite(scores)),
     )
-    admitted = (
-        np.asarray(validation["feature_available"].to_pylist(), dtype=np.bool_)
-        & np.asarray(validation["outcome_available"].to_pylist(), dtype=np.bool_)
-        & np.isfinite(targets)
-        & np.isfinite(scores)
+    axis = validation_table.select(("formation_session", "listing_id")).filter(admitted)
+    keys = tuple(
+        (fold_index, session, str(listing))
+        for session, listing in zip(
+            axis["formation_session"].to_pylist(), axis["listing_id"].to_pylist(), strict=True
+        )
     )
-    indices = np.flatnonzero(admitted)
-    keys = tuple((fold_index, sessions[index], listings[index]) for index in indices)
-    target_values = targets[indices]
-    score_values = scores[indices]
+    target_values: FloatArray = np.asarray(
+        targets.filter(admitted).to_numpy(zero_copy_only=False), dtype=np.float64
+    )
+    score_values: FloatArray = np.asarray(
+        scores.filter(admitted).to_numpy(zero_copy_only=False), dtype=np.float64
+    )
     target_values.setflags(write=False)
     score_values.setflags(write=False)
     return keys, target_values, score_values
@@ -281,7 +275,7 @@ def _candidate_rows(
             or score_table is None
         ):
             raise ValueError("alpha_research.development_surface_incomplete")
-        fold_keys, fold_targets, fold_scores = _fold_validation_rows(
+        fold_keys, fold_targets, fold_scores = admitted_fold_validation_rows(
             fold_index=surface.fold_index,
             validation_table=validation_table,
             score_table=score_table,
@@ -1179,7 +1173,7 @@ def _score_correlations(
         child = store.load_current_candidate_score(score_child_hash)
         table = store.resolve_current_candidate_score_chunk(child.chunk)
         scores: FloatArray = np.asarray(
-            [float(value) if value is not None else np.nan for value in table["score"].to_pylist()],
+            table["score"].to_numpy(zero_copy_only=False),
             dtype=np.float64,
         )
         scores.setflags(write=False)
@@ -1269,4 +1263,8 @@ def _metric_policy() -> AlphaMetricPolicy:
     return load_alpha_metric_policy()
 
 
-__all__ = ["AlphaQualificationResult", "qualify_alpha_model_candidates"]
+__all__ = [
+    "AlphaQualificationResult",
+    "admitted_fold_validation_rows",
+    "qualify_alpha_model_candidates",
+]

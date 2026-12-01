@@ -9,6 +9,7 @@ from typing import Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -17,7 +18,7 @@ from alphalattice.capabilities.quant.cross_section import (
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
-from .execution_outcome import AlphaTargetBoundaryError
+from .execution_outcome import AlphaTargetBoundaryError, _target_axes
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -435,16 +436,16 @@ def compile_total_return_alpha_target_surface(
     ordered = source_table.sort_by(
         [("formation_session", "ascending"), ("listing_id", "ascending")]
     ).combine_chunks()
-    session_values = tuple(cast(list[date], ordered["formation_session"].to_pylist()))
-    holding_end_values = tuple(cast(list[date], ordered["holding_end_session"].to_pylist()))
-    listing_values = tuple(str(value) for value in ordered["listing_id"].to_pylist())
-    if len(set(zip(session_values, listing_values, strict=True))) != ordered.num_rows or any(
-        holding_end <= formation
-        for formation, holding_end in zip(session_values, holding_end_values, strict=True)
+    holding_end = ordered["holding_end_session"]
+    keys = ordered.select(["formation_session", "listing_id"])
+    if (
+        keys.group_by(keys.column_names).aggregate([]).num_rows != ordered.num_rows
+        or not pc.all(
+            pc.greater(holding_end, ordered["formation_session"]), skip_nulls=False, min_count=0
+        ).as_py()
     ):
         raise AlphaTargetBoundaryError("alpha_research.total_return_target_source_duplicated")
-    sessions = tuple(sorted(set(session_values)))
-    listings = tuple(sorted(set(listing_values)))
+    sessions, listings = _target_axes(ordered)
     if ordered.num_rows != len(sessions) * len(listings):
         raise AlphaTargetBoundaryError("alpha_research.total_return_target_surface_incomplete")
     raw = np.asarray(
@@ -475,23 +476,23 @@ def compile_total_return_alpha_target_surface(
     clipped = np.isfinite(raw) & ((raw < lower[:, None]) | (raw > upper[:, None]))
     if reference_eligible is not None:
         clipped &= reference_eligible
-    reasons = tuple(
-        None
-        if available[index]
-        else (
-            "COVERAGE_BELOW_MINIMUM"
-            if coverage[index] < recipe.minimum_coverage
-            else (
-                "ELIGIBLE_ROWS_BELOW_MINIMUM"
-                if finite_count[index] < recipe.minimum_eligible_rows
-                else (
-                    "SOURCE_MAD_INVALID"
-                    if not np.isfinite(mad[index]) or mad[index] == 0.0
-                    else "CROSS_SECTIONAL_DISPERSION_INVALID"
-                )
-            )
-        )
-        for index in range(len(sessions))
+    clipped_counts = clipped.sum(axis=1)
+    available_column = pa.array(available, type=pa.bool_())
+    reasons = pc.case_when(
+        pa.StructArray.from_arrays(
+            [
+                available_column,
+                pa.array(coverage < recipe.minimum_coverage),
+                pa.array(finite_count < recipe.minimum_eligible_rows),
+                pa.array(~np.isfinite(mad) | (mad == 0.0)),
+            ],
+            names=["available", "coverage", "eligible_rows", "source_mad"],
+        ),
+        pa.scalar(None, type=pa.string()),
+        "COVERAGE_BELOW_MINIMUM",
+        "ELIGIBLE_ROWS_BELOW_MINIMUM",
+        "SOURCE_MAD_INVALID",
+        "CROSS_SECTIONAL_DISPERSION_INVALID",
     )
     targets = pa.table(
         {
@@ -512,12 +513,12 @@ def compile_total_return_alpha_target_surface(
                 fit.dispersion, mask=~available, type=pa.float64()
             ),
             "eligible_listing_count": pa.array(finite_count, type=pa.int64()),
-            "clipped_listing_count": pa.array(clipped.sum(axis=1), type=pa.int64()),
+            "clipped_listing_count": pa.array(clipped_counts, type=pa.int64()),
             "clipped_fraction": pa.array(
-                clipped.sum(axis=1) / np.maximum(finite_count, 1), type=pa.float64()
+                clipped_counts / np.maximum(finite_count, 1), type=pa.float64()
             ),
-            "available": pa.array(available, type=pa.bool_()),
-            "unavailable_reason": pa.array(reasons, type=pa.string()),
+            "available": available_column,
+            "unavailable_reason": reasons,
             **(
                 {"nominal_listing_count": pa.array(fit.nominal), "coverage": pa.array(coverage)}
                 if reference_eligible is not None
@@ -537,6 +538,9 @@ def compile_total_return_alpha_target_surface(
             [(float(left), float(right)) for left, right in zip(lower, upper, strict=True)]
         )
     )
+    encoded_end = pc.dictionary_encode(holding_end.chunk(0))
+    end_dates = cast(list[date], encoded_end.dictionary.to_pylist())
+    iso_end = pa.array([day.isoformat() for day in end_dates], type=pa.string())
     lane_values: dict[str, object] = {
         "kind": "TotalReturnTargetLaneIdentity",
         "raw_log_execution_return_identity": total_return_array_identity(raw),
@@ -547,7 +551,7 @@ def compile_total_return_alpha_target_surface(
         "fit_target_identity": total_return_array_identity(fit.admitted),
         "clipping_boundary_identity": boundary_identity,
         "holding_end_sessions_hash": str(
-            canonical_hash([value.isoformat() for value in holding_end_values])
+            canonical_hash(pc.take(iso_end, encoded_end.indices).to_pylist())
         ),
         "ordered_sessions_hash": str(canonical_hash([value.isoformat() for value in sessions])),
         "ordered_listing_ids_hash": str(canonical_hash(list(listings))),
