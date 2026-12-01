@@ -16,7 +16,9 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
+from sqlite3 import connect
 
 import pytest
 
@@ -245,6 +247,7 @@ def test_the_local_application_service_reaches_no_solver_or_masked_lane() -> Non
         "network-recorded",
         "data_layer",
         "confirmed",
+        "declined",
         "lapsed-replaced",
         "lapsed-missing",
         "lapsed-added",
@@ -314,6 +317,7 @@ def _assert_explicit_plugin_registrations(
         "result": "STAGING_WRITE",
         "data_layer": "LEDGER_COMMIT",
         "confirmed": "STAGING_WRITE",
+        "declined": "STAGING_WRITE",
         "unattended": "STAGING_WRITE",
         "unknown_effect": "UNNAMED",
     }
@@ -443,7 +447,14 @@ def _assert_explicit_plugin_registrations(
         )
         assert not (tmp_path / DECISIONS_DATABASE).exists()
         return
-    if lapsing or case in {"result", "network", "network-recorded", "data_layer", "confirmed"}:
+    if lapsing or case in {
+        "result",
+        "network",
+        "network-recorded",
+        "data_layer",
+        "confirmed",
+        "declined",
+    }:
         confirmation_required = r"plugin_registry\.confirmation_required"
         with pytest.raises(registry.PluginRefused, match=confirmation_required) as prompt:
             plugins.activate(user, no_scan, attended=True)
@@ -454,6 +465,14 @@ def _assert_explicit_plugin_registrations(
         if expected_effect not in {"network", "data_layer"}:
             expected_effect = "result"
         assert prompt.value.effects == (expected_effect,)
+        if case == "result":
+            with closing(connect(tmp_path / DECISIONS_DATABASE)) as connection:
+                (request,) = connection.execute(
+                    "SELECT request FROM decision WHERE id = ?", (str(question.id),)
+                ).fetchone()
+            words = json.loads(request).get("words")
+            assert isinstance(words, str) and user in words
+            assert words == question.words
         with pytest.raises(registry.PluginRefused, match=confirmation_required) as repeated:
             plugins.activate(user, no_scan, attended=True)
         assert repeated.value.decision == question
@@ -464,6 +483,14 @@ def _assert_explicit_plugin_registrations(
             decisions.answer(question, "approve", by_person=False)
         with pytest.raises(DoorRefusal, match=r"door\.decision_answer_invalid"):
             decisions.answer(question, "CONFIRMED", by_person=True)
+        if case == "declined":
+            decisions.answer(question, "decline", by_person=True)
+            with pytest.raises(registry.PluginRefused, match=confirmation_required) as declined:
+                plugins.activate(user, no_scan, attended=True)
+            assert declined.value.decision is None
+            with pytest.raises(DoorRefusal, match=r"door\.decision_not_pending"):
+                decisions.answer(question, "approve", by_person=True)
+            return
         decisions.answer(question, "approve", by_person=True)
         if case == "network-recorded":  # a network-only approval never covers a recorded result
             with pytest.raises(registry.PluginRefused, match=confirmation_required) as narrower:

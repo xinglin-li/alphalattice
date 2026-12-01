@@ -3474,6 +3474,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "product_host.plugin_activation_answers_share_person_authority": {
+      "description": "The CLI, Host operation and Workbench answer a pending plugin activation in the same store under person authority, and the decision cannot be answered twice.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "The contract spans the CLI relay, Host admission and authenticated loopback route against one real workspace decision."
+    },
     "product_host.plugin_new_writes_what_verify_passes_in_its_guarded_child": {
       "description": "If a new plugin failed verify in its real guarded child, or verify's fingerprint did not enable it, an author's first step would fail.",
       "owner": "alphalattice.control.product_host",

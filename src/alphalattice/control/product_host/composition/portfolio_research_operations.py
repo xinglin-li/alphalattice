@@ -1939,7 +1939,11 @@ class PortfolioResearchOperations:
         call = WorkspaceOperationCall(self, request, caller, agent_execution)
         dispatch = partial(self.door.dispatch, request.operation, call)
         try:
-            if direct_person and request.operation in PERSON_DECISIONS:
+            if (
+                direct_person
+                and request.operation in PERSON_DECISIONS
+                and request.operation != "DECISION_ANSWER"
+            ):
                 return self._confirmed(request, dispatch)
             return dispatch()
         except (StorageRetentionError, StorageInventoryError) as error:
@@ -2017,6 +2021,24 @@ class PortfolioResearchOperations:
         """Serve operations owned by the Host itself."""
         if request.operation == "PENDING_DECISIONS":
             return self.pending_decisions(caller=caller)
+        if request.operation == "DECISION_ANSWER":
+            assert request.decision_id is not None and request.decision_answer is not None
+            if caller != "HUMAN":
+                return refused("door.person_required")
+            decisions = self.goals.store.decisions
+            pending = decisions.pending_plugin_activations(request.decision_id)
+            if not pending:
+                return refused("door.decision_not_pending")
+            question = pending[0]
+            said = request.person_confirmation
+            if said is not None and self._relay(said) and said.question != question.words:
+                return refused("person_confirmation.question_words_differ")
+            decisions.answer(question, request.decision_answer, by_person=True)
+            return {
+                "status": "DECISION_ANSWERED",
+                "decision_id": str(request.decision_id),
+                "decision_answer": request.decision_answer,
+            }
         if request.operation == "ACTIVITY_REFUSALS":
             if self.observer is None:
                 return refused("activity.storage_unavailable")
@@ -3821,6 +3843,7 @@ class PortfolioResearchOperations:
             preparation=owners.get("preparation"),
             inputs=owners.get("inputs"),
             data_update=owners.get("data_update"),
+            plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
         )
         if task_refusals:
             cast(list[dict[str, Any]], answer["decisions"]).extend(

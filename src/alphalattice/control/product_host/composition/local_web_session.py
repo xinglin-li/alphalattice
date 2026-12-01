@@ -1732,6 +1732,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/upgrade/acknowledge", "UPGRADE_ACKNOWLEDGE"),
     ("GET", "/api/workspace/network", "NETWORK_ACCESS"),
     ("GET", "/api/decisions", "PENDING_DECISIONS"),
+    ("POST", "/api/decisions/answer", "DECISION_ANSWER"),
     ("GET", "/api/activity/refusals", "ACTIVITY_REFUSALS"),
     ("POST", "/api/workspace/network", "NETWORK_ACCESS_SET"),
     ("GET", "/api/evidence/consent", "EVIDENCE_CONSENT"),
@@ -2543,6 +2544,11 @@ def _dispatch_routes(
             ):
                 if name in fields:
                     fields[name] = _task_uuid(str(fields[name]))
+            if "decision_id" in fields:
+                try:
+                    fields["decision_id"] = UUID(str(fields["decision_id"]))
+                except ValueError as error:
+                    raise LocalWebError("door.decision_id_invalid") from error
             if "goal_id" in fields:
                 # The request is a dataclass: a route gives it the goal's UUID, as its Tasks'.
                 try:

@@ -90,6 +90,7 @@ const PRODUCT_ACTIONS = {
     'plugins-list':()=>LivePlugins.list(),
     'plugins-refresh':()=>LivePlugins.refresh(),
     'plugin-run':()=>LivePlugins.run(),
+    'plugin-answer':value=>LivePlugins.answer(value),
     'feature-research-open':key=>LiveFeatureResearch.open(key), // a formula factor's review packet
     'feature-research-list':()=>LiveFeatureResearch.list(),
     'feature-research-refresh':()=>LiveFeatureResearch.refresh(),

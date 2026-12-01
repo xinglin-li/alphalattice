@@ -27,6 +27,10 @@ class RequestFields(RequestFieldModel):
     domain schemas; the other specialists supply bounded `text` and exact
     `references` listed in the bundle. The Host checks shape and bindings,
     never scientific content, and names each problem."""
+    decision_id: UUID | None = None
+    """The exact decision ID the workspace asked the person to answer."""
+    decision_answer: Literal["approve", "decline"] | None = None
+    """The person's choice for this pending activation."""
     network_enabled: bool | None = Field(default=None, strict=True)
     """true lets this workspace reach the network; false keeps it offline."""
     usage_reading_enabled: bool | None = Field(default=None, strict=True)

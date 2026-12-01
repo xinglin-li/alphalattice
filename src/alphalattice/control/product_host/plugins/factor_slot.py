@@ -27,7 +27,7 @@ from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import numpy as np
 import numpy.typing as npt
@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from alphalattice.control.product_host.plugins.registry import VerifiedPlugin
+    from alphalattice.kernel.door import Decision
 
 PREFIX: Final = "factor.plugin."
 """A custom factor's formula reference: this, then its plugin's name."""
@@ -232,7 +233,7 @@ def _refusal(name: str, code: str) -> str:
 
 def unconfirmed_custom_factor(
     workspace: Path, specifications: Iterable[FactorSpec], *, attended: bool
-) -> tuple[str, UUID | None] | None:
+) -> tuple[str, Decision | None] | None:
     """Before a build is dispatched: the first custom factor it computes that may not record its
     values, by name, with the question an attended caller is asked; None when every one may.
 
@@ -253,8 +254,7 @@ def unconfirmed_custom_factor(
         try:
             registry.guarded(name, attended=attended, records_result=True)
         except PluginRefused as error:
-            asked = error.decision.id if error.decision is not None else None
-            return _refusal(name, error.code), asked
+            return _refusal(name, error.code), error.decision
     return None
 
 

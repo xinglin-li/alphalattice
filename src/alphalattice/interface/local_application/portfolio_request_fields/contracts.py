@@ -133,6 +133,7 @@ type PortfolioResearchOperation = Literal[
     "EVIDENCE_CONSENT_SET",
     "EVIDENCE_INSTALL",
     "PENDING_DECISIONS",
+    "DECISION_ANSWER",
     "ACTIVITY_REFUSALS",
     "CANCEL",
     "RESULTS",

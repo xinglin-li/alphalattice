@@ -1417,6 +1417,34 @@
       },
       "stability": "userspace"
     },
+    "operation:DECISION_ANSWER": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:decision answer"
+      ],
+      "description": "Records the person's choice for a pending plugin activation.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DecisionAnswerAnswer",
+        "request": {
+          "allowed": [
+            "decision_answer",
+            "decision_id",
+            "person_confirmation"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "decision_answer",
+            "decision_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:EVENT_DECLARE": {
       "conformance_suite": [],
       "consumers": [

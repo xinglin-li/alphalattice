@@ -14,11 +14,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import nullcontext, suppress
+from contextlib import closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import connect
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
@@ -502,6 +503,87 @@ def test_an_invalid_strategy_declaration_offers_its_real_repair_route(live):
     controls = live.operations.execute(parsed)
     assert controls["status"] == "AVAILABLE"
     assert "alpha_task_ids" in controls["declaration_schema"]["properties"]
+
+
+@pytest.mark.proves("product_host.plugin_activation_answers_share_person_authority")
+@pytest.mark.parametrize("surface", ["cli", "host", "workbench"])
+def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, capsys, monkeypatch):
+    """A person answers the exact question once through any existing surface."""
+    from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    decisions = live.operations.goals.store.decisions
+    fingerprint = fixture_digest("activation through the public answer surfaces")
+    allowed, question = decisions.plugin_confirmation(
+        "a-custom-factor", fingerprint, ("result",), attended=True
+    )
+    assert not allowed and question is not None
+    if surface == "workbench":
+        # An older workspace filed the question's fingerprint and effects without its words.
+        with closing(connect(decisions.path)) as connection, connection:
+            connection.execute(
+                "UPDATE decision SET request = json_remove(request, '$.words') WHERE id = ?",
+                (str(question.id),),
+            )
+    [pending] = [
+        row
+        for row in _json(live, "/api/decisions")["decisions"]
+        if row["kind"] == "PLUGIN_ACTIVATION"
+    ]
+    assert pending["waits_on"] == "PERSON" and pending["detail"] == question.words
+    offer = pending["next_requests"]["approve"]
+    assert offer["decision_id"] == str(question.id)
+    request = PortfolioResearchOperationRequest(
+        operation="DECISION_ANSWER", decision_id=question.id, decision_answer="approve"
+    )
+    agent = live.operations.execute(request, caller="INSTALLED_AGENT")
+    assert agent["status"] == "REFUSED" and agent["failure_code"] == "door.person_required"
+
+    if surface == "cli":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
+        command = [
+            "--workspace",
+            str(live.workspace),
+            "--view",
+            "full",
+            "decision",
+            "answer",
+            "--decision",
+            str(question.id),
+            "--answer",
+            "approve",
+            "--person-said",
+            "Yes, go ahead.",
+            "--asked",
+        ]
+        wrong = main([*command, "May I enable network access?"], serve=lambda _: 99)
+        mismatch = json.loads(capsys.readouterr().out)["data"]
+        assert wrong == 2, mismatch
+        assert mismatch["failure_code"] == "person_confirmation.question_words_differ"
+        assert decisions.pending_plugin_activations(question.id) == (question,)
+        code = main([*command, question.words], serve=lambda _: 99)
+        answered = json.loads(capsys.readouterr().out)["data"]
+        assert code == 0, answered
+    elif surface == "host":
+        answered = live.operations.execute(request)
+    else:
+        answered = _json(live, "/api/decisions/answer", method="POST", payload=offer)
+    assert answered["status"] == "DECISION_ANSWERED" and answered["decision_id"] == str(question.id)
+    if surface == "workbench":
+        with closing(connect(decisions.path)) as connection:
+            recorded = connection.execute(
+                "SELECT answer, json_extract(request, '$.words') FROM decision WHERE id = ?",
+                (str(question.id),),
+            ).fetchone()
+        assert recorded == ("CONFIRMED", pending["detail"])
+    duplicate = _json(live, "/api/decisions/answer", method="POST", payload=offer)
+    assert duplicate["status"] == "REFUSED"
+    assert duplicate["failure_code"] == "door.decision_not_pending"
+    assert decisions.plugin_confirmation(
+        "a-custom-factor", fingerprint, ("result",), attended=True
+    ) == (True, None)
 
 
 def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, monkeypatch):

@@ -125,6 +125,7 @@ _RECOVERY_CONTEXT_OPERATIONS = frozenset(
 
 PERSON_ONLY: Final[frozenset[str]] = frozenset(
     {
+        "DECISION_ANSWER",
         "NETWORK_ACCESS_SET",
         "EVIDENCE_CONSENT_SET",
         "EVIDENCE_INSTALL",
@@ -355,6 +356,8 @@ class PortfolioResearchOperationRequest:
     formation_session: str | None = None
     automation_enabled: bool | None = None
     network_enabled: bool | None = None
+    decision_id: UUID | None = None
+    decision_answer: Literal["approve", "decline"] | None = None
     evidence_documents_per_issuer: int | None = None
     evidence_total_documents: int | None = None
     evidence_total_bytes: int | None = None
@@ -405,6 +408,14 @@ class PortfolioResearchOperationRequest:
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
+        if self.operation == "DECISION_ANSWER":
+            if self.decision_id is not None and not isinstance(self.decision_id, UUID):
+                raise LocalApplicationError("door.decision_id_invalid")
+            if self.decision_answer is not None and self.decision_answer not in (
+                "approve",
+                "decline",
+            ):
+                raise LocalApplicationError("door.decision_answer_invalid")
         if (self.recovery_task_id is None) != (self.recovery_task_hash is None):
             raise LocalApplicationError("portfolio_research.recovery_context_pair_required")
         if self.recovery_task_id is not None and not isinstance(self.recovery_task_id, UUID):

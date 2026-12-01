@@ -142,6 +142,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "formation_session": "portfolio",
     "automation_enabled": "portfolio",
     "network_enabled": "workspace",
+    "decision_id": "workspace",
+    "decision_answer": "workspace",
     "evidence_documents_per_issuer": "review",
     "evidence_total_documents": "review",
     "evidence_total_bytes": "review",

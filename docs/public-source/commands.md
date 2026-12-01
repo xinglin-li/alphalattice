@@ -32,6 +32,13 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 - Optional `--days`.
 
+### decision answer
+
+Records the person's choice for a pending plugin activation.
+
+- Required `--answer`, `--decision`.
+- Optional `--person-said`.
+
 ### decision list
 
 Lists everything waiting on a person, each with the request that takes it.

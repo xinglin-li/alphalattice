@@ -42,12 +42,12 @@ def execute(
             )
             if unconfirmed is not None:  # its values would be recorded: a person confirms first
                 code, asked = unconfirmed
-                return {
-                    **refused(code),
-                    "task_id": None,
-                    "next_requests": {},
-                    **({"decision_id": str(asked)} if asked else {}),
-                }
+                if asked is None:
+                    return {**refused(code), "task_id": None, "next_requests": {}}
+                from .pending_decisions import plugin_activation_question  # lazy: attended question
+
+                question = plugin_activation_question(asked)
+                return {**refused(code), "task_id": None, **question}
             return operations.feature_builds.build(
                 request.feature_plan_hash,
                 caller=caller,

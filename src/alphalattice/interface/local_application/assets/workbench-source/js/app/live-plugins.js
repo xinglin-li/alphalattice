@@ -76,6 +76,19 @@ const LivePlugins = (() => {
     const form = panel(t('Run'), t('plugins.label.form_note'), html`${own.map(control)}${json}${typedBtn(t('Run'), 'plugin-run', '', 'button primary', S.busy ? 'Waiting for the product owner' : '')}`);
     return html`${top}${objectHead(nameOf(p), html`<p class="lede">${codeWords(p.effect_mode)} · ${codeWords(p.state)}</p>`, '', '', [], {object: true, id: p.capability})}${form}${S.receipt ? receipt(S.receipt) : ''}`;
   }
+  async function answer(value) {
+    const [id, choice] = value.split(':');
+    const decision = (Data.decisions() || []).find((row) => row.kind === 'PLUGIN_ACTIVATION' && row.decision_id === id);
+    const request = decision?.next_requests?.[choice];
+    if (request?.operation !== 'DECISION_ANSWER') return;
+    try {
+      await Data.post(Data.route(request.operation), request);
+      notify(t('plugins.activation.recorded'));
+    } finally {
+      await Data.refreshDecisions();
+      render();
+    }
+  }
   function open(id) { S.receipt = null; S.refused = ''; navigate('plugins', {capability: id}, {replace: true}); }
-  return {pages, ensure, leave, refresh, page, open, run, list: () => navigate('plugins', {capability: ''})};
+  return {pages, ensure, leave, refresh, page, open, run, answer, list: () => navigate('plugins', {capability: ''})};
 })();

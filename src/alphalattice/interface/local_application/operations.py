@@ -737,6 +737,9 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists everything waiting on a person, each with the request that takes it.",
         collection=True,
     ),
+    "DECISION_ANSWER": Command(
+        "decision", "answer", "Records the person's choice for a pending plugin activation."
+    ),
     "PLAN": Command(
         "strategy-book",
         "preview",
@@ -1177,6 +1180,8 @@ FLAGS: Final[dict[str, str]] = {
     "left_task_id": "left",
     "model_id": "model",
     "network_enabled": "enabled",
+    "decision_id": "decision",
+    "decision_answer": "answer",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",

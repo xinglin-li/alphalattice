@@ -8444,6 +8444,28 @@
    }
   ]
  },
+ "DECISION_ANSWER": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "DECISION_ANSWERED when the workspace records the choice."
+   },
+   {
+    "name": "decision_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The exact activation question answered, as a UUID."
+   },
+   {
+    "name": "decision_answer",
+    "kind": "string",
+    "required": true,
+    "meaning": "The person's recorded choice, approve or decline."
+   }
+  ]
+ },
  "AGENT_BUNDLE_PREPARE": {
   "fields": [
    {

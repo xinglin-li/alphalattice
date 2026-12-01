@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -30,7 +31,7 @@ from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     extension_factor_specs,
     installed_formula_specs,
 )
-from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
+from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 
 TEST_SOURCE = "src/alphalattice/control/product_host/plugins/factor_slot.py"
 FIELDS = ("provider_adjusted_close", "volume_raw")
@@ -111,7 +112,7 @@ def _confirm(workspace: Path) -> None:
     asked = unconfirmed_custom_factor(workspace, [_spec()], attended=True)
     assert asked is not None and asked[1] is not None
     assert asked[0] == "feature_research.custom_factor_unconfirmed:my-factor"
-    question = Decision(asked[1], "plugin_activation", "my-factor")
+    question = asked[1]
     Decisions(workspace / DECISIONS_DATABASE, lambda: question.id).answer(
         question, "approve", by_person=True
     )
@@ -215,7 +216,6 @@ def test_research_builds_a_custom_factor_once_over_the_development_input(
     )
 
     fingerprint = _enable(inputs)
-    _confirm(inputs)
     given: list[dict[str, Any]] = []
     checked: list[dict[str, Any]] = []
     run = GuardedPlugin.__call__
@@ -239,6 +239,38 @@ def test_research_builds_a_custom_factor_once_over_the_development_input(
             "reason": "a custom factor",
         }
     )
+
+    from alphalattice.control.product_host.composition import feature_operations
+    from alphalattice.control.product_host.composition.operation_route_families import (
+        WorkspaceOperationCall,
+    )
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    owner: Any = SimpleNamespace(
+        workspace_session=SimpleNamespace(workspace=inputs),
+        feature_builds=SimpleNamespace(definitions=lambda: definitions),
+    )
+    refused = feature_operations.execute(
+        WorkspaceOperationCall(
+            owner,
+            PortfolioResearchOperationRequest(
+                operation="FEATURE_CATALOG_BUILD", feature_plan_hash=plan.plan_hash
+            ),
+            "HUMAN",
+        )
+    )
+    assert refused is not None and refused["status"] == "REFUSED", refused
+    assert refused["failure_code"] == "feature_research.custom_factor_unconfirmed:my-factor"
+    assert refused["task_id"] is None and fingerprint in refused["detail"]
+    approval = refused["next_requests"]["approve"]
+    assert approval["decision_id"] == refused["decision_id"]
+    [question] = Decisions(
+        inputs / DECISIONS_DATABASE, lambda: pytest.fail("no new decision")
+    ).pending_plugin_activations()
+    assert str(question.id) == approval["decision_id"]
+    _confirm(inputs)
 
     receipt = materialize_feature_columns(
         definitions=definitions,

@@ -276,6 +276,7 @@ _ROUTES = (
             "NETWORK_ACCESS",
             "NETWORK_ACCESS_SET",
             "PENDING_DECISIONS",
+            "DECISION_ANSWER",
             "PORTFOLIO_READBACK",
             "RESEARCH_HISTORY",
             "STRATEGY_ACTIVATE",

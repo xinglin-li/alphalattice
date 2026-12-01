@@ -27,6 +27,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskRecord
+from alphalattice.kernel.door import Decision
 
 PERSON: Final = "PERSON"
 AGENT: Final = "AGENT"
@@ -34,6 +35,7 @@ AGENT: Final = "AGENT"
 WAITS_ON: Final[dict[str, str]] = {
     "FIRST_USE": AGENT,
     "INPUT_VERSION": PERSON,
+    "PLUGIN_ACTIVATION": PERSON,
     "STOPPED_TASK": AGENT,
     "UPGRADE": AGENT,
     "PLAN_PREVIEW": AGENT,
@@ -283,6 +285,24 @@ def _previews(previews: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def plugin_activation_question(decision: Decision) -> dict[str, Any]:
+    """Present the exact activation question and the two bound ways to answer it."""
+    identifier = str(decision.id)
+    return {
+        "kind": "PLUGIN_ACTIVATION",
+        "decision_id": identifier,
+        "detail": decision.words,
+        "next_requests": {
+            choice: {
+                "operation": "DECISION_ANSWER",
+                "decision_id": identifier,
+                "decision_answer": choice,
+            }
+            for choice in ("approve", "decline")
+        },
+    }
+
+
 def pending_decisions(
     *,
     tasks: Iterable[TaskRecord],
@@ -296,6 +316,7 @@ def pending_decisions(
     first_use: Mapping[str, Any] | None = None,
     attention: Mapping[UUID, TaskAttentionFact] | None = None,
     goal_attribution: Mapping[tuple[str, str], set[str]] | None = None,
+    plugin_activations: Iterable[Decision] = (),
 ) -> dict[str, object]:
     """Compose owner-supplied workspace/task/data/review decisions into one bounded read view.
 
@@ -311,6 +332,7 @@ def pending_decisions(
         first_use: The workspace's first-use goal while its delegation is active.
         attention: Current owner resolution facts, separate from retained Task history.
         goal_attribution: Exact selectors and the Goals their retained requests counted toward.
+        plugin_activations: The decision store's pending activation questions.
 
     Returns:
         Ordered pending decisions, counts by kind and a plain summary; no decision is executed.
@@ -321,6 +343,7 @@ def pending_decisions(
         *_workspace(preparation or {}, inputs or {}, data_update or {}),
         *_tasks(tasks, attention or {}),
         *_data_issues(data_issues),
+        *(plugin_activation_question(decision) for decision in plugin_activations),
         *_upgrade(overview),
         *_previews(previews),
         *_studies(awaiting),

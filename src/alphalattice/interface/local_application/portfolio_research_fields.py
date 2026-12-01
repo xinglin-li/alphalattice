@@ -199,6 +199,10 @@ requirements = {
     "EXPERIMENT_PROMOTE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "ACTIVITY_REFUSALS": (frozenset(), frozenset({"view_last_days"})),
+    "DECISION_ANSWER": (
+        frozenset({"decision_id", "decision_answer"}),
+        frozenset({"decision_id", "decision_answer"}),
+    ),
     "NETWORK_ACCESS_SET": (frozenset({"network_enabled"}), frozenset({"network_enabled"})),
     "EVIDENCE_INSTALL": (frozenset({"evidence_setup"}), frozenset({"evidence_setup"})),
     "EVIDENCE_CONSENT_SET": (

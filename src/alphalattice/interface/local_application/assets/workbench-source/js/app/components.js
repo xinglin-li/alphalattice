@@ -1994,6 +1994,8 @@ const CODE_WORDS = {
   EVIDENCE_INSTALL: "Install the Evidence package",
   OPERATION_LIST: "Operations",
   PENDING_DECISIONS: "Pending decisions",
+  DECISION_ANSWER: "plugins.activation.answer",
+  DECISION_ANSWERED: "plugins.activation.recorded",
   PLUGIN_INVOKE: "plugins.label.run",
   PLUGIN_LIST: "plugins.label.list",
   PORTFOLIO_READBACK: "Read Portfolio view",
