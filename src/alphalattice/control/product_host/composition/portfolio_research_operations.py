@@ -30,6 +30,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.source_identity import (
@@ -5532,6 +5533,7 @@ class PortfolioResearchOperations:
             WorkspaceBackupError,
             WorkspaceBackups,
             backup_answer,
+            keep_machine_backups,
         )
 
         workspace = self.workspace_session.workspace
@@ -5550,7 +5552,11 @@ class PortfolioResearchOperations:
                     if make
                     else None
                 )
-            except (WorkspaceBackupError, ResearchWorkspaceError, OSError) as error:
+                if (
+                    make
+                ):  # the machine's backups are held to their bound too, where a person sees them
+                    keep_machine_backups()
+            except (WorkspaceBackupError, ResearchWorkspaceError, DataError, OSError) as error:
                 return {"status": "REFUSED", **located_failure(error, "workspace_backup.refused")}
             return backup_answer(backups, generation)
 

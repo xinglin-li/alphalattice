@@ -15,13 +15,15 @@ import shutil
 import sqlite3
 import uuid
 from collections.abc import Iterable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
+from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION, LINKS, fold_segments
 from alphalattice.foundation.data_layer.governance import COPYING
 from alphalattice.foundation.data_layer.history_runtime import host_duckdb
@@ -46,6 +48,12 @@ from alphalattice.kernel.identity import FileDigestTrust, is_blake3
 
 DATABASES: Final = ("log.sqlite", "catalog.sqlite")
 MANIFEST_VERSION: Final = 3
+GENERATIONS_KEPT: Final = 7
+"""How many generations a machine repository keeps, newest first, as a workspace's backups do:
+each new one removes the oldest past it, then every pooled body no kept generation names."""
+REPOSITORY_LOCK: Final = "repository.lock"
+"""The repository's one writer across processes: every data root's Host may share the machine's
+default repository, so a generation's pool writes and publication, and each prune, hold it."""
 
 
 def _valid_digest(value: Any) -> bool:
@@ -446,7 +454,7 @@ def _files(root: Path, machine: Path, owner: Any) -> list[dict[str, Any]]:
 def backup_data_root(root: Path, repository: Path) -> Path:
     """Snapshot index, log, catalog and admitted files; return the published generation. No
     collection removes a body the snapshot names while it copies (governance.COPYING)."""
-    with COPYING:
+    with COPYING, ExitStack() as writer:
         root, repository = root.resolve(), repository.resolve()
         if repository.is_relative_to(root):
             raise _refuse(
@@ -458,6 +466,13 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         generations, pool = repository / "generations", repository / "files"
         name = uuid.uuid4().hex
         partial, generation = generations / ("." + name + ".partial"), generations / name
+        try:
+            writer.enter_context(WorkspaceLock(_real(repository / REPOSITORY_LOCK)))
+        except WorkspaceConflictError as error:
+            raise _refuse(
+                "backup_repository_busy",
+                f"another Host is writing machine backups to {repository}; retry once it ends",
+            ) from error
         try:
             make_body_directory(_real(generations))
             for folder in ("data", "blobs"):
@@ -493,6 +508,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
             )
             publish_body(partial, generation, manifest="manifest.json")
+            _prune(repository, GENERATIONS_KEPT)
             return generation
         except (OSError, sqlite3.Error) as error:
             raise _refuse(
@@ -502,6 +518,59 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         finally:
             if partial.exists():
                 shutil.rmtree(partial)
+
+
+def machine_generations(repository: Path) -> list[Path]:
+    """The repository's published generations, newest first (a partial is `.<name>`)."""
+    generations = repository / "generations"
+    named = (
+        [p for p in generations.iterdir() if p.is_dir() and not p.name.startswith(".")]
+        if generations.is_dir()
+        else []
+    )
+    return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Path]:
+    """Keep the newest `kept` generations and remove the rest, then each pooled body no kept
+    generation names; return the kept ones, newest first. Each path it opens, reads or removes is
+    admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
+    writing is left for the next one."""
+    repository = repository.resolve()
+    if not (repository / "generations").is_dir():
+        return []
+    try:
+        with COPYING, WorkspaceLock(_real(repository / REPOSITORY_LOCK)):
+            _prune(repository, kept)
+    except WorkspaceConflictError:
+        pass  # another Host is writing it: its own prune follows
+    return machine_generations(repository)[:kept]
+
+
+def _prune(repository: Path, kept: int) -> None:
+    """Under the repository's lock: past `kept`, each generation, then each pooled file no kept
+    one names. Every path it reads or removes is admitted first, as the writer admits it (`_real`,
+    `_walk`): the generations folder before it is listed, each generation and all it holds, each
+    kept manifest and the pool. An aliased or unreadable one, or a kept manifest that cannot be
+    read, refuses by name with nothing removed; a removal that fails stops there, keeping the
+    rest for the next one."""
+    root = _real(repository)
+    _real(root / "generations")
+    named = [_real(path) for path in machine_generations(root)]
+    for old in named[kept:]:
+        list(_walk(old))
+    handles = {e["path"] for path in named[:kept] for e in read_manifest(path)["files"]}
+    pool = _real(root / "files")
+    unnamed = [
+        path
+        for path in (_walk(pool) if pool.is_dir() else ())
+        if path.relative_to(pool).as_posix() not in handles
+    ]
+    with suppress(OSError):
+        for old in named[kept:]:
+            shutil.rmtree(old)
+        for path in unnamed:
+            path.unlink()
 
 
 def _relocate_catalog(catalog: Path, data: Path) -> None:

@@ -29,7 +29,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, nullcontext
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal, Self, cast
@@ -63,6 +63,8 @@ from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
+from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     create_market_profile,
@@ -1045,6 +1047,29 @@ def root_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in _files(root)) if root.is_dir() else 0
 
 
+def keep_machine_backups() -> None:
+    """Hold the machine's data-root backups to their bound, as each new one does."""
+    keep_generations(default_backup_root("machine"))
+
+
+def machine_backups() -> dict[str, Any]:
+    """The machine's data-root backups, which an upgrade makes: their root, bytes and kept
+    generations, newest first; each new one keeps the newest MACHINE_KEPT."""
+    root = default_backup_root("machine")
+    return {
+        "backup_root": str(root),
+        "bytes": root_bytes(root),
+        "kept": MACHINE_KEPT,
+        "generations": [
+            {
+                "generation": path.name,
+                "created_at": datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+            }
+            for path in machine_generations(root)
+        ],
+    }
+
+
 def collect_removed_backups(*, now_us: int | None = None) -> list[str]:
     """The backup owner's collection, in the Host's idle time: each workspace whose last folder
     is gone is recorded missing, and one whose folder is back active (`history.mark_missing`);
@@ -1291,6 +1316,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
             }
             for value in readable_generations
         ],
+        "machine_backups": machine_backups(),
     }
     if refusals:
         body["refusals"] = [
@@ -1333,6 +1359,7 @@ __all__ = [
     "collect_removed_backups",
     "default_backup_root",
     "defer_automatic_backup",
+    "keep_machine_backups",
     "last_automatic_attempt",
     "record_backup_failure",
     "root_bytes",

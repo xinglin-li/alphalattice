@@ -50,6 +50,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.investment.alpha_research.calibration.return_unit import (
     RETURN_UNIT_CALIBRATION_CATEGORY,
@@ -367,8 +368,11 @@ class AlphaDevelopmentArtifactStore:
         *,
         packed_capacity: Callable[[int], None] = lambda _bytes: None,
         sharing_workspace: Path | None = None,
+        source: AlphaDevelopmentArtifactStore | None = None,
     ) -> None:
-        """Open the workspace's Alpha evidence and its retained artifact files."""
+        """Open the workspace's Alpha evidence and its retained artifact files. `source` is the
+        store this one draws from in the same sharing workspace: an identity it holds is named
+        again, never written twice."""
         self.root = artifact_root.resolve() / "alpha-research"
         self._packed_capacity = packed_capacity
         self._development_chunks: dict[str, tuple[str, pa.Table]] | None = None
@@ -383,6 +387,14 @@ class AlphaDevelopmentArtifactStore:
             self._sharing_workspace
         ):
             raise ValueError("alpha_research.artifact_root_outside_sharing_workspace")
+        workspace = self._sharing_workspace
+        self._source = (
+            source
+            if workspace is not None
+            and source is not None
+            and source.root.is_relative_to(workspace)
+            else None
+        )
 
     @staticmethod
     def _require_hash(value: str) -> None:
@@ -436,26 +448,35 @@ class AlphaDevelopmentArtifactStore:
     def publish_staged_documents(cls, documents: Mapping[Path, Path]) -> None:
         """Publish the documents in the child's order, after their bodies are durable."""
         for target, source in documents.items():
-            cls._write_identity_json(target, source.read_bytes())
+            cls._write_identity_json(target, source.read_bytes(), origin=source)
 
     @classmethod
-    def _write_identity_json(cls, target: Path, serialized: bytes) -> None:
+    def _write_identity_json(
+        cls, target: Path, serialized: bytes, origin: Path | None = None
+    ) -> None:
+        """One content, one body: an equal file held (`origin`) is named again, else written."""
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("Alpha content identity was reused with different JSON")
-        else:
-            cls._atomic_write(target, serialized)
+            return
+        if (
+            origin is not None
+            and origin.is_file()
+            and link_body(origin, target, equal_to=serialized)
+        ):
+            return  # a held file with other bytes is never named: the bytes are written below
+        cls._atomic_write(target, serialized)
 
     @classmethod
-    def _write_document(cls, target: Path, serialized: bytes) -> None:
+    def _write_document(cls, target: Path, serialized: bytes, origin: Path | None = None) -> None:
         staged = _STAGED_DEVELOPMENT.get()
         if staged is not None and not target.exists():
             output, _checkpoint = staged
             source = output.folder / f"alpha-document-{len(output.documents)}"
-            cls._write_identity_json(source, serialized)
+            cls._write_identity_json(source, serialized, origin)
             output.documents[target] = source
         else:
-            cls._write_identity_json(target, serialized)
+            cls._write_identity_json(target, serialized, origin)
 
     def _publish_identity_json(
         self,
@@ -481,7 +502,12 @@ class AlphaDevelopmentArtifactStore:
         with span("serialize", "alpha_json"):
             serialized = self._json_bytes(payload)
         target = self._path(category, content_hash, "json")
-        self._write_document(target, serialized)
+        source = (
+            self._source.root / category / f"{blake3_filename(content_hash)}.json"
+            if self._source
+            else None
+        )
+        self._write_document(target, serialized, source)
         return self.uri(category, content_hash)
 
     def _publish_packed_bytes(

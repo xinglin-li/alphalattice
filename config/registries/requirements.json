@@ -86,6 +86,13 @@
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
+    "alpha_research.lifecycle_documents_named_once": {
+      "description": "If a lifecycle store wrote again each sealed document its source store in the same workspace holds, every replay would store the same bytes twice.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It publishes real sealed documents whose store records them in SQLite, which the unit layer refuses."
+    },
     "alpha_research.live_surface_values_hashed_once": {
       "description": "A live Feature surface hashes its values once, and takes the digest its sealed record declares for values read through the array door, except inside full proof.",
       "owner": "alphalattice.investment.alpha_research",
@@ -1362,6 +1369,19 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The interleaving crosses real SQLite backup steps and a committed DuckLake snapshot with the Host writer active.",
+      "owner": "alphalattice.foundation.data_layer"
+    },
+    "data_layer.machine_backup_keeps_its_newest_generations": {
+      "description": "If machine backups kept every generation, each upgrade would add a full snapshot to the person's disk with no bound and nothing to show or prune them.",
+      "layer": "unit",
+      "seconds": 1,
+      "owner": "alphalattice.foundation.data_layer"
+    },
+    "data_layer.machine_backup_one_writer": {
+      "description": "If two Hosts sharing the machine's backup repository wrote or pruned it at once, one could remove a pooled file the other's new generation names.",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The writer is a real OS file lock held across a real machine backup, which the unit layer refuses.",
       "owner": "alphalattice.foundation.data_layer"
     },
     "data_layer.machine_backup_restores_all_retained_results": {
@@ -3335,11 +3355,24 @@
       "layer": "integration",
       "seconds": 5
     },
+    "portfolio_strategy_lab.ledger_stores_an_equal_file_once": {
+      "description": "If the ledger wrote again a model both ledger roots publish, or an input lane the data root's array door keeps, every book run would store the same content twice.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It publishes real sealed models and lanes whose stores record file facts and the door's log in SQLite, which the unit layer refuses."
+    },
     "portfolio_strategy_lab.listing_axis_order_is_part_of_a_path": {
       "description": "If reordered listings hashed the same, two different portfolio paths would share one identity and advancement could reuse the wrong one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "integration",
       "seconds": 5
+    },
+    "portfolio_strategy_lab.top_k_selection_is_deterministic": {
+      "description": "If tied scores selected a different top-k from one run to the next, the same inputs would build a different book.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
     },
     "portfolio_strategy_lab.unmoved_workspace_reads_its_own_lane_files": {
       "description": "A workspace that holds lane files the door lacks reads them, the lanes a copy carries in place among them, until the upgrade moves them; the rule is decided once per process per workspace.",
@@ -3705,6 +3738,12 @@
       "owner": "alphalattice.investment.risk_research",
       "layer": "contract",
       "seconds": 10
+    },
+    "risk_research.return_manifest_named_once": {
+      "description": "If a strategy's inputs wrote again the risk task's return manifest it takes with the chunks, every run would store the manifest twice.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "sector_research.every_declared_method_keeps_the_adapter_contract": {
       "description": "Every Sector method the entry points declare loads to an adapter with a BLAKE3 binding whose one frozen recipe a catalog seals.",
@@ -4343,6 +4382,12 @@
     },
     "workspace_runtime.a_writers_times_never_tie_or_run_back": {
       "description": "If two writes of one data root took the same time, or a clock stepped back before a restart inverted them, its latest-row reads would return a stale row.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.an_equal_held_file_is_named_once": {
+      "description": "If the content store wrote again a body another owner holds with equal bytes, each such content would be stored twice; one with other bytes must never be linked.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1

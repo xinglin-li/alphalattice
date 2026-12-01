@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:a93f6ed0d60861bd786f11dcb689c22937c3598ba0e561d7181ee84055ba34e5",
+   "successor": "blake3:afa109804944e16f159397200b44aef05ec1f62fa553294d169c56c6b3bcacb3",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:21d88eaae1a48c83e1b27527470235e604443854c20ace7885f468b72520d742",
+   "successor": "blake3:f4992db52d683a6cf36b267fb8a052c240991d786b8baa062c628c26ae39e95e",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:1dc630fca300030c6f3afc686eb5216d70dc985c600546298447917f4a183fac",
+   "successor": "blake3:22f51326c8c160f8e913c93eb435bc6d5f7f30cf69b0b5e5d673c89a54b9ac9d",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:db71e33cbd3ac5774a6f0a2913f3592ddafbf7b847aed94e287963c9ce4df631",
+   "successor": "blake3:87c09195b2abb0ef9acb6378d15dfe702c90b34a950fe20725b3511736ac8e64",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:05fc62909758df8fb6bd502e5d3604863cd3615a00534070c94a8ca7fbd6ad63",
+   "successor": "blake3:6fd505a2ac62fcd9660b4dfe5e19c2d3deba3db81d263734ea08de0b2b0d05e7",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:9e0acb1ef23f78d59a8b00462040aeaa463207af1ec978a7255f73dcb79a7b48",
+   "successor": "blake3:f5e5357373ec47655436a9ff5707a5fe6c149ce5d732bfdb53e43523ff080556",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:10ed18e27f69a32bd4d4aa2be39c83e1adce8eff002fdbc0c99629c33e898069",
+   "successor": "blake3:0ff38a40177648c822974dfc231daa6a24b60493c0520763855f52594e4a42e7",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a37f137e8898436e116ba44d6cba89af389f4c6de72a83d95eb44cf8a40f3cba",
+   "successor": "blake3:e70584af68e57e45763ca4c904efc965bb0fd4339c432be99b0d849ea4f514b1",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e1740701802efc0de604595619ef9545d28b8029e0fc894f9239b671a85cb914",
+   "successor": "blake3:734c4435f0dc264805c0f61ea5f497e42e1c1ddd1062a933f11fdc340cfb9631",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:64875ee30afac9c8331f8570b6d0af6cba42fc3ce8ef49fd0c6a6e5cdde507cd",
+   "successor": "blake3:ca487996b6bcebe3d4bb2f15e769652b46e661e377b486d83f89a9e425488d4e",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:64875ee30afac9c8331f8570b6d0af6cba42fc3ce8ef49fd0c6a6e5cdde507cd",
+   "successor": "blake3:ca487996b6bcebe3d4bb2f15e769652b46e661e377b486d83f89a9e425488d4e",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f8c716f8c971e757f446749e1be8fb1d146a0741a7bda4c27fef063af4026c66",
+   "successor": "blake3:67d75cfa69afd9f61e7cff1a4b01371fba83c41c65d55eae0bc7015ea30306ac",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:b9528c76e3eb5f5101d23d8d6afa32861af01fb947d77f3760a27b7afbaa8e19",
+   "successor": "blake3:be4e433df37b20bd48b7a02f7a05435e9ef00829a04569acbeb8744f4f42bd25",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:f33ff4b6261ef03ef868a57853bf4fd8d45b93fde2445e97ba4eaa569ea81577",
+   "successor": "blake3:dc1c7e5c482d4a1e11871ceec8a1b344160f8766d05d55843673a84a5c07f465",
+   "change": "Store equal content once and keep the newest seven machine backups",
+   "reason": "Equal values: the single-store change, now with confined and serialized backup pruning and links compared in bounded blocks, gives fourteen roles new implementation identities with no content digest or stored identity changed. A clean replay on fresh development workspaces compared 47,424 records across 11 listing families, all equal; the head differs from the replayed revision only in its successor record and one test line."
+  }
+ ]
+}

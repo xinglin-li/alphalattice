@@ -24,6 +24,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
     PortfolioDeclaredPathReport,
@@ -77,10 +78,40 @@ _OBSERVATIONS = CommittedKind(
     identity_field="content_hash",
 )
 _OBSERVATION_PARTS = "decision-observation-parts"
+SHARED_WITH_ADVANCEMENT = {
+    _OBSERVATION_PARTS: _OBSERVATION_PARTS,
+    _OBSERVATIONS.category: _OBSERVATIONS.category,
+    "decision-updates": "decision-candidates",
+}
+"""Each public category whose models the advancement root also publishes, by its own category:
+the two roots keep their indexes apart and store each equal model once (`link_body`)."""
+
+
+def _door_body(content_digest: str) -> Path | None:
+    """The data root's body of the lane a digest names (an input lane the book was given), else
+    None: the ledger names it again instead of writing its bytes twice."""
+    try:
+        return Path(history.array_body_path(content_digest))
+    except DataError:
+        return None
 
 
 PUBLIC_NAMESPACE = "public"
 PENDING_FINALIZATION_NAMESPACE = "pending-finalization"
+
+
+def ledger_peers(lab: Path) -> dict[str, dict[str, Path]]:
+    """Each ledger root's peer folders under `lab` (a workspace's portfolio-strategy-lab): for each
+    category both publish, the other root's folder for it, so an equal model is one file."""
+    public, advancement = lab / PUBLIC_NAMESPACE, lab / "advancement"
+    return {
+        PUBLIC_NAMESPACE: {
+            mine: advancement / its for mine, its in SHARED_WITH_ADVANCEMENT.items()
+        },
+        "advancement": {its: public / mine for mine, its in SHARED_WITH_ADVANCEMENT.items()},
+    }
+
+
 """Where a protected continuation publishes before anyone has closed it.
 
 A separate physical root, not a flag on a record. Invisibility enforced by a
@@ -276,6 +307,9 @@ class PortfolioLedgerStore(ObservationStore):
             self.root,
             uri_prefix="playpen://portfolio-strategy-lab/public",
             capacity=capacity,
+            peers=ledger_peers(self.root.parent)[PUBLIC_NAMESPACE],
+            held_columns=_door_body,
+            link=link_body,
         )
 
     @classmethod

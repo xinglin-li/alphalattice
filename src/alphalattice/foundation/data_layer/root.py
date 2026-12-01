@@ -55,6 +55,8 @@ SPEC_FIELDS: Final = {
 """Each seed list's definition family and the fields its rows keep as their spec."""
 LAKE_THREAD_CEILING: Final = 8
 """The lake's small statements pay more in fan-out past eight than their scans gain."""
+COMPARE_BLOCK_BYTES: Final = 1_048_576
+"""How much of a held file `link_body` reads at a time to compare it with the expected bytes."""
 READ_AHEAD: Final = 0
 """Scan jobs an instance opened over the lake reads ahead of decoding: none. DuckDB's default is
 bounded only by memory, and each queued job holds its Parquet file open. The lake's files are many
@@ -246,7 +248,13 @@ def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
         raise
 
 
-def link_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
+def link_body(
+    source: Path,
+    target: Path,
+    *,
+    verify: Callable[[Path], None] | None = None,
+    equal_to: bytes | memoryview | None = None,
+) -> bool:
     """Name a published body again: a link verified and synced before it is named, where the
     volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
     published body in place, so a link holds its bytes. A link shares its body's permissions, so
@@ -254,20 +262,23 @@ def link_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
     attribute, an ACL that withholds writes, a read-only mount) leaves no link, which Windows could
     not remove from a read-only body without changing the body, and the body is copied with its
     permissions kept. Only that open falls back: a verification, sync or publication error
-    raises."""
+    raises. With `equal_to`, a body whose bytes are not exactly those is named nowhere and the
+    answer is False, compared block by block so no second body is held; True once named."""
+    if equal_to is not None and not _holds(source, equal_to):
+        return False
     make_body_directory(target.parent)
     try:
         written = source.open("r+b", buffering=0)  # the durable write-open the link would need
     except OSError:  # any refusal of the write-open: a permission, an ACL, a read-only mount
         copy_body(source, target, verify=verify)
-        return
+        return True
     with written:
         staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
         try:
             os.link(source, staged)
         except OSError:  # another volume, or a file system without links
             copy_body(source, target, verify=verify)
-            return
+            return True
         try:
             if verify is not None:
                 verify(staged)
@@ -277,6 +288,20 @@ def link_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
+    return True
+
+
+def _holds(path: Path, expected: bytes | memoryview) -> bool:
+    """Whether a file's bytes are exactly `expected`, read in bounded blocks."""
+    view, offset = memoryview(expected).cast("B"), 0
+    with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size != len(view):
+            return False
+        for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
+            if block != view[offset : offset + len(block)]:
+                return False
+            offset += len(block)
+    return offset == len(view)
 
 
 def _database(path: Path, build) -> bool:

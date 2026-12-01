@@ -19,6 +19,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
 )
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.advancement import (
     AdvancementLaneId,
     DomainLaneReceipt,
@@ -29,6 +30,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement impo
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     ObservationStore,
+    ledger_peers,
 )
 from alphalattice.kernel.identity import blake3_filename
 
@@ -50,6 +52,8 @@ class AdvancementLedgerStore(ObservationStore):
         self.content = ContentAddressedStore(
             self.root,
             uri_prefix="playpen://portfolio-strategy-lab/advancement",
+            peers=ledger_peers(self.root.parent)["advancement"],
+            link=link_body,
         )
 
     def publish_program(self, value: WatermarkAdvancementProgram) -> str:

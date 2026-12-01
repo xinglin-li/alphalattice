@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from collections import Counter
 from io import BytesIO
@@ -10,7 +11,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pydantic import create_model
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime import content_store
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -408,3 +411,31 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
         pytest.raises(AlphaDevelopmentArtifactReadbackError, match="content_invalid"),
     ):
         model_renewal._verify_prepared_values(store, prepared)
+
+
+_Sealed = create_model("_Sealed", note=(str, ...), content_hash=(str, ...))
+
+
+@pytest.mark.proves("alpha_research.lifecycle_documents_named_once")
+@pytest.mark.parametrize("form", ["source", "no source", "other bytes", "no links"])
+def test_a_lifecycle_store_names_its_source_document_instead_of_writing_it_again(
+    tmp_path, monkeypatch, form
+):
+    assert "source" in inspect.signature(AlphaDevelopmentArtifactStore).parameters  # its owner
+    record = _Sealed(note="observations", content_hash=canonical_hash({"note": "observations"}))
+    first = AlphaDevelopmentArtifactStore(tmp_path / "one", sharing_workspace=tmp_path)
+    first._publish("lifecycle-training-observations", record, "content_hash")
+    held = first._path("current/lifecycle-training-observations", record.content_hash, "json")
+    body = held.read_bytes()
+    if form == "other bytes":  # a file held under the identity with other bytes is never named
+        held.write_bytes(body + b" ")
+    if form == "no links":  # a volume without links: the bytes are copied, as before
+        monkeypatch.setattr(
+            os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError("no links"))
+        )
+    second = AlphaDevelopmentArtifactStore(
+        tmp_path / "two", sharing_workspace=tmp_path, source=None if form == "no source" else first
+    )
+    second._publish("lifecycle-training-observations", record, "content_hash")
+    copy = second._path("current/lifecycle-training-observations", record.content_hash, "json")
+    assert copy.read_bytes() == body and os.path.samefile(held, copy) is (form == "source")

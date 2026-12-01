@@ -60,6 +60,11 @@
 "count": 1,
 "description": "Version three introduces tagged BLAKE3 seals in the backup manifest."
 },
+"src/alphalattice/foundation/data_layer/backup.py::GENERATIONS_KEPT::7": {
+"class": "LIMIT",
+"count": 1,
+"description": "A machine repository keeps its newest seven generations, as a workspace's backups do; older ones and the pooled files only they name are removed."
+},
 "src/alphalattice/interface/local_application/portfolio_request_fields/__init__.py::_FAMILIES_HELD::8": {
 "class": "LIMIT",
 "count": 1,
@@ -13239,6 +13244,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The fewest series, two, needed before the effective number of independent trials is computed."
+},
+"src/alphalattice/foundation/data_layer/root.py::COMPARE_BLOCK_BYTES::1048576": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Compare a held file with the bytes it should hold one MiB at a time, so a link keeps no second body-sized buffer."
 },
 "src/alphalattice/foundation/data_layer/root.py::LAKE_THREAD_CEILING::8": {
 "class": "EXECUTION",

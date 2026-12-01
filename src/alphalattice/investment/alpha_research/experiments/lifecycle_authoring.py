@@ -297,6 +297,7 @@ class AlphaLifecycleExperiment:
             output_workspace / "alpha-lifecycle",
             packed_capacity=self.packed_capacity,
             sharing_workspace=self.sharing_workspace,
+            source=self.store,
         )
         observations = self.store._load(
             "lifecycle-training-observations",

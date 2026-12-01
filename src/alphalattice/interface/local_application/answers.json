@@ -11277,6 +11277,12 @@
     "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
    },
    {
+    "name": "machine_backups",
+    "kind": "object",
+    "required": true,
+    "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
+   },
+   {
     "name": "attributed_goal_id",
     "kind": "string",
     "required": false,
@@ -11321,6 +11327,12 @@
     "kind": "array",
     "required": true,
     "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
+   },
+   {
+    "name": "machine_backups",
+    "kind": "object",
+    "required": true,
+    "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
    },
    {
     "name": "refusals",

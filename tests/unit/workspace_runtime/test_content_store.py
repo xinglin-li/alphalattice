@@ -1,3 +1,4 @@
+import os
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -87,3 +88,28 @@ def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path):
             assert read(name) == name.encode() * 6
     # a and b fill the bound; c pushes out b (a was read last); b then pushes out a.
     assert built == ["a", "b", "c", "b", "a"]
+
+
+@pytest.mark.proves("workspace_runtime.an_equal_held_file_is_named_once")
+@pytest.mark.parametrize("held", ["equal", "other bytes", "absent"])
+def test_an_equal_file_held_elsewhere_is_named_again_not_written(tmp_path: Path, held: str) -> None:
+    """The store's one placement decision: an equal file another owner holds is linked through the
+    caller's link owner, which checks it first; other bytes there, or none, and it is written."""
+    content, source = b"sealed body", tmp_path / "held" / "body"
+    if held != "absent":
+        source.parent.mkdir()
+        source.write_bytes(content if held == "equal" else b"other body")
+    linked = []
+
+    def link(origin: Path, target: Path, *, equal_to: bytes) -> bool:
+        if origin.read_bytes() != equal_to:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(origin, target)
+        linked.append(origin)
+        return True
+
+    store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="test:", link=link)
+    target = tmp_path / "store" / "body"
+    store._place(target, content, source)
+    assert target.read_bytes() == content and linked == ([source] if held == "equal" else [])

@@ -425,7 +425,7 @@ def prepare_frozen_portfolio_authority(
         if not destination.exists():
             _copy_input(workspace, origin, destination)  # resolve_chunk verifies its rows
         target_returns.resolve_chunk(chunk)
-    target_returns.publish_manifest(returns)
+    target_returns.publish_manifest(returns, origin=source_returns)
     expected_sector = panel["safe_summary"]["lineage"]["sector_revision"]
     maps = {}
     # Captured inputs may omit the separate map. Its creating workspace may

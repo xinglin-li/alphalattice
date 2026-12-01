@@ -245,11 +245,18 @@ def _as_restored_earlier(original, root):
 RELOCATIONS = {"in place": "cleans", "copied, original present": "refused", "moved": "refused"}
 RELOCATIONS |= {"restored, original present": "cleans", "restored, original gone": "cleans"}
 RELOCATIONS |= {"restored by an earlier release": "drops"}
-CASES = [*RELOCATIONS, "a backup that fails midway"]
+BUSY = "a repository another Host writes"
+ALIASES = {
+    "a pool aliased elsewhere": "files/blobs",
+    "generations aliased elsewhere": "generations",
+}
+ALIASES |= {"a lock aliased elsewhere": "repository.lock"}
+CASES = [*RELOCATIONS, "a backup that fails midway", *ALIASES]
+CASES += [pytest.param(BUSY, marks=pytest.mark.proves("data_layer.machine_backup_one_writer"))]
 
 
 @pytest.mark.proves("data_layer.machine_backup_restores_all_retained_results")
-@pytest.mark.parametrize("case", CASES, ids=CASES)
+@pytest.mark.parametrize("case", CASES, ids=[*CASES[:-1], BUSY])
 def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, case):
     """Integration: DuckLake records a file it schedules for deletion by its absolute path; only
     a real catalog, its copy, move and restore, and the Host's own maintenance show that a root in
@@ -274,6 +281,50 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
             backup.backup_data_root(original, tmp_path / "backups")
         assert refused.value.failure.code == "data_layer.backup_path_aliased"
         assert not list((tmp_path / "backups/generations").iterdir())
+        return
+    if case == BUSY or case in ALIASES:  # its pruning, past every generation
+        repository, outside = tmp_path / "backups", tmp_path / "elsewhere"
+        held = backup.backup_data_root(original, repository)
+        if case == BUSY:  # every Host may share one repository: one writes or prunes at a time
+            assert hasattr(backup, "REPOSITORY_LOCK")  # its one writer
+            with backup.WorkspaceLock(repository / backup.REPOSITORY_LOCK):
+                with pytest.raises(DataError) as refused:
+                    backup.backup_data_root(original, repository)
+                assert refused.value.failure.code == "data_layer.backup_repository_busy"
+                backup.keep_generations(repository, kept=0)
+            assert backup.machine_generations(repository) == [held]
+            return
+        outside.mkdir()
+        (outside / "outside.bin").write_bytes(b"not the repository's")
+        alias = repository / ALIASES[case]
+        if alias.is_dir():
+            alias.rename(tmp_path / "set-aside")
+        else:
+            alias.unlink()
+        if os.name == "nt":  # a junction needs no privilege, as a symlink would
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(alias))
+        else:
+            alias.symlink_to(outside, target_is_directory=True)
+        pool = sorted((repository / "files").rglob("*"))
+        try:  # every path the prune opens, lists or removes is admitted before any change
+            backup.keep_generations(repository, kept=0)
+        except (DataError, OSError) as error:
+            refused = getattr(getattr(error, "failure", None), "code", type(error).__name__)
+        else:
+            refused = None
+        assert refused == "data_layer.backup_path_aliased"
+        assert sorted((repository / "files").rglob("*")) == pool
+        assert [path.name for path in outside.iterdir()] == ["outside.bin"]  # never the pool's
+        if case == "a lock aliased elsewhere":  # nor does the writer open it
+            with pytest.raises(DataError) as refused_backup:
+                backup.backup_data_root(original, repository)
+            assert refused_backup.value.failure.code == "data_layer.backup_path_aliased"
+        elif case == "generations aliased elsewhere":  # the real generations, set aside, keep it
+            assert [path.name for path in (tmp_path / "set-aside").iterdir()] == [held.name]
+        else:
+            assert backup.machine_generations(repository) == [held]
         return
     root = original
     if case.startswith("restored"):

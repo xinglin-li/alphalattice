@@ -26,6 +26,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor,
 from alphalattice.control.workspace_runtime.content_store import verified_source_proof
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.market_observation import (
     panel_market_observation,
@@ -228,11 +229,15 @@ class RiskReturnArtifactStore:
             uri=self.chunk_uri(content_hash),
         )
 
-    def publish_manifest(self, surface: CausalRiskReturnSurface) -> ArtifactDescriptor:
+    def publish_manifest(
+        self, surface: CausalRiskReturnSurface, *, origin: RiskReturnArtifactStore | None = None
+    ) -> ArtifactDescriptor:
         """Publish a sealed return manifest with exact-byte replay admission.
 
         Args:
             surface: Validated causal-return surface to serialize.
+            origin: The store its chunks were taken from: its equal manifest is named again,
+                as the chunks are, never written twice.
 
         Returns:
             Artifact descriptor binding surface identity, serialized metadata digest and URI.
@@ -246,6 +251,9 @@ class RiskReturnArtifactStore:
         target = self._manifest_path(surface.surface_hash)
         if target.exists() and target.read_bytes() != content:
             raise RiskReturnSurfaceError("risk_research.return_surface_identity_reused")
+        held = origin._manifest_path(surface.surface_hash) if origin is not None else None
+        if not target.exists() and held is not None and held.is_file():
+            link_body(held, target, equal_to=content)  # another release's bytes: written below
         if not target.exists():
             self._atomic_write(target, content)
         return ArtifactDescriptor(

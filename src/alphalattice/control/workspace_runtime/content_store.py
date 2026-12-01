@@ -962,7 +962,14 @@ class ContentAddressedStore:
     """JSON contracts, Parquet lanes and HTML pages under one caller-owned root."""
 
     def __init__(
-        self, root: Path, *, uri_prefix: str, capacity: Callable[[int], None] | None = None
+        self,
+        root: Path,
+        *,
+        uri_prefix: str,
+        capacity: Callable[[int], None] | None = None,
+        peers: Mapping[str, Path] | None = None,
+        held_columns: Callable[[str], Path | None] | None = None,
+        link: Callable[..., None] | None = None,
     ) -> None:
         """Configure a content store and optional write-capacity check.
 
@@ -970,10 +977,18 @@ class ContentAddressedStore:
             root: Workspace or store root used by this owner.
             uri_prefix: Public artifact address prefix; its trailing slash is removed.
             capacity: Optional capacity check called with the byte count before each atomic write.
+            peers: A category's folder in another root of the same workspace that names equal
+                models by the same file name: a model it holds is linked, never written again.
+            held_columns: The body another owner holds under a lane's digest (the data root's
+                array door), or None: equal bytes are linked, never written again.
+            link: The caller's verified link owner (`link_body`): it names a held file only when
+                its bytes equal the content, answering whether it did, and copies where a volume
+                refuses links; required with `peers` or `held_columns`.
         """
         self.root = root.resolve()
         self.uri_prefix = uri_prefix.rstrip("/")
         self.capacity = capacity
+        self.peers, self.held_columns, self.link = dict(peers or {}), held_columns, link
 
     @staticmethod
     def require_hash(value: str) -> None:
@@ -1020,6 +1035,16 @@ class ContentAddressedStore:
             staged.write_bytes(content)
             os.replace(staged, path)
             staged.unlink(missing_ok=True)
+
+    def _place(self, target: Path, content: bytes, held: Path | None) -> None:
+        """One content, one body: an equal file `held` elsewhere is named again, else the bytes
+        are written."""
+        if self.link is not None and held is not None and held.is_file():
+            if self.capacity is not None:
+                self.capacity(len(content))
+            if self.link(held, self._portable_path(target), equal_to=content):
+                return  # other bytes there are never named: they are written below
+        self.atomic_write(target, content)
 
     def uri(self, category: str, content_hash: str, *, extension: str = "json") -> str:
         """Construct an artifact URI after validating its content hash.
@@ -1068,7 +1093,8 @@ class ContentAddressedStore:
         if record_seal:
             type(value).model_validate_json(content)
         if not target.is_file():
-            self.atomic_write(target, content)
+            held = self.peers[category] / target.name if category in self.peers else None
+            self._place(target, content, held)
         if record_seal:
             record_written_model_file_seal(
                 target, type(value), identity_field, content_hash, content
@@ -1203,7 +1229,7 @@ class ContentAddressedStore:
             sink = pa.BufferOutputStream()
             pq.write_table(table, sink, use_dictionary=False)
         payload = sink.getvalue().to_pybytes()
-        self.atomic_write(target, payload)
+        self._place(target, payload, self.held_columns(content_hash) if self.held_columns else None)
         if kind is not None:
             record_file_fact(
                 target,

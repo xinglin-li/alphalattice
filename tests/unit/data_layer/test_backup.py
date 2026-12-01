@@ -181,3 +181,38 @@ def test_a_catalog_row_is_named_only_inside_its_data_path(row, outside, named, r
     found: set[str] = set()
     refusal = backup.catalog_files([row], BASE, Path("catalog.sqlite"), found, outside=outside)
     assert (refusal and refusal[0], found) == (refused, {named} - {None})
+
+
+@pytest.mark.proves("data_layer.machine_backup_keeps_its_newest_generations")
+@pytest.mark.parametrize("form", ["past its bound", "a kept manifest unreadable"])
+def test_a_machine_repository_keeps_its_newest_generations_and_the_files_they_name(tmp_path, form):
+    """Past its bound the oldest generations go, then each pooled file no kept one names. What a
+    kept manifest that cannot be read names is unknown, so it refuses by name, removing nothing.
+    Its caller holds the repository's lock; the integration holder proves the lock and aliases."""
+    assert hasattr(backup, "_prune")  # its owner
+    repository, total = tmp_path / "repository", backup.GENERATIONS_KEPT + 2
+    for index in range(total):  # the oldest first; each names its own file and the shared one
+        own = {"path": f"data/own-{index}.parquet", "size": 4, "digest": FILE["digest"]}
+        generation = repository / "generations" / f"g{index}"
+        generation.mkdir(parents=True)
+        files = [FILE, own]
+        (generation / "manifest.json").write_text(json.dumps(MANIFEST | {"files": files}), "utf-8")
+        for entry in files:
+            (repository / "files" / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (repository / "files" / entry["path"]).write_bytes(b"PAR1")
+        os.utime(generation, (1e9 + index,) * 2)
+    if form == "a kept manifest unreadable":
+        (repository / "generations/g8/manifest.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(DataError) as refused:
+            backup._prune(repository, backup.GENERATIONS_KEPT)
+        assert refused.value.failure.code == "data_layer.backup_manifest_invalid"
+    else:
+        backup._prune(repository, backup.GENERATIONS_KEPT)
+    left = [path.name for path in backup.machine_generations(repository)]
+    kept = total if form == "a kept manifest unreadable" else backup.GENERATIONS_KEPT
+    assert left == [f"g{index}" for index in range(total - 1, total - 1 - kept, -1)]
+    pooled = sorted(path.name for path in (repository / "files/data").iterdir())
+    gone = ["own-0.parquet", "own-1.parquet"] if form == "past its bound" else []
+    assert pooled == sorted(
+        {"bar.parquet", *(f"own-{i}.parquet" for i in range(total))} - set(gone)
+    )
