@@ -46,6 +46,18 @@ class AlternativeEvidencePublicationError(ValueError):
     """Stable fail-closed publication boundary error."""
 
 
+SOURCE_COMMITMENT_CORRUPT = "alternative_evidence.source_commitment_corrupt"
+
+
+def commitment_failure_code(error: OSError | ValueError) -> str:
+    """The public item refusal for one unreadable commitment."""
+    if isinstance(error, FileNotFoundError):
+        return "alternative_evidence.artifact_missing"
+    if isinstance(error, OSError):
+        return "alternative_evidence.artifact_unavailable"
+    return "alternative_evidence.artifact_tampered"
+
+
 _VERIFIED_RECORDS: ContextVar[dict[tuple[str, ...], BaseModel] | None] = ContextVar(
     "alternative_evidence_verified_records", default=None
 )
@@ -228,13 +240,26 @@ class AlternativeEvidenceArtifactStore:
 
     def values[ModelT: BaseModel](self, category: str, model: type[ModelT]) -> tuple[ModelT, ...]:
         """Load every verified artifact in a category."""
+        return tuple(self.iter_values(category, model))
+
+    def iter_values[ModelT: BaseModel](
+        self, category: str, model: type[ModelT]
+    ) -> Iterator[ModelT]:
+        """Verify listed artifacts in order, naming any unreadable record."""
         directory = self.root / category
         if category not in _CATEGORIES or not directory.is_dir():
-            return ()
-        return tuple(
-            self.load(category, self.file_identity(path), model)
-            for path in sorted(directory.glob("*.json"))
-        )
+            return
+        for path in sorted(directory.glob("*.json")):
+            identity = path.name
+            try:
+                identity = self.file_identity(path)
+                value = self.load(category, identity, model)
+            except (ValueError, OSError) as error:
+                raise AlternativeEvidencePublicationError(
+                    f"{commitment_failure_code(error)}: {category}/{identity}. "
+                    "Restore the verified sealed record from a workspace backup."
+                ) from error
+            yield value
 
     @staticmethod
     def file_identity(path: Path) -> str:

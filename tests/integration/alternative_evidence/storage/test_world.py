@@ -181,7 +181,10 @@ def host(tmp_path: Path) -> Iterator[Path]:
 
 
 @pytest.mark.proves("alternative_evidence.world_holds_each_document_once")
-def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, host):
+@pytest.mark.parametrize(
+    "commit_form", ["sealed", "truncated", "other-schema", "array-source-set", "null-source-set"]
+)
+def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, host, commit_form):
     """Each document is one world row with 0.2.7's facts and its body under blobs/, and an
     amendment is linked by its next version once its link and original are both known."""
     bodies = {"10-K": b"<html>annual</html>", "10-K/A": b"<html>part iii</html>", "note": b"n"}
@@ -190,6 +193,32 @@ def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, hos
         filing(AMENDMENT, "10-K/A", bodies["10-K/A"], AMENDED),
         recorded(bodies["note"]),
     )
+    if commit_form != "sealed":
+        artifacts = AlternativeEvidenceArtifactStore(tmp_path / "w1" / "runtime" / "artifacts")
+        category = SOURCE_COMMIT_CATEGORY
+        commit = sorted((artifacts.root / category).glob("*.json"))[0]
+        if commit_form == "truncated":
+            commit.write_bytes(commit.read_bytes()[:-10])
+        elif commit_form == "other-schema":
+            payload = json.loads(commit.read_bytes())
+            payload["kind"] = "AcquiredEvidenceSourceCommitV2"
+            commit.write_text(json.dumps(payload), encoding="utf-8")
+        else:
+            category = world.SETS
+            commit = artifacts.root / category / commit.name
+            commit.parent.mkdir()
+            commit.write_bytes(b"[]" if commit_form == "array-source-set" else b"null")
+        identity = AlternativeEvidenceArtifactStore.file_identity(commit)
+        damaged = commit.read_bytes()
+        with pytest.raises(
+            ValueError,
+            match=rf"alternative_evidence\.source_commitment_corrupt: "
+            rf"{category}/{identity}.*Restore the verified sealed record",
+        ):
+            admit(tmp_path / "w1", "w1")
+        assert commit.read_bytes() == damaged
+        assert history.store().lake.execute(ROWS).fetchall() == []
+        return
     acquire(tmp_path / "w2", filing(ORIGINAL, "10-K", bodies["10-K"], ACCEPTED))
     admitted = [admit(tmp_path / "w1", "w1")]
     # The link is published after the amendment's admission.

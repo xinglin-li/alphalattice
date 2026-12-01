@@ -515,10 +515,29 @@ class _LexicalView:
         return query.const_score_query(gate, 0.0)
 
     def top(self, expression: Any, gate: Any, limit: int) -> dict[int, float]:
-        """Read only ranked addresses and their rowid column from the derived view."""
+        """Use the log's chunk rowid to choose among hits tied at the cutoff."""
         if gate is not None:
             expression = self.intersect((expression, gate))
-        rows = self.reader.search(expression, limit=limit, count=False).hits
+        width = limit + 1
+        rows = self.reader.search(expression, limit=width, count=False).hits
+        if len(rows) > limit and rows[limit - 1][0] == rows[limit][0]:
+            cutoff = rows[limit - 1][0]
+            # A rebuild can permute segment addresses. Read through the cutoff's
+            # ties before choosing the lowest durable rowids among them.
+            while len(rows) == width and rows[-1][0] == cutoff:
+                width *= 2
+                rows = self.reader.search(expression, limit=width, count=False).hits
+            rows = [(score, address) for score, address in rows if score >= cutoff]
+            rowids = self.reader.fast_field_values("rowid", [address for _, address in rows])
+            ranked = sorted(
+                (
+                    (int(rowid), float(score))
+                    for rowid, (score, _) in zip(rowids, rows, strict=True)
+                ),
+                key=lambda hit: (-hit[1], hit[0]),
+            )
+            return dict(ranked[:limit])
+        rows = rows[:limit]
         rowids = self.reader.fast_field_values("rowid", [address for _, address in rows])
         return {int(rowid): float(score) for rowid, (score, _) in zip(rowids, rows, strict=True)}
 

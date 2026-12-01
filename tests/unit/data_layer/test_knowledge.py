@@ -60,6 +60,35 @@ def test_fusion_ranks_a_chunk_both_channels_find_over_one_found_once() -> None:
     assert fuse((), ()) == ()
 
 
+@pytest.mark.proves("data_layer.lexical_cutoff_keeps_durable_rowids")
+@pytest.mark.parametrize("order", [range(1, 10), range(9, 0, -1)], ids=["forward", "reverse"])
+def test_lexical_cutoff_uses_durable_rowids_in_both_build_orders(order: range) -> None:
+    """Identically scored chunks keep their log identity in either native build order."""
+    import tantivy
+
+    schema = (
+        tantivy.SchemaBuilder()
+        .add_text_field("body")
+        .add_unsigned_field("rowid", fast=True)
+        .build()
+    )
+    index = tantivy.Index(schema)
+    writer = index.writer(num_threads=1)
+    for rowid in order:
+        document = tantivy.Document()
+        document.add_unsigned("rowid", rowid)
+        document.add_text("body", "receivables")
+        writer.add_document(document)
+    writer.commit()
+    writer.wait_merging_threads()
+    index.reload()
+    view = object.__new__(knowledge._LexicalView)
+    view.reader = index.searcher()
+    hits = view.top(tantivy.Query.term_query(schema, "body", "receivables"), None, 3)
+    assert set(hits) == {1, 2, 3}
+    assert len(set(hits.values())) == 1
+
+
 @pytest.mark.proves("data_layer.lexical_leaves_out_common_words")
 def test_a_large_index_leaves_out_the_words_most_chunks_hold(
     monkeypatch: pytest.MonkeyPatch,

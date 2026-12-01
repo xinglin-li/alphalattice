@@ -155,8 +155,9 @@ class EvidenceQuery:
     resolution and routine-event families)."""
 
 
-EVIDENCE_QUERY_PROGRAM_ID = "alternative-evidence.query-program.v3"
-"""v3: the obligation's two checks are asked, not one. Each topic keeps its
+EVIDENCE_QUERY_PROGRAM_ID = "alternative-evidence.query-program.v4"
+"""v4 keeps a scoped residual inside its named ranges and orders lexical cutoff ties
+by the durable chunk rowid. The v3 obligation's two checks are still asked. Each topic keeps its
 focused adverse-event question and gains one or two *state* questions for the
 topic's compliance, resolution and routine-event families; each query's best
 twenty per issuer is read twelve deep per filing; same-filing hits whose whole

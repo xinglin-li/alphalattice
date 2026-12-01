@@ -437,8 +437,10 @@ AcquiredEvidenceSourceSet = AcquiredEvidenceDocumentSet | AcquiredEvidenceSource
 """Either durable form of a request's acquired documents."""
 
 
-def parse_source_set(payload: dict[str, object]) -> AcquiredEvidenceSourceSet:
+def parse_source_set(payload: object) -> AcquiredEvidenceSourceSet:
     """Read a source set in either supported durable form, by its own `kind`."""
+    if not isinstance(payload, dict):
+        raise ValueError("alternative_evidence.source_set_kind_unknown")
     kind = payload.get("kind")
     if kind == "AcquiredEvidenceSourceReferenceSet":
         return cast(

@@ -1345,6 +1345,10 @@
   "detail": "The named evidence artifact does not verify against its recorded identity. Inspect storage and backup list; restore a verified copy into a new directory before reading it there.",
   "next_action": "INSPECT_STORAGE_AND_RESTORE_VERIFIED_EVIDENCE"
  },
+ "alternative_evidence.source_commitment_corrupt": {
+  "detail": "The named evidence artifact does not verify against its recorded identity. Inspect storage and backup list; restore a verified copy into a new directory before reading it there.",
+  "next_action": "INSPECT_STORAGE_AND_RESTORE_VERIFIED_EVIDENCE"
+ },
  "alternative_evidence.workspace_document_tampered": {
   "detail": "The named evidence document does not verify against the body it was published with. Inspect storage and `alphalattice backup list`; restore a verified copy into a new directory before reviewing it there.",
   "next_action": "INSPECT_STORAGE_AND_RESTORE_VERIFIED_EVIDENCE"

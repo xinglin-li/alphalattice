@@ -743,8 +743,7 @@ def test_a_corrupt_commit_record_is_a_named_integrity_refusal_not_a_cache_miss(
 ) -> None:
     """A corrupt commit record is a named integrity refusal not a cache miss."""
 
-    # The acquisition's own local integrity, as without a Host: world's admission of the same
-    # damaged record is issue 1119-C1-1.
+    # Exercise acquisition's own integrity refusal with no active world history.
     monkeypatch.setattr(
         AlternativeEvidenceDocumentIntelligenceRuntime, "admit_to_world", lambda _self: None
     )

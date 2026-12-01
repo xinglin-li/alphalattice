@@ -5951,6 +5951,10 @@
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
+"alternative_evidence.source_commitment_corrupt": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.source_deferral_clock_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"

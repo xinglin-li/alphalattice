@@ -1312,6 +1312,12 @@
         "decided": "2026-11-28: granted by the test manager: two three-case tables of about 60 lines each, each case red against the bare rename or commit (two of three cases per table), about 1 s and 3 s; the stage's cause rides on the existing preparation test with no new function"
       }
     },
+    "data_layer.lexical_cutoff_keeps_durable_rowids": {
+      "description": "A lexical shortlist keeps the lowest durable chunk rowids among equal scores at its cutoff, including after rebuilding the index in a different order.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.lexical_leaves_out_common_words": {
       "description": "From 10,000 indexed chunks the full-text query leaves out each word at least half the chunks hold, and counts each word again after a chunk is added.",
       "owner": "alphalattice.foundation.data_layer",

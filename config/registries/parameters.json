@@ -12890,10 +12890,15 @@
 "count": 1,
 "description": "The most candidates one source contributes to a precise search's single fused shortlist."
 },
+"src/alphalattice/foundation/data_layer/knowledge.py::top::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Double the score-ranked collection width only while the last returned match is still tied at the selected cutoff."
+},
 "src/alphalattice/foundation/data_layer/knowledge.py::SMALL_LEXICAL_BATCH::10000": {
 "class": "METHOD",
 "count": 1,
-"description": "Below this many new chunks the lexical view writes with one native worker: one worker writes the chunks in rowid order, so a tie at the read's cutoff keeps the lowest rowids, where several leave a layout that differs from build to build (pc1: one wrote 18 chunks in 0.09-0.11 s, eight in 0.25-0.27 s)."
+"description": "Below this many new chunks the lexical view writes with one native worker to avoid parallel startup cost (pc1: one wrote 18 chunks in 0.09-0.11 s, eight in 0.25-0.27 s)."
 },
 "src/alphalattice/foundation/data_layer/knowledge.py::WINDOW::32": {
 "class": "LIMIT",

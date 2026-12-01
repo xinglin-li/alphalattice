@@ -174,6 +174,7 @@ class SpanCitation:
     character_end: int
     chunk_id: str
     chunk_hash: str
+    context_range: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,7 +511,14 @@ class AlternativeEvidenceRetrievalSession:
             self._texts[document_id] = content.decode("utf-8")
         return self._revisions[document_id], self._texts[document_id]
 
-    def _citation(self, document_id: str, start: int, end: int) -> SpanCitation:
+    def _citation(
+        self,
+        document_id: str,
+        start: int,
+        end: int,
+        *,
+        context_range: tuple[int, int] | None = None,
+    ) -> SpanCitation:
         """The citation of an exact character range of a document of the open set."""
         revision, text = self._document(document_id)
         reference = self._references[document_id]
@@ -525,6 +533,7 @@ class AlternativeEvidenceRetrievalSession:
                 f":{start}:{end}".encode()
             ),
             chunk_hash=passage_hash(text, start, end),
+            context_range=context_range,
         )
 
     def _structure_for(self, citation: Any, reference: Any) -> DocumentStructure:
@@ -1004,10 +1013,11 @@ class AlternativeEvidenceRetrievalSession:
             if reference is None or int(hit.version) != reference.workspace_revision:
                 raise ValueError("alternative_evidence.retrieval_document_lineage_invalid")
             _revision, text = self._document(hit.source_id)
+            windows = admitted.get(hit.source_id, ())
             bounds = (
                 tuple(
                     (max(first, hit.chunk.start), min(last, hit.chunk.end))
-                    for first, last in admitted.get(hit.source_id, ())
+                    for first, last in windows
                     if first < hit.chunk.end and hit.chunk.start < last
                 )
                 if scope
@@ -1019,7 +1029,15 @@ class AlternativeEvidenceRetrievalSession:
                 taken[reference.entity_id] = taken.get(reference.entity_id, 0) + 1
                 rank = len(hits) + 1
                 handle = f"SPAN-S{self.search_count:02d}-R{rank:02d}"
-                self._spans[handle] = (self._citation(hit.source_id, start, end), reference)
+                context_range = (
+                    next(window for window in windows if window[0] <= start < end <= window[1])
+                    if scope
+                    else None
+                )
+                self._spans[handle] = (
+                    self._citation(hit.source_id, start, end, context_range=context_range),
+                    reference,
+                )
                 hits.append(
                     AlternativeEvidenceSearchHit(
                         span_handle=handle,
@@ -1101,6 +1119,7 @@ class AlternativeEvidenceRetrievalSession:
                 character_end=citation.character_end,
                 maximum_bytes=per_span_bytes,
                 context_budget=SPAN_CONTEXT_BUDGET if grow else 0,
+                context_range=citation.context_range,
             )
             utf8_byte_start = len(text[:character_start].encode("utf-8"))
             utf8_byte_end = utf8_byte_start + len(excerpt.encode("utf-8"))
@@ -1284,6 +1303,7 @@ def _readable_source_span(
     character_end: int,
     maximum_bytes: int,
     context_budget: int,
+    context_range: tuple[int, int] | None = None,
 ) -> tuple[str, int, int, bool]:
     """Return the matched range grown to whole sentences, within the ceiling.
 
@@ -1304,8 +1324,11 @@ def _readable_source_span(
         raise ValueError("alternative_evidence.span_character_range_invalid")
     if character_end > len(text):
         raise ValueError("alternative_evidence.span_character_range_invalid")
-    grown_start = _sentence_start(text, character_start, context_budget)
-    grown_end = _sentence_end(text, character_end, context_budget)
+    first, last = context_range or (0, len(text))
+    grown_start = _sentence_start(
+        text, character_start, min(context_budget, character_start - first)
+    )
+    grown_end = _sentence_end(text, character_end, min(context_budget, last - character_end))
     while (
         len(text[grown_start:grown_end].encode("utf-8")) > maximum_bytes
         and grown_end > character_end

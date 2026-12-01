@@ -51,7 +51,12 @@ from alphalattice.kernel.identity import (
 )
 
 from ..documents.contracts import AlternativeEvidenceDocumentReference
-from ..publication.artifacts import AlternativeEvidenceArtifactStore
+from ..publication.artifacts import (
+    SOURCE_COMMITMENT_CORRUPT,
+    AlternativeEvidenceArtifactStore,
+    AlternativeEvidencePublicationError,
+    commitment_failure_code,
+)
 from ..sources.contracts import (
     SOURCE_COMMIT_CATEGORY,
     AcquiredEvidenceDocument,
@@ -271,12 +276,21 @@ def _references(
         prefix = f"{category}/"
         return sorted(mark.removeprefix(prefix) for mark in only if mark.startswith(prefix))
 
-    references: list[AcquiredEvidenceDocumentReference | AcquiredEvidenceDocument] = [
-        artifacts.load(SOURCE_COMMIT_CATEGORY, identity, AcquiredEvidenceSourceCommit).reference
-        for identity in read(SOURCE_COMMIT_CATEGORY)
-    ]
-    for identity in read(SETS):
-        references.extend(artifacts.load_source_set(identity).documents)
+    references: list[AcquiredEvidenceDocumentReference | AcquiredEvidenceDocument] = []
+    for category in (SOURCE_COMMIT_CATEGORY, SETS):
+        for identity in read(category):
+            try:
+                if category == SOURCE_COMMIT_CATEGORY:
+                    commit = artifacts.load(category, identity, AcquiredEvidenceSourceCommit)
+                    references.append(commit.reference)
+                else:
+                    references.extend(artifacts.load_source_set(identity).documents)
+            except (OSError, ValueError) as error:
+                raise AlternativeEvidencePublicationError(
+                    f"{SOURCE_COMMITMENT_CORRUPT}: {category}/{identity}: "
+                    f"{commitment_failure_code(error)}. Restore the verified sealed record "
+                    "from a workspace backup."
+                ) from error
     return references
 
 

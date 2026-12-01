@@ -63,8 +63,10 @@ from ..contracts import (
 from ..documents.canonicalization import canonicalize_source_documents
 from ..documents.contracts import AlternativeEvidenceDocumentSet
 from ..publication.artifacts import (
+    SOURCE_COMMITMENT_CORRUPT,
     AlternativeEvidenceArtifactStore,
     AlternativeEvidencePublicationError,
+    commitment_failure_code,
 )
 from ..publication.contracts import (
     RETRIEVAL_BINDING_ROLE,
@@ -178,7 +180,6 @@ def _delivered_by_query(
 
 
 def _supersession(
-    request: AlternativeEvidenceRequest,
     prior: AlternativeEvidenceRetrievalAccessReceipt,
     receipt: AlternativeEvidenceRetrievalAccessReceipt,
     before: Mapping[str, tuple[str | None, frozenset[str]]],
@@ -199,7 +200,7 @@ def _supersession(
         if before.get(query_id) != after.get(query_id)
     )
     return seal_retrieval_supersession(
-        request_hash=request.request_hash,
+        request_hash=receipt.request_hash,
         prior_receipt_hash=prior.receipt_hash,
         receipt_hash=receipt.receipt_hash,
         reason="review searches the Host's retrieval store: its chunking, fusion and rerank",
@@ -332,23 +333,6 @@ class EvidenceStorageExpansion:
         return 1.0 + self.staging_per_raw + derived
 
 
-SOURCE_COMMITMENT_CORRUPT = "alternative_evidence.source_commitment_corrupt"
-"""A sealed source set or per-document commit that does not read as sealed.
-The lookup is rebuildable; the commitments it is rebuilt from are the
-authoritative provenance of every retained body, and one that is damaged is
-an integrity failure of the store -- named, never a cache miss that a
-refetch and a replacement record would paper over."""
-
-
-def _commitment_failure_code(error: OSError | ValueError) -> str:
-    """The public item refusal for one damaged source commitment."""
-    if isinstance(error, FileNotFoundError):
-        return "alternative_evidence.artifact_missing"
-    if isinstance(error, OSError):
-        return "alternative_evidence.artifact_unavailable"
-    return "alternative_evidence.artifact_tampered"
-
-
 class VerifiedSourceLookup:
     """Retained SEC bodies by resource identity, for reuse without a request.
 
@@ -412,7 +396,7 @@ class VerifiedSourceLookup:
                 source_set = self._artifacts.load_source_set(identity)
             except (OSError, ValueError) as error:
                 damaged_artifacts.append(
-                    ("source-document-sets", identity, _commitment_failure_code(error))
+                    ("source-document-sets", identity, commitment_failure_code(error))
                 )
                 damaged.append(f"source-document-sets/{identity}: {error}")
                 continue
@@ -427,7 +411,7 @@ class VerifiedSourceLookup:
                 )
             except (OSError, ValueError) as error:
                 damaged_artifacts.append(
-                    (SOURCE_COMMIT_CATEGORY, identity, _commitment_failure_code(error))
+                    (SOURCE_COMMIT_CATEGORY, identity, commitment_failure_code(error))
                 )
                 damaged.append(f"{SOURCE_COMMIT_CATEGORY}/{identity}: {error}")
                 continue
@@ -441,7 +425,7 @@ class VerifiedSourceLookup:
                 )
             except (OSError, ValueError) as error:
                 damaged_artifacts.append(
-                    (SOURCE_DEFERRAL_CATEGORY, identity, _commitment_failure_code(error))
+                    (SOURCE_DEFERRAL_CATEGORY, identity, commitment_failure_code(error))
                 )
                 damaged.append(f"{SOURCE_DEFERRAL_CATEGORY}/{identity}: {error}")
                 continue
@@ -832,6 +816,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
             self.artifacts,
             self.documents,
             expected_bindings=self.publications.expected_bindings,
+            program_hash=query_program_hash(),
             days=self.record_days[ANALYSIS_PUBLICATION_CATEGORY],
         )
 
@@ -1405,7 +1390,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
                 built_at=built_at,
             )
             if (
-                self.sealed_selections.find(
+                self._find_reusable_selection(
                     document_set=document_set,
                     generation=generation,
                     matter_selection_id=request.matter_selection_id,
@@ -1528,7 +1513,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
 
         require_current_selection(request)
         superseded: RetrievalSupersessionRecord | None = None
-        found = self.sealed_selections.find(
+        found = self._find_reusable_selection(
             document_set=document_set,
             generation=generation,
             matter_selection_id=request.matter_selection_id,
@@ -1542,23 +1527,9 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
                 request.request_hash,
                 document_set.document_set_hash,
             ):
-                # This request's own sealed receipt for this generation: a replay, the same
-                # identity. A change against an earlier binding's receipt that a stop left
-                # unrecorded is recorded now, from the sealed receipt, before the selection is
-                # used again; a receipt that names that one carries its evidence unchanged.
+                # This request's own sealed receipt for this generation keeps its identity.
                 receipt = prior
                 span_set = None
-                history = self._history(request)
-                if history is not None and history[0].receipt_hash not in {
-                    receipt.receipt_hash,
-                    receipt.reused_from_receipt_hash,
-                }:
-                    before = _delivered_by_query(history[0].queries, history[1], history[2])
-                    after = _delivered_by_query(
-                        receipt.queries, spans, self._sealed_revisions(document_set)
-                    )
-                    if before != after:
-                        superseded = _supersession(request, history[0], receipt, before, after)
             else:
                 # The span set is sealed first so the receipt can name it: the
                 # binding the next reuse stands on. The prior's own records
@@ -1612,7 +1583,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
             finally:
                 session.close()
             spans = routed.spans
-            history = self._history(request)
+            history = self._history(request.request_hash)
             if history is not None:
                 prior, prior_spans, prior_sealed = history
                 before = _delivered_by_query(prior.queries, prior_spans, prior_sealed)
@@ -1646,15 +1617,58 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
                 span_set_hash=span_set.span_set_hash,
             )
             if history is not None and same is None:
-                superseded = _supersession(request, history[0], receipt, before, after)
+                superseded = _supersession(history[0], receipt, before, after)
         # The record of a change is placed with the selection, after the receipt it names: no
         # record names a receipt that is not held, and a stop before it is completed by the
         # replay above from the receipt itself.
         self._seal_selection(span_set, receipt, document_set, generation, superseded)
         return receipt, spans
 
+    def _find_reusable_selection(
+        self,
+        *,
+        document_set: AlternativeEvidenceDocumentSet,
+        generation: RetrievalGenerationRecord,
+        matter_selection_id: str,
+    ) -> (
+        tuple[
+            AlternativeEvidenceRetrievalAccessReceipt, tuple[AlternativeEvidenceResolvedSpan, ...]
+        ]
+        | None
+    ):
+        """Complete a retained origin's interrupted change before another request can use it."""
+        found = self.sealed_selections.find(
+            document_set=document_set,
+            generation=generation,
+            matter_selection_id=matter_selection_id,
+        )
+        if found is None:
+            return None
+        receipt, spans = found
+        if not self.sealed_selections.needs_lineage_check(receipt):
+            return found
+        history = self._history(receipt.request_hash, recovering=receipt)
+        if history is not None and history[0].receipt_hash != receipt.receipt_hash:
+            previous, previous_spans, revisions = history
+            origin = self.artifacts.load(
+                DOCUMENT_SET_CATEGORY, receipt.document_set_hash, AlternativeEvidenceDocumentSet
+            )
+            before = _delivered_by_query(previous.queries, previous_spans, revisions)
+            after = _delivered_by_query(receipt.queries, spans, self._sealed_revisions(origin))
+            if before != after:
+                change = _supersession(previous, receipt, before, after)
+                self.artifacts.place(
+                    [(SUPERSESSION_CATEGORY, change.supersession_hash, change)],
+                    admit=self.admit_storage,
+                )
+        self.sealed_selections.lineage_checked(receipt)
+        return found
+
     def _history(
-        self, request: AlternativeEvidenceRequest
+        self,
+        request_hash: str,
+        *,
+        recovering: AlternativeEvidenceRetrievalAccessReceipt | None = None,
     ) -> (
         tuple[
             AlternativeEvidenceRetrievalAccessReceipt,
@@ -1666,9 +1680,19 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         """This request's receipt under an earlier retrieval binding, its spans and its sealed
         revisions; None without one, or when its span set does not read back."""
 
-        prior = self._historical_receipt(request)
-        prior_spans = None if prior is None else self.sealed_selections.spans_of(prior)
-        if prior is None or prior_spans is None:
+        prior = self._historical_receipt(
+            request_hash, recovering=None if recovering is None else recovering.receipt_hash
+        )
+        if prior is None:
+            return None
+        prior_spans = self.sealed_selections.spans_of(prior)
+        if prior_spans is None:
+            if recovering is not None and prior.span_set_hash is not None:
+                raise AlternativeEvidencePublicationError(
+                    f"alternative_evidence.artifact_missing: span set {prior.span_set_hash} "
+                    f"required to finish receipt {recovering.receipt_hash}. "
+                    "Restore the verified sealed record from a workspace backup."
+                )
             return None
         prior_set = self.artifacts.load(
             DOCUMENT_SET_CATEGORY, prior.document_set_hash, AlternativeEvidenceDocumentSet
@@ -1693,7 +1717,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         }
 
     def _historical_receipt(
-        self, request: AlternativeEvidenceRequest
+        self, request_hash: str, *, recovering: str | None = None
     ) -> AlternativeEvidenceRetrievalAccessReceipt | None:
         """The newest receipt of this request over a generation of an earlier retrieval binding:
         the one no other such receipt replaced, by reusing it or by a recorded change. A
@@ -1704,7 +1728,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         for value in self.artifacts.values(
             RECEIPT_CATEGORY, AlternativeEvidenceRetrievalAccessReceipt
         ):
-            if value.request_hash != request.request_hash:
+            if value.request_hash != request_hash:
                 continue
             # A receipt's generation that does not read back refuses by name, as every
             # sealed record does.
@@ -1715,10 +1739,13 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
                 self.retrieval_binding_hash,
             ):
                 found[value.receipt_hash] = value
+        supersessions = self.artifacts.values(SUPERSESSION_CATEGORY, RetrievalSupersessionRecord)
+        if recovering is not None and any(
+            record.receipt_hash == recovering for record in supersessions
+        ):
+            return None
         replaced = {value.reused_from_receipt_hash for value in found.values()} | {
-            record.prior_receipt_hash
-            for record in self.artifacts.values(SUPERSESSION_CATEGORY, RetrievalSupersessionRecord)
-            if record.receipt_hash in found
+            record.prior_receipt_hash for record in supersessions if record.receipt_hash in found
         }
         newest = [value for key, value in found.items() if key not in replaced]
         return max(newest, key=lambda value: value.receipt_hash) if newest else None

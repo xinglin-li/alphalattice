@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.evidence.alternative_evidence.analysis import packet
 from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     AlternativeEvidenceRetrievalAccessReceipt,
 )
@@ -547,7 +548,7 @@ def test_an_unchanged_refresh_reuses_a_sealed_selection_without_building_its_ind
         runtime.close()
 
 
-@pytest.mark.parametrize("scan", ["ascending", "descending"])
+@pytest.mark.parametrize("scan", ["ascending", "descending", "earlier-program"])
 def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str
 ) -> None:
@@ -555,12 +556,21 @@ def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
 
     _Extractions(monkeypatch)
     transport = _transport()
+    with monkeypatch.context() as program:
+        if scan == "earlier-program":
+            program.setattr(
+                packet, "EVIDENCE_QUERY_PROGRAM_ID", "alternative-evidence.query-program.v3"
+            )
+        runtime = _runtime(tmp_path)
+        try:
+            first = _prepare(runtime, transport, as_of=NOW)
+            second = _prepare(
+                runtime, transport, as_of=NOW + timedelta(hours=1), registry=first["registry"]
+            )
+        finally:
+            runtime.close()
     runtime = _runtime(tmp_path)
     try:
-        first = _prepare(runtime, transport, as_of=NOW)
-        second = _prepare(
-            runtime, transport, as_of=NOW + timedelta(hours=1), registry=first["registry"]
-        )
         assert second["receipt"].reused_from_receipt_hash == first["receipt"].receipt_hash
         assert second["receipt"].span_set_hash != first["receipt"].span_set_hash
 
@@ -578,6 +588,17 @@ def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
             generation=second["generation"],
             matter_selection_id=second["request"].matter_selection_id,
         )
+        if scan == "earlier-program":
+            assert fresh.spans_of(first["receipt"]) == first["spans"]
+            assert found is None
+            current, _spans = runtime.select_evidence(
+                request=second["request"],
+                document_set=second["document_set"],
+                generation=second["generation"],
+            )
+            assert current.query_program_hash == query_program_hash()
+            assert current.reused_from_receipt_hash is None
+            return
         assert found is not None
         assert found[0].receipt_hash == first["receipt"].receipt_hash
         assert fresh.scanned == 2
