@@ -178,7 +178,7 @@ def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
             "--with",
             "pytest-xdist",
             "--with",
-            "portalocker",
+            "portalocker[win32]",
         ]
         env = os.environ | {"PYTHONPATH": ""}
         for key in ("VIRTUAL_ENV", "CONDA_PREFIX", "UV_RUN_RECURSION_DEPTH"):

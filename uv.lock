@@ -249,7 +249,7 @@ dev = [
     { name = "packaging" },
     { name = "pandas-stubs" },
     { name = "pip-licenses" },
-    { name = "portalocker" },
+    { name = "portalocker", extra = ["win32"], marker = "extra == 'group-12-alphalattice-dev'" },
     { name = "pre-commit" },
     { name = "pre-commit-hooks" },
     { name = "py-spy" },
@@ -355,7 +355,7 @@ dev = [
     { name = "packaging" },
     { name = "pandas-stubs", specifier = ">=3.0,<4" },
     { name = "pip-licenses", specifier = ">=5,<6" },
-    { name = "portalocker", specifier = ">=4.4,<5" },
+    { name = "portalocker", extras = ["win32"], specifier = ">=4.4,<5" },
     { name = "pre-commit", specifier = ">=4.3,<5" },
     { name = "pre-commit-hooks", specifier = ">=5,<7" },
     { name = "py-spy", specifier = ">=0.4,<1" },
@@ -3179,6 +3179,11 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7f/d9/586fb0510fdfbd95a86f9d5c5046463aca41a55f6573d1a5a082a62e0acb/portalocker-4.4.2.tar.gz", hash = "sha256:7ac85bb2aa3c7873bf2ac72586fc6154afa4671ac786994a16617a6b7ccb3e5e", size = 310698, upload-time = "2026-10-28T00:24:58.214Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e8/43/bca094221a0f9f592fe1e982d090a92075aa302ecaa92c94cc6268a39b2c/portalocker-4.4.2-py3-none-any.whl", hash = "sha256:e661b91af34fc1806740f8e0e42990fe55cd85cbae55675ac48a400a9656a51b", size = 129702, upload-time = "2026-10-28T00:24:56.625Z" },
+]
+
+[package.optional-dependencies]
+win32 = [
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
 ]
 
 [[package]]
