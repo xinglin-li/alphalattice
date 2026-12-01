@@ -16,6 +16,8 @@ from contextlib import closing, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import duckdb
 import pyarrow as pa
@@ -26,6 +28,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.foundation.data_layer import create_data_root, governance
 from alphalattice.foundation.data_layer import log as host
+from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, envelope
@@ -1427,9 +1430,10 @@ def roots(*tables: pa.Table) -> list[tuple[str, str, str]]:
 
 
 @pytest.mark.proves("data_layer.storeport_writes_each_derived_partition_once")
-def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root):
+def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root, monkeypatch):
     """StorePort writes each derived partition once, valid for its inputs alone, and keeps it
-    while a workspace roots it."""
+    while a workspace roots it; parts written together store what each part alone stores; and
+    the catalog connection it holds idle is closed when that hold or the writer's close fails."""
     with HostLog.open(root) as log:
         port = StorePort.open(root, log)
         derive = partial(port.derive, FEATURES, recipe_key="r1", compute_ms=5)
@@ -1467,20 +1471,35 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root)
                 port.derive(table, rows, recipe_key="r1", parts=named, compute_ms=1)
             refused.append(error.value.failure.code)
 
-        def risk(digest: str, recipe: str = "r1") -> list[Derivation]:
-            """A Risk stage's two tables on one day under `digest`, derived as one snapshot."""
-            day = pa.table({"part": ["2024-01-05"], "input_digest": [digest]})
-            row = {"recipe_key": "r1", "input_digest": digest, "as_of": "2024-01-05", "value": 0.1}
+        def risk(*digests: str, recipe: str = "r1") -> list[Derivation]:
+            """A Risk stage's two tables on one day, a part under each digest (its value set by the
+            digest's last character), derived as one snapshot."""
+            day = pa.table({"part": ["2024-01-05"] * len(digests), "input_digest": list(digests)})
+            rows = [
+                {
+                    "recipe_key": "r1",
+                    "input_digest": d,
+                    "as_of": "2024-01-05",
+                    "value": int(d[1]) / 10,
+                }
+                for d in digests
+            ]
             cov, specific = {"factor_i": "m", "factor_j": "m"}, {"listing_id": LISTING}
             return [
-                Derivation("factor_cov", arrow([row | cov]), "r1", day, 1),
-                Derivation("specific_risk", arrow([row | specific]), recipe, day, 1),
+                Derivation("factor_cov", arrow([row | cov for row in rows]), "r1", day, 1),
+                Derivation(
+                    "specific_risk", arrow([row | specific for row in rows]), recipe, day, 1
+                ),
             ]
 
         snapshots = "SELECT count(*) FROM lake.snapshots()"
         before = port.lake.execute(snapshots).fetchall()[0][0]
         batched = [port.derive_set(risk("k1"), rooted_by="w3"), port.derive_set(risk("k1"))]
         taken = port.lake.execute(snapshots).fetchall()[0][0] - before
+        # On Windows the writer's idle catalog connection keeps a commit's closing connection from
+        # checkpointing the catalog (each commit is still synced); elsewhere no connection is held.
+        wal = root / "machine" / "catalog.sqlite-wal"
+        committed_wal = wal.is_file()
         with pytest.raises(DataError) as error:  # k2's second names another recipe: none written
             port.derive_set(risk("k2", recipe="r2"))
         refused.append(error.value.failure.code)
@@ -1489,10 +1508,50 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root)
             " (SELECT count(*) FROM lake.derived.specific_risk)"
         ).fetchall()[0]
         risk_rooted = log.read("SELECT count(*) FROM cache_root WHERE workspace_id = 'w3'")
+        # A group's parts in one derive_set store what each part's own derive_set stores.
+        grouped = [
+            port.derive_set(risk("g1", "g2")),
+            *(port.derive_set(risk(d)) for d in ("s1", "s2")),
+        ]
+        arms = {
+            table: port.lake.execute(
+                f"SELECT input_digest[1] AS arm, * EXCLUDE (input_digest), input_digest[2] AS part"
+                f" FROM lake.derived.{table} WHERE input_digest[1] IN ('g', 's') ORDER BY ALL"
+            ).fetchall()
+            for table in ("factor_cov", "specific_risk")
+        }
         owed = repair(log, port.lake)  # a derived commit owes no event
         port.close()
+    closes: list[str] = []  # a held connection whose WAL-index read fails is closed, then raises
+
+    def unreadable(_sql: str) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    unread = SimpleNamespace(execute=unreadable, close=lambda: closes.append("closed"))
+    monkeypatch.setattr(data_root_module, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        data_root_module, "sqlite3", SimpleNamespace(connect=lambda *_, **__: unread)
+    )
+    with pytest.raises(sqlite3.OperationalError):
+        data_root_module.hold_catalog(root)
+
+    def failing_close() -> None:
+        raise RuntimeError("the writer's close failed")
+
+    writer = SimpleNamespace(  # a writer whose own close fails still closes the catalog it held
+        _writer=nullcontext(),
+        lake=SimpleNamespace(close=failing_close),
+        _held_catalog=SimpleNamespace(close=lambda: closes.append("released")),
+    )
+    with pytest.raises(RuntimeError, match="close failed"):
+        StorePort.close(cast("StorePort", writer))
+    assert closes == ["closed", "released"]
+    assert (committed_wal, wal.exists()) == (sys.platform == "win32", False)  # closed: checkpointed
     assert batched == [[1, 1], [0, 0]] and taken == 1 and risk_held == (1, 1)
     assert risk_rooted[0][0] == 2  # both tables' partitions, rooted together
+    assert grouped == [[2, 2], [1, 1], [1, 1]]
+    for rows in arms.values():
+        assert len(rows) == 4 and [row[1:] for row in rows[:2]] == [row[1:] for row in rows[2:]]
     assert written == [4, 0, 2, 2, 4] and (dropped, collected) == (4, 6) and owed == []
     assert [tuple(row) for row in rooted] == [("w1", "d2")]  # derive rooted it under the writer
     assert held == (6, 0, 2, 4, "VARCHAR")  # d2's 2024 and d1's rooted 2023 alone

@@ -55,6 +55,7 @@ from alphalattice.foundation.data_layer.root import (
     catalog_matches,
     configure_read_cache,
     enable_catalog_wal,
+    hold_catalog,
     lake_thread_config,
     load_extensions,
     schema_text,
@@ -324,6 +325,19 @@ class _Block:
         self.made: set[str] = set()
 
 
+def fresh_rows(target: str, part: str, rows: str, digests: int) -> str:
+    """The query of the rows in `rows` whose partition `target` does not hold under its digest
+    yet, given the count of the parts' distinct digests. The digests are bound values, one `?`
+    each: DuckLake prunes the table's files by their input_digest statistics for a list of values,
+    and a join on the parts would read every file. No digest names nothing held."""
+    named = ", ".join("?" * digests) or "NULL"
+    held = f"SELECT DISTINCT recipe_key, {part} AS part, input_digest FROM {target}"
+    held += f" WHERE input_digest IN ({named})"
+    fresh = f"SELECT n.* FROM {rows} n WHERE NOT EXISTS (SELECT 1 FROM ({held})"
+    fresh += " h WHERE h.recipe_key = n.recipe_key AND h.input_digest = n.input_digest"
+    return fresh + f" AND h.part = {part})"
+
+
 class StorePort:
     """The Host's one writer of the catalog; open it with `StorePort.open`."""
 
@@ -341,6 +355,7 @@ class StorePort:
         self._columns: dict[tuple[str, tuple[str, ...]], dict[str, str]] = {}
         self._block: _Block | None = None  # the open `admitting` block, on the writer's thread
         self._maintained: tuple[int, datetime] | None = None
+        self._held_catalog: sqlite3.Connection | None = None  # kept open (`hold_catalog`)
 
     @classmethod
     def open(
@@ -396,6 +411,7 @@ class StorePort:
                 " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
                 " FROM lake.telemetry.event"
             ).complete()
+            port._held_catalog = hold_catalog(root)  # last: a failure before it holds nothing
         except BaseException as error:
             try:
                 lake.close()
@@ -1083,13 +1099,12 @@ class StorePort:
         hold under its digest yet; the rows written, as the insert counts them."""
         family = _family(derivation.table)
         target, part = f"lake.derived.{derivation.table}", DERIVED_PARTS[family]
-        held = f"SELECT DISTINCT recipe_key, {part} AS part, input_digest FROM {target}"
-        held += f" WHERE input_digest IN (SELECT input_digest FROM {parts})"
-        fresh = f"SELECT n.* FROM {rows} n WHERE NOT EXISTS (SELECT 1 FROM ({held})"
-        fresh += " h WHERE h.recipe_key = n.recipe_key AND h.input_digest = n.input_digest"
-        fresh += f" AND h.part = {part})"
+        digests = derivation.parts.column("input_digest").unique().to_numpy(zero_copy_only=False)
+        fresh = fresh_rows(target, part, rows, len(digests))
         order = ", ".join(DERIVED_KEYS[family])
-        inserted = self.lake.execute(f"INSERT INTO {target} BY NAME {fresh} ORDER BY {order}")
+        inserted = self.lake.execute(
+            f"INSERT INTO {target} BY NAME {fresh} ORDER BY {order}", digests
+        )
         return int(inserted.fetchall()[0][0])
 
     def collect(self, table: str | None = None) -> int:
@@ -1337,7 +1352,11 @@ class StorePort:
         borrows the session under the writer outside the history's lock, so the close waits for
         it there: DuckDB refuses to close a session a call is using."""
         with self._writer:
-            self.lake.close()
+            try:
+                self.lake.close()
+            finally:  # after the writer, failed or not: this close checkpoints the catalog
+                if self._held_catalog is not None:
+                    self._held_catalog.close()
 
     def _registered(self, staged: Staged, source: str) -> set[str]:
         """Read the staging relation's columns and refuse any unregistered lineage."""

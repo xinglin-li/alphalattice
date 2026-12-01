@@ -739,6 +739,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_derived_insert_binds_its_digests_as_values": {
+      "description": "A derived insert names the digests it checks as bound values, one placeholder each, so DuckLake prunes files by them; with no digest it names nothing held.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_document_is_keyed_by_its_doc_id": {
       "description": "A legacy evidence document batch names no market and is keyed by its doc_id, so two bodies of one document go in separate admissions.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3586,6 +3592,12 @@
     "resources.task_grants_obey_the_budget": {
       "description": "A resource grant atomically debits the budget and returns exactly its reservation at release or observed process exit.",
       "owner": "alphalattice.kernel.resources",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "risk_research.a_replay_admits_its_factor_surfaces_in_bounded_groups": {
+      "description": "A replay's factor store admits nothing while a group has room, admits the held surfaces before one would pass the row bound, and reads a held surface from memory.",
+      "owner": "alphalattice.investment.risk_research",
       "layer": "unit",
       "seconds": 1
     },

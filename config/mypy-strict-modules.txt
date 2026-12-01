@@ -125,6 +125,7 @@ src/alphalattice/investment/risk_research/experiments/identity.py
 src/alphalattice/investment/risk_research/experiments/observation.py
 src/alphalattice/investment/risk_research/experiments/policy.py
 src/alphalattice/investment/risk_research/experiments/verification.py
+src/alphalattice/investment/risk_research/surfaces/grouped.py
 src/alphalattice/investment/risk_research/experiments/window.py
 src/alphalattice/foundation/factor_research/experiments/authoring.py
 src/alphalattice/control/product_host/composition/research_authoring.py

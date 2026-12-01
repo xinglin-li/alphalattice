@@ -24,6 +24,7 @@ from alphalattice.foundation.data_layer.store import (
     collect_unheld,
     delete,
     expirable,
+    fresh_rows,
     owed_events,
     remove_bodies,
 )
@@ -373,3 +374,16 @@ def test_an_admission_snapshot_owes_each_event_its_info_lists(info, read):
             owed_events(json.dumps(info))
     else:
         assert [event["event_id"] for event in owed_events(json.dumps(info))] == read
+
+
+@pytest.mark.proves("data_layer.a_derived_insert_binds_its_digests_as_values")
+@pytest.mark.parametrize(
+    ("digests", "named"),
+    [pytest.param(3, "IN (?, ?, ?)", id="three"), pytest.param(0, "IN (NULL)", id="none")],
+)
+def test_a_derived_insert_names_its_digests_as_bound_values(digests: int, named: str) -> None:
+    """The held check lists the parts' digests as one placeholder each, the form DuckLake prunes
+    files by, and never joins the parts; with no digest it names nothing held."""
+    query = fresh_rows("lake.derived.factor_cov", "as_of", "rows_0", digests)
+    assert f"WHERE input_digest {named}" in query
+    assert "IN (SELECT" not in query and query.count("?") == digests

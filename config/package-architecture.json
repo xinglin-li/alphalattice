@@ -991,6 +991,7 @@
     "alphalattice.investment.risk_research.experiments.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.surfaces.artifacts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.surfaces.factors": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.surfaces.grouped": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.surfaces.producer": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.sector_research.targets.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it."
   },

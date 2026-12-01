@@ -973,6 +973,9 @@ class SharedPortfolioInputResolver:
         from alphalattice.investment.risk_research.surfaces.factors import (  # lazy: not at start
             catalog_factor_surfaces,
         )
+        from alphalattice.investment.risk_research.surfaces.grouped import (  # lazy: not at start
+            GroupedFactorSurfaces,
+        )
         from alphalattice.investment.risk_research.surfaces.producer import (  # lazy: not at start
             RiskDecompositionInputs,
             RiskSurfaceProducer,
@@ -1061,7 +1064,7 @@ class SharedPortfolioInputResolver:
             [listing_positions[value] for value in listings], dtype=np.int64
         )
         producer = RiskSurfaceProducer()
-        factor_store = catalog_factor_surfaces()
+        factor_store = GroupedFactorSurfaces(catalog_factor_surfaces())  # admitted in groups
         allocations = {}
         attributions = {}
         required = (
@@ -1090,6 +1093,7 @@ class SharedPortfolioInputResolver:
             )
             allocations[session] = produced.allocation
             attributions[session] = produced.attribution
+        factor_store.admit_held()
         sector_matrix, sector_anchor = _sector_lanes(
             classification, listings=listings, history=history, sessions=sessions
         )

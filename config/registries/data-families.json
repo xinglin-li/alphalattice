@@ -3914,6 +3914,7 @@
     "data_layer.history_runtime:held": "opens the data root through HostLog.open, whose class is the data-root family's writer",
     "data_layer.history_runtime:store": "opens the Host's catalog through StorePort.open, whose class is the data-root family's writer",
     "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes",
-    "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens"
+    "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens",
+    "data_layer.root:hold_catalog": "keeps catalog.sqlite open idle for StorePort, holding no transaction and writing no row; its close only checkpoints what the writer committed"
   }
 }

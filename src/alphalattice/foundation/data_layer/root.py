@@ -400,6 +400,30 @@ def enable_catalog_wal(root: Path) -> None:
             )
 
 
+def hold_catalog(root: Path) -> sqlite3.Connection | None:
+    """An idle connection that keeps the writable catalog open between its writer's transactions,
+    on Windows; None elsewhere. Close it after the writer.
+
+    DuckDB's SQLite extension opens the catalog for each transaction and closes it after, and the
+    last connection to close a WAL database checkpoints it: on Windows three more FlushFileBuffers
+    after each commit's own. Held open, holding no transaction, it leaves the checkpoint to SQLite's
+    automatic one and to its own close; each commit is synced as before. Only Windows, where locks
+    belong to a handle: on POSIX one process's locks never conflict, so it would not keep a close
+    from being the last, and a second SQLite library closing a descriptor drops the other's locks.
+    """
+    if os.name != "nt":
+        return None
+    path = root / "machine" / "catalog.sqlite"
+    # The port's close may run on another thread than its open; the connection is never used.
+    held = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    try:
+        held.execute("SELECT count(*) FROM sqlite_master").fetchone()  # opens the WAL index
+    except BaseException:
+        held.close()
+        raise
+    return held
+
+
 def attach_catalog(connection: Any, root: Path) -> None:
     """Attach the writable catalog to an instance whose extensions are already loaded."""
     catalog_path = sql_path(root / "machine" / "catalog.sqlite")
