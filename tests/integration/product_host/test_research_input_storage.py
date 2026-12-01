@@ -1283,7 +1283,9 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 assert [(row["question"], row["words"]) for row in approvals] == [(question, words)]
 
 
-def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("link_available", [True, False], ids=["link-first", "copy-fallback"])
+def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatch, link_available):
+    """Control: shared Parquet needs copy admission only when a hard link is unavailable."""
     import alphalattice.control.product_host.research_authoring.factor_inputs as inputs
     from alphalattice.control.product_host.storage.inventory import StorageInventoryError
 
@@ -1298,12 +1300,17 @@ def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatc
     def full(*_args, **_kwargs):
         raise StorageInventoryError("storage.disk_space_insufficient", "no recovery headroom")
 
-    monkeypatch.setattr(inputs.os, "link", no_link)
     monkeypatch.setattr(inputs, "require_storage_capacity", full)
     monkeypatch.setattr(inputs.shutil, "copy2", lambda *args: copied.append(args))
-    with pytest.raises(StorageInventoryError):
+    if link_available:
         _copy_input(tmp_path, source, target)
-    assert copied == [] and not target.exists()
+        assert target.samefile(source)
+    else:
+        monkeypatch.setattr(inputs.os, "link", no_link)
+        with pytest.raises(StorageInventoryError):
+            _copy_input(tmp_path, source, target)
+        assert not target.exists()
+    assert copied == []
 
 
 def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):

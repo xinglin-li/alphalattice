@@ -2593,21 +2593,24 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    copy_input = owner._copy_input
+    staged_copy = "_copy_input_bytes" if os.name == "nt" else "_copy_input"
+    copy_input = getattr(owner, staged_copy)
     original_bytes = lifecycle.read_bytes()
+    original_stat = lifecycle.stat()
 
     def move_source_after_copy(workspace_, src, target):
         copy_input(workspace_, src, target)
         if src.samefile(lifecycle):
-            lifecycle.write_bytes(original_bytes + b"\n")
+            lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
+            os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
 
-    monkeypatch.setattr(owner, "_copy_input", move_source_after_copy)
+    monkeypatch.setattr(owner, staged_copy, move_source_after_copy)
     try:
         with pytest.raises(AuthoringError, match="source_changed_during_binding"):
             bind_factor_inputs(**bind)
     finally:
         lifecycle.write_bytes(original_bytes)
-        monkeypatch.setattr(owner, "_copy_input", copy_input)
+        monkeypatch.setattr(owner, staged_copy, copy_input)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it:

@@ -201,82 +201,95 @@ def file_digest(path: Path) -> str:
 _DIGEST_WORKERS = 4
 
 
+_FileProof = tuple[str, Stamp]
+
+
+def _stat_identity(stat: os.stat_result) -> tuple[int, int, int, int]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
+    """Hash each representative once, checking the same handle before and after."""
+    try:
+        initial = {path: os.stat(path) for path in paths}
+    except FileNotFoundError as error:
+        raise AuthoringError("research_experiment.input_file_unavailable") from error
+    identities = {path: _stat_identity(stat) for path, stat in initial.items()}
+    representative: dict[tuple[int, int, int, int], Path] = {}
+    first_of = {
+        path: representative.setdefault(key, path) if key[1] else path
+        for path, key in identities.items()
+    }
+
+    def digest(path: Path) -> _FileProof | None:
+        try:
+            stream = path.open("rb")
+        except FileNotFoundError as error:
+            raise AuthoringError(
+                "research_experiment.input_file_removed_during_verification"
+            ) from error
+        with stream as handle:
+            stamp = FileDigestTrust.stamp(path, handle=handle)
+            if stamp[:4] != identities[path] or (
+                os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
+            ):
+                return None
+            answer = verified_file_digest(path, handle=handle)
+            return (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
+
+    distinct = tuple(dict.fromkeys(first_of.values()))
+    if len(distinct) <= 1:
+        digests = {path: digest(path) for path in distinct}
+    else:
+        with execution_port().register_pool(
+            ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
+            name="factor-inputs",
+        ) as pool:
+            digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
+    return {path: digests[first_of[path]] for path in paths}
+
+
+def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
+    # Removing a hard link can change the surviving file's change time.
+    # Check for removed paths before refusing any changed version.
+    same = True
+    for path, proof in proofs.items():
+        try:
+            current = path.stat()
+            matches = (
+                proof is not None
+                and _stat_identity(current) == proof[1][:4]
+                and (
+                    FileDigestTrust.stamp(path) == proof[1]
+                    if os.name == "nt"
+                    else current.st_ctime_ns == proof[1][4]
+                )
+            )
+        except FileNotFoundError as error:
+            raise AuthoringError(
+                "research_experiment.input_file_removed_during_verification"
+            ) from error
+        same &= matches
+    return same
+
+
+def _proved_digests(proofs: Mapping[Path, _FileProof | None]) -> dict[Path, str]:
+    digests = {}
+    for path, proof in proofs.items():
+        if proof is None:
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+        digests[path] = proof[0]
+    return digests
+
+
 def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
-    """Digest each file version once, with at most one descriptor per hashing worker.
-
-    Group hard links by file identity and the generations visible in path stat.
-    Verify each representative's full stamp on both sides of its read, then
-    check every path against that proof. Read outside the engine so it can
-    release any conflicting handles.
-    """
-
-    def identity(stat: os.stat_result) -> tuple[int, int, int, int]:
-        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
-
+    """Return each digest only after every path still matches its worker's proof."""
     ordered = tuple(dict.fromkeys(paths))
     with storage.outside(*ordered):
-        try:
-            initial = {path: os.stat(path) for path in ordered}
-        except FileNotFoundError as error:
-            raise AuthoringError("research_experiment.input_file_unavailable") from error
-        identities = {path: identity(stat) for path, stat in initial.items()}
-        representative: dict[tuple[int, int, int, int], Path] = {}
-        first_of = {
-            path: representative.setdefault(key, path) if key[1] else path
-            for path, key in identities.items()
-        }
-
-        def digest(path: Path) -> tuple[str, Stamp] | None:
-            try:
-                stream = path.open("rb")
-            except FileNotFoundError as error:
-                raise AuthoringError(
-                    "research_experiment.input_file_removed_during_verification"
-                ) from error
-            with stream as handle:
-                stamp = FileDigestTrust.stamp(path, handle=handle)
-                if stamp[:4] != identities[path] or (
-                    os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
-                ):
-                    return None
-                answer = verified_file_digest(path, handle=handle)
-                return (
-                    (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
-                )
-
-        distinct = tuple(dict.fromkeys(first_of.values()))
-        if len(distinct) <= 1:
-            digests = {path: digest(path) for path in distinct}
-        else:
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
-                name="factor-inputs",
-            ) as pool:
-                digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
-        # Losing a hard-link name also changes its surviving file's change time.
-        # Give a removed path its own refusal before judging changed versions.
-        changed = False
-        for path in ordered:
-            try:
-                current = path.stat()
-                proof = digests[first_of[path]]
-                same = (
-                    identity(current) == identities[path]
-                    and proof is not None
-                    and (
-                        FileDigestTrust.stamp(path) == proof[1]
-                        if os.name == "nt"
-                        else current.st_ctime_ns == proof[1][4]
-                    )
-                )
-            except FileNotFoundError as error:
-                raise AuthoringError(
-                    "research_experiment.input_file_removed_during_verification"
-                ) from error
-            changed |= not same
-        if changed:
+        proofs = _read_file_proofs(ordered)
+        if not _file_proofs_match_paths(proofs):
             raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return {path: cast(tuple[str, Stamp], digests[first_of[path]])[0] for path in ordered}
+    return _proved_digests(proofs)
 
 
 def _closed_files(root: Path) -> set[str]:
@@ -617,6 +630,10 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> None:
             return
         except OSError:  # another volume, or no links: a copy
             pass
+    _copy_input_bytes(workspace, source, target)
+
+
+def _copy_input_bytes(workspace: Path, source: Path, target: Path) -> None:
     require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
     with storage.outside(source):
         shutil.copy2(source, target)
@@ -1020,7 +1037,14 @@ def _seal_factor_inputs(
 
     index = sources["market-data.duckdb"]
     index_stat = index.stat() if index_hash is not None else None
-    source_digests = file_digests(sources.values())
+    source_proofs = None
+    if os.name == "nt":
+        ordered = tuple(dict.fromkeys(sources.values()))
+        with storage.outside(*ordered):
+            source_proofs = _read_file_proofs(ordered)
+        source_digests = _proved_digests(source_proofs)
+    else:
+        source_digests = file_digests(sources.values())
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]
     if index_hash is not None:
@@ -1092,18 +1116,24 @@ def _seal_factor_inputs(
     )
     if kept and not needs_logical:
         read_factor_bundle(workspace, bundle.binding_hash)
+        if source_proofs is not None:
+            with storage.outside(*source_proofs):
+                if not _file_proofs_match_paths(source_proofs):
+                    raise AuthoringError("research_experiment.source_changed_during_binding")
     else:
         MarketDataRepository(source).load_universe_manifest_revision(universe)
-        with staging_directory(parent) as probe:
-            first = Path(probe) / "first"
-            first.write_bytes(b"")
-            try:
-                os.link(first, Path(probe) / "second")
-                links_available = True
-            except OSError:
-                links_available = False
-        # The staged copy: a workspace-owned Parquet is linked where the volume allows
-        # (`_copy_input`); the binding is then kept on the data root, never pooled here.
+        links_available = False
+        if os.name != "nt":
+            with staging_directory(parent) as probe:
+                first = Path(probe) / "first"
+                first.write_bytes(b"")
+                try:
+                    os.link(first, Path(probe) / "second")
+                    links_available = True
+                except OSError:
+                    pass
+        # A Windows hard link can change live ChangeTime before the final proof.
+        stage_input = _copy_input_bytes if os.name == "nt" else _copy_input
         required = sum(
             0
             if links_available and item.suffix == ".parquet" and item.is_relative_to(workspace)
@@ -1118,7 +1148,7 @@ def _seal_factor_inputs(
                 src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                _copy_input(workspace, src, target)
+                stage_input(workspace, src, target)
                 if include_alpha_handoff and src in panel_chunks:
                     pending_chunks[target] = expected
                 elif file_digest(target) != expected:
@@ -1180,15 +1210,23 @@ def _seal_factor_inputs(
                 )
             if (source / "market-data.duckdb.wal").exists():
                 raise AuthoringError("research_experiment.source_changed_during_binding")
-            # The selection index was made in this binding's private staging
-            # directory. Its copied bytes have already proved their digest.
-            live_sources = tuple(
-                (sources[name], expected)
-                for name, expected in files
-                if snapshot is None or name != "market-data.duckdb"
-            )
-            final_digests = file_digests(path for path, _ in live_sources)
-            if any(final_digests[path] != expected for path, expected in live_sources):
+            if source_proofs is not None:
+                # One named Windows stamp per input, after staging, against the
+                # version the worker observed on both sides of the digest.
+                with storage.outside(*source_proofs):
+                    sources_match = _file_proofs_match_paths(source_proofs)
+            else:
+                # The private selection index's copied bytes already proved their digest.
+                live_sources = tuple(
+                    (sources[name], expected)
+                    for name, expected in files
+                    if snapshot is None or name != "market-data.duckdb"
+                )
+                final_digests = file_digests(path for path, _ in live_sources)
+                sources_match = all(
+                    final_digests[path] == expected for path, expected in live_sources
+                )
+            if not sources_match:
                 raise AuthoringError("research_experiment.source_changed_during_binding")
             require_storage_capacity(workspace, additional_bytes=0)
             (staged / "manifest.json").write_text(

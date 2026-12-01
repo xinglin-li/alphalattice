@@ -2740,7 +2740,7 @@
       ],
       "writers": [
         "data_layer.inputs:_carry_manifest",
-        "product_host.research_authoring.factor_inputs:_copy_input",
+        "product_host.research_authoring.factor_inputs:_copy_input_bytes",
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",

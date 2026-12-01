@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0bbee659546ac9813002a86a8d3bdef74205e78554b00a049e6dc75dfa839745",
+   "successor": "blake3:5317f1a4530a7f43186cad6f90b35bbeacd6399c49fcb601f29777fe130e4b15",
+   "change": "Verify Windows research input versions once before publication",
+   "reason": "On Windows, preparing a study's inputs reads each source file's change stamp once per request, and a frozen portfolio's inputs are linked again rather than copied; every prepared input and stored result is unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:6e8d21c362c56f827f42e6053ff0f6e06652ecabee12d3a8e12c9462e7f205aa",
+   "successor": "blake3:91482e76691ee8fcec89acb1728830865f16a415e04a15bd339fd7ef0242ac46",
+   "change": "Verify Windows research input versions once before publication",
+   "reason": "On Windows, preparing a study's inputs reads each source file's change stamp once per request, and a frozen portfolio's inputs are linked again rather than copied; every prepared input and stored result is unchanged"
+  }
+ ]
+}
