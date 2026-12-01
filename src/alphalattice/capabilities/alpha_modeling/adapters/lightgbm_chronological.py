@@ -68,8 +68,15 @@ _BOOSTER_CACHE: ContextVar[BoundedMemo[str, Any] | None] = ContextVar(
 """Boosters by their exact model text, for one scoring loop; absent unless a scope opens it."""
 
 
+def chronological_lightgbm_booster_memo(workers: int = 1) -> BoundedMemo[str, Any]:
+    """The kept call set holds its share of the Booster limit until the roster closes."""
+    return BoundedMemo(capacity=_BOOSTERS_HELD // workers, owner_lifetime=True)
+
+
 @contextmanager
-def chronological_lightgbm_booster_cache() -> Iterator[None]:
+def chronological_lightgbm_booster_cache(
+    *, held: BoundedMemo[str, Any] | None = None
+) -> Iterator[None]:
     """Reuse each model's Booster across the formations of one scoring loop, then release.
 
     Rebuilding a Booster parses its whole model text (about 2.3 ms for 300 trees), and a
@@ -79,12 +86,16 @@ def chronological_lightgbm_booster_cache() -> Iterator[None]:
     take about 0.75 MiB each, and at most _BOOSTERS_HELD are held: a further model evicts the
     least recently used, which is parsed again from the same text when next asked for.
     """
-    token = _BOOSTER_CACHE.set(BoundedMemo(capacity=_BOOSTERS_HELD))
+    token = (
+        _BOOSTER_CACHE.set(BoundedMemo(capacity=_BOOSTERS_HELD))
+        if held is None
+        else _BOOSTER_CACHE.set(held)
+    )
     try:
         yield
     finally:
         cache = _BOOSTER_CACHE.get()
-        if cache is not None:
+        if cache is not None and held is None:
             cache.clear()
         _BOOSTER_CACHE.reset(token)
 
@@ -764,7 +775,10 @@ class ChronologicalLightGBMAdapter:
             if boosters is not None:
                 boosters[model_text] = booster
         predictions = np.asarray(
-            booster.predict(inputs.features, num_iteration=best_iteration), dtype=np.float64
+            booster.predict(
+                inputs.features, num_iteration=best_iteration, num_threads=lightgbm_fit_threads()
+            ),
+            dtype=np.float64,
         )
         predictions.setflags(write=False)
         return AlphaModelPredictionResult(predictions=predictions)

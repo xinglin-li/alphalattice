@@ -628,6 +628,7 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     )
     from alphalattice.control.research_program.authoring.document import load_authoring_document
     from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
+    from alphalattice.control.task_control.child import child_calls
     from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
         AlphaLifecycleExperiment,
     )
@@ -640,6 +641,8 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         AlphaModelLifecycleAdmission,
     )
+    from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
+    from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
     from alphalattice.protocols.actor_execution.contracts import ActorKind
     from alphalattice.protocols.research_authoring.contracts import ResolvedResearchAuthority
 
@@ -677,6 +680,7 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
         ).environment_hash,
     )
     method = AlphaLifecycleExperiment(store, admission)
+    seeds = [1729, 2718] if own else [1729]
     document = load_authoring_document(f"""
 experiment:
   kind: alpha.model-development
@@ -691,7 +695,7 @@ experiment:
 alpha:
   methodology_id: MODEL_LIFECYCLE_REPLAY
   component_recipe_id: {component.component_id}
-  lifecycle: {{month_interval: 1, training_window_sessions: 50, seeds: [1729],
+  lifecycle: {{month_interval: 1, training_window_sessions: 50, seeds: {seeds},
               vintage_weights: [1]}}
 """)
 
@@ -747,10 +751,24 @@ alpha:
         return open_file(file, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", counted_open)
-    evidence, _ = workflow.run_sealed(document, **actor)
+    grant = ResourceLease("monthly-lifecycle", ResourceAmounts(cpu=3, workers=2))
+    kept_call_widths = []
+
+    def observed_child_calls(target, *, workers, **kwargs):
+        kept_call_widths.append(workers)
+        return child_calls(target, workers=workers, **kwargs)
+
+    # Supply the fixture's admission at the port and run the actual kept children.
+    worker_admission = (
+        KeptWorkerAdmission(grant.amounts.workers, observed_child_calls) if own else None
+    )
+    with monkeypatch.context() as patch, use_resource_lease(grant):
+        patch.setattr(execution_port(), "kept_worker_admission", lambda: worker_admission)
+        evidence, _ = workflow.run_sealed(document, **actor)
+    assert set(kept_call_widths) == ({2} if own else set())
     assert evidence.program_hash == sealed.program_hash
-    # One fit plus one score; this child's fit stores no training-error prediction.
-    assert evidence.numerical_call_count == 2
+    # One fit and one score per seed. The promoted study exercises both workers.
+    assert evidence.numerical_call_count == 2 * len(seeds)
     assert written  # The counter observed the producer before checking replay.
     written.clear()
     replay, _ = workflow.replay(document, **actor)

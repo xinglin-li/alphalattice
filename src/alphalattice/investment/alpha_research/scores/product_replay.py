@@ -34,11 +34,14 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Generator
+from contextlib import closing
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import batched
 from pathlib import Path
-from typing import Final, Literal, Protocol, Self
+from typing import Final, Literal, Protocol, Self, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -1325,6 +1328,12 @@ def _heterogeneous_inputs(
     return vintages, by_vintage
 
 
+type HeterogeneousPredictionRequests = tuple[tuple[HeterogeneousLiveModel, FloatArray], ...]
+type HeterogeneousProjection = Generator[
+    HeterogeneousPredictionRequests, tuple[FloatArray, ...], AlphaProductScoreProjection
+]
+
+
 def score_heterogeneous_component(
     *,
     component: HeterogeneousComponentScoringRecipe,
@@ -1333,6 +1342,37 @@ def score_heterogeneous_component(
     declared_vintages: tuple[str, ...] | None = None,
 ) -> AlphaProductScoreProjection:
     """Score one complete component; missing children or axes never renormalize."""
+    with closing(
+        prepare_heterogeneous_projection(
+            component=component, inputs=inputs, declared_vintages=declared_vintages
+        )
+    ) as projection:
+        requests = next(projection)
+        values = tuple(
+            prediction_owner(component=component, model=model, features=matrix)
+            for model, matrix in requests
+        )
+        return finish_heterogeneous_projection(projection, values)
+
+
+def finish_heterogeneous_projection(
+    projection: HeterogeneousProjection, values: tuple[FloatArray, ...]
+) -> AlphaProductScoreProjection:
+    """Combine the returned model values in their exact request order."""
+    try:
+        projection.send(values)
+    except StopIteration as completed:
+        return cast(AlphaProductScoreProjection, completed.value)
+    raise AssertionError("one prediction answer must finish a formation")
+
+
+def prepare_heterogeneous_projection(
+    *,
+    component: HeterogeneousComponentScoringRecipe,
+    inputs: HeterogeneousFormationScoreInput,
+    declared_vintages: tuple[str, ...] | None = None,
+) -> HeterogeneousProjection:
+    """Bind the ordered model requests, then combine their prediction arrays."""
     vintages, surfaces = _heterogeneous_inputs(
         component=component, inputs=inputs, declared_vintages=declared_vintages
     )
@@ -1342,74 +1382,72 @@ def score_heterogeneous_component(
     )
     models = {(value.vintage, value.seed): value for value in inputs.models}
     scores: FloatArray = np.full(len(inputs.ordered_listing_ids), np.nan, dtype=np.float64)
-    aggregation_semantics: ProjectionAggregationSemantics
-
-    def raw(vintage: str, seed: int, positions: npt.NDArray[np.intp]) -> FloatArray:
-        values = prediction_owner(
-            component=component,
-            model=models[(vintage, seed)],
-            features=np.asarray(
-                _frozen(surfaces[vintage].features[positions], dtype=np.dtype("<f8")),
-                dtype=np.float64,
-            ),
-        )
-        if values.shape != (len(positions),) or not np.isfinite(values).all():
-            raise HeterogeneousScoringError(
-                "alpha_research.heterogeneous_live_prediction_values_invalid"
-            )
-        return values
-
-    if component.score_aggregation == (
+    classic = component.score_aggregation == (
         "PER_MODEL_PERCENTILE_0_1_THEN_EQUAL_SEED_MEAN_THEN_WEIGHTED_VINTAGE_MEAN"
-    ):
+    )
+    if classic:
         live = candidate.copy()
         for surface in inputs.feature_surfaces:
             live &= np.isfinite(surface.features).all(axis=1)
         positions = np.flatnonzero(live)
-        if len(positions) < 2:
-            raise HeterogeneousScoringError(
-                "alpha_research.heterogeneous_live_score_support_insufficient"
-            )
-        weighted = np.zeros(len(positions), dtype=np.float64)
-        for vintage, weight in zip(vintages, component.vintage_weights, strict=True):
-            weighted += float(weight) * np.mean(
-                np.vstack(
-                    [percentile_rank(raw(vintage, seed, positions)) for seed in component.seeds]
-                ),
-                axis=0,
-            )
-        scores[positions] = weighted / float(sum(component.vintage_weights))
+        by_vintage = (positions,) * len(vintages)
         aggregation_semantics = SCORE_AGGREGATION_SEMANTICS
     elif component.score_aggregation == (
         "EQUAL_RAW_SEED_MEAN_THEN_CANDIDATE_PERCENTILE_1_N_TO_1_THEN_"
         "WEIGHTED_VINTAGE_MEAN_WITH_OUTSIDER_MINUS_ONE"
     ):
+        live = eligible
+        by_vintage = tuple(
+            np.flatnonzero(candidate & np.isfinite(surfaces[vintage].features).all(axis=1))
+            for vintage in vintages
+        )
+        aggregation_semantics = SPECIALIST_SCORE_AGGREGATION_SEMANTICS
+    else:
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_score_aggregation_invalid"
+        )
+    if any(len(rows) < 2 for rows in by_vintage):
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_score_support_insufficient"
+        )
+    matrices = (
+        np.asarray(
+            _frozen(surfaces[vintage].features[rows], dtype=np.dtype("<f8")), dtype=np.float64
+        )
+        for vintage, rows in zip(vintages, by_vintage, strict=True)
+    )
+    requests = tuple(
+        (models[(vintage, seed)], matrix)
+        for vintage, matrix in zip(vintages, matrices, strict=True)
+        for seed in component.seeds
+    )
+    values = yield requests
+    if len(values) != len(requests) or any(
+        value.shape != (len(matrix),) or not np.isfinite(value).all()
+        for value, (_, matrix) in zip(values, requests, strict=True)
+    ):
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_prediction_values_invalid"
+        )
+    by_seed = batched(values, len(component.seeds), strict=True)
+    if classic:
+        positions = by_vintage[0]
+        weighted: FloatArray = np.zeros(len(positions), dtype=np.float64)
+        for weight, predictions in zip(component.vintage_weights, by_seed, strict=True):
+            weighted += float(weight) * np.mean(
+                np.vstack([percentile_rank(value) for value in predictions]), axis=0
+            )
+        scores[positions] = weighted / float(sum(component.vintage_weights))
+    else:
         vintage_scores = []
-        for vintage in vintages:
-            positions = np.flatnonzero(
-                candidate & np.isfinite(surfaces[vintage].features).all(axis=1)
-            )
-            if len(positions) < 2:
-                raise HeterogeneousScoringError(
-                    "alpha_research.heterogeneous_live_score_support_insufficient"
-                )
-            ranked = np.full(len(scores), -1.0, dtype=np.float64)
-            ranked[positions] = _specialist_percentile(
-                np.mean(
-                    np.vstack([raw(vintage, seed, positions) for seed in component.seeds]), axis=0
-                )
-            )
+        for positions, predictions in zip(by_vintage, by_seed, strict=True):
+            ranked: FloatArray = np.full(len(scores), -1.0, dtype=np.float64)
+            ranked[positions] = _specialist_percentile(np.mean(np.vstack(predictions), axis=0))
             vintage_scores.append(ranked[eligible])
         scores[eligible] = np.average(
             np.vstack(vintage_scores),
             axis=0,
             weights=np.asarray(component.vintage_weights, dtype=np.float64),
-        )
-        live = eligible
-        aggregation_semantics = SPECIALIST_SCORE_AGGREGATION_SEMANTICS
-    else:
-        raise HeterogeneousScoringError(
-            "alpha_research.heterogeneous_live_score_aggregation_invalid"
         )
 
     candidate_hash = canonical_hash(

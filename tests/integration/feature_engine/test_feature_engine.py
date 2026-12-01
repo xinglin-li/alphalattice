@@ -1742,9 +1742,36 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
                 return seal(*args, **kwargs)
 
             patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
+            if workers > 1:
+                from alphalattice.control.task_control.child import ChildCalls
+
+                first_listing_progress = []
+                make = ChildCalls.make
+
+                def count_start(
+                    calls,
+                    arguments,
+                    *,
+                    shared=None,
+                    recorded=first_listing_progress,
+                    updates=updates,
+                    make=make,
+                ):
+                    recorded.append(
+                        any(
+                            update.stage_id == "base_feature_materialization"
+                            and update.completed_units == 1
+                            for update in updates
+                        )
+                    )
+                    return make(calls, arguments, shared=shared)
+
+                patch.setattr(ChildCalls, "make", count_start)
             patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
             patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
             service.build(request, observed_at=NOW, refresh_sector=False)
+            if workers > 1:
+                assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
         assert warmed == ([True] if workers == 3 else [])
         budget = math.ceil(len(listed) / 25)
         assert reads == {"sets": budget, "fallbacks": 0}, (

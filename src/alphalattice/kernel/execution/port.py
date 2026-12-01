@@ -1,10 +1,11 @@
 """Task execution, scheduling and cancellation."""
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import Event
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -42,6 +43,43 @@ class ExecutionHeartbeat:
     stop: Event = field(default_factory=Event)
 
 
+class KeptCalls(Protocol):
+    """An ordered set of task calls on kept workers."""
+
+    def make(
+        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+    ) -> None:
+        """Queue one call and share repeated arguments by their content keys."""
+        ...
+
+    def answer(self) -> Any:
+        """Read the oldest pending answer, or raise its failure."""
+        ...
+
+
+class KeptCallFactory(Protocol):
+    """Open calls through the Host's existing Task worker owner."""
+
+    def __call__(
+        self,
+        target: str,
+        *,
+        workers: int,
+        cancelled: Callable[[], bool] | None = None,
+        opens: Iterable[Path] | None = None,
+    ) -> AbstractContextManager[KeptCalls]:
+        """Open and settle an ordered call set within the admitted worker count."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class KeptWorkerAdmission:
+    """The admitted worker count and the factory that opens its calls."""
+
+    width: int
+    calls: KeptCallFactory
+
+
 class ExecutionPort(Protocol):
     """Run an admitted callable under the owner's execution budget."""
 
@@ -74,6 +112,10 @@ class ExecutionPort(Protocol):
         self, calls: Iterable[LokyCall[T]], *, workers: int, name: str
     ) -> AbstractContextManager[Iterator[T]]:
         """Stream a Task's memmapped fold results from its own processes."""
+        ...
+
+    def kept_worker_admission(self) -> KeptWorkerAdmission | None:
+        """Read this Task's admitted kept workers and their call factory."""
         ...
 
     def close_idle_loky(self) -> None:

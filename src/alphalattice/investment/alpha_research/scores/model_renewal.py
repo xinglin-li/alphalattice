@@ -7,21 +7,27 @@ workspace pointer, portfolio state or task runtime is owned by this module.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
 from io import BytesIO
+from itertools import groupby
 from pathlib import Path
-from typing import Literal, Self, cast
+from typing import Any, Literal, Self, cast
 
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 from pydantic import Field, model_validator
 
+from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
+    chronological_lightgbm_booster_cache,
+    chronological_lightgbm_booster_memo,
+)
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (
     DYNAMIC_PANEL_LIGHTGBM_ADAPTER_ID,
     build_dynamic_panel_lightgbm_recipe,
@@ -30,12 +36,17 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
 from alphalattice.capabilities.alpha_modeling.catalog import AlphaModelCatalog
 from alphalattice.capabilities.alpha_modeling.contracts import (
     AlphaEstimatorContent,
+    AlphaModelRecipeEnvelope,
     BoundAlphaModelFitInput,
     BoundAlphaTrainingInput,
     alpha_model_array_content_hash,
 )
 from alphalattice.capabilities.alpha_modeling.extension import ALPHA_MODELS
-from alphalattice.capabilities.alpha_modeling.runtime.service import AlphaModelRuntimeService
+from alphalattice.capabilities.alpha_modeling.runtime.service import (
+    AlphaModelFitExecutionResult,
+    AlphaModelRuntimeService,
+)
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
@@ -87,14 +98,24 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
 )
 from alphalattice.investment.alpha_research.scores.product_replay import (
     AlphaProductScoreProjection,
+    HeterogeneousComponentScoringRecipe,
     HeterogeneousFormationScoreInput,
     HeterogeneousLiveModel,
+    HeterogeneousPredictionRequests,
+    HeterogeneousScoringError,
     HeterogeneousVintageFeatureSurface,
     _heterogeneous_candidate,
     score_heterogeneous_component,
 )
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
+)
+from alphalattice.kernel.execution import (
+    CANCELLED,
+    ExecutionStopped,
+    KeptCalls,
+    KeptWorkerAdmission,
+    execution_port,
 )
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
@@ -962,6 +983,103 @@ def _verify_prepared_values(
     )
 
 
+def _refit_runtime() -> AlphaModelRuntimeService:
+    return AlphaModelRuntimeService(
+        AlphaModelCatalog((ALPHA_MODELS.load(DYNAMIC_PANEL_LIGHTGBM_ADAPTER_ID),))
+    )
+
+
+def _refit_binding(
+    prepared: AlphaPreparedRefit, component: HeterogeneousAlphaComponentRecipe, seed: int
+) -> tuple[AlphaModelRecipeEnvelope, str]:
+    if (
+        seed not in prepared.plan.lifecycle.seeds
+        or prepared.plan.component_recipe_hash != component.recipe_hash
+    ):
+        raise AlphaLifecycleError("alpha_research.refit_child_recipe_invalid")
+    recipe = build_dynamic_panel_lightgbm_recipe(component.estimator_point.resolve(seed=seed))
+    numerical = _refit_runtime().resolve_numerical_binding(
+        recipe=recipe, domain=build_dynamic_panel_lightgbm_search_domain()
+    )
+    return recipe, prepared.child_operation(
+        recipe_hash=recipe.recipe_hash,
+        numerical_binding_hash=numerical.numerical_binding_hash,
+    )
+
+
+def _fit_alpha_refit_model(
+    *,
+    prepared: AlphaPreparedRefit,
+    recipe: AlphaModelRecipeEnvelope,
+    operation: str,
+    features: FloatArray,
+    targets: FloatArray,
+    cancelled: Callable[[], bool] = stop_requested,
+) -> AlphaModelFitExecutionResult:
+    """Fit one admitted seed on sealed arrays without opening the store or charging its budget."""
+    checkpoint()
+    if cancelled():
+        raise ExecutionStopped(CANCELLED)
+    plan = prepared.plan
+    binding = prepared.training_binding_hash
+    # NumPy's pickle transport does not preserve the read-only flag.
+    features.setflags(write=False)
+    targets.setflags(write=False)
+    feature_hash = alpha_model_array_content_hash(features)
+    target_hash = alpha_model_array_content_hash(targets)
+    # FIXED_ITERATION consumes no tuning partition and measures no training error.
+    fit_plan = BoundAlphaModelFitInput(
+        fit_plan_hash=canonical_hash([operation, "FIXED_ITERATION"]),
+        protocol_id="NESTED_EARLY_STOPPING_REFIT",
+        parent_training_binding_hash=binding,
+        ordered_feature_ids=plan.ordered_feature_ids,
+        tuning_training_row_axis_hash=prepared.row_axis_hash,
+        purge_row_axis_hash=canonical_hash([]),
+        tuning_validation_row_axis_hash=prepared.row_axis_hash,
+        tuning_training_feature_values_hash=feature_hash,
+        tuning_training_target_values_hash=target_hash,
+        tuning_validation_feature_values_hash=feature_hash,
+        tuning_validation_target_values_hash=target_hash,
+        tuning_training_features=features,
+        tuning_training_targets=targets,
+        tuning_validation_features=features,
+        tuning_validation_targets=targets,
+        selection_metric_id="fixed_iteration",
+        maximum_iterations=500,
+        early_stopping_rounds=50,
+        training_error=None,
+    )
+    with span("fit", "lifecycle_child"):
+        return _refit_runtime().fit(
+            recipe=recipe,
+            domain=build_dynamic_panel_lightgbm_search_domain(),
+            fit_plan=fit_plan,
+            training_input=BoundAlphaTrainingInput(
+                training_binding_hash=binding,
+                ordered_feature_ids=plan.ordered_feature_ids,
+                features=features,
+                targets=targets,
+            ),
+            package_identity_hash=plan.lifecycle.content_hash,
+        )
+
+
+def _publish_refit_model(
+    store: AlphaCurrentArtifactStore,
+    operation: str,
+    fitted: AlphaModelFitExecutionResult,
+    budget: AlphaRefitBudget,
+) -> None:
+    budget.numerical_calls += (
+        fitted.provenance.fit_call_count + fitted.provenance.predict_call_count
+    )
+    store.publish_model_fit_sidecar(
+        operation_binding_hash=operation,
+        estimator_content=fitted.fit.estimator_content,
+        fit_provenance=fitted.provenance,
+    )
+
+
 def fit_alpha_refit_child(
     store: AlphaCurrentArtifactStore,
     *,
@@ -972,72 +1090,22 @@ def fit_alpha_refit_child(
 ) -> AlphaRenewedChild:
     """One fixed-recipe child, durable reuse through the existing fit sidecar."""
     plan = prepared.plan
-    if seed not in plan.lifecycle.seeds or plan.component_recipe_hash != component.recipe_hash:
-        raise AlphaLifecycleError("alpha_research.refit_child_recipe_invalid")
     values = verified_prepared_values(store, prepared)
-    features, targets = values["features"], values["targets"]
-    binding = prepared.training_binding_hash
-    recipe = build_dynamic_panel_lightgbm_recipe(component.estimator_point.resolve(seed=seed))
-    domain = build_dynamic_panel_lightgbm_search_domain()
-    runtime = AlphaModelRuntimeService(
-        AlphaModelCatalog((ALPHA_MODELS.load(DYNAMIC_PANEL_LIGHTGBM_ADAPTER_ID),))
-    )
-    numerical = runtime.resolve_numerical_binding(recipe=recipe, domain=domain)
-    operation = prepared.child_operation(
-        recipe_hash=recipe.recipe_hash,
-        numerical_binding_hash=numerical.numerical_binding_hash,
-    )
+    recipe, operation = _refit_binding(prepared, component, seed)
     if not store.has_model_fit_sidecar(operation):
-        # FIXED_ITERATION consumes no tuning partition. Preserve the existing
-        # capability protocol without manufacturing an early-stopping experiment.
-        fit_plan = BoundAlphaModelFitInput(
-            fit_plan_hash=canonical_hash([operation, "FIXED_ITERATION"]),
-            protocol_id="NESTED_EARLY_STOPPING_REFIT",
-            parent_training_binding_hash=binding,
-            ordered_feature_ids=plan.ordered_feature_ids,
-            tuning_training_row_axis_hash=prepared.row_axis_hash,
-            purge_row_axis_hash=canonical_hash([]),
-            tuning_validation_row_axis_hash=prepared.row_axis_hash,
-            tuning_training_feature_values_hash=alpha_model_array_content_hash(features),
-            tuning_training_target_values_hash=alpha_model_array_content_hash(targets),
-            tuning_validation_feature_values_hash=alpha_model_array_content_hash(features),
-            tuning_validation_target_values_hash=alpha_model_array_content_hash(targets),
-            tuning_training_features=features,
-            tuning_training_targets=targets,
-            tuning_validation_features=features,
-            tuning_validation_targets=targets,
-            selection_metric_id="fixed_iteration",
-            maximum_iterations=500,
-            early_stopping_rounds=50,
-            # The child's evidence stores no training error: none is measured.
-            training_error=None,
-        )
         budget.charge()
-        with span("fit", "lifecycle_child"):
-            fitted = runtime.fit(
-                recipe=recipe,
-                domain=domain,
-                fit_plan=fit_plan,
-                training_input=BoundAlphaTrainingInput(
-                    training_binding_hash=binding,
-                    ordered_feature_ids=plan.ordered_feature_ids,
-                    features=features,
-                    targets=targets,
-                ),
-                package_identity_hash=plan.lifecycle.content_hash,
-            )
-        budget.numerical_calls += (
-            fitted.provenance.fit_call_count + fitted.provenance.predict_call_count
+        fitted = _fit_alpha_refit_model(
+            prepared=prepared,
+            recipe=recipe,
+            operation=operation,
+            features=values["features"],
+            targets=values["targets"],
         )
-        store.publish_model_fit_sidecar(
-            operation_binding_hash=operation,
-            estimator_content=fitted.fit.estimator_content,
-            fit_provenance=fitted.provenance,
-        )
+        _publish_refit_model(store, operation, fitted, budget)
     _, estimator, provenance = store.load_model_fit_sidecar(operation)
     if (
         provenance.recipe_hash != recipe.recipe_hash
-        or provenance.training_binding_hash != binding
+        or provenance.training_binding_hash != prepared.training_binding_hash
         or provenance.package_identity_hash != plan.lifecycle.content_hash
         or estimator.ordered_feature_ids != plan.ordered_feature_ids
     ):
@@ -1054,6 +1122,159 @@ def fit_alpha_refit_child(
     )
     store._publish("lifecycle-model-children", child, "content_hash")
     return child
+
+
+type LifecyclePredictionBatches = Callable[
+    [HeterogeneousComponentScoringRecipe, tuple[HeterogeneousPredictionRequests, ...]],
+    tuple[tuple[FloatArray, ...], ...],
+]
+
+
+def _predict_lifecycle_models(
+    *,
+    component: HeterogeneousComponentScoringRecipe,
+    studies: tuple[HeterogeneousAlphaComponentRecipe, ...],
+    models: tuple[HeterogeneousLiveModel, ...],
+    matrices: tuple[tuple[FloatArray, ...], ...],
+    workers: int,
+    state: dict[str, Any],
+    cancelled: Callable[[], bool],
+) -> tuple[tuple[tuple[FloatArray, ...], ...], str]:
+    """Predict one lane's held models for the formations in this call."""
+    if cancelled():
+        raise ExecutionStopped(CANCELLED)
+    if "owner" not in state:
+        state["owner"] = AlphaRuntimeHeterogeneousPredictionOwner(
+            component_ids=(component.component_id,),
+            studies=studies,
+        )
+        state["boosters"] = chronological_lightgbm_booster_memo(workers)
+    owner = state["owner"]
+    answers = []
+    with chronological_lightgbm_booster_cache(held=state["boosters"]):
+        for formation in matrices:
+            values = []
+            for model, features in zip(models, formation, strict=True):
+                if cancelled():
+                    raise ExecutionStopped(CANCELLED)
+                features.setflags(write=False)
+                values.append(owner(component=component, model=model, features=features))
+            answers.append(tuple(values))
+    return tuple(answers), owner.environment_hash
+
+
+@contextmanager
+def lifecycle_prediction_calls(
+    admitted_component: HeterogeneousAlphaComponentRecipe,
+    *,
+    count: int,
+    cancelled: Callable[[], bool],
+) -> Iterator[LifecyclePredictionBatches | None]:
+    """Keep single-thread prediction lanes and send several formations in one call."""
+    admission = execution_port().kept_worker_admission() if count > 1 else None
+    if admission is None:
+        with chronological_lightgbm_booster_cache():
+            yield None
+        return
+    workers = min(count, admission.width)
+    component_id = admitted_component.component_id
+    studies = (admitted_component,) if is_study_component(admitted_component) else ()
+    owner = AlphaRuntimeHeterogeneousPredictionOwner(component_ids=(component_id,), studies=studies)
+    state: dict[str, Any] = {}
+    with ExitStack() as roster_scope:
+        active: KeptCalls | None = None
+        roster: tuple[str, ...] = ()
+
+        def predict(
+            component: HeterogeneousComponentScoringRecipe,
+            batches: tuple[HeterogeneousPredictionRequests, ...],
+        ) -> tuple[tuple[FloatArray, ...], ...]:
+            nonlocal active, roster
+            results: list[tuple[FloatArray, ...]] = []
+            for lineages, rows in groupby(
+                batches, key=lambda row: tuple(model.lineage_hash for model, _ in row)
+            ):
+                formations = tuple(rows)
+                if active is None or lineages != roster:
+                    roster_scope.close()
+                    active = roster_scope.enter_context(
+                        admission.calls(
+                            f"{__name__}:_predict_lifecycle_models",
+                            workers=workers,
+                            cancelled=cancelled,
+                            opens=(),
+                        )
+                    )
+                    roster = lineages
+                width = min(workers, len(lineages))
+                group_size, remainder = divmod(len(lineages), width)
+                cursor = 0
+                for worker in range(width):
+                    end = cursor + group_size + (worker < remainder)
+                    models = tuple(model for model, _ in formations[0][cursor:end])
+                    matrices = tuple(
+                        tuple(matrix for _, matrix in row[cursor:end]) for row in formations
+                    )
+                    active.make(
+                        {"component": component, "matrices": matrices, "workers": workers},
+                        shared={
+                            "state": (component_id, state),
+                            "studies": (admitted_component.recipe_hash, studies),
+                            "models": (str(worker), models),
+                        },
+                    )
+                    cursor = end
+                answers: list[list[FloatArray]] = [[] for _ in formations]
+                for _ in range(width):
+                    group, environment = active.answer()
+                    if environment != owner.environment_hash:
+                        raise HeterogeneousScoringError(
+                            "alpha_research.heterogeneous_live_numerical_environment_incoherent"
+                        )
+                    for formation, values in zip(answers, group, strict=True):
+                        formation.extend(values)
+                results.extend(tuple(formation) for formation in answers)
+            return tuple(results)
+
+        yield predict
+
+
+def _fit_missing_models(
+    store: AlphaCurrentArtifactStore,
+    *,
+    component: HeterogeneousAlphaComponentRecipe,
+    jobs: tuple[tuple[AlphaPreparedRefit, int], ...],
+    budget: AlphaRefitBudget,
+    admission: KeptWorkerAdmission,
+    cancelled: Callable[[], bool] | None = None,
+) -> None:
+    """Charge, fit and seal in vintage and seed order with at most the admitted calls in flight."""
+    pending: deque[str] = deque()
+    workers = admission.width
+    with admission.calls(
+        f"{__name__}:_fit_alpha_refit_model", workers=workers, cancelled=cancelled, opens=()
+    ) as calls:
+        for prepared, seed in jobs:
+            if len(pending) == workers:
+                _publish_refit_model(store, pending.popleft(), calls.answer(), budget)
+            recipe, operation = _refit_binding(prepared, component, seed)
+            values = verified_prepared_values(store, prepared)
+            checkpoint()
+            if cancelled is not None and cancelled():
+                raise ExecutionStopped(CANCELLED)
+            budget.charge()
+            calls.make(
+                {
+                    "prepared": prepared,
+                    "recipe": recipe,
+                    "operation": operation,
+                    "features": values["features"],
+                    "targets": values["targets"],
+                }
+            )
+            pending.append(operation)
+        for operation in pending:
+            _publish_refit_model(store, operation, calls.answer(), budget)
 
 
 def reuse_refit_child(
@@ -1410,10 +1631,44 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
                     if vintage not in self.fit_vintages:
                         raise AlphaLifecycleError("alpha_research.refit_period_not_admitted")
                     missing.append((vintage, seed))
-        AlphaRefitBudget(
-            self.maximum_fit_attempts, store=store, admission_hash=self.budget_binding
-        ).require(len(missing))
+        self.refit_budget(store).require(len(missing))
         return tuple(missing)
+
+    def refit_budget(self, store: AlphaCurrentArtifactStore) -> AlphaRefitBudget:
+        """Open this admission's durable budget for missing numerical work."""
+        return AlphaRefitBudget(
+            self.maximum_fit_attempts, store=store, admission_hash=self.budget_binding
+        )
+
+    def _spread_refits(
+        self,
+        store: AlphaCurrentArtifactStore,
+        formations: tuple[date, ...],
+        missing: tuple[tuple[str, int], ...],
+        budget: AlphaRefitBudget,
+        admission: KeptWorkerAdmission,
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> None:
+        if len(missing) <= 1:
+            return
+        wanted = set(missing)
+        prepared = {item.plan.vintage: item for item in self.prepared}
+        order = dict.fromkeys(
+            (vintage, seed)
+            for formation in formations
+            for vintage in self.lifecycle.vintages(formation)
+            for seed in self.lifecycle.seeds
+            if (vintage, seed) in wanted
+        )
+        _fit_missing_models(
+            store,
+            component=self.component,
+            jobs=tuple((prepared[vintage], seed) for vintage, seed in order),
+            budget=budget,
+            admission=admission,
+            cancelled=cancelled,
+        )
 
     def children_for(
         self, store: AlphaCurrentArtifactStore, formation: date, *, budget: AlphaRefitBudget
@@ -1434,7 +1689,10 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
         """
         if not self.supports(formation):
             raise AlphaLifecycleError("alpha_research.model_epoch_unavailable")
-        budget.require(len(self.planned_refits(store, (formation,))))
+        missing = self.planned_refits(store, (formation,))
+        budget.require(len(missing))
+        if len(missing) > 1 and (admission := execution_port().kept_worker_admission()) is not None:
+            self._spread_refits(store, (formation,), missing, budget, admission)
         children: list[AlphaImportedChild | AlphaRenewedChild] = []
         initial = {(v.vintage, v.seed): v for v in self.initial_children}
         for vintage in self.lifecycle.vintages(formation):
@@ -1658,6 +1916,19 @@ class AdmittedRenewingInference:
         self.fit_numerical_calls = 0
         self.models = tuple(authority.initial_children)
 
+    def fit_study(
+        self, formations: tuple[date, ...], *, cancelled: Callable[[], bool]
+    ) -> AlphaRefitBudget:
+        """Fit independent vintages already admitted for the sealed study in first-use order."""
+        authority = self.authority
+        budget = authority.refit_budget(self.store)
+        if (admission := execution_port().kept_worker_admission()) is not None:
+            missing = authority.planned_refits(self.store, formations)
+            authority._spread_refits(
+                self.store, formations, missing, budget, admission, cancelled=cancelled
+            )
+        return budget
+
     def features(
         self,
         source: FrozenPriceVolumeInputs,
@@ -1734,6 +2005,32 @@ class AdmittedRenewingInference:
             AlphaLifecycleError: Epoch, score axes, fit budget or model child authority fails.
             HeterogeneousScoringError: Bound component prediction/scoring fails.
         """
+        view, inputs = self.prepare_score(
+            formation=formation,
+            listing_ids=listing_ids,
+            eligible=eligible,
+            surfaces=surfaces,
+            raw_12_1_momentum=raw_12_1_momentum,
+        )
+        with span("predict", "heterogeneous_score"):
+            projection = score_heterogeneous_component(
+                component=view,
+                inputs=inputs,
+                prediction_owner=self.prediction_owner,
+                declared_vintages=self.authority.lifecycle.vintages(formation),
+            )
+        return projection
+
+    def prepare_score(
+        self,
+        *,
+        formation: date,
+        listing_ids: tuple[str, ...],
+        eligible: npt.NDArray[np.bool_],
+        surfaces: tuple[HeterogeneousVintageFeatureSurface, ...],
+        raw_12_1_momentum: FloatArray | None,
+    ) -> tuple[HeterogeneousComponentScoringRecipe, HeterogeneousFormationScoreInput]:
+        """Verify and bind one formation before its ordered prediction dispatch."""
         authority = self.authority
         _heterogeneous_candidate(
             authority.component.component_id, eligible=eligible, momentum=raw_12_1_momentum
@@ -1744,11 +2041,7 @@ class AdmittedRenewingInference:
             for surface in surfaces
         ):
             raise AlphaLifecycleError("alpha_research.lifecycle_scoring_axis_invalid")
-        budget = AlphaRefitBudget(
-            authority.maximum_fit_attempts,
-            store=self.store,
-            admission_hash=authority.budget_binding,
-        )
+        budget = authority.refit_budget(self.store)
         with span("compute", "renew_children"):
             publication = authority.children_for(
                 self.store,
@@ -1789,21 +2082,17 @@ class AdmittedRenewingInference:
             component.candidate_semantics,
             lifecycle.score_aggregation,
         )
-        with span("predict", "heterogeneous_score"):
-            return score_heterogeneous_component(
-                component=view,
-                inputs=HeterogeneousFormationScoreInput.create(
-                    formation_session=formation,
-                    ordered_listing_ids=listing_ids,
-                    decision_eligible=eligible,
-                    raw_12_1_momentum=raw_12_1_momentum,
-                    feature_surfaces=surfaces,
-                    models=tuple(models),
-                    model_set_manifest_hash=publication.content_hash,
-                ),
-                prediction_owner=self.prediction_owner,
-                declared_vintages=lifecycle.vintages(formation),
-            )
+        return cast(
+            HeterogeneousComponentScoringRecipe, view
+        ), HeterogeneousFormationScoreInput.create(
+            formation_session=formation,
+            ordered_listing_ids=listing_ids,
+            decision_eligible=eligible,
+            raw_12_1_momentum=raw_12_1_momentum,
+            feature_surfaces=surfaces,
+            models=tuple(models),
+            model_set_manifest_hash=publication.content_hash,
+        )
 
 
 def read_lifecycle_admission(root: Path, *, expected_hash: str) -> AlphaModelLifecycleAdmission:

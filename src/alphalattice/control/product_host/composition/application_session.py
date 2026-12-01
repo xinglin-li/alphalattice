@@ -25,7 +25,7 @@ from alphalattice.control.product_host.composition.research_workspace import nam
 from alphalattice.control.product_host.composition.resource_estimates import gate_for
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
-from alphalattice.control.task_control.child import warm_child_workers
+from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.ledger import SubmittingAgent
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
@@ -71,7 +71,13 @@ from alphalattice.foundation.market_data_ops.storage import market_snapshots, wo
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.thin_cli import ended_path, host_ended
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.resources import task_resource_lifetime
+from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
+from alphalattice.kernel.resources import (
+    cpu_width,
+    current_resource_lease,
+    task_resource_lifetime,
+    worker_width,
+)
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
@@ -79,6 +85,18 @@ _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
 """The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker."""
 
 _TASK_READER_POLICY = Lock()
+
+
+def _admit_kept_workers() -> KeptWorkerAdmission | None:
+    if current_resource_lease() is None:
+        return None
+    width = worker_width(worker_processes(cpu_width()))
+    return KeptWorkerAdmission(width, child_calls) if width > 1 else None
+
+
+def install_task_worker_admission() -> None:
+    """Expose admitted Task workers to reusable owners through the execution port."""
+    install_kept_worker_admission(_admit_kept_workers)
 
 
 def _apply_task_reader_policy() -> int:
@@ -396,6 +414,7 @@ class WorkspaceApplicationSession:
             Exception: Registry/session construction fails; the acquired lease is closed before
                 refusal propagates.
         """
+        install_task_worker_admission()
         # Resolve the process's platform facts before requests reach the Task runner.
         # CPython caches these values; keep the original processor string in each receipt.
         if sys.platform == "win32":

@@ -28,7 +28,14 @@ from .cancel import (
     interrupt_on_execution_stop,
     stop_reason,
 )
-from .port import ExecutionHeartbeat, ExecutionLane, ExecutionPort, LokyCall, PublicationCheck
+from .port import (
+    ExecutionHeartbeat,
+    ExecutionLane,
+    ExecutionPort,
+    KeptWorkerAdmission,
+    LokyCall,
+    PublicationCheck,
+)
 from .spawn import REAP_TIMEOUT, TreeNotStopped
 from .timers import TIMERS
 
@@ -38,6 +45,7 @@ _LOG = logging.getLogger(__name__)
 _POOLS: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
 _POOL_LOCK = Lock()
 _process_pool_owner: Callable[[ProcessPoolExecutor, str], None] | None = None
+_kept_worker_admission: Callable[[], KeptWorkerAdmission | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +65,19 @@ def install_process_pool_owner(owner: Callable[[ProcessPoolExecutor, str], None]
     _process_pool_owner = owner
 
 
+def install_kept_worker_admission(owner: Callable[[], KeptWorkerAdmission | None]) -> None:
+    """Bind the Host's Task worker admission to the execution port."""
+    global _kept_worker_admission
+    _kept_worker_admission = owner
+
+
 class ExecutionPool:
     """Own the admission lanes for a Host's Task dispatch workers."""
+
+    def kept_worker_admission(self) -> KeptWorkerAdmission | None:
+        """Ask the Host's Task owner which kept workers this caller may use."""
+        owner = _kept_worker_admission
+        return None if owner is None else owner()
 
     def __init__(self, width: int = 1) -> None:
         """Create a scheduler that starts its workers on demand."""

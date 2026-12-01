@@ -5713,6 +5713,16 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::_PREDICTION_BATCH_BYTES::8388608": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Target byte limit for grouping the retained Feature matrices and masks of complete formations."
+},
+"src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::_PREDICTION_BATCH_FORMATIONS::16": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Maximum formations queued together in one ordered lifecycle prediction batch."
+},
 "src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::compile_desk_program::2": {
 "class": "METHOD",
 "count": 1
@@ -7334,11 +7344,12 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/scores/product_replay.py::quarter_start::3": {
+"src/alphalattice/investment/alpha_research/scores/product_replay.py::prepare_heterogeneous_projection::2": {
 "class": "METHOD",
-"count": 2
+"count": 1,
+"description": "Lifecycle scoring requires at least two eligible rows for every ranked model input."
 },
-"src/alphalattice/investment/alpha_research/scores/product_replay.py::score_heterogeneous_component::2": {
+"src/alphalattice/investment/alpha_research/scores/product_replay.py::quarter_start::3": {
 "class": "METHOD",
 "count": 2
 },

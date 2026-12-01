@@ -1046,7 +1046,6 @@ class FeatureFoundationService:
                 read_ahead()
                 while queue:
                     work = queue.popleft()
-                    computing -= work.computed
                     listing = work.listing
                     current_listing_id = listing.listing_id
                     current_target_sessions = work.target_sessions
@@ -1055,6 +1054,10 @@ class FeatureFoundationService:
                     for part_work in work.parts:
                         part_hash = part_work.catalog.binding.catalog_hash
                         rows, ineligibility, identities, stock_input_hash = calls.answer()
+                        computing -= 1
+                        if workers > 1:
+                            # Refill the freed place while the writer handles this listing.
+                            read_ahead()
                         source_window = FeatureSourceWindow(
                             first_output_session=part_work.first_output_session,
                             input_start=part_work.input_start,
@@ -1121,7 +1124,8 @@ class FeatureFoundationService:
                             counters={"materialization_receipts": len(receipts)},
                         )
                     completed_listing_count = work.index
-                    read_ahead()
+                    if workers == 1:
+                        read_ahead()
                 # Final writes and closed-year seals need only the Host connection.
                 listing_calls.close()
                 if not in_host:
