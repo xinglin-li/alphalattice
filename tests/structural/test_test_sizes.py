@@ -627,8 +627,7 @@ def _memory_checks_read_no_host():
         assert not (tmp_path / "unexpected-test-run").exists()
         return
     if case == "size-live-large-merge":
-        assert result.returncode == 5 and "1 deselected" in output, output
-        assert "NIGHTLY_EXECUTED" not in output
+        assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
         return
     if case == "size-live-large-nightly":
         assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
@@ -999,7 +998,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
                 )
                 return git("rev-parse", "HEAD")
 
-            # an edited move with no row in the move's table is new; with one, the same test
+            # The move row carries the unchanged family and pairs edited bodies.
             (repo / "tests/test_a.py").unlink()
             moved = repo / "tests/unit/x/test_a.py"
             moved.parent.mkdir(parents=True)
@@ -1011,7 +1010,10 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
                 json.dumps({"schema": "alphalattice.test-layout.v1", "files": row}),
                 encoding="utf-8",
             )
-            assert changed(repo, base, commit("paired")) == []
+            assert changed(repo, base, commit("paired")) == [
+                "tests/unit/x/test_a.py::test_new",
+                "tests/unit/x/test_a.py::test_param",
+            ]
             git("reset", "-q", "--hard", base)
             (repo / "tests/test_a.py").write_text(new, encoding="utf-8")
             (repo / "tests/extra_test.py").write_text(

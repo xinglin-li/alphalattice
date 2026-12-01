@@ -19,16 +19,15 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from time import perf_counter
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts import spawn
 from devtools.architecture.git_inputs import (
-    CostIdentity,
     read_blobs,
     staged_changes,
     table_moves,
@@ -38,7 +37,7 @@ from devtools.pipeline.definition import PATH, Definition, DefinitionError, Row,
 from devtools.pipeline.facets import FACETS, PRESENCE_FACETS, WORD_FACETS, facet_changed
 from devtools.pipeline.receipt import Writer, _now, verify
 from devtools.testing.requirements import edited_families, file_holders, layer, selection
-from devtools.testing.sizes import classify
+from devtools.testing.sizes import classify, reach
 
 
 def _changed_test_files(pairs: list[tuple[list[str], str]]) -> list[tuple[list[str], str]]:
@@ -264,11 +263,15 @@ def _helper_imports(nodes: list[ast.AST], package: str) -> dict[str, str]:
     return found
 
 
+def _module_name(path: str) -> str:
+    return path.removeprefix("src/").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+
+
 def _helper_functions(
     sources: Mapping[str, str],
 ) -> dict[str, tuple[str, ast.AST, dict[str, str]]]:
     modules = {
-        relative.removesuffix(".py").replace("/", ".").removesuffix(".__init__"): (
+        _module_name(relative): (
             relative,
             ast.parse(source, filename=relative),
         )
@@ -300,7 +303,7 @@ def _helper_functions(
 
 
 def _helper_references(path: str, function: ast.AST, global_imports: dict[str, str]) -> set[str]:
-    module = path.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+    module = _module_name(path)
     package = module if path.endswith("/__init__.py") else module.rpartition(".")[0]
     descendants = list(ast.walk(function))
     local_imports = _helper_imports(descendants, package)
@@ -394,6 +397,184 @@ def helper_holders(
     return _helper_selected(functions, edges, seeds)
 
 
+def _path_values(
+    value: ast.AST | None, names: Mapping[str, tuple[PurePosixPath, ...]]
+) -> tuple[PurePosixPath, ...]:
+    """Read repository-relative Path expressions without importing a test module."""
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        path = PurePosixPath(value.value)
+        return (path,) if not path.is_absolute() and ".." not in path.parts else ()
+    if isinstance(value, ast.Name):
+        return names.get(value.id, ())
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        return tuple(part for item in value.elts for part in _path_values(item, names))
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
+        return tuple(
+            first / last
+            for first in _path_values(value.left, names)
+            for last in _path_values(value.right, names)
+        )
+    if isinstance(value, ast.Call):
+        if isinstance(value.func, ast.Name) and value.func.id == "Path":
+            return _path_values(value.args[0], names) if value.args else (PurePosixPath("."),)
+        if isinstance(value.func, ast.Attribute) and value.func.attr in {"resolve", "absolute"}:
+            return _path_values(value.func.value, names)
+        if isinstance(value.func, ast.Attribute) and value.func.attr == "joinpath":
+            roots = _path_values(value.func.value, names)
+            for part in value.args:
+                roots = tuple(
+                    root / suffix for root in roots for suffix in _path_values(part, names)
+                )
+            return roots
+    if isinstance(value, ast.Attribute):
+        if value.attr == "parent":
+            return tuple(path.parent for path in _path_values(value.value, names))
+        if value.attr == "__file__":
+            return names.get(ast.unparse(value), ())
+    if (
+        isinstance(value, ast.Subscript)
+        and isinstance(value.value, ast.Attribute)
+        and value.value.attr == "parents"
+        and isinstance(value.slice, ast.Constant)
+        and type(value.slice.value) is int
+    ):
+        index = value.slice.value
+        return tuple(
+            path.parents[index]
+            for path in _path_values(value.value.value, names)
+            if 0 <= index < len(path.parents)
+        )
+    return ()
+
+
+def _scan_patterns(call: ast.Call, qualified: str) -> tuple[ast.AST, str, bool] | None:
+    if isinstance(call.func, ast.Attribute) and call.func.attr in {"glob", "rglob"}:
+        if (
+            call.args
+            and isinstance(call.args[0], ast.Constant)
+            and isinstance(call.args[0].value, str)
+        ):
+            return call.func.value, call.args[0].value, call.func.attr == "rglob"
+    elif qualified == "tests.structural.source_shape_samples.scanned" and call.args:
+        pattern = call.args[1] if len(call.args) > 1 else ast.Constant("*.py")
+        if isinstance(pattern, ast.Constant) and isinstance(pattern.value, str):
+            recursion = next((kw.value for kw in call.keywords if kw.arg == "recursive"), None)
+            return (
+                call.args[0],
+                pattern.value,
+                not (isinstance(recursion, ast.Constant) and recursion.value is False),
+            )
+    elif qualified == "tests.structural.source_shape_samples.tracked_python_files" and call.args:
+        return call.args[0], "*.py", True
+    return None
+
+
+def structural_holders(
+    changed: set[str],
+    sources: Mapping[str, str],
+    module_paths: Mapping[str, PurePosixPath],
+) -> tuple[str, ...]:
+    """Match changed paths to the directory scans each structural test reaches."""
+    functions = _helper_functions(
+        {
+            path: source
+            for path, source in sources.items()
+            if path.startswith("tests/structural/")
+            or path == "src/devtools/architecture/structural.py"
+        }
+    )
+
+    def imported_files(
+        nodes: Iterable[ast.AST], aliases: Mapping[str, str]
+    ) -> dict[str, tuple[PurePosixPath, ...]]:
+        files: dict[str, tuple[PurePosixPath, ...]] = {}
+        for node in nodes:
+            if isinstance(node, ast.Attribute) and node.attr == "__file__":
+                receiver = ast.unparse(node.value)
+                name, dot, rest = receiver.partition(".")
+                if name in aliases and (path := module_paths.get(aliases[name] + dot + rest)):
+                    files[receiver + ".__file__"] = (path,)
+        return files
+
+    modules: dict[str, dict[str, tuple[PurePosixPath, ...]]] = {}
+    for name, (path, node, aliases) in functions.items():
+        scope = modules.setdefault(path, {"__file__": (PurePosixPath(path),)})
+        member = name.removeprefix(_module_name(path) + ".")
+        if "." not in member and isinstance(node, (ast.Assign, ast.AnnAssign)):
+            files = imported_files(ast.walk(node), aliases)
+            scope[member] = _path_values(node.value, scope | files)
+
+    paths = tuple(PurePosixPath(path) for path in changed)
+
+    def reaches(
+        name: str, arguments: Mapping[str, tuple[PurePosixPath, ...]], stack: frozenset[str]
+    ) -> bool:
+        path, node, globals_ = functions[name]
+        if name in stack:
+            return False
+        body = tuple(ast.walk(node))
+        module = _module_name(path)
+        aliases = globals_ | _helper_imports(list(body), module.rpartition(".")[0])
+        local = {**modules[path], **arguments, **imported_files(body, aliases)}
+        stack = stack | {name}
+        for part in body:
+            if isinstance(part, (ast.For, ast.comprehension)) and isinstance(part.target, ast.Name):
+                local[part.target.id] = _path_values(part.iter, local)
+            elif (
+                isinstance(part, ast.Assign)
+                and len(part.targets) == 1
+                and isinstance(part.targets[0], ast.Name)
+            ):
+                local[part.targets[0].id] = _path_values(part.value, local)
+        for used in {
+            part.id
+            for part in body
+            if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Load)
+        }:
+            binding = aliases.get(used, f"{module}.{used}")
+            if (
+                binding in functions
+                and isinstance(functions[binding][1], (ast.Assign, ast.AnnAssign))
+                and reaches(binding, {}, stack)
+            ):
+                return True
+        for call in (part for part in body if isinstance(part, ast.Call)):
+            qualified = ""
+            if isinstance(call.func, ast.Name):
+                qualified = aliases.get(call.func.id, f"{module}.{call.func.id}")
+            if scan := _scan_patterns(call, qualified):
+                receiver, pattern, recursive = scan
+                for root in _path_values(receiver, local):
+                    pattern_path = root / ("**" if recursive else ".") / pattern
+                    if any(path.full_match(pattern_path) for path in paths):
+                        return True
+            elif qualified in functions:
+                helper = functions[qualified][1]
+                if isinstance(helper, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    params = [*helper.args.posonlyargs, *helper.args.args]
+                    bound = {
+                        param.arg: _path_values(arg, local)
+                        for param, arg in zip(params, call.args, strict=False)
+                    }
+                    bound.update(
+                        {kw.arg: _path_values(kw.value, local) for kw in call.keywords if kw.arg}
+                    )
+                    if reaches(qualified, bound, stack):
+                        return True
+        return False
+
+    return tuple(
+        sorted(
+            f"{path}::{name.removeprefix(_module_name(path) + '.').replace('.', '::')}"
+            for name, (path, node, _) in functions.items()
+            if path.startswith("tests/structural/test_")
+            and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test_")
+            and reaches(name, {}, frozenset())
+        )
+    )
+
+
 def derived_holders(pairs: list[tuple[list[str], str]]) -> tuple[str, ...]:
     """Select the declared file owners of the changed paths."""
     return tuple(
@@ -455,8 +636,7 @@ def changed_families(
         pairs = staged_changes(root, tree=head, base=base, timeout=60) if pairs is None else pairs
         if any(len(meta) != 5 or not path for meta, path in pairs):
             raise ValueError("malformed Git diff")
-        carried = _carried_moves(root, pairs)
-        moves = unique_moves(pairs) | carried
+        moves = unique_moves(pairs) | _carried_moves(root, pairs)
         changed = _changed_test_files(pairs)
         ids = sorted({oid for meta, _ in changed for oid in meta[2:4] if set(oid) != {"0"}})
         blobs = read_blobs(ids, root, timeout=60)
@@ -468,8 +648,7 @@ def changed_families(
                 before.extend(file_holders(path, blobs[meta[2]], size_scope=True))
             if meta[3] in blobs:
                 after.extend(file_holders(path, blobs[meta[3]], size_scope=True))
-        edited = edited_families(before, after, moves)
-        return [node for node in edited if node.partition("::")[0] not in carried]
+        return edited_families(before, after, moves)
     except (OSError, ValueError, SyntaxError, UnicodeError, subprocess.SubprocessError) as error:
         raise ValueError(
             f"test_size.changed_unmeasured: restore the exact test source and Git history: {error}"
@@ -622,11 +801,21 @@ def _cost_configuration(root: Path, name: str, host: str) -> dict[str, str]:
     return cost_configuration
 
 
-def _helper_sources(root: Path, head: str) -> dict[str, str]:
-    """Read the helper graph from the exact head, never the checkout's loose files."""
-    names = [path for path in CostIdentity._files(root, head) if path.endswith(".py")]
-    script_tree = spawn.run(
-        ["git", "ls-tree", "-r", "-z", "--full-tree", head, "--", "scripts/"],
+def _helper_sources(root: Path, head: str) -> tuple[dict[str, str], dict[str, PurePosixPath]]:
+    """Read the helper graph and import paths from the exact Git head."""
+    tree = spawn.run(
+        [
+            "git",
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            head,
+            "--",
+            "tests/",
+            "scripts/",
+            "src/",
+        ],
         cwd=root,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -634,19 +823,22 @@ def _helper_sources(root: Path, head: str) -> dict[str, str]:
         timeout=60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout
-    for entry in script_tree.split(b"\0"):
+    specs: dict[str, str] = {}
+    modules: dict[str, PurePosixPath] = {}
+    for entry in tree.split(b"\0"):
         if not entry:
             continue
         meta, raw_path = entry.split(b"\t", 1)
         mode, kind, _oid = meta.decode("ascii").split()
         path = raw_path.decode("utf-8", errors="surrogateescape")
         if kind == "blob" and mode in {"100644", "100755"} and path.endswith(".py"):
-            names.append(path)
-    specs = {f"{head}:{path}": path for path in names}
+            modules[_module_name(path)] = PurePosixPath(path)
+            if not path.startswith("src/") or path == "src/devtools/architecture/structural.py":
+                specs[f"{head}:{path}"] = path
     sources = read_blobs(list(specs), root, timeout=60)
     if set(sources) != set(specs):
         raise ValueError("a test-helper blob is missing")
-    return {specs[key]: value for key, value in sources.items()}
+    return {specs[key]: value for key, value in sources.items()}, modules
 
 
 def _commit_selection(
@@ -702,14 +894,17 @@ def _size_selection(
         paths = {path for _meta, path in pairs}
         helpers: tuple[str, ...] = ()
         sources: dict[str, str] = {}
-        if any(
-            paths.intersection(row.get("conditional_inputs", ())) for row in rows.values()
-        ) or any(
-            path.endswith(".py") and path.startswith(("src/", "scripts/", "tests/"))
-            for path in paths
-        ):
-            sources = _helper_sources(root, head)
+        module_paths: dict[str, PurePosixPath] = {}
+        if paths:
+            sources, module_paths = _helper_sources(root, head)
             helpers = selection(helper_holders(root, paths, sources=sources))
+        walkers = selection(
+            [
+                node
+                for node in structural_holders(paths, sources, module_paths)
+                if not (reach(node, policy) or {}).get("per_file")
+            ]
+        )
         derived = selection(
             (
                 *derived_holders(pairs),
@@ -720,16 +915,17 @@ def _size_selection(
 
     except (OSError, ValueError, SyntaxError, UnicodeError, subprocess.SubprocessError) as error:
         raise DefinitionError("pipeline.size_selection_unmeasured", str(error)) from error
-    edited, derived, helpers = _commit_selection(required, (edited, derived, helpers), policy)
+    derived, helpers, walkers = _commit_selection(required, (derived, helpers, walkers), policy)
     record = {
         "base": workspace["base"],
         "head": workspace["head"],
         "families": list(edited),
+        "walkers": list(walkers),
         "derived": list(derived),
         "helpers": list(helpers),
         "seconds": perf_counter() - started,
     }
-    return tuple(dict.fromkeys((*required, *edited, *derived, *helpers))), record
+    return tuple(dict.fromkeys((*required, *edited, *walkers, *derived, *helpers))), record
 
 
 def _write_size_selection(out: Path, record: dict[str, Any] | None) -> None:
@@ -742,6 +938,36 @@ def _write_size_selection(out: Path, record: dict[str, Any] | None) -> None:
         raise DefinitionError(
             "pipeline.size_overhead_unmeasured", f"restore the stage timing output: {error}"
         ) from error
+
+
+@contextlib.contextmanager
+def _workshop_named(out: Path, nodes: Sequence[str]) -> Iterator[None]:
+    """Give the Workshop adapter exact commit obligations through its named-test input."""
+    if not nodes:
+        yield
+        return
+    name = "ALPHALATTICE_PIPELINE_NAMED_TESTS"
+    previous = os.environ.get(name)
+    raw = previous or "[]"
+    try:
+        if raw.startswith("@"):
+            path = Path(raw[1:])
+            if not path.is_absolute():
+                raise ValueError("the named test input must be an absolute path")
+            raw = path.read_text(encoding="utf-8")
+        named = selection(json.loads(raw))
+        handoff = (out / "commit-obligations.json").absolute()
+        handoff.write_text(json.dumps(list(dict.fromkeys((*named, *nodes)))), encoding="utf-8")
+    except (OSError, ValueError, TypeError, UnicodeError) as error:
+        raise DefinitionError("pipeline.size_selection_unmeasured", str(error)) from error
+    os.environ[name] = f"@{handoff}"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = previous
 
 
 def run(
@@ -812,7 +1038,13 @@ def run(
     complete = False
     try:
         try:  # an interrupted run leaves its receipt without finished, which counts as none
-            statuses, red = _rows(writer, stage, providers, provides, context, row_seconds)
+            obligations = (
+                (*size_record["families"], *size_record["walkers"])
+                if host == "workshop" and size_record
+                else ()
+            )
+            with _workshop_named(out, obligations):
+                statuses, red = _rows(writer, stage, providers, provides, context, row_seconds)
             elapsed = time.monotonic() - started
             writer.write({"metrics": {}}, {"wall_seconds": round(elapsed, 3)})
             if elapsed > stop:

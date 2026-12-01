@@ -1170,7 +1170,8 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
             seen.add(item.nodeid)
             ids, row, declared, (size, owner, declaration, seconds) = _proven(item, rows, policy)
             marks.append((item.nodeid, ids, Path(item.path)))
-            if not _stage_admits(stage, size, row.get("layer", "")):
+            edited_at_commit = stage == "commit" and _family(item) in families
+            if not edited_at_commit and not _stage_admits(stage, size, row.get("layer", "")):
                 omitted.append(item)
                 continue
             contract = _size_attributes(
@@ -1183,7 +1184,7 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
                 declared,
                 (size, owner, declaration, seconds),
             )
-            if _lane_contract(item, contract, lane):
+            if not edited_at_commit and _lane_contract(item, contract, lane):
                 omitted.append(item)
                 continue
             if scoped(item.nodeid, policy, changed, floor=floor):
