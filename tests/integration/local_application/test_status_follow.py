@@ -939,7 +939,9 @@ class _Admitting(_Stub):
         return {}
 
 
-def _wait_with_output(tmp_path: Any, monkeypatch: Any, answers: list[Any]) -> tuple[Any, str]:
+def _wait_with_output(
+    tmp_path: Any, monkeypatch: Any, answers: list[Any], *, wait: bool = True
+) -> tuple[Any, str]:
     from alphalattice.interface.local_application.cli import main as client_main
 
     task_id = str(uuid4())
@@ -950,7 +952,9 @@ def _wait_with_output(tmp_path: Any, monkeypatch: Any, answers: list[Any]) -> tu
     document = tmp_path / "request.json"
     document.write_text(json.dumps({"operation": "EXPERIMENT_RUN"}), encoding="utf-8")
     output = tmp_path / "answer.json"
-    argv = ["--workspace", str(tmp_path), "request", "--file", str(document), "--wait"]
+    argv = ["--workspace", str(tmp_path), "request", "--file", str(document)]
+    if wait:
+        argv.append("--wait")
     client_main([*argv, "--output", str(output)], serve=lambda _: pytest.fail("no serve"))
     return output, task_id
 
@@ -967,18 +971,24 @@ def test_an_interrupted_wait_keeps_the_admitted_task_in_its_output(tmp_path, mon
     assert saved["status"] == "TASK_ADMITTED" and saved["task_id"]
 
 
+@pytest.mark.parametrize("wait", [True, False], ids=["follow", "background"])
 def test_a_finished_wait_replaces_the_admission_with_its_final_answer(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, wait
 ) -> None:
     """requirement: the final answer takes the admission's place in `--output`, and the
     envelope names the file."""
 
     answers = [{"status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}]
-    output, task_id = _wait_with_output(tmp_path, monkeypatch, answers)
+    output, task_id = _wait_with_output(tmp_path, monkeypatch, answers, wait=wait)
     saved = json.loads(output.read_text(encoding="utf-8"))
-    assert saved["lifecycle"] == "SUCCEEDED" and saved["admission"]["task_id"] == task_id
+    envelope = json.loads(capsys.readouterr().out)
     assert not output.with_name(output.name + ".tmp").exists()
-    assert json.loads(capsys.readouterr().out)["output_file"] == str(output.resolve())
+    assert envelope["output_file"] == str(output.resolve())
+    if wait:
+        assert saved["lifecycle"] == "SUCCEEDED" and saved["admission"]["task_id"] == task_id
+    else:
+        assert saved["lifecycle"] == "QUEUED" and saved["task_id"] == task_id
+        assert f"activity wait --task {task_id}" in envelope["next_commands"]["wait"]
 
 
 def _goal_narrative(task: str, state: str) -> dict[str, Any]:
@@ -2247,6 +2257,8 @@ class _BuildHost:
                 return {
                     "status": "INSTALLED_NON_DEFAULT_RESEARCH",
                     "strategy_package_ids": packages,
+                    "book_weight_rules": {"BAL": "ew", "G6": "mu.iv0"},
+                    "detail": "An installed strategy uses its frozen book's sizing.",
                 }
         raise AssertionError(document)
 
@@ -2265,6 +2277,8 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     answer = _build(_BuildHost(tmp_path / "workspace"))
 
     assert answer["status"] == "STRATEGY_INSTALLED"
+    assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
+    assert "frozen book" in answer["detail"]
     assert [s["task_id"] for s in answer["studies"]] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
     assert answer["studies"][0]["model_lifecycle"] == "LIGHT"
     # The Risk study covers the named window from its formation history, not the default.

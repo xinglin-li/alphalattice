@@ -589,8 +589,28 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
     gate = WorkspaceMutationGate()
     publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("ws"))
     monkeypatch.setattr(research_strategy, "admit_research_workspace", lambda _workspace: None)
-    # The packages' own installation is proven with their lanes elsewhere.
-    monkeypatch.setattr(research_strategy, "install_frozen_strategies", lambda **_: ())
+
+    # This holder checks publication and projection. The packages' numerical lanes are
+    # verified elsewhere, so build their real frozen declarations from the seeded authorities.
+    def installed(*, artifacts, research_strategies=None):
+        from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+            frozen_book_package,
+        )
+
+        packages = []
+        for strategy_id, path in (research_strategies or {}).items():
+            authority = lifecycle_research.lifecycle_authority(path)[1]
+            recipe = lifecycle_research.study_book(strategy_id, authority.components)
+            assert recipe is not None
+            package = frozen_book_package(
+                recipe=recipe,
+                evidence_identity_hash=authority.authority_hash,
+                study=authority.components[0].component_recipe,
+            )
+            packages.append(SimpleNamespace(package=package))
+        return tuple(packages)
+
+    monkeypatch.setattr(research_strategy, "install_frozen_strategies", installed)
     reads: list[str] = []
 
     def counted(read: Callable[[Path], Any]) -> Callable[[Path], Any]:
@@ -633,9 +653,12 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
         )
 
     one, one_binding = _drafted(tmp_path, "one")
-    assert install(one, one_binding)["status"] == "INSTALLED_NON_DEFAULT_RESEARCH"
+    installed_answer = install(one, one_binding)
+    assert installed_answer["status"] == "INSTALLED_NON_DEFAULT_RESEARCH"
     (first,) = drafted()
     assert drafted() == {first: "INSTALLED"}
+    assert installed_answer["book_weight_rules"] == {first: "mu.iv0"}
+    assert "frozen book" in installed_answer["detail"]
     # The installed books' slot installs beside a drafted strategy, which stays.
     slot, slot_binding = _drafted(tmp_path, "slot")
     current = read_research_workspace_manifest(tmp_path)

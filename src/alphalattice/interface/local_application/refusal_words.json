@@ -952,8 +952,10 @@
   "next_action": "NAME_PARENTS_OF_ONE_INPUT"
  },
  "research_strategy.parent_kind_or_component_mismatch": {
-  "detail": "A strategy needs one Alpha lifecycle study for each component its controls require (`required_components`) and one Risk covariance study, and the studies named do not match. Read the strategy's controls (`alphalattice strategy controls`) for what each component needs.",
-  "next_action": "READ_THE_STRATEGY_CONTROLS"
+  "message_id": "research_strategy.parent_kind_or_component_mismatch.detail",
+  "detail": "Read `alphalattice strategy controls`. For one promoted Alpha development study, follow its `study_strategies` request through training and its Alpha lifecycle study. Plan with that lifecycle Task and a covering Risk covariance Task. The installed-component route needs one Alpha lifecycle Task per required component. Use Portfolio study controls for minimum-variance weighting or a score/Risk/cost policy with turnover regularization.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
  },
  "research_strategy.preview_required": {
   "detail": "A plan stays runnable for 60 minutes after its answer, across a Host restart; this one is past that or was never planned in this workspace, so nothing ran. Plan the strategy's preparation again (`alphalattice strategy plan`) from the same declaration, then run the plan hash the new answer names.",

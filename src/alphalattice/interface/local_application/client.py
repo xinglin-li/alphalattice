@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
+from alphalattice.interface.local_application.activity import READ_OPERATIONS
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_HEADER,
     AGENT_VENDOR_HEADER,
@@ -3292,6 +3293,11 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
         "status": "STRATEGY_INSTALLED",
         "strategy_package_ids": packages,
         "authority_hash": installed.get("authority_hash"),
+        **{
+            field: installed[field]
+            for field in ("book_weight_rules", "detail")
+            if field in installed
+        },
         "studies": studies,
         "steps": chain.steps,
         "next_action": "RUN_THE_BOOK",
@@ -3555,6 +3561,18 @@ def run(
         assert body is not None
         options = _kept_options(client, display_view)
         commands = _next_commands(body, client.workspace, listed=listed, options=options)
+        task_id = body.get("task_id")
+        operation = document.get("operation")
+        if (
+            isinstance(task_id, str)
+            and operation
+            and operation not in READ_OPERATIONS
+            and not args.wait
+            and outcome == "PENDING"
+            and task_state(body) not in WAIT_EXITS
+        ):
+            wait = (*entry(client.workspace, options), "activity", "wait", "--task", task_id)
+            commands = {"wait": join(list(wait), shell()), **(commands or {})}
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )

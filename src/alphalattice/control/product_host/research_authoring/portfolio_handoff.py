@@ -658,6 +658,10 @@ def portfolio_draft(
     )
     return {
         "status": "PORTFOLIO_DRAFT_READY",
+        "detail": (
+            "The draft's weighting is for this Portfolio study and cannot be installed yet. "
+            "An installed strategy uses its frozen book's sizing."
+        ),
         "document": document,
         "yaml": yaml.safe_dump(document, sort_keys=False),
         "controls": controls,

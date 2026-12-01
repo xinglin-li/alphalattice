@@ -1472,6 +1472,15 @@
         "en": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
         "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
       }
+    },
+    "research_strategy.parent_kind_or_component_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read `alphalattice strategy controls`. For one promoted Alpha development study, follow its `study_strategies` request through training and its Alpha lifecycle study. Plan with that lifecycle Task and a covering Risk covariance Task. The installed-component route needs one Alpha lifecycle Task per required component. Use Portfolio study controls for minimum-variance weighting or a score/Risk/cost policy with turnover regularization.",
+        "zh-CN": "请运行 `alphalattice strategy controls`。如果从一项已晋级的 Alpha 开发研究开始，请按其 `study_strategies` 请求完成训练和 Alpha 生命周期研究。用该生命周期任务和覆盖相应期间的风险协方差任务制定计划。使用已安装组件时，每个必需组件都需要一项 Alpha 生命周期任务。要研究低换手率，请在 Portfolio 研究控制项中选择最小方差加权，或选择带换手率正则化的评分、风险与成本策略。"
+      }
     }
   }
 }

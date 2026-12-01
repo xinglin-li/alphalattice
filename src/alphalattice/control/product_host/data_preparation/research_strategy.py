@@ -182,6 +182,16 @@ def _served(packages: tuple[InstalledPackageBinding, ...]) -> dict[str, object]:
     review its activation reads."""
     return {
         "strategy_package_ids": [v.package.strategy_id for v in packages],
+        "book_weight_rules": {
+            v.package.strategy_id: control.frozen_display
+            for v in packages
+            for control in v.package.controls.frozen
+            if control.control_id == "weight_rule"
+        },
+        "detail": (
+            "An installed strategy uses its frozen book's sizing. "
+            "A Portfolio draft's weighting is a study result and cannot be installed yet."
+        ),
         "next_action": "READ_THE_PACKAGE_CONTROLS",
         "next_requests": {
             f"books:{v.package.strategy_id}": {

@@ -2825,7 +2825,19 @@
     "name": "strategy_package_ids",
     "kind": "array",
     "required": false,
-    "meaning": "The strategy packages the installation makes selectable, by id. Only after a new installation."
+    "meaning": "The strategy packages the installation makes selectable, by id."
+   },
+   {
+    "name": "book_weight_rules",
+    "kind": "object",
+    "required": false,
+    "meaning": "The frozen sizing rule each installed package uses, keyed by package id."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "How installed sizing differs from Portfolio study draft weighting."
    },
    {
     "name": "default_strategy_package_id",
@@ -5509,6 +5521,12 @@
     "kind": "string",
     "required": true,
     "meaning": "`PORTFOLIO_DRAFT_READY`: the book's declaration awaits editing."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Portfolio draft's weighting is a study result and cannot be installed. Installed strategies use their frozen sizing."
    },
    {
     "name": "document",

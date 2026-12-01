@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:fc64e73e0caf49d59d2d12d7fa6f435b5eccf166aaa538c43bee2d6fe6764ecf",
+   "successor": "blake3:099fb787a8ded23cbaae7888ae95bb26cca68284338246ff9dabf1bf5fa1e989",
+   "change": "Guide agents to Portfolio study controls and frozen strategy sizing",
+   "reason": "The research guide now leads a steady, low-turnover request to the study-side policy route, and a strategy's preparation answer names the frozen book's sizing it installs; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6cb349c792c76fb414e39021e8ddde881c10c405fd50baf6195a586523509b0e",
+   "successor": "blake3:c600284b69051e8042133fcfdf54d78a75944609b9a9403a41db2ee17106b1b0",
+   "change": "Guide agents to Portfolio study controls and frozen strategy sizing",
+   "reason": "The research guide now leads a steady, low-turnover request to the study-side policy route, and a strategy's preparation answer names the frozen book's sizing it installs; every stored result is unchanged"
+  }
+ ]
+}
