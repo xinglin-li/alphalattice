@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 import numpy as np
 import pyarrow as pa
 import pytest
+import yaml
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -1030,12 +1031,37 @@ def _assert_readme_routes(
     now: datetime,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
-    monkeypatch.setattr(
-        project_layout,
-        "own_launch",
-        lambda: ("uvx", "--isolated", "--python", "3.14", "--from", "alphalattice", "alphalattice"),
+    from alphalattice.interface.local_application import native_setup, request_offers
+
+    quoting = "powershell" if os.name == "nt" else "posix"
+    monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
+    wheel = tmp_path / "Research #1" / "alphalattice-0.2.10-py3-none-any.whl"
+    uvx = ("uvx", "--isolated", "--python", "3.14", "--from", str(wheel), "alphalattice")
+    tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    launchers = tmp_path / "launcher fixtures"
+    launchers.mkdir()
+    adapter = launchers / "uvx_fixture.py"
+    adapter.write_text(
+        "import sys\n"
+        "from alphalattice.control.product_host.composition.entry import main\n"
+        f"assert tuple(sys.argv[1:{len(uvx)}]) == {uvx[1:]!r}\n"
+        f"del sys.argv[1:{len(uvx)}]\n"
+        "raise SystemExit(main())\n",
+        encoding="utf-8",
     )
-    role_cards = Path(__file__).resolve().parents[3] / ".claude" / "agents"
+    if os.name == "nt":
+        (launchers / "uvx.cmd").write_text(
+            f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
+        )
+    else:
+        executable = launchers / "uvx"
+        executable.write_text(
+            f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
+            encoding="utf-8",
+        )
+        executable.chmod(0o755)
+    project = Path(__file__).resolve().parents[3]
+    role_cards = project / ".claude" / "agents"
     data_root, workspace = tmp_path / "machine data", tmp_path / "served-workspace"
     elsewhere = tmp_path / "fresh shell"
     workspace.mkdir()
@@ -1048,7 +1074,7 @@ def _assert_readme_routes(
         and name not in {"PYTHONPATH", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
     }
     environment.update(
-        PATH=str(Path(sys.executable).parent) + os.pathsep + environment.get("PATH", ""),
+        PATH=os.pathsep.join((str(launchers), str(tool.parent), environment.get("PATH", ""))),
         XDG_DATA_HOME=str(default_root),
         LOCALAPPDATA=str(default_root),
         CODEX_THREAD_ID=str(uuid4()),
@@ -1088,13 +1114,23 @@ def _assert_readme_routes(
     )
     goal = str(UUID(int=7))
     cases = (
-        ("ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
-        ("CRO", None, None, "AGENT_ANSWER_SUBMIT"),
-        ("CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+        ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+        ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
+        ("source", "CRO", None, None, "AGENT_ANSWER_SUBMIT"),
+        ("pinned", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+        ("source", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
     )
     with data_history.own_root(data_root), host:
-        for role, task_id, goal_id, operation in cases:
-            directory = tmp_path / f"{role} {'floor' if task_id else 'review'} bundle"
+        for mode, role, task_id, goal_id, operation in cases:
+            installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
+            launch = uvx if mode == "uvx" else installed
+            monkeypatch.setattr(
+                project_layout,
+                "own_launch",
+                lambda captured=mode: uvx if captured == "uvx" else None,
+            )
+            monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
+            directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
             directory.mkdir()
             (directory / "answer.json").write_text("{}", encoding="utf-8")
             (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
@@ -1120,12 +1156,30 @@ def _assert_readme_routes(
             assert offered is not None, role
             line = offered[1]
             card = role_cards / f"{committee.REVIEWERS[role]}.md"
-            allowed = re.findall(r"Bash\(([^()]+):\*\)", card.read_text(encoding="utf-8"))
-            assert any(line.startswith(prefix + " ") for prefix in allowed), (role, line)
+            render = native_setup._guidance_renderer(installed, "claude-code")
+            permissions = render(card.read_bytes(), card.relative_to(project).as_posix())
+            frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
+            tools = yaml.safe_load(frontmatter)["tools"]
+            allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
+            action = ("committee", "submit") if task_id else ("bundle", "submit")
+            assert line.startswith(join([*launch, *action], quoting) + " "), (mode, role)
+            projected = {
+                value
+                for value in allowed
+                if value.endswith((" bundle submit", " committee submit", " committee wait"))
+            }
+            actions = [("bundle", "submit")]
+            if role == "CRO":
+                actions.extend((("committee", "submit"), ("committee", "wait")))
+            assert projected == {join([*launch, *verb], "posix") for verb in actions}
+            assert join([*installed, "session", "unbind"], "posix") in allowed
             if task_id:
                 wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
-                assert wait is not None and any(wait[1].startswith(p + " ") for p in allowed)
-            if shell() == "powershell":
+                assert join([*launch, "committee", "wait"], "posix") in allowed
+                assert wait is not None and wait[1].startswith(
+                    join([*launch, "committee", "wait"], quoting) + " "
+                )
+            if quoting == "powershell":
                 command = [
                     "powershell.exe",
                     "-NoProfile",

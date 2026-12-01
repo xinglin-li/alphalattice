@@ -74,6 +74,8 @@ references and follow that continuation.
 | `PENDING` | 3 | Follow admitted work or its decision. |
 | `NO_HOST` | 4 | No Host answers and none could start; follow the named connection route. |
 
+Analyst and committee bundle READMEs use the installation's launch command, including its safe uvx prefix when present. The managed role's permission matches the bundle command.
+
 An accepted `bundle submit` exits `OK` (0). Its `task_lifecycle` and offered Task
 read report the review's continuing work; `--wait` can follow that Task.
 

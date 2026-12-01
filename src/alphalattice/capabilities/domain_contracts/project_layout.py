@@ -322,7 +322,7 @@ def command_prefix(
     if portable:
         return ("alphalattice",)
     if action:
-        return (*tool_command(), *action, DATA_ROOT_OPTION, str(data_root().absolute()))
+        return (*bundle_tool_command(), *action, DATA_ROOT_OPTION, str(data_root().absolute()))
     values = process_config().public if environment is None else environment
     search = None if environment is None else environment.get("PATH")
     forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
@@ -332,6 +332,11 @@ def command_prefix(
         found = shutil.which("alphalattice", path=search)
         launch = (str(Path(found).absolute()),) if found else None
     return (*(launch or _tool(values, search, cwd)), *data_root_option())
+
+
+def bundle_tool_command(installed: tuple[str, ...] | None = None) -> tuple[str, ...]:
+    """The same launch for a bundle's command and its installed role permission."""
+    return own_launch() or installed or tool_command()
 
 
 def tool_command() -> tuple[str, ...]:

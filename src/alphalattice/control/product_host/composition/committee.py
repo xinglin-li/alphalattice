@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_tool_command
 from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
@@ -2017,7 +2018,8 @@ def route(
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    send = f"`{COMMAND} committee submit --update {task} --role PM --key {key} --file "
+    launch = join(list(bundle_tool_command()), shell())
+    send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
     send += "<message.yaml>`"
     return (
         "Prepare the three members' bundles, then start the three together, each in its own "
@@ -2028,11 +2030,11 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
         f"Write each message as a YAML file (kind, text, positions, targets, reply_to; "
-        f"`{COMMAND} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
+        f"`{launch} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
         f"{ALIAS_RULE} Follow what is addressed to you with "
-        f"`{COMMAND} committee wait --update {task} "
+        f"`{launch} committee wait --update {task} "
         f"--role PM --key {key} --seen <seen>`; read the whole floor with "
-        f"`{COMMAND} committee show --update {task}`.",
+        f"`{launch} committee show --update {task}`.",
     )
 
 

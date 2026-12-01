@@ -1134,6 +1134,30 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert native_setup.main() == 0
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
+    if host == "claude-code" and off_path is True:
+        roles = project / ".claude" / "agents"
+        analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
+        before = {path: path.read_bytes() for path in (analyst, cro)}
+        edited = before[cro] + b"\nCustom role instructions.\n"
+        with monkeypatch.context() as ephemeral:
+            launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
+            ephemeral.setattr(project_layout, "own_launch", lambda: launch)
+            cro.write_bytes(edited)
+            assert native_setup.main() == 2
+            assert json.loads(capsys.readouterr().out)["reason"] == (
+                "native_bridge.existing_configuration_differs"
+            )
+            assert analyst.read_bytes() == before[analyst]
+            assert cro.read_bytes() == edited
+            cro.write_bytes(before[cro])
+            status = native_setup.main()
+            configured = capsys.readouterr().out
+            assert status == 0, configured
+            for role in (analyst, cro):
+                assert b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)" in (
+                    role.read_bytes()
+                )
+                role.write_bytes(before[role])
     (project / "AGENTS.md").write_text("A person's own guide", encoding="utf-8")
     assert native_setup.main() == (0 if off_path == "source" else 2)
     refused = json.loads(capsys.readouterr().out)

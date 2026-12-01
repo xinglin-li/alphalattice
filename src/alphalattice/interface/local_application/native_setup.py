@@ -35,6 +35,7 @@ from alphalattice.capabilities.domain_contracts.environment import (
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
+    bundle_tool_command,
     command_prefix,
     recorded_data_root,
     resolve_playpen_root,
@@ -949,8 +950,47 @@ def _declarations() -> Path:
     )
 
 
-def _guidance_renderer(prefix: tuple[str, ...], host: str) -> Callable[[bytes, str], bytes]:
-    """Compile this project's command projection once, preserving permissions and other prose."""
+def _guidance_renderer(
+    prefix: tuple[str, ...],
+    host: str,
+    *,
+    ordinary: Callable[[bytes, str], bytes] | None = None,
+) -> Callable[[bytes, str], bytes]:
+    """Use the bundle launch for its exact actions in Claude role permissions."""
+    render = ordinary if ordinary is not None else _installed_command_renderer(prefix, host)
+    bundle = bundle_tool_command(prefix) if host == "claude-code" else prefix
+    if bundle == prefix:
+        return render
+    installed = re.escape(join(list(prefix), "posix").encode("utf-8"))
+    action = re.compile(
+        rb"(?<=Bash\()" + installed + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    )
+    launcher = join(list(bundle), "posix").encode("utf-8")
+
+    def render_role(data: bytes, relative: str) -> bytes:
+        data = render(data, relative)
+        if not relative.startswith(".claude/agents/") or not data.startswith(b"---\n"):
+            return data
+        field = b"\ntools:"
+        start = data.find(field, 3, data.find(b"\n---", 4))
+        if start == -1:
+            return data
+        end = data.find(b"\n", start + 1)
+        tools, replaced = action.subn(lambda _: launcher, data[start + len(field) : end].strip())
+        if not replaced:
+            return data
+        # JSON's double-quoted string form is also a YAML scalar. Shell quoting alone
+        # leaves spaces followed by # (and other YAML syntax) significant here.
+        encoded = json.dumps(tools.decode("utf-8"), ensure_ascii=False).encode("utf-8")
+        return data[:start] + field + b" " + encoded + data[end:]
+
+    return render_role
+
+
+def _installed_command_renderer(
+    prefix: tuple[str, ...], host: str
+) -> Callable[[bytes, str], bytes]:
+    """Compile this project's installed command projection once."""
     portable = command_prefix(portable=True)
     if prefix == portable:
         return lambda data, _relative: data
@@ -1006,7 +1046,10 @@ def _guidance_renderer(prefix: tuple[str, ...], host: str) -> Callable[[bytes, s
 
 
 def _guidance_document(
-    relative: str, host: str, render: Callable[[bytes, str], bytes]
+    relative: str,
+    host: str,
+    render: Callable[[bytes, str], bytes],
+    ordinary: Callable[[bytes, str], bytes],
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
@@ -1018,19 +1061,31 @@ def _guidance_document(
     declaration = ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
     if relative == declaration and previous is not None:
         data = _merge_installed_declaration(data, previous, host)
-    elif previous is not None and previous != data and ROOT != RESOURCE_ROOT:
+    elif (
+        previous is not None
+        and previous != data
+        and ROOT != RESOURCE_ROOT
+        and not (
+            host == "claude-code"
+            and relative.startswith(".claude/agents/")
+            and previous == ordinary(original, relative)
+        )
+    ):
         raise NativeBridgeError("native_bridge.existing_configuration_differs")
     return path, data, previous
 
 
 def _install_declarations(host: str) -> None:
-    """Project shipped commands into guidance; default host declarations add no product hooks.
-    Guidance outlives this process, so it names the tool command alone: never a uvx launch's
-    ephemeral line or this process's data root."""
+    """Project shipped guidance and match each bundle action to its installed launch.
+
+    General guidance keeps the installed tool command. The bundle permissions use the
+    same launch as the README and leave workspace, data root and key to the command.
+    """
     prefix = tool_command()
     if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
         return
-    render = _guidance_renderer(prefix, host)
+    ordinary = _installed_command_renderer(prefix, host)
+    render = _guidance_renderer(prefix, host, ordinary=ordinary)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
@@ -1049,7 +1104,7 @@ def _install_declarations(host: str) -> None:
     inputs.append(declaration)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render)
+        path, data, previous = _guidance_document(relative, host, render, ordinary)
         documents[path] = data, previous
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)
