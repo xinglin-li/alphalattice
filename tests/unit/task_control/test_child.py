@@ -11,6 +11,7 @@ import pytest
 from alphalattice.control.task_control import child
 from alphalattice.kernel.execution import (
     CANCELLED,
+    cancel,
     cancel_execution,
     child_process,
     execution_cancellation,
@@ -18,6 +19,7 @@ from alphalattice.kernel.execution import (
     stop_reason,
     worker_cancellation,
 )
+from alphalattice.kernel.execution.cancel import interrupt_on_execution_stop
 
 TEST_SOURCE = "src/alphalattice/control/task_control/child.py"
 
@@ -32,6 +34,62 @@ def test_cancellation_belongs_to_the_named_execution():
         cancel_execution(execution)
         assert stop_reason() == CANCELLED
     assert stop_reason() is None
+
+
+@pytest.mark.proves("execution.an_interrupt_releases_unrelated_resources")
+@pytest.mark.parametrize("release_other_early", [True, False], ids=["unregister", "past-deadline"])
+def test_one_engine_interrupt_cannot_hold_another_resources_release(
+    monkeypatch: pytest.MonkeyPatch, release_other_early: bool
+) -> None:
+    """A slow interrupt leaves unrelated release and the remaining first attempts available."""
+    execution = UUID(int=1)
+    entered, discharge, released, interrupted = (threading.Event() for _ in range(4))
+    attempts: list[None] = []
+    watchers: list[threading.Thread] = []
+    monkeypatch.setattr(cancel, "monotonic", lambda: 2.0 if discharge.is_set() else 0.0)
+
+    def watch_thread(**kwargs) -> threading.Thread:
+        watcher = threading.Thread(**kwargs)
+        watchers.append(watcher)
+        return watcher
+
+    monkeypatch.setattr(cancel, "Thread", watch_thread)
+
+    def blocked_interrupt() -> None:
+        entered.set()
+        discharge.wait(timeout=5)
+
+    def other_interrupt() -> None:
+        attempts.append(None)
+        interrupted.set()
+
+    with execution_cancellation(execution):
+        release_first = interrupt_on_execution_stop(blocked_interrupt)
+        release_other = interrupt_on_execution_stop(other_interrupt)
+        releaser = threading.Thread(target=lambda: (release_other(), released.set()))
+        cancel_execution(execution)
+        try:
+            assert entered.wait(timeout=5)
+            if release_other_early:
+                releaser.start()
+                assert released.wait(timeout=2)
+            assert not interrupted.is_set()
+            discharge.set()
+            if not release_other_early:
+                assert interrupted.wait(timeout=1)
+                watchers[0].join(timeout=1)
+                assert not watchers[0].is_alive()
+                cancel_execution(execution)
+                assert len(watchers) == 1
+        finally:
+            discharge.set()
+            release_first()
+            if releaser.ident is not None:
+                releaser.join(timeout=5)
+            else:
+                release_other()
+    assert not releaser.is_alive()
+    assert len(attempts) == int(not release_other_early)
 
 
 class _Bell:

@@ -54,8 +54,9 @@ _ARROW_SET: list[bool] = []
 
 
 def reader_threads() -> int | None:
-    """The threads applied to DuckDB in this process; None before any."""
-    return _THREADS[-1] if _THREADS else None
+    """The current DuckDB grant in this process, if any."""
+    held = _THREADS
+    return held[-1] if held else None
 
 
 def arrow_pool_width(loaded: int, ceiling: int | None, share: int | None, cores: int | None) -> int:
@@ -70,9 +71,10 @@ def apply_reader_threads(threads: int) -> int:
     Arrow's CPU pool is set once, at the first grant, to `arrow_pool_width`, and never resized
     again: Acero fixes its per-thread capacity at the process's first plan, and a pool widened
     past it fails every later plan (`thread index 13 is out of range [0, 13)`, 11-30)."""
+    global _THREADS
     threads = max(1, min(int(threads), thread_share() or int(threads)))
     with _LOCK:
-        _THREADS[:] = [threads]
+        _THREADS = [threads]
         if not _ARROW_SET:
             import pyarrow as pa  # lazy: Arrow loads at the first grant, not at the install
 
@@ -80,6 +82,13 @@ def apply_reader_threads(threads: int) -> int:
             pa.set_cpu_count(arrow_pool_width(pa.cpu_count(), ceiling, share, cores))
             _ARROW_SET.append(True)
     return threads
+
+
+def clear_reader_threads() -> None:
+    """Let new DuckDB instances use their defaults once the last Task releases its grant."""
+    global _THREADS
+    with _LOCK:
+        _THREADS = []
 
 
 def release_unused_reader_memory() -> None:
@@ -203,4 +212,11 @@ def connect_duckdb(path: Path | str, *, read_only: bool) -> duckdb.DuckDBPyConne
     return connection
 
 
-__all__ = ["DRIVER", "apply_reader_threads", "configure_duckdb", "connect_duckdb", "reader_threads"]
+__all__ = [
+    "DRIVER",
+    "apply_reader_threads",
+    "clear_reader_threads",
+    "configure_duckdb",
+    "connect_duckdb",
+    "reader_threads",
+]

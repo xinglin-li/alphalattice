@@ -69,7 +69,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_bytes,
     verified_model_file_seal,
 )
-from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.identity import (
     FileDigestTrust,
     blake3_filename,
@@ -243,8 +243,10 @@ def verified_source_value[T](
             if kept_values is not None:
                 kept_values.remember(key, value, size)
         return value
-    except BaseException as error:
-        pending.set_exception(error)
+    except Exception as error:
+        # The producer's Task stop says nothing about this source for another reader.
+        if not isinstance(error, ExecutionStopped):
+            pending.set_exception(error)
         raise
     finally:
         _VERIFIED_SOURCE_BUILD.reset(token)
@@ -540,8 +542,8 @@ def verified_request_value[T](
         if not _request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
             _remember_process_value(key, kept, size)
         return cast(T, _handed(kept))
-    except BaseException as error:
-        if mine is not None:
+    except Exception as error:
+        if mine is not None and not isinstance(error, ExecutionStopped):
             mine.set_exception(error)
         raise
     finally:

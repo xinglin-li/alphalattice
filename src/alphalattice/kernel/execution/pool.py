@@ -12,7 +12,7 @@ from contextvars import Context
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from threading import Condition, Event, Lock, Thread, local
+from threading import Condition, Lock, Thread, local
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from weakref import WeakKeyDictionary
@@ -390,7 +390,7 @@ class ExecutionPool:
         publication_check: PublicationCheck | None = None,
     ) -> Iterator[None]:
         """Apply the per-execution deadline and settle the heartbeat on exit."""
-        stop = Event()
+        stop = heartbeat.stop
 
         def pulse() -> None:
             sequence = 1
@@ -409,6 +409,14 @@ class ExecutionPool:
             finally:
                 stop.set()
                 watcher.join(timeout=max(heartbeat.interval * 2, 1.0))
+                if watcher.is_alive():
+                    failure = TreeNotStopped(
+                        f"spawn.tree_not_stopped: heartbeat for {execution_id}"
+                    )
+                    if (error := sys.exception()) is not None:
+                        error.add_note(str(failure))
+                    else:
+                        raise failure
 
     def cancel(self, execution_id: UUID | None) -> None:
         """Stop the matching live execution."""

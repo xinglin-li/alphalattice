@@ -1421,6 +1421,7 @@ type _RoleClosure = tuple[tuple[tuple[Path, _FileVersion], ...], str]
 _ROLE_CLOSURES = BoundedMemo[_RoleInput, _RoleClosure](capacity=128)
 _MODULE_STAMPS = BoundedMemo[tuple[Path, str], tuple[Stamp, _Canonical]](capacity=2048)
 _ROLE_READ = Lock()
+_PHASE_LOCK = Lock()
 
 
 class _RoleSources:
@@ -1428,6 +1429,7 @@ class _RoleSources:
         self.opened: dict[Path, _FileVersion] = {}
         self.confirmed: dict[Path, _FileVersion] = {}
         self.phase: str | None = None
+        self.phase_releases: dict[object, Callable[[str], None]] = {}
 
 
 _ACQUIRED_ROLE_SOURCES: ContextVar[_RoleSources | None] = ContextVar(
@@ -1444,11 +1446,17 @@ def source_role_acquisition(
     if not fresh and shared is None and _ACQUIRED_ROLE_SOURCES.get() is not None:
         yield
         return
-    token = _ACQUIRED_ROLE_SOURCES.set(_RoleSources() if shared is None else shared)
+    acquired = _RoleSources() if shared is None else shared
+    token = _ACQUIRED_ROLE_SOURCES.set(acquired)
     try:
         yield
     finally:
         _ACQUIRED_ROLE_SOURCES.reset(token)
+        if shared is None and acquired.phase is not None:
+            with _PHASE_LOCK:
+                releases, acquired.phase_releases = acquired.phase_releases, {}
+            for release in releases.values():
+                release(acquired.phase)
 
 
 def open_source_role_acquisition() -> _RoleSources | None:
@@ -1456,14 +1464,16 @@ def open_source_role_acquisition() -> _RoleSources | None:
     return _ACQUIRED_ROLE_SOURCES.get()
 
 
-def open_source_phase() -> str | None:
-    """The open acquisition's phase name, which a kept worker's calls in the phase share."""
+def open_source_phase(owner: object, release: Callable[[str], None]) -> str | None:
+    """Share the phase name with an owner and release that owner's values when it ends."""
     acquired = _ACQUIRED_ROLE_SOURCES.get()
     if acquired is None:
         return None
-    if acquired.phase is None:
-        acquired.phase = uuid4().hex
-    return acquired.phase
+    with _PHASE_LOCK:
+        if acquired.phase is None:
+            acquired.phase = uuid4().hex
+        acquired.phase_releases.setdefault(owner, release)
+        return acquired.phase
 
 
 def _file_version(path: Path) -> _FileVersion:

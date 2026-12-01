@@ -1212,9 +1212,12 @@
       "summary": "a running Task's lease and deadline on the held log; old sidecars are verified and set aside",
       "class": "cache-scratch",
       "tier": 3,
-      "home": "log wait (a step's lease and deadline)",
+      "home": "log workspace_task_heartbeat (working signal) and retained wait evidence",
       "location": "workspace-runtime",
       "bytes": 24576,
+      "covers": [
+        "table:workspace_task_heartbeat"
+      ],
       "authority_owners": [
         "task_control.upgrade.write_heartbeat"
       ],

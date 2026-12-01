@@ -47,6 +47,7 @@ from alphalattice.control.workspace_runtime.network_access import (
 )
 from alphalattice.control.workspace_runtime.reader_threads import (
     apply_reader_threads,
+    clear_reader_threads,
     release_unused_reader_memory,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
@@ -85,9 +86,10 @@ def _apply_task_reader_policy() -> int:
     with _TASK_READER_POLICY:
         widest = TASK_LEASES.widest()
         if widest is None:
+            clear_reader_threads()
             release_idle_workspace_databases()
             market_snapshots.release_selection_reads()
-            return 1  # No Task remains to use the pool; the next admission sets its width.
+            return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
 

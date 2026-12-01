@@ -77,6 +77,8 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     path = runtime.with_name("old-heartbeats.sqlite")
     path.parent.mkdir(exist_ok=True)
     if family_name == "task-heartbeats":
+        with history.held().unit() as log:
+            log.execute("DROP TABLE IF EXISTS workspace_task_heartbeat")
         with sqlite3.connect(path) as con:
             con.execute("CREATE TABLE workspace_task_heartbeat (signal_json TEXT)")
             con.execute(
@@ -149,12 +151,21 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     assert not path.exists() and (path.parent / RETIRED_DIRECTORY / path.name).is_file()
     if family_name == "task-heartbeats":
         assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (expected,)
+        _, execution = registry.restart_recovery(
+            task_id=task.task_id,
+            compatibility=compatibility(plan),
+            worker_instance_id=worker,
+            observed_at=now + timedelta(seconds=1),
+        )
         clock = [now + timedelta(seconds=31)]
         runner = TaskControlRunner(
             registry=registry, adapters={}, runtime_path=str(runtime), clock=lambda: clock[0]
         )
         state_sql = "SELECT state FROM task WHERE task_id = ?"
         state_before = history.held().read(state_sql, (str(task.task_id),))[0][0]
+        wait_sql = "SELECT count(*) FROM wait WHERE task_id = ? AND purpose = 'task.heartbeat'"
+        waits_before = history.held().read(wait_sql, (str(task.task_id),))[0][0]
+        head_before = history.held().read("SELECT seq, head FROM chain_head")
         # Renewals under load keep the old strict expiry boundary and latest sealed reading.
         for sequence in range(2, 52):
             signal = TaskHeartbeatSignal.from_identity(
@@ -164,12 +175,31 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
                 sequence=sequence,
                 observed_at=now + timedelta(seconds=1),
             )
-            owner.write_heartbeat(path, signal)
+            assert owner.write_heartbeat(path, signal)
         assert history.held().read(state_sql, (str(task.task_id),))[0][0] == state_before
+        assert history.held().read(wait_sql, (str(task.task_id),))[0][0] == waits_before == 1
+        assert history.held().read("SELECT seq, head FROM chain_head") == head_before
         assert runner.stale_active_tasks() == ()
         clock[0] += timedelta(microseconds=1)
         assert tuple(row.task_id for row in runner.stale_active_tasks()) == (task.task_id,)
         assert runner.heartbeat_signal(execution.execution_id) == signal
+        late_signal = TaskHeartbeatSignal.from_identity(
+            task_id=task.task_id,
+            execution_id=execution.execution_id,
+            worker_instance_id=worker,
+            sequence=52,
+            observed_at=clock[0],
+        )
+        assert owner.write_heartbeat(path, late_signal, stopped=lambda: True) is False
+        assert (
+            history.held().read(
+                "SELECT count(*) FROM workspace_task_heartbeat WHERE execution_id = ?",
+                (str(execution.execution_id),),
+            )[0][0]
+            == 1
+        )
+        history.close_history()
+        assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (signal,)
     else:
         assert read_task_telemetry(path, task.task_id) == expected
         assert TaskTelemetry.read_json(progress, task.task_id) == snapshot

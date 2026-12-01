@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -391,6 +392,14 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
         assert port.lake.execute(settings).fetchone() == (4, 4)
         # The Task reader grant changes while the shared catalog keeps its opening width.
         with monkeypatch.context() as fixed, ExitStack() as application:
+            arrow_resizes: list[int] = []
+            resize_arrow = pa.set_cpu_count
+
+            def record_arrow_resize(width: int) -> None:
+                arrow_resizes.append(width)
+                resize_arrow(width)
+
+            fixed.setattr(pa, "set_cpu_count", record_arrow_resize)
             fixed.setattr(history_runtime, "data_root", lambda: results_root)
             session = application.enter_context(
                 WorkspaceApplicationSession.acquire(tmp_path / "results")
@@ -420,10 +429,12 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
 
             context, wide = copy_context(), ExitStack()
             context.run(wide.enter_context, session.task_resources(wider, clock))
+            initial_resizes = len(arrow_resizes)
             try:
                 with session.task_resources(narrower, clock):
                     assert execution.TASK_LEASES.current() == 1
                     assert reader_threads() == 2
+                    assert len(arrow_resizes) == initial_resizes
                     assert port.lake.execute(settings).fetchone() == (4, 4)
                     context.run(wide.close)
                     assert execution.TASK_LEASES.holders() == (narrower.task_id,)
@@ -434,6 +445,8 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             session.task_control_registry.overlapping = lambda _task: False
             with session.task_resources(wider, clock):
                 assert execution.TASK_LEASES.current() == 4
+            assert reader_threads() is None
+            assert len(arrow_resizes) == initial_resizes
         port.lake.execute("BEGIN TRANSACTION").complete()
         try:
             port.lake.execute(

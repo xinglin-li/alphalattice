@@ -423,6 +423,21 @@
     },
     {
       "tables": [
+        "workspace_task_heartbeat"
+      ],
+      "database": "log",
+      "semantic_role": "the latest sealed operational heartbeat by runner and execution",
+      "generation_model": "SINGLE_CURRENT",
+      "authority_owner": "task_control.upgrade.write_heartbeat",
+      "schema_writers": [
+        "data_layer"
+      ],
+      "retention_owner": "task_control",
+      "rebuildability": "SOURCE_OR_DURABLE_EVIDENCE_REQUIRED",
+      "artifact_relationship": "NONE"
+    },
+    {
+      "tables": [
         "workspace_task_projection"
       ],
       "database": "log",

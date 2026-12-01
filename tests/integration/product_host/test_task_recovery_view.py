@@ -804,33 +804,44 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
         assert "no runner heartbeat is recorded for this execution" in durable_only.liveness.note
         assert durable_only.health.status == "LIVENESS_STALE"
         # A fresh signal of a previous execution of this Task is never this execution's.
-        previous = uuid4()
-        write_heartbeat(
-            store_path,
-            TaskHeartbeatSignal.from_identity(
-                task_id=execution.task_id,
-                execution_id=previous,
-                worker_instance_id=execution.worker_instance_id,
-                sequence=9,
-                observed_at=now,
-            ),
+        previous = TaskHeartbeatSignal.from_identity(
+            task_id=execution.task_id,
+            execution_id=uuid4(),
+            worker_instance_id=execution.worker_instance_id,
+            sequence=9,
+            observed_at=now,
         )
-        assert reader.read(execution.execution_id) == readout(), "keyed by execution, not Task"
-        assert build(reader.read(execution.execution_id)).liveness.telemetry == "DURABLE_ONLY"
         # A signal for this execution from another worker is unbound and not counted.
-        write_heartbeat(
-            store_path,
-            TaskHeartbeatSignal.from_identity(
-                task_id=execution.task_id,
-                execution_id=execution.execution_id,
-                worker_instance_id=uuid4(),
-                sequence=3,
-                observed_at=now,
-            ),
+        foreign = TaskHeartbeatSignal.from_identity(
+            task_id=execution.task_id,
+            execution_id=execution.execution_id,
+            worker_instance_id=uuid4(),
+            sequence=3,
+            observed_at=now,
         )
-        foreign = _only(reader.read(execution.execution_id))
-        assert foreign is not None and foreign.worker_instance_id != execution.worker_instance_id
-        unbound = build(reader.read(execution.execution_id))
+        assert write_heartbeat(store_path, previous) is False
+        assert write_heartbeat(store_path, foreign) is False
+        # An old sidecar can already hold either reading when a Host opens it.
+        old_runtime = tmp_path / "old-checkpoints.sqlite"
+        old_reader = TaskHeartbeatReader(old_runtime)
+        with sqlite3.connect(heartbeat_store_path(old_runtime)) as legacy:
+            legacy.execute("CREATE TABLE workspace_task_heartbeat (execution_id, signal_json)")
+            legacy.execute(
+                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
+                (str(previous.execution_id), previous.model_dump_json()),
+            )
+            legacy.commit()
+            assert old_reader.read(execution.execution_id) == readout()
+            assert (
+                build(old_reader.read(execution.execution_id)).liveness.telemetry == "DURABLE_ONLY"
+            )
+            legacy.execute(
+                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
+                (str(foreign.execution_id), foreign.model_dump_json()),
+            )
+        legacy.close()
+        assert old_reader.read(execution.execution_id) == readout(foreign)
+        unbound = build(readout(foreign))
         assert unbound.liveness.status == "NOT_RECENT" and unbound.liveness.telemetry == "UNBOUND"
         assert unbound.liveness.signal_sequence is None and unbound.liveness.operational_at is None
         assert unbound.liveness.last_heartbeat_source == "DURABLE_TIMESTAMP"
@@ -840,7 +851,7 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
         hidden = build(readout(foreign, unreadable=1))
         assert hidden.liveness.telemetry == "UNREADABLE" and hidden.liveness.status == "NOT_RECENT"
         # Only the signal bound to this Task, execution and worker establishes liveness.
-        write_heartbeat(
+        assert write_heartbeat(
             store_path,
             TaskHeartbeatSignal.from_identity(
                 task_id=execution.task_id,

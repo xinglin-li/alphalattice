@@ -4,7 +4,8 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from threading import Event
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -38,6 +39,7 @@ class ExecutionHeartbeat:
     emit: Callable[[int], None]
     interval: float
     name: str
+    stop: Event = field(default_factory=Event)
 
 
 class ExecutionPort(Protocol):

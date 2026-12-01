@@ -1019,12 +1019,12 @@ def test_concurrent_reads_of_one_source_share_one_producer_without_blocking_othe
 
 
 @pytest.mark.proves("workspace_runtime.sealed_reads_share_one_producer")
-@pytest.mark.parametrize("fault", ("builder", "invalid-size"), ids=["builder", "invalid-size"])
+@pytest.mark.parametrize("fault", ("builder", "invalid-size", "interrupt"))
 def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_again(
     tmp_path, monkeypatch, fault, kept_here
 ):
-    """requirement: a failed producer releases its waiters with its refusal, and a later read builds
-    again."""
+    """A failed producer releases its waiters, and an interrupted producer leaves them to verify
+    the source independently."""
     path = tmp_path / "sealed.bin"
     path.write_bytes(b"sealed")
     entered, release = Semaphore(0), Event()
@@ -1032,9 +1032,12 @@ def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_aga
     failing = True
 
     def verify():
+        first = not calls
         calls.append(True)
         entered.release()
         assert release.wait(timeout=5)
+        if first and fault == "interrupt":
+            raise KeyboardInterrupt
         if failing and fault == "builder":
             raise ValueError("sealed verification failed")
         return path.read_bytes()
@@ -1054,6 +1057,12 @@ def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_aga
     builders = 1 if kept_here else 4  # where nothing is kept, each reader builds its own
     with _concurrent_source_reads(read, entered, release, monkeypatch, kept_here) as outcomes:
         assert len(calls) == builders
+    if fault == "interrupt":
+        assert len(outcomes) == 4
+        assert sum(isinstance(error, KeyboardInterrupt) for _, error in outcomes) == 1
+        assert outcomes.count((b"sealed", None)) == 3
+        assert len(calls) == (2 if kept_here else 4)
+        return
     assert len(calls) == builders
     assert len(outcomes) == 4
     if kept_here or fault == "builder":

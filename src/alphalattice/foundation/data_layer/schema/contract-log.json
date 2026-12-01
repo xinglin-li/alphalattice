@@ -984,6 +984,17 @@
     }
    }
   },
+  "log.workspace_task_heartbeat": {
+   "home": "working",
+   "key": [
+    "source",
+    "execution_id"
+   ],
+   "id": {
+    "execution_id": "link"
+   },
+   "up": "execution_id"
+  },
   "log.workspace_task_heartbeat_at": {
    "home": "working",
    "key": [

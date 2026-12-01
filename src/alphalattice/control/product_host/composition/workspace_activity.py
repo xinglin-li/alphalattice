@@ -42,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from typing import Any, Final, cast
 from uuid import UUID, uuid4
@@ -243,6 +244,7 @@ class WorkspaceActivity:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _dispatcher: LocalBackgroundDispatcher | None = field(default=None, init=False, repr=False)
     _registry: DuckDbTaskControlRegistry | None = field(default=None, init=False, repr=False)
+    _wake_lock: Lock = field(init=False, repr=False)
     _wake_sender: ThreadPoolExecutor | None = field(default=None, init=False, repr=False)
     _wake_capability: dict[str, object] | None = field(default=None, init=False, repr=False)
     _operations: PortfolioResearchOperations | None = field(default=None, init=False, repr=False)
@@ -264,6 +266,7 @@ class WorkspaceActivity:
         keeps nothing: the failure code is retained, every read says why, and recording is not
         silently retried; operation execution remains separate.
         """
+        self._wake_lock = Lock()
         runtime = self.workspace / "runtime"
         set_aside(runtime, (runtime / f"{LEDGER_0_2_7}{end}" for end in ("", "-wal", "-shm")))
         if not history.recording():
@@ -320,7 +323,8 @@ class WorkspaceActivity:
 
     def close(self) -> None:
         """Finish the wake being sent."""
-        sender, self._wake_sender = self._wake_sender, None
+        with self._wake_lock:
+            sender, self._wake_sender = self._wake_sender, None
         if sender is not None:
             sender.shutdown(wait=True)
 
@@ -328,13 +332,16 @@ class WorkspaceActivity:
 
     def _wake_changed(self, task_id: UUID | str | None) -> None:
         """A Task may have reached a registered wake's event: send it on the wake thread."""
-        if self._wake_sender is not None:
-            self._wake_sender.submit(self._isolated, lambda: self._send_wakes(task_id))
+        with self._wake_lock:
+            if self._wake_sender is not None:
+                self._wake_sender.submit(self._isolated, lambda: self._send_wakes(task_id))
 
     def drain_wakes(self) -> None:
         """Wait for the wakes already handed to the wake thread (tests)."""
-        if self._wake_sender is not None:
-            self._wake_sender.submit(lambda: None).result(timeout=120)
+        with self._wake_lock:
+            barrier = self._wake_sender.submit(lambda: None) if self._wake_sender else None
+        if barrier is not None:
+            barrier.result(timeout=120)
 
     def _send_wakes(self, task_id: UUID | str | None) -> None:
         """Send each pending wake whose Task needs its lead now, once (WAKE, R1).

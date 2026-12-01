@@ -9,7 +9,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from threading import Event, Lock, get_ident
+from threading import Event, Lock, Thread, get_ident
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -1357,6 +1357,73 @@ def test_a_duplicated_cancel_never_reaches_a_newer_task_version(tmp_path: Path) 
     assert _accepted_commands(queued.task_id) == 1
 
 
+@pytest.mark.proves("execution.heartbeat_settlement_is_required")
+def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An overdue heartbeat can neither settle normally nor renew a closed execution."""
+    from alphalattice.kernel.execution import ExecutionHeartbeat, execution_port
+    from alphalattice.kernel.execution import pool as execution_pool
+    from alphalattice.kernel.execution.spawn import TreeNotStopped
+
+    now = datetime(2026, 8, 5, tzinfo=UTC)
+    clock = [now]
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    runtime = tmp_path / "runtime" / "task-execution.sqlite"
+    runner = TaskControlRunner(
+        registry=registry, adapters={}, runtime_path=str(runtime), clock=lambda: clock[0]
+    )
+    envelope, goal, plan = task_contract()
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+    started = registry.start_next(
+        compatibility=compatibility(plan),
+        worker_instance_id=runner.worker_instance_id,
+        observed_at=now,
+    )
+    assert started is not None
+    _, execution = started
+    entered, release, stopped = Event(), Event(), Event()
+    watchers: list[Thread] = []
+
+    class HeartbeatThread(Thread):
+        def join(self, timeout: float | None = None) -> None:
+            assert timeout == 2.0
+            watchers.append(self)
+
+    def renew(_sequence: int) -> None:
+        # The renewal observed its scope live before pausing on the way to publication.
+        still_running = not stopped.is_set()
+        entered.set()
+        if release.wait(timeout=5):
+            runner._publish_heartbeat(execution, 2, stopped=lambda: not still_running)
+
+    runner._publish_heartbeat(execution, 1, stopped=stopped.is_set)
+    first = runner.heartbeat_signal(execution.execution_id)
+    assert first is not None and first.sequence == 1
+    monkeypatch.setattr(execution_pool, "Thread", HeartbeatThread)
+    heartbeat = ExecutionHeartbeat(renew, 1.0, "blocked-test-heartbeat", stopped)
+    refusal = None
+    try:
+        with execution_port().running(execution.execution_id, None, heartbeat):
+            assert entered.wait(timeout=5)
+            registry.mark_recovery_required(
+                task_id=task.task_id, failure_code="fixture.stop", observed_at=now
+            )
+            clock[0] += timedelta(seconds=31)
+    except TreeNotStopped as error:
+        refusal = str(error)
+    finally:
+        release.set()
+        for watcher in watchers:
+            Thread.join(watcher, timeout=5)
+    assert all(not watcher.is_alive() for watcher in watchers)
+    assert refusal == f"spawn.tree_not_stopped: heartbeat for {execution.execution_id}"
+    assert runner.heartbeat_signal(execution.execution_id) == first
+    assert tuple(record.task_id for record in runner.stale_active_tasks()) == (task.task_id,)
+
+
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     tmp_path: Path,
 ) -> None:
@@ -1401,9 +1468,12 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     assert heartbeats[-1].execution_id == completed.latest_execution_id
     assert runner.heartbeat_signal(completed.latest_execution_id) == heartbeats[-1]
     assert not (tmp_path / "task-runtime-heartbeats.sqlite").exists()
-    assert history.held().read(
-        "SELECT 1 FROM wait WHERE task_id = ? AND purpose = 'task.heartbeat'",
-        (str(task.task_id),),
+    assert (
+        history.held().read(
+            "SELECT signal_json FROM workspace_task_heartbeat WHERE execution_id = ?",
+            (str(completed.latest_execution_id),),
+        )[0][0]
+        == heartbeats[-1].model_dump_json()
     )
 
     second_envelope, second_goal, second_plan = task_contract(salt="recovery")

@@ -38,6 +38,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from functools import partial
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -641,7 +642,7 @@ def _submitted(
             process_config().get(DATA_ROOT_ENV),
             preload_models,
             worker_resource_lease(threads),
-            open_source_phase(),
+            open_source_phase(pool, partial(_release_phase, pool)),
         )
     except BrokenProcessPool:
         ended()
@@ -658,6 +659,12 @@ def _submitted(
     future.add_done_callback(lambda _done: ended())
     _hold(worker, pool, future, scope=scope)
     return _Submitted(worker, pool, future, answer)
+
+
+def _release_phase(pool: ProcessPoolExecutor, phase: str) -> None:
+    """Queue release on the exact worker that read the phase."""
+    with suppress(RuntimeError):  # A shut-down or broken pool takes its holdings with it.
+        pool.submit(_forget_phase, phase)
 
 
 def _hold(
@@ -1105,6 +1112,12 @@ def _follow_root(root: str | None) -> None:
 
 _PHASE: tuple[str, StageDigests] | None = None
 """The caller phase whose digests this worker holds for its next call."""
+
+
+def _forget_phase(phase: str) -> None:
+    global _PHASE
+    if _PHASE is not None and _PHASE[0] == phase:
+        _PHASE = None
 
 
 def _phase_digests(phase: str | None) -> StageDigests | None:

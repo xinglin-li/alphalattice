@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4979e77ef4d1fdd3295a1a43b70c104f543143d8a5328b8dc2bb4b09434f2f82",
+   "successor": "blake3:c3f0126b1b271de331b9621a249996b0c5227aafe7886de3b9590478da1f6f08",
+   "change": "Settle Host stops and release idle database grants",
+   "reason": "Host reader grants, cancellation and heartbeats settle under races on the landed Arrow pool policy; the clean replay at this head found every stored result equal, so the three roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:150a3dac6127b9d13861d17df2e6e73f633bc78b9b7cdf281fc9a38ed84c40b5",
+   "successor": "blake3:b539a51538c0fdafc7361012df3a1b14e0ec2872b3bb70e6ca2e9e5e4363e29e",
+   "change": "Settle Host stops and release idle database grants",
+   "reason": "Host reader grants, cancellation and heartbeats settle under races on the landed Arrow pool policy; the clean replay at this head found every stored result equal, so the three roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:efd9126430e884170f095368d325f2760c2edabaea2c11339fc85dac3156a226",
+   "successor": "blake3:54ba50e4ac7f0e96f04d47dcac3dbd66912fc8b2236b261395eda627d7a43202",
+   "change": "Settle Host stops and release idle database grants",
+   "reason": "Host reader grants, cancellation and heartbeats settle under races on the landed Arrow pool policy; the clean replay at this head found every stored result equal, so the three roles move by source only"
+  }
+ ]
+}

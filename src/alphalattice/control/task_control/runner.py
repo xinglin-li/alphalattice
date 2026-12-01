@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
+from threading import Event
 from typing import Final, Protocol
 from uuid import UUID, uuid4
 
@@ -70,7 +71,7 @@ from .contracts import (
 from .registry import DuckDbTaskControlRegistry, TaskTransitionRejected
 from .scratch import carry_task_scratch
 from .timing import record_stage_spans
-from .upgrade import import_heartbeats, read_heartbeat, write_heartbeat
+from .upgrade import import_heartbeats, prepare_heartbeats, read_heartbeat, write_heartbeat
 
 _LOG = logging.getLogger(__name__)
 
@@ -610,14 +611,16 @@ class TaskControlRunner:
         # One task's execution is one bounded unit of registry work: every
         # stage's begin, receipt, projection and the adapter's own reads share
         # the instance opened here rather than each reopening the file.
+        heartbeat_stop = Event()
         with (
             execution_port().running(
                 execution.execution_id,
                 self.execution_timeout,
                 ExecutionHeartbeat(
-                    partial(self._publish_heartbeat, execution),
+                    partial(self._publish_heartbeat, execution, stopped=heartbeat_stop.is_set),
                     self.heartbeat_seconds,
                     f"task-heartbeat-{task.task_id}",
+                    heartbeat_stop,
                 ),
                 publication_check=partial(self.registry.publication_cancelled, task.task_id),
             ),
@@ -752,7 +755,9 @@ class TaskControlRunner:
             self._publish_projection(task.task_id)
             raise
 
-    def _publish_heartbeat(self, execution: TaskExecution, sequence: int) -> None:
+    def _publish_heartbeat(
+        self, execution: TaskExecution, sequence: int, *, stopped: Callable[[], bool]
+    ) -> None:
         signal = TaskHeartbeatSignal.from_identity(
             task_id=execution.task_id,
             execution_id=execution.execution_id,
@@ -760,8 +765,7 @@ class TaskControlRunner:
             sequence=sequence,
             observed_at=self._now(),
         )
-        self._heartbeat_store.touch(signal)
-        if self.heartbeat_sink is not None:
+        if self._heartbeat_store.touch(signal, stopped=stopped) and self.heartbeat_sink is not None:
             with suppress(Exception):
                 # Observation failure cannot become Task lifecycle authority or
                 # stop the independent liveness writer.
@@ -1144,6 +1148,7 @@ class _LogHeartbeatStore:
 
         # Older roots acquire the same derived index as fresh roots at this first use.
         with held().unit() as connection:
+            prepare_heartbeats(connection)
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS wait_heartbeat ON wait("
                 "json_extract(match_attrs, '$.source'),"
@@ -1152,8 +1157,8 @@ class _LogHeartbeatStore:
             )
         import_heartbeats(self.path)
 
-    def touch(self, signal: TaskHeartbeatSignal) -> None:
-        write_heartbeat(self.path, signal)
+    def touch(self, signal: TaskHeartbeatSignal, *, stopped: Callable[[], bool]) -> bool:
+        return write_heartbeat(self.path, signal, stopped=stopped)
 
     def read(self, execution_id: UUID) -> TaskHeartbeatSignal | None:
         return read_heartbeat(self.path, execution_id)

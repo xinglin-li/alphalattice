@@ -76,6 +76,58 @@ UNKNOWN_ID = "01a1e448-0000-0000-0000-000000000000"  # an event id's shape no ev
 SHAPED_ID, OTHER_ID = UNKNOWN_ID.replace("0", "a"), UNKNOWN_ID.replace("0", "b")
 
 
+@pytest.mark.proves("composition.wake_submission_and_shutdown_are_serial")
+def test_a_wake_submission_and_shutdown_share_the_same_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise the activity's executor boundary while a close starts inside submission."""
+    from alphalattice.control.product_host.composition import workspace_activity
+
+    closing = threading.Event()
+    lock = threading.Lock()
+    events: list[str] = []
+
+    class ObservedLock:
+        def __enter__(self) -> None:
+            if threading.current_thread() is closer:
+                closing.set()
+            lock.acquire()
+
+        def __exit__(self, *_: object) -> None:
+            lock.release()
+
+    class WakeExecutor:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def submit(self, *_: object) -> None:
+            closer.start()
+            assert closing.wait(timeout=5)
+            events.append("submitted")
+
+        def shutdown(self, *, wait: bool) -> None:
+            assert wait
+            events.append("closed")
+            closing.set()
+
+    monkeypatch.setattr(workspace_activity, "Lock", ObservedLock, raising=False)
+    monkeypatch.setattr(workspace_activity, "ThreadPoolExecutor", WakeExecutor)
+    activity = WorkspaceActivity(tmp_path, "wake-workspace", WorkspaceMutationGate(), "wake-host")
+    closer = threading.Thread(target=activity.close)
+    activity.attach(
+        dispatcher=SimpleNamespace(),
+        registry=SimpleNamespace(interrupt_wakes=lambda **_: ()),
+        artifacts=None,
+    )
+    try:
+        activity.replay_wakes()
+    finally:
+        closer.join(timeout=5)
+    assert not closer.is_alive()
+    activity.replay_wakes()
+    assert events == ["submitted", "closed"]
+
+
 @pytest.mark.proves("composition.observation_writes_do_not_wait_for_workspace_mutations")
 def test_observation_entry_and_refusal_do_not_wait_for_workspace_mutations(
     tmp_path: Path, recording_history: str

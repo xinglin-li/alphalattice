@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from pathlib import Path
-from threading import Condition, Event, Lock, Thread, Timer
+from threading import Condition, Event, Lock, Thread, Timer, current_thread
 from time import monotonic
 from typing import Protocol
 from uuid import UUID
@@ -47,39 +47,57 @@ class _Cancellation:
         self._publication_check = publication_check
         self._condition = Condition()
         self._interrupts: dict[object, Callable[[], object]] = {}
+        self._interrupting: object | None = None
         self._watcher: Thread | None = None
         self._closed = False
         self._deadline = 0.0
 
     def stop(self, reason: str) -> None:
         with self._condition:
-            self._stop(reason)
-            if self._interrupts:
-                self._start()
-                self._condition.notify_all()
-
-    def _stop(self, reason: str) -> None:
-        if self.reason is None:
+            if self.reason is not None:
+                return
             self._deadline = monotonic() + 1.0
             self.reason = reason
-
-    def _start(self) -> None:
-        if self._watcher is None:
-            self._watcher = Thread(target=self._watch, name="execution-interrupt", daemon=True)
-            self._watcher.start()
+            if self._interrupts:
+                self._watcher = Thread(target=self._watch, name="execution-interrupt", daemon=True)
+                self._watcher.start()
 
     def _watch(self) -> None:
-        """After the stop, interrupt each registered operation until none is left or its second
-        passes: keep attempting only while the same operation holds its registration, as an
-        interrupt observed just before engine entry can otherwise be lost."""
-        with self._condition:
-            try:
-                while not self._closed and self._interrupts and monotonic() < self._deadline:
-                    for interrupt in self._interrupts.values():
+        """Give each registered operation a first interrupt, then retry within the stop window.
+
+        An interrupt can run past the deadline. The first sweep still reaches other owners.
+        Retrying handles an interrupt observed just before engine entry.
+        """
+        retry = False
+        try:
+            while not retry or monotonic() < self._deadline:
+                with self._condition:
+                    if self._closed or not self._interrupts:
+                        return
+                    pending = tuple(self._interrupts)
+                for registration in pending:
+                    with self._condition:
+                        if self._closed or (retry and monotonic() >= self._deadline):
+                            return
+                        interrupt = self._interrupts.get(registration)
+                        if interrupt is None:
+                            continue
+                        self._interrupting = registration
+                    try:
                         with suppress(Exception):
                             interrupt()
-                    self._condition.wait(_INTERRUPT_INTERVAL)
-            finally:
+                    finally:
+                        with self._condition:
+                            self._interrupting = None
+                            self._condition.notify_all()
+                with self._condition:
+                    remaining = self._deadline - monotonic()
+                    if remaining <= 0 or self._closed or not self._interrupts:
+                        return
+                    self._condition.wait(min(_INTERRUPT_INTERVAL, remaining))
+                retry = True
+        finally:
+            with self._condition:
                 self._watcher = None
 
     def watch(self, interrupt: Callable[[], object]) -> object | None:
@@ -97,6 +115,8 @@ class _Cancellation:
         # Serial with the last interrupt, so a returned cursor cannot be hit again.
         with self._condition:
             self._interrupts.pop(registration)
+            if self._interrupting is registration and current_thread() is not self._watcher:
+                self._condition.wait_for(lambda: self._interrupting is not registration)
 
     def close(self) -> None:
         with self._condition:

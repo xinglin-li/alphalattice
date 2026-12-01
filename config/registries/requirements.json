@@ -628,6 +628,13 @@
       "seconds": 1,
       "lower_layer": "The Evidence composition owner imports Host facilities that the unit layer cannot load."
     },
+    "composition.wake_submission_and_shutdown_are_serial": {
+      "description": "A Task wake already entering submission reaches the Host's executor before close, and a wake after close submits nothing.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It drives the composed workspace Activity and its real public shutdown and replay entry points with a controlled executor."
+    },
     "composition.workspace_binding_usage_unknown": {
       "description": "An unreadable workspace-owned Session binding makes usage unavailable without hiding other readable Session results or treating the binding as absent.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1990,11 +1997,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "execution.an_interrupt_releases_unrelated_resources": {
+      "description": "An in-flight engine interrupt cannot delay the release of a different resource registered to the same execution.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.cancellation_matches_one_execution": {
       "description": "A live cancellation reaches only the named execution and is scoped to that execution's lifetime.",
       "owner": "alphalattice.kernel.execution",
       "layer": "unit",
       "seconds": 1
+    },
+    "execution.heartbeat_settlement_is_required": {
+      "description": "An execution may not report normal settlement while an admitted heartbeat is still running at its stop deadline.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It runs a real heartbeat thread through the installed execution port, which imports the platform's native process owner."
     },
     "execution.orders_tasks_within_the_grant": {
       "description": "Execution starts interactive work before queued background work, starts only the granted width, and terminates a cancelled, timed out or broken execution by name.",
