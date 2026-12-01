@@ -333,9 +333,9 @@ it does not establish every route and observer combination.
 Network/providers default closed: admit only a person's version-1 control or a version-2 first-use delegation, which expires on every read without a write; one kernel reader enforces `ALPHALATTICE_NETWORK_DISABLED=1` for tests/probes/product runs except admitted live access or a switch test with local-only guards. Research remains `held_offline` regardless of workspace permission, so an update's network cannot prevent a study.
 
 *Held by:*
-`test: tests/integration/workspace_runtime/test_network_access.py::test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed`,
-`test: tests/integration/workspace_runtime/test_network_access.py::test_the_written_control_opens_and_closes_the_network`,
-`test: tests/integration/workspace_runtime/test_network_access.py::test_a_delegated_setting_holds_until_its_end_with_no_write`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_the_written_control_opens_and_closes_the_network`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_a_delegated_setting_holds_until_its_end_with_no_write`,
 `test: tests/integration/research_program/test_program_execution.py::test_a_run_is_held_offline_and_a_plan_over_budget_is_refused_at_plan`, review.
 
 **OP6. Reads remain read-only.**

@@ -4244,6 +4244,19 @@
       "seconds": 1,
       "lower_layer": "It reads through the process-wide request cache every test in the process shares, which a unit test may not reach."
     },
+    "workspace_runtime.arrow_first_grant_takes_the_process_budget": {
+      "description": "If Arrow's one width exceeded the startup's ceiling or the operator's share, or widened past the pool Arrow loaded with, Arrow would overrun the CPU budget or fail its plans.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.arrow_keeps_one_pool_width_per_process": {
+      "description": "If Arrow's CPU pool widened after a narrow Task's first Acero plan, every later plan in the Host would fail with an out-of-range thread index.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Acero fixes its capacity once per process, so the case needs a fresh child process, which the unit layer may not start."
+    },
     "workspace_runtime.background_task_gate_wait_and_cancel": {
       "description": "A background Task waits for a workspace mutation holder, names the holder and preserves its deferred cancellation without duplicating execution.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -4297,6 +4310,24 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The native DuckDB statement parser and registration APIs define this boundary; an in-memory policy double cannot prove that SQL and method calls reach it."
+    },
+    "workspace_runtime.network_control_obeys_the_operator_switch": {
+      "description": "If the written network control ignored the operator's offline switch, a workspace set open would reach the network while the operator held it offline.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.network_control_reads_closed_on_any_other_document": {
+      "description": "If a network control document other than its writer's version-one mapping with a boolean read open or raised, a damaged file would open the network.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.network_delegation_holds_until_its_end": {
+      "description": "If a delegated network setting outlived its end on the Host's clock, first-use delegation would keep the network open after the person's grant ran out.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
     },
     "workspace_runtime.panel_bodies_follow_the_workspaces_panels": {
       "description": "Each Panel lifecycle publication roots the available snapshots' chunks, collects other bodies, and evicts unread bodies only while their stored chunk proves its content.",

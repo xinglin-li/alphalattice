@@ -2,11 +2,13 @@
 
 Both engines keep one setting per process. DuckDB keeps it per database instance, and every
 connection to the instance shares it (`SET threads`); Arrow keeps its CPU pool. The Host applies
-the budget's cores when it starts a Task (`apply_reader_threads`), and every DuckDB connection a
-workspace reader opens takes the applied value (`connect_duckdb`), whichever reader opens it;
-before anything is applied both engines keep their own defaults. Under the operator's thread share
-(`thread_share`, which Arrow reads itself), every instance a reader opens is created with it for
-its worker and async I/O pools, so neither starts wider, and no budget applied later widens it.
+each Task's grant when it starts or ends a Task (`apply_reader_threads`), and every DuckDB
+connection a workspace reader opens takes the applied value (`connect_duckdb`), whichever reader
+opens it; Arrow's pool is set once, at the first grant, to the process's whole budget, and never
+resized. Before anything is applied both engines keep their own defaults. Under the operator's
+thread share (`thread_share`, which Arrow reads itself), every instance a reader opens is created
+with it for its worker and async I/O pools, so neither starts wider, and no budget applied later
+widens it.
 Every product opener of a file is this one, with one creation config, so a second opener in the
 process matches it; a budget's later `SET` keeps that match. It opens through the storage port
 (kernel.storage), whose driver is `DRIVER`, installed when this module is imported and by each
@@ -35,7 +37,12 @@ from alphalattice.capabilities.domain_contracts.environment import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
-from alphalattice.kernel.resources import cpu_width, current_resource_lease
+from alphalattice.kernel.resources import (
+    cpu_width,
+    current_resource_lease,
+    logical_cpu_count,
+    native_thread_ceiling,
+)
 
 if TYPE_CHECKING:
     import duckdb
@@ -43,22 +50,35 @@ if TYPE_CHECKING:
 _LOCK = Lock()
 _DIGEST_REGISTRATION = Lock()
 _THREADS: list[int] = []
+_ARROW_SET: list[bool] = []
 
 
 def reader_threads() -> int | None:
-    """The threads applied to DuckDB and Arrow in this process; None before any."""
+    """The threads applied to DuckDB in this process; None before any."""
     return _THREADS[-1] if _THREADS else None
 
 
+def arrow_pool_width(loaded: int, ceiling: int | None, share: int | None, cores: int | None) -> int:
+    """Arrow's one width for the process: its budget (the ceiling its startup published, else the
+    operator's share, else every logical core), never wider than the pool `loaded` with."""
+    return min(ceiling or share or cores or loaded, loaded)
+
+
 def apply_reader_threads(threads: int) -> int:
-    """From now on, DuckDB connections opened here and Arrow's CPU pool use `threads`, within the
-    operator's share."""
+    """From now on, DuckDB connections opened here use `threads`, within the operator's share.
+
+    Arrow's CPU pool is set once, at the first grant, to `arrow_pool_width`, and never resized
+    again: Acero fixes its per-thread capacity at the process's first plan, and a pool widened
+    past it fails every later plan (`thread index 13 is out of range [0, 13)`, 11-30)."""
     threads = max(1, min(int(threads), thread_share() or int(threads)))
     with _LOCK:
         _THREADS[:] = [threads]
-        import pyarrow as pa  # lazy: Arrow loads at the first grant, not at the driver's install
+        if not _ARROW_SET:
+            import pyarrow as pa  # lazy: Arrow loads at the first grant, not at the install
 
-        pa.set_cpu_count(threads)
+            ceiling, share, cores = native_thread_ceiling(), thread_share(), logical_cpu_count()
+            pa.set_cpu_count(arrow_pool_width(pa.cpu_count(), ceiling, share, cores))
+            _ARROW_SET.append(True)
     return threads
 
 

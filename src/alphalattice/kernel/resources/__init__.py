@@ -38,6 +38,7 @@ __all__ = [
     "current_resource_lease",
     "finish_task_resources",
     "logical_cpu_count",
+    "native_thread_ceiling",
     "native_thread_settings",
     "open_file_limit",
     "raise_open_file_limit",
@@ -304,9 +305,19 @@ def native_thread_settings() -> dict[str, str | None]:
     return {name: inherited.get(name) for name in NATIVE_THREAD_VARIABLES}
 
 
+_NATIVE_CEILING: list[int] = []
+
+
+def native_thread_ceiling() -> int | None:
+    """The thread ceiling this process's startup published (`bound_native_threads`); None when
+    it published none. The operator's captured share (`process_config`) does not carry it."""
+    return _NATIVE_CEILING[-1] if _NATIVE_CEILING else None
+
+
 def bound_native_threads(requested: int) -> None:
     """Publish thread ceilings and the Arrow pool before native libraries load."""
     ceiling = cpu_width(requested)
+    _NATIVE_CEILING[:] = [ceiling]
     widths = {}
     for name, value in native_thread_settings().items():
         text = (value or "").strip()
