@@ -1959,7 +1959,7 @@ class GoalApplication:
     @staticmethod
     def _identity(body: dict[str, Any]) -> dict[str, Any]:
         # Immutable scientific identities take precedence over volatile next-action text.
-        identity = {
+        identity: dict[str, Any] = {
             k: body[k] for k in ("task_id", "input_binding_hash", "result_hash") if k in body
         }
         for key, field in (

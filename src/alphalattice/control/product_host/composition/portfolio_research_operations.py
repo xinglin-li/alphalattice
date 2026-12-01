@@ -6061,7 +6061,7 @@ def _carried(
         if (value := getattr(request, name, None)) is not None
     }
     target = {k: asked[k] for k in _CARRIED_TARGETS if k in asked}
-    book = {k: asked[k] for k in _CARRIED_BOOK if k in asked}
+    book: dict[str, str] = {k: asked[k] for k in _CARRIED_BOOK if k in asked}
     changed: dict[str, object] = {}
     for name, offer in offered.items():
         if (

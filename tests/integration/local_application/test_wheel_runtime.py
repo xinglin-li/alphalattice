@@ -799,7 +799,7 @@ print(json.dumps({
         "alphalattice": "alphalattice.control.product_host.composition.entry:main"
     }
     assert project["build-system"] == {
-        "requires": ["setuptools==83.0.0", "psutil==7.2.2", "blake3==1.0.11"],
+        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],
         "build-backend": "setuptools.build_meta",
     }
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))

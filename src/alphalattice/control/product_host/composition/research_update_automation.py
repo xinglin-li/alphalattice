@@ -589,7 +589,9 @@ def dated_plan(
             return {**refused(code), "next_requests": latest}
         if named is None or code != "research_update.target_not_completed":
             raise
-        timing = {k: named[k] for k in ("information_available_at", "reading") if k in named}
+        timing: dict[str, object] = {
+            k: named[k] for k in ("information_available_at", "reading") if k in named
+        }
         dated = {**offer, "positions_date": request.positions_date}
         return {**refused(code), **timing, "next_requests": {"plan": dated}}
     target = answer.get("target_session")

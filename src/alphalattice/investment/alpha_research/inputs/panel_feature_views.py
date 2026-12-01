@@ -502,7 +502,7 @@ def _role(
         source_ids=source_ids,
         source_unit_ids=source_unit_ids,
         source_transform_ids=(
-            cast(tuple[tuple[FeatureTransformId, ...], ...], transforms)
+            transforms
             if transforms and isinstance(transforms[0], tuple)
             else (cast(tuple[FeatureTransformId, ...], transforms),) * len(source_ids)
         ),

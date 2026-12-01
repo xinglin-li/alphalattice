@@ -82,7 +82,7 @@ SECTOR_RELATIVE_STRENGTH_126 = "alphalattice.investment.sector_research.models.r
 DISTRIBUTED_LAG_ELASTIC_NET = "alphalattice.investment.sector_research.models.distributed_lag_elastic_net:DistributedLagElasticNetAdapter"
 
 [build-system]
-requires = ["setuptools==83.0.0", "psutil==7.2.2", "blake3==1.0.11"]
+requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -103,6 +103,11 @@ alphalattice = ["**/*.json", "**/*.yaml", "**/*.yml", "**/*.toml", "**/*.md", "*
 # Data Operations, Feature, Panel, and workspace storage.
 data = [
     # Extension wheels are matched to this engine and loaded from installed packages offline.
+    # Held at 2.0.0 with its extensions: the DuckLake and SQLite scanner wheels exist only for 2.0.0,
+    # and duckdb 2.0.1 refuses their files ("built specifically for DuckDB version 'v2.0.0'").
+    # DuckLake 417a9117f5 here writes column stats per written column, 1.05 ms each per commit on a
+    # SQLite catalog (217.6 ms at 200 columns); 08089b16dc, which DuckDB 2.0.1 serves, takes 0.24 ms
+    # (62.4 ms). Move all three together once the extension wheels for 2.0.1 are published.
     "duckdb==2.0.0",
     "duckdb-extension-ducklake==2.0.0",
     "duckdb-extension-sqlite-scanner==2.0.0",
@@ -123,8 +128,9 @@ data-live = [
 live-evidence = [
     "httpx>=0.28,<1",
     "lxml>=6.1.1",  # online_sources parses HTML directly, as well as via trafilatura
-    # Hold through 2026-12-12: 2.3.1 changes canonical evidence bytes and escapes table notices;
-    # lift after v6 byte compatibility is proved or an identity successor is approved.
+    # Held at 2.1.0: 2.4.0 changes the canonical Markdown of 48 of the 108 Evidence test extractions:
+    # it escapes every table placeholder as \[...\], drops a repeated placeholder, and extracts a
+    # narrative from a page 2.1.0 refuses as having none.
     "trafilatura==2.1.0",
 ]
 # Alpha, Risk, Sector, Portfolio, and Validation numerics.
@@ -147,31 +153,30 @@ quant = [
 # `config/requirements-retrieval.lock` and `scripts/create_retrieval_environment.py`.
 semantic = [
     "numpy>=2.5,<3",
+    # Held at 1.27.0: 1.32.0 keeps the passage vectors bit-equal but moves the reranker's scores
+    # (47 of 60 development pairs, by up to 0.27) and with them the rerank order.
     "onnxruntime==1.27.0",
-    "sentencepiece==0.2.1",
-    "sqlite-vec==0.1.9",
-    "tokenizers==0.23.2",
+    "sentencepiece==0.2.3",
+    "tokenizers==0.23.3",
 ]
 
 [dependency-groups]
 dev = [
-    "ast-grep-cli==0.51.1",
+    "ast-grep-cli==0.51.3",
     "deptry>=0.25,<1",
-    "griffelib==2.3.0",
+    "griffelib==2.4.1",
     "hypothesis>=6.140,<7",
     "import-linter>=2.15,<3",
     # The release gates' shared environment (devtools.evaluation) runs on Inspect AI's structure.
-    "inspect-ai==0.3.288",
-    # inspect-ai 0.3.288 imports acp.helpers, which agent-client-protocol 1.0.0 removed, and its own
-    # requirement has no upper bound: hold below 1 until an Inspect AI release supports 1.x.
-    "agent-client-protocol>=0.12,<1",
+    "inspect-ai==0.3.293",
+    "agent-client-protocol>=1.1,<2",
     # Preserve the product environment while the docs tools use mdformat's <4 range.
-    "markdown-it-py==4.2.0",
-    "mypy>=1.18,<2",
+    "markdown-it-py==4.3.0",
+    "mypy>=2.4,<3",
     "packaging",  # devtools.architecture reads installed package versions directly
     "pandas-stubs>=3.0,<4",
     "pip-licenses>=5,<6",
-    "portalocker>=3.2,<4",
+    "portalocker>=4.4,<5",
     "pre-commit>=4.3,<5",
     "pre-commit-hooks>=5,<7",
     "py-spy>=0.4,<1",
@@ -184,7 +189,7 @@ dev = [
     "pytest-xdist==3.8.0",
     "ruff>=0.14,<1",
     "vulture>=2.16,<3",
-    "semgrep==1.185.0",
+    "semgrep==1.187.0",
     "shellcheck-py==0.11.0.1",
     "actionlint-py==1.7.12.25",
 ]
@@ -202,7 +207,7 @@ performance = [
 ]
 # The public supply-chain job: known vulnerabilities in the lock, and the release's CycloneDX SBOM.
 supply-chain = [
-    "cyclonedx-bom==7.6.0",
+    "cyclonedx-bom==9.0.2",
     "pip-audit==2.10.1",
 ]
 docs = [
@@ -220,7 +225,7 @@ DEP001 = ["tokenizers", "fastembed", "torch"]
 # Wheels loaded by DuckDB, the calendar, timezone database, CVXPY's solver, and
 # the semantic runtimes are consumed dynamically. Keep dotenv and Optuna in the
 # existing install profile for compatibility (Optuna is also a documented research tool).
-DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "sqlite-vec", "tokenizers"]
+DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "tokenizers"]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
 DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]

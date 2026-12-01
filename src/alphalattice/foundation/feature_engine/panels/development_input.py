@@ -373,7 +373,7 @@ class ResolvedDevelopmentFeatureInput:
             else base_logical_semantic_index_hash
         )
         # Copy only descriptive lineage, never the base Panel's physical parts.
-        panel = {
+        panel: dict[str, Any] = {
             "kind": "DevelopmentFeatureInput",
             "snapshot_hash": snapshot_hash,
             "base_panel_snapshot_hash": base_hash,

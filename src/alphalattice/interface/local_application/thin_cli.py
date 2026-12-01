@@ -567,7 +567,7 @@ class _DeadlineSocket(socket.socket):
             raise TimeoutError("Host exchange deadline")
         self.settimeout(seconds)
 
-    def connect(self, address: tuple[object, ...] | str | Buffer) -> None:
+    def connect(self, address: tuple[object, ...] | str | Buffer | int) -> None:
         self._remaining()
         super().connect(address)
 

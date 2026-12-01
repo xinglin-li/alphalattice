@@ -585,7 +585,9 @@ def lead_way(
     review = published(host, standing, selector, caller)
     if not review["next_requests"]:
         return answered
-    words = {key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered}
+    words: dict[str, Any] = {
+        key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered
+    }
     return {
         **answered,
         **words,
