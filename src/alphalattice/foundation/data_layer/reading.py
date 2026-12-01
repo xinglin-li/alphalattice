@@ -553,7 +553,7 @@ def _class_now(con: Any, trial: str, width: str, known: int) -> None:
         " AND c.registered_seq <= $known",
         {"known": known, "trial": trial},
     )
-    if con.execute("SELECT count(*) FROM class_now").fetchone()[0] == 0:
+    if storage.first(con.execute("SELECT count(*) FROM class_now"))[0] == 0:
         con.execute("DROP TABLE class_now")
         raise DataError(
             f"trial {trial!r} is not in the Host's history as known then",
@@ -591,10 +591,12 @@ def _known(con: Any, cutoff_us: int | None) -> int:
     """The last event recorded by `cutoff_us` (every event when None): a known time read as a
     seq, so every join cuts by seq exactly."""
     return int(
-        con.execute(
-            "SELECT coalesce(max(seq), 0) FROM log.event WHERE ? IS NULL OR recorded_us <= ?",
-            [cutoff_us, cutoff_us],
-        ).fetchone()[0]
+        storage.first(
+            con.execute(
+                "SELECT coalesce(max(seq), 0) FROM log.event WHERE ? IS NULL OR recorded_us <= ?",
+                [cutoff_us, cutoff_us],
+            )
+        )[0]
     )
 
 

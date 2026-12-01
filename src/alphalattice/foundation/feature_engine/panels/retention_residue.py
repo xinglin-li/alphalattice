@@ -75,9 +75,11 @@ class PanelRetentionResidueReceipt(_Contract):
 
 
 def _table_exists(connection: duckdb.DuckDBPyConnection, name: str) -> bool:
-    row = connection.execute(
-        "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
+        )
+    )
     return bool(row and int(row[0]))
 
 

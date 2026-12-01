@@ -346,6 +346,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.count_classifier_recounts_the_base": {
+      "description": "A changed count classifier measures both Git trees, credits existing occurrences and still refuses additions above the baseline.",
+      "lower_layer": "The commit checker needs a real staged index, immutable parent blobs and a committed merge base.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "seconds": 5
+    },
     "architecture.discovered_imports_kept_by_place_and_bytes": {
       "description": "A module's discovered imports are kept in the process by its place under the source root and its bytes, so changed bytes or another place miss and a read or parse error is raised every time.",
       "owner": "devtools.architecture",
@@ -3730,6 +3737,18 @@
     },
     "storage.an_open_without_a_driver_is_refused_by_name": {
       "description": "If the storage port opened an engine of its own when no driver was installed, a process could configure DuckDB two ways and the kernel would load a third-party engine.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "storage.duckdb_readers_use_the_completion_owner": {
+      "description": "A source check names every raw DuckDB first-row read outside the storage port so the reader finishes its statement before the next call.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "contract",
+      "seconds": 3
+    },
+    "storage.first_finishes_the_statement": {
+      "description": "Finishing the first-row read releases its DuckDB statement for the next call without converting the rest of its rows into Python objects.",
       "owner": "alphalattice.kernel.storage",
       "layer": "unit",
       "seconds": 1

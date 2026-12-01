@@ -23,6 +23,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     action_set_hash as actions_hash,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 if TYPE_CHECKING:
@@ -226,15 +227,17 @@ def _benchmark_source_lineage(
         provider, actions = market._provider_actions(reading, (reference.listing_id,), tables)[
             reference.listing_id
         ]
-        row = reading.execute(
-            f"""
+        row = storage.first(
+            reading.execute(
+                f"""
             SELECT min(session_date)
             FROM {tables["bars"]}
             WHERE listing_id = ? AND provider = ?
               AND session_date BETWEEN ? AND ?
             """,
-            [reference.listing_id, provider, min(formation_sessions), through],
-        ).fetchone()
+                [reference.listing_id, provider, min(formation_sessions), through],
+            )
+        )
         if row is None or row[0] is None:
             raise PortfolioBenchmarkBoundaryError("portfolio_benchmark.axis_unavailable")
     connection = market._connect(read_only=True)

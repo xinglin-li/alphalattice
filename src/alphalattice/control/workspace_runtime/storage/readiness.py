@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import duckdb
 
 from alphalattice.control.workspace_runtime.database import WorkspaceRepository, table_columns
+from alphalattice.kernel import storage
 
 
 def _utc_naive(value: datetime) -> datetime:
@@ -111,8 +112,9 @@ class WorkspaceReadinessRepository(WorkspaceRepository):
                     if "source_check_failed_at" in columns
                     else "NULL::TIMESTAMP"
                 )
-                row = connection.execute(
-                    f"""
+                row = storage.first(
+                    connection.execute(
+                        f"""
                     SELECT market_profile_id, status, active_manifest_id, active_manifest_revision,
                            active_membership_fingerprint, active_candidate_manifest_json,
                            pending_membership_fingerprint, pending_candidate_manifest_json,
@@ -120,8 +122,9 @@ class WorkspaceReadinessRepository(WorkspaceRepository):
                            {failed_column}
                     FROM workspace_readiness WHERE market_profile_id = ?
                     """,
-                    [market_profile_id],
-                ).fetchone()
+                        [market_profile_id],
+                    )
+                )
             except duckdb.CatalogException:
                 return None
         finally:

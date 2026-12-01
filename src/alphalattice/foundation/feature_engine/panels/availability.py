@@ -20,6 +20,7 @@ import duckdb
 import pyarrow as pa
 
 from alphalattice.control.workspace_runtime.reader_threads import install_blake3_sql
+from alphalattice.kernel import storage
 
 
 class PanelAvailabilityRepository:
@@ -130,7 +131,7 @@ class PanelAvailabilityRepository:
                 """,
                 [from_catalog_hash, policy_hash, list(factor_ids), to_catalog_hash],
             )
-            counted = connection.execute(f"SELECT count(*) FROM {stage}").fetchone()
+            counted = storage.first(connection.execute(f"SELECT count(*) FROM {stage}"))
             carried = int(counted[0]) if counted is not None else 0
             if carried:
                 _record(

@@ -592,14 +592,16 @@ class FeatureStateRepository(WorkspaceRepository):
         connection = self._connect(read_only=True)
         try:
             try:
-                row = connection.execute(
-                    """
+                row = storage.first(
+                    connection.execute(
+                        """
                     SELECT candidate_manifest_id, candidate_manifest_revision
                     FROM feature_input_candidate_binding
                     WHERE market_profile_id = ?
                     """,
-                    [market_profile_id],
-                ).fetchone()
+                        [market_profile_id],
+                    )
+                )
             except duckdb.CatalogException:
                 return None
         finally:
@@ -774,11 +776,13 @@ class FeatureStateRepository(WorkspaceRepository):
             The number of rows deleted.
         """
         admitted = list(self._resolve_catalog_layer().part_hashes)
-        counted = _connection.execute(
-            "SELECT count(*) FROM feature_daily_current "
-            "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-            [admitted],
-        ).fetchone()
+        counted = storage.first(
+            _connection.execute(
+                "SELECT count(*) FROM feature_daily_current "
+                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
+                [admitted],
+            )
+        )
         retired = int(counted[0]) if counted is not None else 0
         if retired:
             for table in ("feature_daily_current", "feature_ineligibility_run"):
@@ -804,9 +808,12 @@ class FeatureStateRepository(WorkspaceRepository):
         if catalog_hash not in columns:
             raise ValueError("feature.catalog_outside_layer")
         with storage.transaction(_connection):
-            counted = _connection.execute(
-                "SELECT count(*) FROM feature_daily_current WHERE catalog_hash = ?", [catalog_hash]
-            ).fetchone()
+            counted = storage.first(
+                _connection.execute(
+                    "SELECT count(*) FROM feature_daily_current WHERE catalog_hash = ?",
+                    [catalog_hash],
+                )
+            )
             for table in ("feature_daily_current", "feature_ineligibility_run"):
                 _connection.execute(f"DELETE FROM {table} WHERE catalog_hash = ?", [catalog_hash])
             self._clear_feature_year_seals(_connection)
@@ -828,10 +835,12 @@ class FeatureStateRepository(WorkspaceRepository):
         0.2.8 upgrades only from 0.2.7."""
         connection = self._connect()
         try:
-            (tables,) = connection.execute(
-                "SELECT map(list(table_name), list(table_type)) FROM information_schema.tables"
-                " WHERE table_schema = 'main'"
-            ).fetchone()
+            (tables,) = storage.first(
+                connection.execute(
+                    "SELECT map(list(table_name), list(table_type)) FROM information_schema.tables"
+                    " WHERE table_schema = 'main'"
+                )
+            )
             refuse_before_0_2_7(tables or {})
             self._ensure_feature_current_storage(connection)
             self._ensure_feature_ineligibility_view(connection)
@@ -2378,11 +2387,13 @@ class FeatureStateRepository(WorkspaceRepository):
         """
         connection = _connection
         with storage.transaction(connection):
-            bounds = connection.execute(
-                "SELECT min(session_date), max(session_date) FROM feature_daily_runtime "
-                "WHERE catalog_hash = ?",
-                [catalog_hash],
-            ).fetchone()
+            bounds = storage.first(
+                connection.execute(
+                    "SELECT min(session_date), max(session_date) FROM feature_daily_runtime "
+                    "WHERE catalog_hash = ?",
+                    [catalog_hash],
+                )
+            )
             sealed: list[int] = []
             if bounds is not None and bounds[0] is not None:
                 fact = {
@@ -2513,9 +2524,12 @@ class FeatureStateRepository(WorkspaceRepository):
         connection = self._connect(read_only=True)
         try:
             return int(
-                connection.execute(
-                    "SELECT count(*) FROM feature_daily_revision WHERE listing_id = ?", [listing_id]
-                ).fetchone()[0]
+                storage.first(
+                    connection.execute(
+                        "SELECT count(*) FROM feature_daily_revision WHERE listing_id = ?",
+                        [listing_id],
+                    )
+                )[0]
             )
         finally:
             connection.close()
@@ -2570,7 +2584,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 """,
                 [reference_id],
             )
-            row = result.fetchone()
+            row = storage.first(result)
             if row is None:
                 return None
             return dict(zip((item[0] for item in result.description), row, strict=True))
@@ -2621,7 +2635,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 """,
                 [reference_id],
             )
-            row = result.fetchone()
+            row = storage.first(result)
             if row is None or row[8] is None:
                 return None
             current = dict(
@@ -2777,13 +2791,15 @@ class FeatureStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                row = connection.execute(
-                    """
+                row = storage.first(
+                    connection.execute(
+                        """
                 SELECT available_tokens, last_refilled_at FROM workspace_token_bucket
                 WHERE bucket_id = ?
                 """,
-                    [bucket_id],
-                ).fetchone()
+                        [bucket_id],
+                    )
+                )
                 if row is None:
                     available = float(capacity)
                     last = observed
@@ -2877,7 +2893,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 "SELECT * FROM sector_reference_progress WHERE manifest_revision = ?",
                 [manifest_revision],
             )
-            row = result.fetchone()
+            row = storage.first(result)
             return (
                 dict(zip((item[0] for item in result.description), row, strict=True))
                 if row is not None
@@ -3160,11 +3176,13 @@ class FeatureStateRepository(WorkspaceRepository):
                 }
                 effective_session: date | None = None
                 if reclassified:
-                    published = connection.execute(
-                        "SELECT as_of_session FROM active_feature_panel_binding "
-                        "WHERE market_profile_id = ?",
-                        [manifest.profile.market_profile_id],
-                    ).fetchone()
+                    published = storage.first(
+                        connection.execute(
+                            "SELECT as_of_session FROM active_feature_panel_binding "
+                            "WHERE market_profile_id = ?",
+                            [manifest.profile.market_profile_id],
+                        )
+                    )
                     if published is not None and published[0] is not None:
                         effective_session = sector_effective_session(
                             _utc_aware(observed_at),
@@ -3396,14 +3414,16 @@ class FeatureStateRepository(WorkspaceRepository):
             revision = evidence.sector_revision
             receipt_hash = evidence.receipt_hash
             source_observed_at = evidence.source_observed_at
-            existing = connection.execute(
-                """
+            existing = storage.first(
+                connection.execute(
+                    """
                 SELECT 1 FROM sector_reference_receipt
                 WHERE receipt_hash = ? AND manifest_revision = ?
                   AND sector_revision = ? AND status = 'COMPLETED'
                 """,
-                [receipt_hash, manifest.revision_sha256, revision],
-            ).fetchone()
+                    [receipt_hash, manifest.revision_sha256, revision],
+                )
+            )
             current_revisions = {
                 str(row[0])
                 for row in connection.execute(
@@ -3667,14 +3687,16 @@ class FeatureStateRepository(WorkspaceRepository):
             return True
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT observed_at FROM sector_reference_receipt
                 WHERE manifest_revision = ? AND sector_revision = ? AND status = 'COMPLETED'
                 ORDER BY observed_at DESC LIMIT 1
                 """,
-                [manifest.revision_sha256, current[0]],
-            ).fetchone()
+                    [manifest.revision_sha256, current[0]],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3755,7 +3777,7 @@ class PanelStateRepository(WorkspaceRepository):
                 "SELECT * FROM active_feature_panel_binding WHERE market_profile_id = ?",
                 [market_profile_id],
             )
-            row = result.fetchone()
+            row = storage.first(result)
             return (
                 dict(zip((column[0] for column in result.description), row, strict=True))
                 if row is not None
@@ -4105,7 +4127,7 @@ class PanelStateRepository(WorkspaceRepository):
                 """,
                 [market_profile_id],
             )
-            row = result.fetchone()
+            row = storage.first(result)
             if row is None:
                 return None
             names = [column[0] for column in result.description]
@@ -4168,27 +4190,32 @@ class PanelStateRepository(WorkspaceRepository):
             raise ValueError("snapshot lifecycle maintenance requires a reason")
         connection = self._connect()
         try:
-            result = connection.execute(
-                """
+            result = storage.first(
+                connection.execute(
+                    """
                 UPDATE feature_panel_snapshot_manifest
                 SET lifecycle = ?, lifecycle_reason = ?, lifecycle_updated_at = ?
                 WHERE snapshot_hash = ?
                   AND NOT (lifecycle = 'QUARANTINED' AND ? = 'SUPERSEDED')
                 RETURNING snapshot_hash
                 """,
-                [
-                    lifecycle,
-                    reason,
-                    _utc_naive(observed_at),
-                    snapshot_hash,
-                    lifecycle,
-                ],
-            ).fetchone()
+                    [
+                        lifecycle,
+                        reason,
+                        _utc_naive(observed_at),
+                        snapshot_hash,
+                        lifecycle,
+                    ],
+                )
+            )
             if result is None:
-                exists = connection.execute(
-                    "SELECT lifecycle FROM feature_panel_snapshot_manifest WHERE snapshot_hash = ?",
-                    [snapshot_hash],
-                ).fetchone()
+                exists = storage.first(
+                    connection.execute(
+                        "SELECT lifecycle FROM feature_panel_snapshot_manifest "
+                        "WHERE snapshot_hash = ?",
+                        [snapshot_hash],
+                    )
+                )
                 if exists is None:
                     raise KeyError(f"unknown feature panel snapshot: {snapshot_hash}")
                 raise ValueError("a quarantined snapshot cannot be downgraded to superseded")
@@ -4245,13 +4272,15 @@ class PanelStateRepository(WorkspaceRepository):
                     "caveated_listing_count": len(payload.get("caveat_receipts", [])),
                     "caveat_receipts": payload.get("caveat_receipts", []),
                 }
-            count_row = connection.execute(
-                """
+            count_row = storage.first(
+                connection.execute(
+                    """
                 SELECT listing_count FROM universe_manifest WHERE revision_sha256 = ?
                 ORDER BY as_of_date DESC LIMIT 1
                 """,
-                [result_manifest_revision],
-            ).fetchone()
+                    [result_manifest_revision],
+                )
+            )
         finally:
             connection.close()
         admitted_count = int(count_row[0]) if count_row is not None else 0
@@ -4889,10 +4918,12 @@ class PanelStateRepository(WorkspaceRepository):
                     revoked_at TIMESTAMP
                 )"""
                 )
-                previous = connection.execute(
-                    "SELECT document_json FROM feature_input_delegation WHERE grant_hash = ?",
-                    [grant_hash],
-                ).fetchone()
+                previous = storage.first(
+                    connection.execute(
+                        "SELECT document_json FROM feature_input_delegation WHERE grant_hash = ?",
+                        [grant_hash],
+                    )
+                )
                 if previous is None:
                     connection.execute(
                         """INSERT INTO feature_input_delegation
@@ -4919,10 +4950,12 @@ class PanelStateRepository(WorkspaceRepository):
             return ()
         connection = self._connect(read_only=True)
         try:
-            exists = connection.execute(
-                """SELECT 1 FROM information_schema.tables
+            exists = storage.first(
+                connection.execute(
+                    """SELECT 1 FROM information_schema.tables
                    WHERE table_name = 'feature_input_delegation' LIMIT 1"""
-            ).fetchone()
+                )
+            )
             if exists is None:
                 return ()
             query = """SELECT grant_hash, case_token, preparation_task_id,
@@ -4958,12 +4991,14 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                result = connection.execute(
-                    """UPDATE feature_input_delegation
+                result = storage.first(
+                    connection.execute(
+                        """UPDATE feature_input_delegation
                    SET revoked_at = COALESCE(revoked_at, ?)
                    WHERE grant_hash = ? RETURNING grant_hash""",
-                    [_utc_naive(at), grant_hash],
-                ).fetchone()
+                        [_utc_naive(at), grant_hash],
+                    )
+                )
                 if result is None:
                     raise ValueError("feature_input.delegation_not_found")
         finally:
@@ -5023,14 +5058,17 @@ class PanelStateRepository(WorkspaceRepository):
             columns = {name for _, name, *_ in table_info(connection, "feature_input_agent_case")}
             if "resolution_json" not in columns:
                 return None
-            row = connection.execute(
-                """SELECT case_json, case_record_hash, case_token, resolution_json, resolution_hash
+            row = storage.first(
+                connection.execute(
+                    "SELECT case_json, case_record_hash, case_token, "
+                    """resolution_json, resolution_hash
                    FROM feature_input_agent_case
                    WHERE case_json IS NOT NULL AND resolution_json IS NOT NULL
                      AND json_extract_string(resolution_json, '$.effect.execution_receipt_hash') = ?
                    ORDER BY created_at, case_token LIMIT 1""",
-                [execution_receipt_hash],
-            ).fetchone()
+                    [execution_receipt_hash],
+                )
+            )
         if row is None:
             return None
         return self._verified_feature_input_decision(row)
@@ -5069,11 +5107,13 @@ class PanelStateRepository(WorkspaceRepository):
         """Return a hash-verified resolution for a Feature input case."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
+            row = storage.first(
+                connection.execute(
+                    """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
                    WHERE case_token = ?""",
-                [case_token],
-            ).fetchone()
+                    [case_token],
+                )
+            )
         finally:
             connection.close()
         if row is None or row[0] is None:
@@ -5097,12 +5137,14 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                row = connection.execute(
-                    """SELECT lifecycle, resolution_json, resolution_hash"""
-                    """ FROM feature_input_agent_case
+                row = storage.first(
+                    connection.execute(
+                        """SELECT lifecycle, resolution_json, resolution_hash"""
+                        """ FROM feature_input_agent_case
                    WHERE case_token = ? AND case_json IS NOT NULL""",
-                    [case_token],
-                ).fetchone()
+                        [case_token],
+                    )
+                )
                 if row is None:
                     raise ValueError("feature_input.case_not_available")
                 payload = json.loads(row[1]) if row[1] is not None else {}
@@ -5180,13 +5222,15 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect(read_only=True)
         try:
             return (
-                connection.execute(
-                    """SELECT 1 FROM feature_input_agent_case
+                storage.first(
+                    connection.execute(
+                        """SELECT 1 FROM feature_input_agent_case
                    WHERE manifest_revision = ? AND lifecycle = 'OPEN'
                    UNION ALL SELECT 1 FROM feature_input_provider_deferred
                    WHERE manifest_revision = ? AND lifecycle = 'ACTIVE' LIMIT 1""",
-                    [manifest_revision, manifest_revision],
-                ).fetchone()
+                        [manifest_revision, manifest_revision],
+                    )
+                )
                 is not None
             )
         finally:
@@ -5401,11 +5445,14 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                previous = connection.execute(
-                    """SELECT lifecycle, listing_id, execution_receipt_hash FROM listing_quarantine
+                previous = storage.first(
+                    connection.execute(
+                        "SELECT lifecycle, listing_id, execution_receipt_hash "
+                        """FROM listing_quarantine
                    WHERE quarantine_hash = ?""",
-                    [continuation.continued_from_quarantine_hash],
-                ).fetchone()
+                        [continuation.continued_from_quarantine_hash],
+                    )
+                )
                 if (
                     previous is None
                     or previous[0] != "ACTIVE"
@@ -5462,12 +5509,14 @@ class PanelStateRepository(WorkspaceRepository):
         """Clear by immutable identity after deterministic requalification."""
         connection = self._connect()
         try:
-            row = connection.execute(
-                "SELECT lifecycle, listing_id, candidate_manifest_revision, "
-                "effective_session, created_at, reason_codes_json "
-                "FROM listing_quarantine WHERE quarantine_hash = ?",
-                [quarantine_hash],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT lifecycle, listing_id, candidate_manifest_revision, "
+                    "effective_session, created_at, reason_codes_json "
+                    "FROM listing_quarantine WHERE quarantine_hash = ?",
+                    [quarantine_hash],
+                )
+            )
             if row is None:
                 raise ValueError("listing quarantine does not exist")
             if row[0] == "CLEARED":

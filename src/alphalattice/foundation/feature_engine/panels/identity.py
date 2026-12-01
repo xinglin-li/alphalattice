@@ -158,10 +158,12 @@ def panel_rows_match_their_hashes(
     with storage.memory(duckdb_thread_config()) as connection:
         connection.register("panel_partition", _in_batches(table))
         with interruptible(connection.interrupt):
-            found = connection.execute(
-                f"SELECT count(*) FILTER (WHERE {row_hash} IS DISTINCT FROM row_hash) "
-                "FROM panel_partition"
-            ).fetchone()
+            found = storage.first(
+                connection.execute(
+                    f"SELECT count(*) FILTER (WHERE {row_hash} IS DISTINCT FROM row_hash) "
+                    "FROM panel_partition"
+                )
+            )
     return found is not None and found[0] == 0
 
 

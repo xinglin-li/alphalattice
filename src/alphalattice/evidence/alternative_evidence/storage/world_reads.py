@@ -112,11 +112,13 @@ def identity(port: Any, content: bytes, cutoff_us: int) -> tuple[str, str, int]:
 def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
     """Read the exact world document version visible at the cutoff, with no workspace fallback."""
     with closing(storage.cursor(port.lake)) as cursor:
-        row = cursor.execute(
-            "SELECT doc_digest, byte_count FROM evidence_doc_asof(?)"
-            " WHERE doc_id = ?::UUID AND version_id = ?::UUID",
-            [cutoff_us, doc_id, version_id],
-        ).fetchone()
+        row = storage.first(
+            cursor.execute(
+                "SELECT doc_digest, byte_count FROM evidence_doc_asof(?)"
+                " WHERE doc_id = ?::UUID AND version_id = ?::UUID",
+                [cutoff_us, doc_id, version_id],
+            )
+        )
     if row is None:
         raise DataError(
             f"world evidence document {doc_id}@{version_id} is not known at {cutoff_us}",
@@ -202,11 +204,13 @@ def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
     body world admitted once under another source is that same document's body (one row per
     digest), so its availability is the one that row carries."""
     with closing(storage.cursor(port.lake)) as cursor:
-        held, knew = cursor.execute(
-            f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
-            " FROM lake.world.evidence_doc d WHERE doc_digest = ?",
-            [as_of, identity_blake3(content).hexdigest()],
-        ).fetchone()
+        held, knew = storage.first(
+            cursor.execute(
+                f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
+                " FROM lake.world.evidence_doc d WHERE doc_digest = ?",
+                [as_of, identity_blake3(content).hexdigest()],
+            )
+        )
     return bool(knew) if held else None
 
 

@@ -492,8 +492,8 @@ class WorkspaceConnection:
             return False
         self._raw.complete()
         try:
-            first = self._raw.execute("SELECT txid_current()").fetchone()
-            held: bool = first == self._raw.execute("SELECT txid_current()").fetchone()
+            first = storage.first(self._raw.execute("SELECT txid_current()"))
+            held: bool = first == storage.first(self._raw.execute("SELECT txid_current()"))
         except duckdb.TransactionException:
             return True
         self._transacted = held
@@ -1960,9 +1960,11 @@ class WorkspaceDatabase:
         except duckdb.IOException:
             return None
         try:
-            listed = connection.execute(
-                "SELECT list(table_name) FROM duckdb_tables() WHERE schema_name = 'main'"
-            ).fetchone()
+            listed = storage.first(
+                connection.execute(
+                    "SELECT list(table_name) FROM duckdb_tables() WHERE schema_name = 'main'"
+                )
+            )
             held = set(listed[0] or ()) if listed is not None else set()
             reads = [
                 f"SELECT max({column}) AS stamp FROM {table}"
@@ -1972,7 +1974,9 @@ class WorkspaceDatabase:
             if not reads:
                 return None
             union = " UNION ALL ".join(reads)
-            latest = connection.execute(f"SELECT max(stamp) FROM ({union}) AS stored").fetchone()
+            latest = storage.first(
+                connection.execute(f"SELECT max(stamp) FROM ({union}) AS stored")
+            )
         finally:
             connection.close()
         return None if latest is None or latest[0] is None else latest[0].replace(tzinfo=UTC)

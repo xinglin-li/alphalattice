@@ -98,9 +98,9 @@ def _serves(cursor: Any, database: Path) -> bool:
     this machine's log records a market publish of it (world.published). The Host publishes its
     own workspace at its open; another, one no Host here has opened, holds its rows only in its
     own tables."""
-    found = cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
-    (catalog,) = storage.first(found)
-    found.complete()  # the cursor's next statement needs its result finished
+    (catalog,) = storage.first(
+        cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
+    )
     key = (catalog, str(database.resolve()))
     if key not in _served:
         owner = workspace(database)

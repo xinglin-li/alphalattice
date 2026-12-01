@@ -24,6 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     MembershipEvent,
     UniverseBootstrapRecord,
 )
+from alphalattice.kernel import storage
 
 
 def _membership_digest(listing_ids: Iterable[str]) -> str:
@@ -37,9 +38,11 @@ def _utc_aware(value: datetime) -> datetime:
 
 
 def _table_exists(connection: duckdb.DuckDBPyConnection, name: str) -> bool:
-    row = connection.execute(
-        "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
+        )
+    )
     return bool(row is not None and int(row[0]) > 0)
 
 
@@ -73,8 +76,9 @@ class UniverseWorkspaceReader(WorkspaceRepository):
                 else "NULL"
             )
             membership_column = "u.membership_sha256" if "membership_sha256" in columns else "NULL"
-            manifest_row = connection.execute(
-                f"""
+            manifest_row = storage.first(
+                connection.execute(
+                    f"""
                 SELECT u.manifest_id, u.as_of_date, u.revision_sha256,
                        u.universe_membership_basis, u.is_point_in_time_historical,
                        p.market_profile_id, p.display_name, p.market, p.currency, p.calendar_id,
@@ -87,8 +91,9 @@ class UniverseWorkspaceReader(WorkspaceRepository):
                 JOIN market_profile p ON p.market_profile_id = u.market_profile_id
                 WHERE u.manifest_id = ?
                 """,
-                [manifest_id],
-            ).fetchone()
+                    [manifest_id],
+                )
+            )
             if manifest_row is None:
                 raise ValueError("workspace manifest does not exist")
             listing_rows = connection.execute(
@@ -169,16 +174,18 @@ class UniverseWorkspaceReader(WorkspaceRepository):
         try:
             if not _table_exists(connection, "universe_bootstrap"):
                 return None
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT t0_session, history_start, cohort_hash, cohort_listing_ids_json,
                        manifest_revision, candidate_manifest_hash, qualification_policy_hash,
                        feature_input_policy_hash, source_observed_at, admitted_at,
                        panel_snapshot_hash, derivation, initialization_assumption, record_hash
                 FROM universe_bootstrap WHERE market_profile_id = ?
                 """,
-                [market_profile_id],
-            ).fetchone()
+                    [market_profile_id],
+                )
+            )
         finally:
             if connection is not self._through:
                 connection.close()

@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:560de24b83e3cf4bf5e504d7b770f241f3b39145107818044135cfdb6725ab7a",
+   "successor": "blake3:7c40c87cec082f4f749e99873852c9c0ef29612c6ae34faeacfff55186a4af12",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:85970464319d31f4168c2f37e835cbc8bfa3a217b11f61f1d26c82d6da16bee0",
+   "successor": "blake3:4d07e4c7108b21760231dd9c895d52631f94da9b9ebeace9c72a4764a1e1e481",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:2d157f5c19c0e3cbd5605b1d4b3e6c5e74e568f4e55c9ec778158df83098df23",
+   "successor": "blake3:e4f0dd136d4e191ffa0629433a9389d455a487fc10c1b4609709cef16c32a61c",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:a891a7a5364e60d4593d9888d47a080b16f01acaa84a235e5efcfbbbbc20eb51",
+   "successor": "blake3:21d88eaae1a48c83e1b27527470235e604443854c20ace7885f468b72520d742",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3fa98324e2b9689545a0ed88c5f0196c8ac53c1d64fc586394f986869b1446e8",
+   "successor": "blake3:8928c1ee3a67da2d1bff340563226d629ed80c5316b3ed7eb9ddcd6ed867ee28",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:97d32fe9ff580f627a43e66c911f33bb39fed4af6c38e69a65834bf099574084",
+   "successor": "blake3:ba112ca9f1d2cd49a565af2b9f1381230c9499a411e9b02bd43f57cdc958ce40",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:67cf6b83f4822ff88038ebe9fcdb8bb04c77331770cb09792e094240779a527a",
+   "successor": "blake3:fcc2a7d18703933662e004df7450f86f2abe2e3d6aee30c54ed58a06846dde03",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:1a70edf3e64d72736dd0c975971376d9b71fa2515dffadbb9c329e4975d0fa67",
+   "successor": "blake3:60d5390e9227186d39d8c9fabbd9822286dd0fa5120fc7643308f5ec3f51201d",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7bc9a738e131e88f9ee15a3e514cd89f5031eefc1df3ef67b03c6065c673a7a1",
+   "successor": "blake3:a937e6a06f83108499913f72a0af00a3f260d801aa3edbbe63023c96036e9537",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e020e5cf04cbdacf5bc77011ca56e1ee57cd88bca03d664a76ad839488c24ebd",
+   "successor": "blake3:3bb17508d3768bb8fa32a9b445c854e1b60b8bfdc8b1fc5d4184bdadc3912fba",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5317f1a4530a7f43186cad6f90b35bbeacd6399c49fcb601f29777fe130e4b15",
+   "successor": "blake3:0254846d0aedf052e987a49832fc91ca42b66601f0dc6d35b04607013c7f4963",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:474a4347f52bf421bb8ec3b46ecdd7a9bc80b7af80d4ffae9d644acd8229c825",
+   "successor": "blake3:44db19cc98ac1b5a81e3143839422d1b5ca241e1e18941d81eb6e136570d79dc",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:b7b999893c5b65e19dc5d2c8da343492aa39e806b07016547ad2e7f9e9a9dae7",
+   "successor": "blake3:f8d8e4cce24a14dc22d3a30bf2eaf1ecc79dc5358613441eafb2eb49d6dd04ba",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:58264a78ac6842a12e9e685b5261a5cdce5e36308541e9ec277b7d63296e2607",
+   "successor": "blake3:4cdbb5b74e2e736845922fc2e48ae387cd6304508b0995a3b6785e3937056cd3",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:91482e76691ee8fcec89acb1728830865f16a415e04a15bd339fd7ef0242ac46",
+   "successor": "blake3:acea6c01c859e4dc45a78f72f6b35e7228bd93d5b349e6a8078e125794f72ec2",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:364a82e5d4b88853d7ac5a56a587b13ddf765fb4e1a99bcfb785cba5d1428267",
+   "successor": "blake3:48df4e632fd86a55c99bd8e9a64c8134d1a07f4ce594f62e9a25ed728877e29b",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:364a82e5d4b88853d7ac5a56a587b13ddf765fb4e1a99bcfb785cba5d1428267",
+   "successor": "blake3:48df4e632fd86a55c99bd8e9a64c8134d1a07f4ce594f62e9a25ed728877e29b",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:806c76ed08568a994203780d5592016854800d9d6bfff20bc2db4e5b2af6d80e",
+   "successor": "blake3:1c8a04baf217aad9b727a936091182d3e1efd7f49426059fe55bf5da1b2965ba",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:107832c7b98108ac3b8793194313a14ae6d559f392343f4e2f9680ef56d7db86",
+   "successor": "blake3:63d2d08d17c4b37f534fb63f04d49f0e1c7d603589f982d5d8a1172786a6d03a",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:44ed50a8c288a99ab4afe82fd8ba61e4a7ff9f9384f2478f0c203afbba185988",
+   "successor": "blake3:b9528c76e3eb5f5101d23d8d6afa32861af01fb947d77f3760a27b7afbaa8e19",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e23fbccffcc1f670b2a4bd73de4b5e084e51a34e5b88ad5d16f665c6d2ae6f97",
+   "successor": "blake3:f33ff4b6261ef03ef868a57853bf4fd8d45b93fde2445e97ba4eaa569ea81577",
+   "change": "Finish DuckDB statements after reading the first row",
+   "reason": "Equal values: first-row reads now finish their statements through the storage owner, so the 21 roles whose reader files changed take new implementation identities while every value they produce is unchanged. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and no exact comparison role moved."
+  }
+ ]
+}

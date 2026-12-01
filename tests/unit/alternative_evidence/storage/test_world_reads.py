@@ -31,6 +31,9 @@ class _Lake:
     def fetchone(self) -> tuple | None:
         return self.rows[0] if self.rows else None
 
+    def complete(self) -> None:
+        pass
+
     def close(self) -> None:
         pass
 

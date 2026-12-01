@@ -263,13 +263,15 @@ def _ensure_market_journal(connection: duckdb.DuckDBPyConnection) -> None:
     asked of the catalog once a schema revision (`catalog_answer`)."""
 
     def held() -> bool:
-        ready = connection.execute(
-            "SELECT EXISTS (SELECT 1 FROM duckdb_tables()"
-            " WHERE database_name = current_database() AND schema_name = 'main'"
-            " AND table_name = 'market_delta') AND EXISTS (SELECT 1 FROM duckdb_sequences()"
-            " WHERE database_name = current_database() AND schema_name = 'main'"
-            " AND sequence_name = 'market_delta_seq')"
-        ).fetchone()
+        ready = storage.first(
+            connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM duckdb_tables()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND table_name = 'market_delta') AND EXISTS (SELECT 1 FROM duckdb_sequences()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND sequence_name = 'market_delta_seq')"
+            )
+        )
         return ready is not None and bool(ready[0])
 
     if catalog_answer(connection, "market_journal", held):
@@ -834,10 +836,12 @@ def create_market_profile(connection: Any) -> None:
 
 def market_format(connection: Any) -> str | None:
     """The format mark on a market store's profile table; None for a store with none."""
-    row = connection.execute(
-        "SELECT comment FROM duckdb_tables() WHERE database_name = current_database()"
-        " AND schema_name = 'main' AND table_name = 'market_profile'"
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT comment FROM duckdb_tables() WHERE database_name = current_database()"
+            " AND schema_name = 'main' AND table_name = 'market_profile'"
+        )
+    )
     return None if row is None or row[0] is None else str(row[0])
 
 
@@ -1008,10 +1012,12 @@ class MarketDataRepository(WorkspaceRepository):
 
         def install() -> None:
             """Install the market and linked workspace table definitions."""
-            existing = connection.execute(
-                "SELECT 1 FROM duckdb_tables() WHERE database_name = current_database()"
-                " AND schema_name = 'main' AND table_name = 'market_profile'"
-            ).fetchone()
+            existing = storage.first(
+                connection.execute(
+                    "SELECT 1 FROM duckdb_tables() WHERE database_name = current_database()"
+                    " AND schema_name = 'main' AND table_name = 'market_profile'"
+                )
+            )
             if existing is None:
                 with self.database.transaction() as schema:
                     create_market_profile(schema)
@@ -2073,8 +2079,9 @@ class MarketDataRepository(WorkspaceRepository):
             profile = manifest.profile
             with storage.transaction(connection):
                 touched: set[str] = set()
-                changed = connection.execute(
-                    """
+                changed = storage.first(
+                    connection.execute(
+                        """
                 INSERT INTO market_profile (
                     market_profile_id, display_name, market, currency, calendar_id, provider,
                     daily_price_basis, data_validity_class
@@ -2092,19 +2099,21 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.daily_price_basis, excluded.data_validity_class
                 )
                 """,
-                    [
-                        profile.market_profile_id,
-                        profile.display_name,
-                        profile.market,
-                        profile.currency,
-                        profile.calendar_id,
-                        profile.provider,
-                        profile.daily_price_basis,
-                        profile.data_validity_class,
-                    ],
-                ).fetchone()[0]
-                changed += connection.execute(
-                    """
+                        [
+                            profile.market_profile_id,
+                            profile.display_name,
+                            profile.market,
+                            profile.currency,
+                            profile.calendar_id,
+                            profile.provider,
+                            profile.daily_price_basis,
+                            profile.data_validity_class,
+                        ],
+                    )
+                )[0]
+                changed += storage.first(
+                    connection.execute(
+                        """
                 INSERT INTO universe_manifest (
                     manifest_id, market_profile_id, as_of_date, revision_sha256,
                     data_validity_class, listing_count, universe_membership_basis,
@@ -2148,31 +2157,32 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.qualification_obligations_json, excluded.membership_sha256
                 )
                 """,
-                    [
-                        manifest.manifest_id,
-                        profile.market_profile_id,
-                        profile.manifest_as_of,
-                        manifest.revision_sha256,
-                        profile.data_validity_class,
-                        len(manifest.listings),
-                        manifest.universe_membership_basis,
-                        manifest.is_point_in_time_historical,
-                        manifest.membership_fingerprint,
-                        manifest.qualification_policy_hash,
-                        manifest.universe_policy_type,
-                        json.dumps(manifest.universe_components, separators=(",", ":")),
-                        manifest.survivorship_bias_warning,
-                        manifest.research_use_class,
-                        (
-                            json.dumps(
-                                list(manifest.qualification_obligations), separators=(",", ":")
-                            )
-                            if manifest.qualification_obligations
-                            else None
-                        ),
-                        _membership_digest(listing.listing_id for listing in manifest.listings),
-                    ],
-                ).fetchone()[0]
+                        [
+                            manifest.manifest_id,
+                            profile.market_profile_id,
+                            profile.manifest_as_of,
+                            manifest.revision_sha256,
+                            profile.data_validity_class,
+                            len(manifest.listings),
+                            manifest.universe_membership_basis,
+                            manifest.is_point_in_time_historical,
+                            manifest.membership_fingerprint,
+                            manifest.qualification_policy_hash,
+                            manifest.universe_policy_type,
+                            json.dumps(manifest.universe_components, separators=(",", ":")),
+                            manifest.survivorship_bias_warning,
+                            manifest.research_use_class,
+                            (
+                                json.dumps(
+                                    list(manifest.qualification_obligations), separators=(",", ":")
+                                )
+                                if manifest.qualification_obligations
+                                else None
+                            ),
+                            _membership_digest(listing.listing_id for listing in manifest.listings),
+                        ],
+                    )
+                )[0]
                 # Four inserts per listing became four statements per listing; a
                 # 466-listing manifest issued 1,864 of them, each taking its own
                 # index probe for its conflict clause. The four relations below are
@@ -2290,14 +2300,16 @@ class MarketDataRepository(WorkspaceRepository):
                         "manifest_listing_stage",
                         {"listing_id": pa.array([str(row[0]) for row in membership_rows])},
                     ) as stage:
-                        changed += connection.execute(
-                            f"""
+                        changed += storage.first(
+                            connection.execute(
+                                f"""
                         INSERT INTO universe_manifest_listing
                         SELECT ?, listing_id FROM {stage}
                         ON CONFLICT (manifest_id, listing_id) DO NOTHING
                         """,
-                            [manifest.manifest_id],
-                        ).fetchone()[0]
+                                [manifest.manifest_id],
+                            )
+                        )[0]
                 # The reference rows become known at this write, after the Task's admission.
                 reference_at = utc_now()
                 if touched:
@@ -2340,29 +2352,31 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                written = connection.execute(
-                    """
+                written = storage.first(
+                    connection.execute(
+                        """
                 INSERT INTO universe_bootstrap VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (market_profile_id) DO NOTHING
                 """,
-                    [
-                        record.market_profile_id,
-                        record.t0_session,
-                        record.history_start,
-                        record.cohort_hash,
-                        json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
-                        record.manifest_revision,
-                        record.candidate_manifest_hash,
-                        record.qualification_policy_hash,
-                        record.feature_input_policy_hash,
-                        _utc_naive(record.source_observed_at),
-                        _utc_naive(record.admitted_at),
-                        record.panel_snapshot_hash,
-                        record.derivation,
-                        record.initialization_assumption,
-                        record.record_hash,
-                    ],
-                ).fetchone()[0]
+                        [
+                            record.market_profile_id,
+                            record.t0_session,
+                            record.history_start,
+                            record.cohort_hash,
+                            json.dumps(list(record.cohort_listing_ids), separators=(",", ":")),
+                            record.manifest_revision,
+                            record.candidate_manifest_hash,
+                            record.qualification_policy_hash,
+                            record.feature_input_policy_hash,
+                            _utc_naive(record.source_observed_at),
+                            _utc_naive(record.admitted_at),
+                            record.panel_snapshot_hash,
+                            record.derivation,
+                            record.initialization_assumption,
+                            record.record_hash,
+                        ],
+                    )
+                )[0]
                 if written:
                     record_scope(connection, "universe", record.market_profile_id, utc_now())
         finally:
@@ -2404,16 +2418,20 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             connection.execute(_SOURCE_OBSERVATION_TABLE)
-            stored = connection.execute(
-                "INSERT INTO universe_source_observation VALUES (?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT (observation_hash) DO NOTHING RETURNING *",
-                values,
-            ).fetchone()
+            stored = storage.first(
+                connection.execute(
+                    "INSERT INTO universe_source_observation VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (observation_hash) DO NOTHING RETURNING *",
+                    values,
+                )
+            )
             if stored is None:
-                stored = connection.execute(
-                    "SELECT * FROM universe_source_observation WHERE observation_hash = ?",
-                    [observation.observation_hash],
-                ).fetchone()
+                stored = storage.first(
+                    connection.execute(
+                        "SELECT * FROM universe_source_observation WHERE observation_hash = ?",
+                        [observation.observation_hash],
+                    )
+                )
             if stored != values:
                 raise ValueError("universe_membership.observation_conflict")
         finally:
@@ -2479,13 +2497,15 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                last = connection.execute(
-                    """
+                last = storage.first(
+                    connection.execute(
+                        """
                 SELECT max(sequence), max(effective_session)
                 FROM universe_membership_event WHERE market_profile_id = ?
                 """,
-                    [profile],
-                ).fetchone()
+                        [profile],
+                    )
+                )
                 next_sequence = int(last[0]) + 1 if last is not None and last[0] is not None else 1
                 latest_effective = (
                     last[1] if last is not None and last[1] is not None else bootstrap.t0_session
@@ -2617,18 +2637,21 @@ class MarketDataRepository(WorkspaceRepository):
     def _source_admission_identity(
         connection: duckdb.DuckDBPyConnection, market_profile_id: str
     ) -> tuple[str, str] | None:
-        onboarding = connection.execute(
-            """SELECT research_manifest_id, research_manifest_revision
+        onboarding = storage.first(
+            connection.execute(
+                """SELECT research_manifest_id, research_manifest_revision
                FROM current_universe_onboarding
                WHERE lifecycle = 'COMPLETED' AND research_manifest_id IS NOT NULL
                  AND acquisition_manifest_id LIKE ?
                ORDER BY updated_at DESC LIMIT 1""",
-            [f"{market_profile_id}:acquisition:%"],
-        ).fetchone()
+                [f"{market_profile_id}:acquisition:%"],
+            )
+        )
         if onboarding is None:
             return None
-        activated = connection.execute(
-            """SELECT u.manifest_id, u.revision_sha256
+        activated = storage.first(
+            connection.execute(
+                """SELECT u.manifest_id, u.revision_sha256
                FROM manifest_transition t
                JOIN universe_manifest u ON u.revision_sha256 = t.next_manifest_revision
                JOIN workspace_readiness r ON r.market_profile_id = t.market_profile_id
@@ -2636,8 +2659,9 @@ class MarketDataRepository(WorkspaceRepository):
                WHERE t.market_profile_id = ?
                  AND t.lifecycle IN ('ACTIVATED', 'SOURCE_CHANGED_ACTIVE_SET_UNCHANGED')
                ORDER BY t.activated_at DESC, t.created_at DESC LIMIT 1""",
-            [market_profile_id],
-        ).fetchone()
+                [market_profile_id],
+            )
+        )
         chosen = activated or onboarding
         return str(chosen[0]), str(chosen[1])
 
@@ -2698,14 +2722,16 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                 [market_profile_id],
             ).fetchall()
-            readiness_row = connection.execute(
-                """
+            readiness_row = storage.first(
+                connection.execute(
+                    """
                 SELECT active_manifest_id, active_manifest_revision
                 FROM workspace_readiness
                 WHERE market_profile_id = ?
                 """,
-                [market_profile_id],
-            ).fetchone()
+                    [market_profile_id],
+                )
+            )
         finally:
             connection.close()
 
@@ -2825,15 +2851,17 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT transition_id, market_profile_id, prior_manifest_revision,
                        next_manifest_revision, membership_fingerprint, additions_json,
                        removals_json, lifecycle, approved_at, activated_at, created_at
                 FROM manifest_transition WHERE transition_id = ?
                 """,
-                [transition_id],
-            ).fetchone()
+                    [transition_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -2901,13 +2929,15 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                transition = connection.execute(
-                    """
+                transition = storage.first(
+                    connection.execute(
+                        """
                 SELECT lifecycle, prior_manifest_revision
                 FROM manifest_transition WHERE transition_id = ?
                 """,
-                    [transition_id],
-                ).fetchone()
+                        [transition_id],
+                    )
+                )
                 if transition is None:
                     raise ValueError("manifest transition does not exist")
                 if str(transition[0]) != "ONBOARDING_IN_PROGRESS":
@@ -2961,11 +2991,13 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                transition = connection.execute(
-                    "SELECT lifecycle, prior_manifest_revision FROM manifest_transition "
-                    "WHERE transition_id = ?",
-                    [transition_id],
-                ).fetchone()
+                transition = storage.first(
+                    connection.execute(
+                        "SELECT lifecycle, prior_manifest_revision FROM manifest_transition "
+                        "WHERE transition_id = ?",
+                        [transition_id],
+                    )
+                )
                 if transition is None or str(transition[0]) != "ONBOARDING_IN_PROGRESS":
                     raise ValueError("manifest transition is not ready for source-only activation")
                 if str(transition[1]) != active_manifest.revision_sha256:
@@ -3029,14 +3061,16 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                existing = connection.execute(
-                    """
+                existing = storage.first(
+                    connection.execute(
+                        """
                 SELECT candidate_manifest_hash, acquisition_manifest_id,
                        acquisition_manifest_revision, history_start, as_of_session
                 FROM current_universe_onboarding WHERE onboarding_id = ?
                 """,
-                    [onboarding_id],
-                ).fetchone()
+                        [onboarding_id],
+                    )
+                )
                 expected = (
                     candidate_manifest_hash,
                     manifest.manifest_id,
@@ -3127,16 +3161,18 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT onboarding_id, candidate_manifest_hash, acquisition_manifest_id,
                        acquisition_manifest_revision, history_start, as_of_session, lifecycle,
                        quality_admission_hash, research_manifest_id, research_manifest_revision,
                        created_at, updated_at
                 FROM current_universe_onboarding WHERE onboarding_id = ?
                 """,
-                [onboarding_id],
-            ).fetchone()
+                    [onboarding_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3151,8 +3187,9 @@ class MarketDataRepository(WorkspaceRepository):
         """Read the latest nonterminal onboarding input without exposing any raw data."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT onboarding_id, candidate_manifest_json, history_start, as_of_session
                 FROM current_universe_onboarding
                 WHERE lifecycle IN ('RUNNING', 'DEFERRED')
@@ -3163,8 +3200,9 @@ class MarketDataRepository(WorkspaceRepository):
                        WHERE manifest.manifest_id = acquisition_manifest_id)
                 ORDER BY updated_at DESC LIMIT 1
                 """,
-                [f"{market_profile_id}:acquisition:%"],
-            ).fetchone()
+                    [f"{market_profile_id}:acquisition:%"],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3208,8 +3246,9 @@ class MarketDataRepository(WorkspaceRepository):
             return None
         connection = self._connect(read_only=True)
         try:
-            run = connection.execute(
-                """
+            run = storage.first(
+                connection.execute(
+                    """
                 SELECT onboarding_id, acquisition_manifest_revision, history_start,
                        as_of_session, lifecycle, research_manifest_revision,
                        (SELECT listing_count FROM universe_manifest m
@@ -3219,8 +3258,9 @@ class MarketDataRepository(WorkspaceRepository):
                   AND lifecycle = 'COMPLETED'
                 ORDER BY updated_at DESC LIMIT 1
                 """,
-                [f"{market_profile_id}:acquisition:%"],
-            ).fetchone()
+                    [f"{market_profile_id}:acquisition:%"],
+                )
+            )
             if run is None:
                 return None
             state_rows = connection.execute(
@@ -3281,8 +3321,9 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the latest unresolved provider-wide hydration pause, if any."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT onboarding_id, deferred_retry_id, failure_code, retry_after_at,
                        observed_workers, next_workers, affected_listing_set_hash,
                        transport_policy_hash, created_at
@@ -3290,8 +3331,9 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE onboarding_id = ? AND resolved_at IS NULL
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                [onboarding_id],
-            ).fetchone()
+                    [onboarding_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3302,13 +3344,15 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the latest durable degradation; a task never auto-escalates."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT next_workers FROM current_universe_hydration_deferred
                 WHERE onboarding_id = ? ORDER BY created_at DESC LIMIT 1
                 """,
-                [onboarding_id],
-            ).fetchone()
+                    [onboarding_id],
+                )
+            )
         finally:
             connection.close()
         return int(row[0]) if row is not None else None
@@ -3317,13 +3361,15 @@ class MarketDataRepository(WorkspaceRepository):
         """Count prior provider-wide pauses for deterministic backoff selection."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT COUNT(*) FROM current_universe_hydration_deferred
                 WHERE onboarding_id = ?
                 """,
-                [onboarding_id],
-            ).fetchone()
+                    [onboarding_id],
+                )
+            )
         finally:
             connection.close()
         return int(row[0]) if row is not None else 0
@@ -3345,15 +3391,17 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                existing = connection.execute(
-                    """
+                existing = storage.first(
+                    connection.execute(
+                        """
                 SELECT onboarding_id, failure_code, retry_after_at, observed_workers,
                        next_workers, affected_listing_set_hash, transport_policy_hash
                 FROM current_universe_hydration_deferred
                 WHERE deferred_retry_id = ?
                 """,
-                    [deferred.deferred_retry_id],
-                ).fetchone()
+                        [deferred.deferred_retry_id],
+                    )
+                )
                 expected = (
                     deferred.onboarding_id,
                     deferred.failure_code,
@@ -3403,15 +3451,17 @@ class MarketDataRepository(WorkspaceRepository):
         now = _utc_naive(observed_at)
         try:
             with storage.transaction(connection):
-                row = connection.execute(
-                    """
+                row = storage.first(
+                    connection.execute(
+                        """
                 SELECT onboarding_id, deferred_retry_id, failure_code, retry_after_at,
                        observed_workers, next_workers, affected_listing_set_hash,
                        transport_policy_hash, created_at, resolved_at
                 FROM current_universe_hydration_deferred WHERE deferred_retry_id = ?
                 """,
-                    [deferred_retry_id],
-                ).fetchone()
+                        [deferred_retry_id],
+                    )
+                )
                 if row is None:
                     raise KeyError(f"unknown hydration deferred: {deferred_retry_id}")
                 if row[9] is not None:
@@ -3626,8 +3676,9 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the newest deterministic ten-year qualification for one listing."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT onboarding_id, listing_id, eligible, expected_sessions,
                        observed_sessions, missing_sessions, missing_ratio,
                        maximum_consecutive_gap, reasons_json, evaluated_at
@@ -3635,8 +3686,9 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE listing_id = ?
                 ORDER BY evaluated_at DESC, onboarding_id DESC LIMIT 1
                 """,
-                [listing_id],
-            ).fetchone()
+                    [listing_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3754,13 +3806,15 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                existing = connection.execute(
-                    """
+                existing = storage.first(
+                    connection.execute(
+                        """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                    [maintenance_id],
-                ).fetchone()
+                        [maintenance_id],
+                    )
+                )
                 expected = (manifest.manifest_id, manifest.revision_sha256, as_of_session)
                 if existing is None:
                     connection.execute(
@@ -3805,14 +3859,16 @@ class MarketDataRepository(WorkspaceRepository):
         """Load one durable current-universe maintenance run."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT maintenance_id, research_manifest_id, research_manifest_revision,
                        as_of_session, lifecycle, created_at, updated_at
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                [maintenance_id],
-            ).fetchone()
+                    [maintenance_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -3827,14 +3883,16 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), count(*) FILTER (WHERE state = 'UPDATED'),
                        count(*) FILTER (WHERE state = 'FAILED')
                 FROM current_universe_maintenance_listing WHERE maintenance_id = ?
                 """,
-                [maintenance_id],
-            ).fetchone()
+                    [maintenance_id],
+                )
+            )
         finally:
             connection.close()
         assert row is not None
@@ -3912,22 +3970,26 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                source = connection.execute(
-                    """
+                source = storage.first(
+                    connection.execute(
+                        """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                    [source_maintenance_id],
-                ).fetchone()
+                        [source_maintenance_id],
+                    )
+                )
                 if source is None:
                     return ()
-                target = connection.execute(
-                    """
+                target = storage.first(
+                    connection.execute(
+                        """
                 SELECT research_manifest_id, research_manifest_revision, as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
-                    [target_maintenance_id],
-                ).fetchone()
+                        [target_maintenance_id],
+                    )
+                )
                 if target is None:
                     raise ValueError("target current-universe maintenance does not exist")
                 if tuple(source) != tuple(target):
@@ -3946,22 +4008,24 @@ class MarketDataRepository(WorkspaceRepository):
                     identity = str(listing_id)
                     if identity in excluded:
                         continue
-                    seeded_row = connection.execute(
-                        """
+                    seeded_row = storage.first(
+                        connection.execute(
+                            """
                     UPDATE current_universe_maintenance_listing
                     SET state = 'UPDATED', failure_code = NULL, raw_through = ?,
                         change_json = ?, updated_at = ?
                     WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
                     RETURNING listing_id
                     """,
-                        [
-                            raw_through,
-                            change_json,
-                            observed,
-                            target_maintenance_id,
-                            identity,
-                        ],
-                    ).fetchone()
+                            [
+                                raw_through,
+                                change_json,
+                                observed,
+                                target_maintenance_id,
+                                identity,
+                            ],
+                        )
+                    )
                     if seeded_row is not None:
                         seeded.append(identity)
             return tuple(seeded)
@@ -3986,8 +4050,9 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = _connection or self._connect()
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 UPDATE current_universe_maintenance_listing
                 SET attempt_count = attempt_count + 1, updated_at = ?,
                     retry_grant_consumed_at = CASE
@@ -3997,8 +4062,9 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
                 RETURNING attempt_count
                 """,
-                [_utc_naive(observed_at), _utc_naive(observed_at), maintenance_id, listing_id],
-            ).fetchone()
+                    [_utc_naive(observed_at), _utc_naive(observed_at), maintenance_id, listing_id],
+                )
+            )
             if row is None:
                 raise ValueError("maintenance listing is not pending")
             return int(row[0])
@@ -4374,13 +4440,15 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> str:
         """Return INSERTED, CORRECTED, RESTORED, or UNCHANGED."""
         digest = _action_hash(event)
-        existing = connection.execute(
-            """
+        existing = storage.first(
+            connection.execute(
+                """
             SELECT payload_hash, status FROM corporate_action_current
             WHERE listing_id = ? AND provider = ? AND effective_date = ? AND action_kind = ?
             """,
-            [event.listing_id, event.provider, event.effective_date, event.action_kind],
-        ).fetchone()
+                [event.listing_id, event.provider, event.effective_date, event.action_kind],
+            )
+        )
         if existing == (digest, "ACTIVE"):
             return "UNCHANGED"
         target = market_snapshots.pending_table(self.path, "corporate_action_current")
@@ -5016,8 +5084,9 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the earliest newly observed correction outside the rolling window."""
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT min(affected_session) FROM (
                     SELECT session_date AS affected_session FROM bar_revision
                     WHERE listing_id = ? AND provider = ? AND observed_at > ?
@@ -5029,17 +5098,18 @@ class MarketDataRepository(WorkspaceRepository):
                       AND effective_date < ?
                 )
                 """,
-                [
-                    listing_id,
-                    provider,
-                    _utc_naive(observed_after),
-                    before_session,
-                    listing_id,
-                    provider,
-                    _utc_naive(observed_after),
-                    before_session,
-                ],
-            ).fetchone()
+                    [
+                        listing_id,
+                        provider,
+                        _utc_naive(observed_after),
+                        before_session,
+                        listing_id,
+                        provider,
+                        _utc_naive(observed_after),
+                        before_session,
+                    ],
+                )
+            )
         finally:
             connection.close()
         return row[0] if row is not None else None
@@ -6271,13 +6341,15 @@ class MarketDataRepository(WorkspaceRepository):
                 cutoff_us=world_reads.cutoff(now) if cutoff_us is None else cutoff_us,
                 listings=(listing_id,),
             ) as (reader, tables):
-                earliest = reader.execute(
-                    f"""
+                earliest = storage.first(
+                    reader.execute(
+                        f"""
                     SELECT min(session_date) FROM {tables["bars"]}
                     WHERE listing_id = ? AND provider = ? AND session_date <= ?
                     """,
-                    [listing_id, provider, requested_as_of],
-                ).fetchone()[0]
+                        [listing_id, provider, requested_as_of],
+                    )
+                )[0]
                 if earliest is None:
                     return None
                 candidates = self._action_audit_candidates(
@@ -7427,39 +7499,47 @@ class MarketDataRepository(WorkspaceRepository):
         )
         connection = self._connect(read_only=True)
         try:
-            raw = connection.execute(
-                """
+            raw = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), min(session_date), max(session_date),
                        count(DISTINCT listing_id)
                 FROM raw_daily_bar_current
                 WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
                 """,
-                [listing_ids, through],
-            ).fetchone()
-            bar_revision = connection.execute(
-                """
+                    [listing_ids, through],
+                )
+            )
+            bar_revision = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), max(observed_at)
                 FROM bar_revision
                 WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
                 """,
-                [listing_ids, through],
-            ).fetchone()
-            actions = connection.execute(
-                """
+                    [listing_ids, through],
+                )
+            )
+            actions = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), min(effective_date), max(effective_date)
                 FROM corporate_action_current
                 WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
                 """,
-                [listing_ids, through],
-            ).fetchone()
-            action_revision = connection.execute(
-                """
+                    [listing_ids, through],
+                )
+            )
+            action_revision = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), max(observed_at)
                 FROM corporate_action_revision
                 WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
                 """,
-                [listing_ids, through],
-            ).fetchone()
+                    [listing_ids, through],
+                )
+            )
             rebased = watermark(connection, listing_ids)
         finally:
             connection.close()
@@ -7492,11 +7572,13 @@ class MarketDataRepository(WorkspaceRepository):
     def _session_range(self, listing_ids: Sequence[str]) -> tuple[date, date] | None:
         """The session range of the listings' bars, through ``market_reads``."""
         with self.market_reads(listings=listing_ids) as (connection, tables):
-            row = connection.execute(
-                f"SELECT min(session_date), max(session_date) FROM {tables['bars']}"
-                " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))",
-                [list(listing_ids)],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    f"SELECT min(session_date), max(session_date) FROM {tables['bars']}"
+                    " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                    [list(listing_ids)],
+                )
+            )
         return (row[0], row[1]) if row and row[0] is not None and row[1] is not None else None
 
     def _members(self, manifest: UniverseManifest) -> list[str]:
@@ -7536,8 +7618,9 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the latest session covered by every listing in a manifest."""
         members = self._members(manifest)
         with self.market_reads(listings=members) as (connection, tables):
-            row = connection.execute(
-                f"""
+            row = storage.first(
+                connection.execute(
+                    f"""
                 SELECT min(latest_session)
                 FROM (
                     SELECT member.listing_id, max(bar.session_date) AS latest_session
@@ -7546,8 +7629,9 @@ class MarketDataRepository(WorkspaceRepository):
                     GROUP BY member.listing_id
                 )
                 """,
-                [members],
-            ).fetchone()
+                    [members],
+                )
+            )
         return row[0] if row is not None and row[0] is not None else None
 
     def manifest_provider_adjusted_through(self, manifest: UniverseManifest) -> date | None:
@@ -7559,8 +7643,9 @@ class MarketDataRepository(WorkspaceRepository):
         """
         members = self._members(manifest)
         with self.market_reads(listings=members) as (connection, tables):
-            row = connection.execute(
-                f"""
+            row = storage.first(
+                connection.execute(
+                    f"""
                 WITH current_provider AS (
                     SELECT listing_id, provider,
                            row_number() OVER (
@@ -7581,8 +7666,9 @@ class MarketDataRepository(WorkspaceRepository):
                 )
                 SELECT min(latest_session) FROM listing_coverage
                 """,
-                [members],
-            ).fetchone()
+                    [members],
+                )
+            )
         return row[0] if row is not None and row[0] is not None else None
 
     def market_reference_raw_range(self, reference_id: str) -> tuple[date, date] | None:
@@ -7735,13 +7821,15 @@ class MarketDataRepository(WorkspaceRepository):
         listing_id: str,
         tables: Mapping[str, str] = world_reads.WORKSPACE,
     ) -> str:
-        row = connection.execute(
-            f"""
+        row = storage.first(
+            connection.execute(
+                f"""
             SELECT provider FROM {tables["mappings"]}
             WHERE listing_id = ? ORDER BY effective_from DESC LIMIT 1
             """,
-            [listing_id],
-        ).fetchone()
+                [listing_id],
+            )
+        )
         if row is None:
             raise ValueError("listing has no provider mapping")
         return str(row[0])
@@ -7753,7 +7841,7 @@ class MarketDataRepository(WorkspaceRepository):
     def _listing_rows(self, table: str, listing_id: str) -> int:
         with self._connect(read_only=True) as connection:
             sql = f"SELECT count(*) FROM {table} WHERE listing_id = ?"
-            return int(connection.execute(sql, [listing_id]).fetchone()[0])
+            return int(storage.first(connection.execute(sql, [listing_id]))[0])
 
     def maintenance_revision_fingerprint(
         self, manifest: UniverseManifest, *, listing_ids: Sequence[str] | None = None
@@ -7801,9 +7889,11 @@ class MarketDataRepository(WorkspaceRepository):
         executed_at = _utc_naive(executed_at)
         connection = self._connect()
         try:
-            exists = connection.execute(
-                "SELECT 1 FROM remediation_execution WHERE proposal_hash = ?", [proposal_hash]
-            ).fetchone()
+            exists = storage.first(
+                connection.execute(
+                    "SELECT 1 FROM remediation_execution WHERE proposal_hash = ?", [proposal_hash]
+                )
+            )
             if exists is not None:
                 return False
             connection.execute(
@@ -7818,24 +7908,28 @@ class MarketDataRepository(WorkspaceRepository):
         """Count recorded remediation executions."""
         with self._connect(read_only=True) as connection:
             return int(
-                connection.execute("SELECT count(*) FROM remediation_execution").fetchone()[0]
+                storage.first(connection.execute("SELECT count(*) FROM remediation_execution"))[0]
             )
 
     def prove_atomic_rollback(self, listing_id: str) -> None:
         """Fixture-only proof that a failed batch cannot leave a quality update behind."""
         connection = self._connect()
         try:
-            before = connection.execute(
-                "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
-            ).fetchone()[0]
-            row = connection.execute(
-                """
+            before = storage.first(
+                connection.execute(
+                    "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
+                )
+            )[0]
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT listing_id, provider, session_date, open, high, low, close, volume,
                        payload_hash, observed_at
                 FROM raw_daily_bar_current WHERE listing_id = ? LIMIT 1
                 """,
-                [listing_id],
-            ).fetchone()
+                    [listing_id],
+                )
+            )
             assert row is not None
             try:
                 with storage.transaction(connection):
@@ -7857,9 +7951,11 @@ class MarketDataRepository(WorkspaceRepository):
                 pass  # the owner rolled the failed transaction back
             else:
                 raise AssertionError("duplicate raw bar unexpectedly committed")
-            after = connection.execute(
-                "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
-            ).fetchone()[0]
+            after = storage.first(
+                connection.execute(
+                    "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
+                )
+            )[0]
             if before != after:
                 raise AssertionError("failed transaction changed data_quality")
         finally:
@@ -7889,9 +7985,12 @@ class MarketDataRepository(WorkspaceRepository):
                         ),
                     ],
                 )
-                count = connection.execute(
-                    "SELECT count(*) FROM listing WHERE issuer_external_id = ?", ["SEC:0000123456"]
-                ).fetchone()[0]
+                count = storage.first(
+                    connection.execute(
+                        "SELECT count(*) FROM listing WHERE issuer_external_id = ?",
+                        ["SEC:0000123456"],
+                    )
+                )[0]
                 if count != 2:
                     raise AssertionError("issuer identity collapsed distinct listings")
                 held.discard()  # a proof: nothing it wrote is kept

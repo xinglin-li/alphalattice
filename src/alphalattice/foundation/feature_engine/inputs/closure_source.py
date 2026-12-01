@@ -329,18 +329,22 @@ class FeatureClosureSourceRepository:
         which would also swallow a genuinely damaged store.
         """
         with self._connection(connection) as active:
-            installed = active.execute(
-                """
+            installed = storage.first(
+                active.execute(
+                    """
                 SELECT 1 FROM information_schema.tables
                 WHERE table_name = 'feature_daily_runtime'
                 """
-            ).fetchone()
+                )
+            )
             if installed is None:
                 return 0
-            result = active.execute(
-                "SELECT COUNT(*) FROM feature_daily_runtime WHERE catalog_hash = ?",
-                [catalog_hash],
-            ).fetchone()
+            result = storage.first(
+                active.execute(
+                    "SELECT COUNT(*) FROM feature_daily_runtime WHERE catalog_hash = ?",
+                    [catalog_hash],
+                )
+            )
         return int(result[0]) if result else 0
 
     def materialized_listing_ids(
@@ -358,12 +362,14 @@ class FeatureClosureSourceRepository:
         set with the expected membership is the real durable statement.
         """
         with self._connection(connection) as active:
-            installed = active.execute(
-                """
+            installed = storage.first(
+                active.execute(
+                    """
                 SELECT 1 FROM information_schema.tables
                 WHERE table_name = 'feature_daily_runtime'
                 """
-            ).fetchone()
+                )
+            )
             if installed is None:
                 return ()
             rows = active.execute(
@@ -396,8 +402,9 @@ class FeatureClosureSourceRepository:
         if not bounded:
             return {}
         with self._connection(connection) as active, _staged_closure_keys(active, bounded):
-            held = active.execute(
-                """
+            held = storage.first(
+                active.execute(
+                    """
                 SELECT 1
                 FROM feature_closure_keys AS k
                 JOIN feature_daily_current AS f
@@ -406,8 +413,9 @@ class FeatureClosureSourceRepository:
                  AND f.listing_id = k.listing_id
                 LIMIT 1
                 """,
-                [catalog_hash],
-            ).fetchone()
+                    [catalog_hash],
+                )
+            )
             if held is None:
                 return {}
             projection = ", ".join(f'f."{factor_id}"' for factor_id in factor_ids)

@@ -167,13 +167,15 @@ def ensure_feature_current_schema(
         """
     )
     table_exists = bool(
-        connection.execute(
-            """
+        storage.first(
+            connection.execute(
+                """
             SELECT count(*) FROM information_schema.tables
             WHERE table_schema = 'main' AND table_name = 'feature_daily_current'
               AND table_type = 'BASE TABLE'
             """
-        ).fetchone()[0]
+            )
+        )[0]
     )
     if not table_exists:
         factor_columns = ",\n                ".join(
@@ -245,9 +247,12 @@ def ensure_feature_current_schema(
 
 def runtime_view_hash(connection: duckdb.DuckDBPyConnection) -> str:
     """The runtime view's definition, by hash: a seal of its rows holds under that one only."""
-    row = connection.execute(
-        "SELECT sql FROM duckdb_views() WHERE view_name = 'feature_daily_runtime' AND NOT internal"
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT sql FROM duckdb_views() "
+            "WHERE view_name = 'feature_daily_runtime' AND NOT internal"
+        )
+    )
     return tagged_blake3(identity_blake3(str(row[0] if row is not None else "").encode()))
 
 
@@ -351,13 +356,15 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
 
     Copied once, every row and column kept in place; a table already keyed is left as it is.
     """
-    key = connection.execute(
-        """
+    key = storage.first(
+        connection.execute(
+            """
         SELECT constraint_column_names FROM duckdb_constraints()
         WHERE schema_name = 'main' AND table_name = 'feature_daily_current'
           AND constraint_type = 'PRIMARY KEY'
         """
-    ).fetchone()
+        )
+    )
     if key is None or list(key[0]) == ["listing_id", "session_date", "catalog_hash"]:
         return
     definitions = ", ".join(
@@ -384,9 +391,11 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
 
 def assert_current_catalog(connection: duckdb.DuckDBPyConnection, *, catalog_hash: str) -> None:
     """Refuse a storage binding that differs from the required catalog hash."""
-    row = connection.execute(
-        "SELECT catalog_hash FROM feature_catalog_current WHERE singleton = TRUE"
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT catalog_hash FROM feature_catalog_current WHERE singleton = TRUE"
+        )
+    )
     if row is None or str(row[0]) != catalog_hash:
         raise ValueError("feature catalog hash does not match current storage binding")
 

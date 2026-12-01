@@ -23,6 +23,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer.history import held, workspace_on_log
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import execution_port, preferred_task
 
 from .contracts import (
@@ -288,10 +289,12 @@ def _task_state_row_count(database_path: Path) -> int:
             )
             return sum(
                 int(
-                    connection.execute(
-                        "SELECT count(*) FROM query_table(?)",
-                        [table],
-                    ).fetchone()[0]
+                    storage.first(
+                        connection.execute(
+                            "SELECT count(*) FROM query_table(?)",
+                            [table],
+                        )
+                    )[0]
                 )
                 for table in tables
             )

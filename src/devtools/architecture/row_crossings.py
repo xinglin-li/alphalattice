@@ -27,14 +27,14 @@ COLUMNS = frozenset({"tolist", "to_pylist", "to_list", "to_numpy", "column"})
 """The calls that project one column; a ``zip`` over one walks a table's rows."""
 
 SINGLE_RECORD = (
-    "fetchone() outside a loop",
+    "fetchone() or storage.first() outside a loop",
     "fetchmany(1)",
     "as_py() outside a loop, or on one cell indexed by a constant (column[0].as_py())",
 )
 """The single-record reads ``conversions`` credits: one record, never a walk over rows."""
 
 REPAIRS = {
-    "fetchone-in-loop": "a fetchone() per loop turn reads rows one at a time",
+    "fetchone-in-loop": ("a fetchone() or storage.first() per loop turn reads rows one at a time"),
     "fetchmany": "fetchmany() of more than one row",
     "as_py-in-loop": "an as_py() per loop turn converts a column a value at a time",
     "iterrows": "a DataFrame walked by iterrows()",
@@ -184,7 +184,13 @@ def conversions(path: str, text: str) -> list[Finding]:
         if not isinstance(node, ast.Call):
             continue
         name, form = _called(node), None
-        if name == "fetchone" and loops:
+        first_row = name == "fetchone" or (
+            name == "first"
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "storage"
+        )
+        if first_row and loops:
             form = "fetchone-in-loop"
         elif name == "fetchmany":
             one = node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 1

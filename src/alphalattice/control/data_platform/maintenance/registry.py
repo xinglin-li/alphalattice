@@ -223,10 +223,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
         cycle_id: str = canonical_hash(["workspace-maintenance", request.request_hash])
 
         def operation(connection: duckdb.DuckDBPyConnection) -> str:
-            row = connection.execute(
-                "SELECT cycle_id FROM workspace_maintenance_cycle WHERE request_hash = ?",
-                [request.request_hash],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT cycle_id FROM workspace_maintenance_cycle WHERE request_hash = ?",
+                    [request.request_hash],
+                )
+            )
             if row is None:
                 connection.execute(
                     """
@@ -411,9 +413,11 @@ class DuckDbWorkspaceMaintenanceRegistry:
         now = observed_at.astimezone(UTC).replace(tzinfo=None)
 
         def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            row = connection.execute(
-                "SELECT status FROM workspace_maintenance_cycle WHERE cycle_id = ?", [cycle_id]
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT status FROM workspace_maintenance_cycle WHERE cycle_id = ?", [cycle_id]
+                )
+            )
             if row is None:
                 raise ValueError("workspace maintenance cycle does not exist")
             if MaintenanceStatus(str(row[0])) in {
@@ -547,13 +551,15 @@ class DuckDbWorkspaceMaintenanceRegistry:
 
     def _latest_event(self, cycle_id: str, kind: str) -> dict[str, Any] | None:
         def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return connection.execute(
-                """
+            return storage.first(
+                connection.execute(
+                    """
                 SELECT details_json FROM workspace_maintenance_event
                 WHERE cycle_id = ? AND kind = ? ORDER BY sequence DESC LIMIT 1
                 """,
-                [cycle_id, kind],
-            ).fetchone()
+                    [cycle_id, kind],
+                )
+            )
 
         row = self._read(operation)
         return None if row is None else dict(json.loads(str(row[0])))
@@ -569,10 +575,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
         now = observed_at.astimezone(UTC).replace(tzinfo=None)
 
         def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            row = connection.execute(
-                "SELECT status, phase FROM workspace_maintenance_cycle WHERE cycle_id = ?",
-                [cycle_id],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT status, phase FROM workspace_maintenance_cycle WHERE cycle_id = ?",
+                    [cycle_id],
+                )
+            )
             if row is None:
                 raise ValueError("workspace maintenance cycle does not exist")
             status = MaintenanceStatus(str(row[0]))
@@ -615,10 +623,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """
 
         def operation(connection: duckdb.DuckDBPyConnection) -> bool:
-            prior = connection.execute(
-                "SELECT receipt_json FROM action_audit_chain_receipt WHERE receipt_hash = ?",
-                [receipt.receipt_hash],
-            ).fetchone()
+            prior = storage.first(
+                connection.execute(
+                    "SELECT receipt_json FROM action_audit_chain_receipt WHERE receipt_hash = ?",
+                    [receipt.receipt_hash],
+                )
+            )
             document = asdict(receipt)
             if prior is not None:
                 stored = str(prior[0])
@@ -628,10 +638,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
                     raise ValueError("action audit receipt hash was reused with new content")
                 return False
             if receipt.previous_receipt_hash is not None:
-                previous = connection.execute(
-                    "SELECT receipt_hash FROM action_audit_chain_receipt WHERE receipt_hash = ?",
-                    [receipt.previous_receipt_hash],
-                ).fetchone()
+                previous = storage.first(
+                    connection.execute(
+                        "SELECT receipt_hash FROM action_audit_chain_receipt "
+                        "WHERE receipt_hash = ?",
+                        [receipt.previous_receipt_hash],
+                    )
+                )
                 if previous is None:
                     raise ValueError("action audit receipt chain has a missing predecessor")
             connection.execute(
@@ -739,10 +752,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
 
         def operation(connection: duckdb.DuckDBPyConnection) -> bool:
             document = _json(asdict(receipt))
-            row = connection.execute(
-                "SELECT receipt_json FROM data_remediation_failure_receipt WHERE receipt_hash = ?",
-                [receipt.receipt_hash],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT receipt_json FROM data_remediation_failure_receipt "
+                    "WHERE receipt_hash = ?",
+                    [receipt.receipt_hash],
+                )
+            )
             if row is not None:
                 if str(row[0]) != document:
                     raise ValueError("Data remediation failure receipt identity was reused")
@@ -766,12 +782,14 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """The newest recorded remediation failure, for the readback that names it."""
 
         def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return connection.execute(
-                """
+            return storage.first(
+                connection.execute(
+                    """
                 SELECT receipt_json FROM data_remediation_failure_receipt
                 ORDER BY observed_at DESC, receipt_hash DESC LIMIT 1
                 """
-            ).fetchone()
+                )
+            )
 
         row = self._read(operation)
         if row is None:
@@ -788,20 +806,24 @@ class DuckDbWorkspaceMaintenanceRegistry:
             return None
         with open_workspace_database(database_path, read_only=True) as connection:
             if (
-                connection.execute(
-                    "SELECT 1 FROM information_schema.tables "
-                    "WHERE table_name = 'workspace_data_update_receipt'"
-                ).fetchone()
+                storage.first(
+                    connection.execute(
+                        "SELECT 1 FROM information_schema.tables "
+                        "WHERE table_name = 'workspace_data_update_receipt'"
+                    )
+                )
                 is None
             ):
                 return None
             where, values = ("", []) if plan_hash is None else ("WHERE plan_hash = ?", [plan_hash])
-            row = connection.execute(
-                "SELECT plan_hash, receipt_hash, receipt_json "
-                f"FROM workspace_data_update_receipt {where} "
-                "ORDER BY published_at DESC, receipt_hash LIMIT 1",
-                values,
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT plan_hash, receipt_hash, receipt_json "
+                    f"FROM workspace_data_update_receipt {where} "
+                    "ORDER BY published_at DESC, receipt_hash LIMIT 1",
+                    values,
+                )
+            )
         if row is None:
             return None
         receipt = WorkspaceDataUpdateReceipt.model_validate_json(row[2])
@@ -821,10 +843,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
         document = receipt.model_dump_json()
 
         def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            prior = connection.execute(
-                "SELECT receipt_json FROM workspace_data_update_receipt WHERE plan_hash = ?",
-                [receipt.plan_hash],
-            ).fetchone()
+            prior = storage.first(
+                connection.execute(
+                    "SELECT receipt_json FROM workspace_data_update_receipt WHERE plan_hash = ?",
+                    [receipt.plan_hash],
+                )
+            )
             if prior is not None:
                 if prior[0] != document:
                     raise ValueError("workspace_data_update.receipt_identity_reused")
@@ -856,10 +880,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
             ValueError: No cycle has the requested request identity.
         """
         with open_workspace_database(database_path, read_only=True) as connection:
-            row = connection.execute(
-                "SELECT retry_after_at FROM workspace_maintenance_cycle WHERE request_hash = ?",
-                [request_hash],
-            ).fetchone()
+            row = storage.first(
+                connection.execute(
+                    "SELECT retry_after_at FROM workspace_maintenance_cycle WHERE request_hash = ?",
+                    [request_hash],
+                )
+            )
         if row is None:
             raise ValueError("workspace_data_update.cycle_absent")
         return row[0].replace(tzinfo=UTC) if row[0] is not None else None
@@ -878,15 +904,17 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """
 
         def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return connection.execute(
-                """
+            return storage.first(
+                connection.execute(
+                    """
                 SELECT request_json, phase, status, change_set_json,
                        effect_receipts_json, retry_after_at, failure_code,
                        transport_workers, updated_at
                 FROM workspace_maintenance_cycle WHERE cycle_id = ?
                 """,
-                [cycle_id],
-            ).fetchone()
+                    [cycle_id],
+                )
+            )
 
         row = self._read(operation)
         if row is None:
@@ -1017,10 +1045,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
 
         def operation(connection: duckdb.DuckDBPyConnection) -> str | None:
             if (
-                connection.execute(
-                    "SELECT COUNT(*) FROM information_schema.tables "
-                    "WHERE table_name = 'workspace_maintenance_cycle'"
-                ).fetchone()[0]
+                storage.first(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM information_schema.tables "
+                        "WHERE table_name = 'workspace_maintenance_cycle'"
+                    )
+                )[0]
                 == 0
             ):
                 return None
@@ -1107,11 +1137,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
         observed_at: datetime,
     ) -> None:
         sequence = int(
-            connection.execute(
-                "SELECT COALESCE(max(sequence), 0) + 1 FROM workspace_maintenance_event "
-                "WHERE cycle_id = ?",
-                [cycle_id],
-            ).fetchone()[0]
+            storage.first(
+                connection.execute(
+                    "SELECT COALESCE(max(sequence), 0) + 1 FROM workspace_maintenance_event "
+                    "WHERE cycle_id = ?",
+                    [cycle_id],
+                )
+            )[0]
         )
         event_id = canonical_hash([cycle_id, sequence, kind, details])
         connection.execute(

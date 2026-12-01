@@ -133,6 +133,7 @@ from alphalattice.foundation.research_foundation.contracts import (
 )
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.kernel import storage
 
 PROFILE = (
     resolve_playpen_root(Path(__file__)) / "config/market-profiles/us-current-index-research.yaml"
@@ -228,10 +229,12 @@ def read_workspace_inputs(
         state = _read_workspace_inputs(root, binding, market, allow_transition=allow_transition)
         if through is not None:
             with market.market_reads() as (connection, tables):
-                physical = connection.execute(
-                    f"SELECT max(d) FROM (SELECT session_date d FROM {tables['bars']} "
-                    f"UNION ALL SELECT session_date FROM {tables['adjusted']})"
-                ).fetchone()
+                physical = storage.first(
+                    connection.execute(
+                        f"SELECT max(d) FROM (SELECT session_date d FROM {tables['bars']} "
+                        f"UNION ALL SELECT session_date FROM {tables['adjusted']})"
+                    )
+                )
             if not physical or physical[0] is None:
                 raise ValueError("workspace_preparation.qualified_local_inputs_required")
             latest = max(physical[0], state.panel_through)

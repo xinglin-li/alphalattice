@@ -101,7 +101,6 @@
     "src/alphalattice/investment/sector_research/inputs/surface.py::row-crossing[to_pylist]": 4,
     "src/alphalattice/investment/sector_research/models/legacy_excess_ema.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/investment/sector_research/targets/execution.py::row-crossing[to_pylist]": 4,
-    "src/alphalattice/kernel/storage/port.py::row-crossing[fetchall]": 1,
     "src/alphalattice/oversight/model_validation/protected_gate.py::row-crossing[to_pylist]": 1
   },
   "admissions": {

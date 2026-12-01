@@ -17,6 +17,7 @@
     "src/alphalattice/foundation/data_layer/project.py::row-conversion[execute-iteration]": 1,
     "src/alphalattice/foundation/data_layer/project.py::row-conversion[fetchone-in-loop]": 1,
     "src/alphalattice/foundation/data_layer/sql_read.py::row-conversion[fetchmany]": 1,
+    "src/alphalattice/foundation/data_layer/store.py::row-conversion[fetchone-in-loop]": 2,
     "src/alphalattice/foundation/data_layer/store.py::row-conversion[per-row-object]": 1,
     "src/alphalattice/foundation/factor_research/inputs/execution_target.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/factor_research/programs/walk_forward.py::row-conversion[as_py-in-loop]": 1,
@@ -35,11 +36,14 @@
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[fetchone-in-loop]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[per-row-object]": 15,
+    "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::row-conversion[fetchone-in-loop]": 4,
     "src/alphalattice/foundation/market_data_ops/storage/rebase.py::row-conversion[per-row-object]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/universe_workspace.py::row-conversion[per-row-object]": 2,
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-conversion[execute-iteration]": 1,
+    "src/alphalattice/foundation/market_data_ops/storage/world.py::row-conversion[fetchone-in-loop]": 4,
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-conversion[itertuples]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-conversion[per-row-object]": 1,
+    "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::row-conversion[fetchone-in-loop]": 1,
     "src/alphalattice/investment/portfolio_strategy_lab/publication/portfolio_ledger.py::row-conversion[as_py-in-loop]": 1
   }
 }

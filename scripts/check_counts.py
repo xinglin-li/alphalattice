@@ -11,7 +11,9 @@ staged files are read as staged, in one Git read for all; a file's findings abov
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
 a change that raises it above its base (HEAD for a commit, the merge base with --base otherwise) is
-refused, and ``--update`` lowers it. A byte-identical move keeps its old path's counts; the commit
+refused, and ``--update`` lowers it. When a classifier changes, the new classifier measures
+both trees so it can recognize existing findings without admitting new ones. A byte-identical
+move keeps its old path's counts; the commit
 that moves a counted file carries them to its new path with ``--update``. A file the public
 manifest's rules make private has its count in the baseline's private side, its name ending
 ``-baseline-private.json``, which the manifest's PRIVATE_ALLOWANCE rule keeps private; the public
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+
 from scripts.release.public_manifest import classify  # noqa: E402
 
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
@@ -49,6 +52,10 @@ class Ratchet:
     findings: Callable[[str, str], list]
     rule: str
     repair: str
+
+    @property
+    def classifier(self) -> str:
+        return "src/" + self.findings.__module__.replace(".", "/") + ".py"
 
     @property
     def sides(self) -> tuple[str, str]:
@@ -224,16 +231,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.staged:
         base, pairs = "HEAD", staged_changes(ROOT, timeout=60)
-        paths = [path for meta, path in pairs if meta[4] != "D"]
     else:
         base = _git("merge-base", args.base, "HEAD").strip()
         pairs = staged_changes(ROOT, base=base, tree="HEAD", timeout=60)
-        paths = [path for path in _git("ls-files", "-z").split("\0") if path]
+    changed = {path for _, path in pairs}
+    recount = {ratchet for ratchet in RATCHETS if ratchet.classifier in changed}
+    all_paths = _git("ls-files", "-z").split("\0") if recount or not args.staged else []
+    live_paths = [path for meta, path in pairs if meta[4] != "D"] if args.staged else all_paths
+    scanned = {
+        ratchet: sorted(
+            p for p in (all_paths if ratchet in recount else live_paths) if ratchet.reads(p)
+        )
+        for ratchet in RATCHETS
+    }
+    base_paths = _git("ls-tree", "-r", "--name-only", "-z", base).split("\0") if recount else []
+    old_scanned = {ratchet: [p for p in base_paths if ratchet.reads(p)] for ratchet in recount}
     moves = staged_moves(ROOT, pairs=pairs)
     gone = {path for meta, path in pairs if meta[4] == "D"} if not args.staged else set()
-    sources = sorted({path for path in paths if any(r.reads(path) for r in RATCHETS)})
+    sources = sorted({p for paths in scanned.values() for p in paths})
     sides = [name for ratchet in RATCHETS for name in ratchet.sides]
     specs = [f"{base}:{name}" for name in sides]
+    specs += [f"{base}:{p}" for paths in old_scanned.values() for p in paths]
     if args.staged:  # one read for both baselines, here and at the base, and every staged file
         specs += [":" + name for name in sides] + [":" + path for path in sources]
     blobs = read_blobs(specs, ROOT, timeout=60)
@@ -244,10 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     passed = True
     for ratchet in RATCHETS:
         rows = [
-            row
-            for p, text in texts.items()
-            if ratchet.reads(p)
-            for row in ratchet.findings(p, text)
+            row for p in scanned[ratchet] if p in texts for row in ratchet.findings(p, texts[p])
         ]
         if args.staged:
             held = _counts([blobs.get(":" + name) for name in ratchet.sides])
@@ -275,13 +290,21 @@ def main(argv: list[str] | None = None) -> int:
             passed = False
             continue
         before = _counts([blobs.get(f"{base}:{name}") for name in ratchet.sides])
+        if ratchet in recount:
+            before = dict(
+                Counter(
+                    f"{row.path}::{row.rule}"
+                    for p in old_scanned[ratchet]
+                    for row in ratchet.findings(p, blobs[f"{base}:{p}"])
+                )
+            )
         passed &= judge(
             ratchet,
             rows,
             _moved(held, moves),
             _moved(before, moves),
             on_file=held,
-            scanned={p for p in texts if ratchet.reads(p)},
+            scanned=set(scanned[ratchet]) & texts.keys(),
             gone=gone,
             update=args.update,
         )

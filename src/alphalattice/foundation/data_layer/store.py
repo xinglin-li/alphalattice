@@ -441,11 +441,13 @@ class StorePort:
             lake.register("agent_batch", batch)
             try:
                 with storage.transaction(lake):
-                    (added,) = lake.execute(  # the insert's own count: the table is never counted
-                        "INSERT INTO lake.telemetry.event BY NAME"
-                        " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
-                        " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
-                    ).fetchone()
+                    (added,) = storage.first(
+                        lake.execute(  # the insert's own count: the table is never counted
+                            "INSERT INTO lake.telemetry.event BY NAME"
+                            " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
+                            " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
+                        )
+                    )
                 return int(added)
             finally:
                 # The private cursor closes and rolls back any transaction left open.

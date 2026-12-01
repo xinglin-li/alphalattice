@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.kernel import storage
 
 ROWS: Final = 1000
 """The most rows a statement answers with; a longer answer is cut there and says so."""
@@ -89,9 +90,9 @@ def _on_the_surface(con: Any, statement: str) -> None:
     """Refused as `experience.sql_off_the_surface` unless every relation the SELECT names is a
     view of views.sql or its own CTE, every table function a views' macro or a row generator, and
     no function reads the engine's settings or catalog; read from DuckDB's parse tree."""
-    named_views, named_macros = con.execute(_SURFACE).fetchone()
+    named_views, named_macros = storage.first(con.execute(_SURFACE))
     views, macros = set(named_views or ()), set(named_macros or ())
-    (tree,) = con.execute("SELECT json_serialize_sql(?)", [statement]).fetchone()
+    (tree,) = storage.first(con.execute("SELECT json_serialize_sql(?)", [statement]))
     parsed = json.loads(tree)
     if parsed.get("error"):
         raise DataError(

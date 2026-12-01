@@ -292,6 +292,43 @@ def test_a_type_ignore_count_only_falls(
         assert check_counts.main(["--staged"]) == 0
 
 
+@pytest.mark.proves("architecture.count_classifier_recounts_the_base")
+@pytest.mark.parametrize("added", [False, True], ids=["recognize-existing-call", "refuse-new-call"])
+def test_a_classifier_change_recounts_the_base_before_admitting_a_count(
+    tmp_path, monkeypatch, capsys, added
+):
+    """A classifier change measures the same Git base for the hook and the whole-tree gate."""
+    from scripts import check_counts
+
+    _counted(monkeypatch, tmp_path)
+    classifier = "src/devtools/architecture/row_crossings.py"
+    source = "src/alphalattice/rows.py"
+    loop = "for key in keys:\n    consume(storage.first(cursor.execute(query, [key])))\n"
+    git = _counted_repo(tmp_path, {classifier: "# The prior classifier.\n"})
+    source_path = tmp_path / source
+    source_path.parent.mkdir()
+    source_path.write_text(loop, encoding="utf-8")
+    spawn.run([*git, "add", source], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "existing read"], check=True, timeout=30)
+
+    (tmp_path / classifier).write_text(
+        "# The classifier now counts storage.first.\n", encoding="utf-8"
+    )
+    if added:
+        source_path.write_text(loop * 2, encoding="utf-8")
+    key = f"{source}::row-conversion[fetchone-in-loop]"
+    check_counts.write(check_counts.ROW_CONVERSIONS, {key: 1 + added})
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+
+    expected = int(added)
+    assert check_counts.main(["--staged"]) == expected
+    if added:
+        assert f"{key} rose above its base's count" in capsys.readouterr().err
+
+    spawn.run([*git, "commit", "-qm", "classifier change"], check=True, timeout=30)
+    assert check_counts.main(["--all", "--base", "HEAD^"]) == expected
+
+
 FINDING_CASES = {
     "one-finding-per-code": (
         "x = f()  # type: ignore[arg-type, call-arg]\n",
@@ -325,10 +362,18 @@ ROW_CASES = {  # a source and each crossing and conversion in it; a single-recor
         "while (row := cursor.fetchone()) is not None:\n    use(row)\n",
         [(2, f"{C}[fetchone-in-loop]"), (3, f"{C}[fetchone-in-loop]")],
     ),
+    "a-storage-first-read-per-loop-turn": (
+        "for key in keys:\n    row = storage.first(con.execute(q, [key]))\n"
+        "rows = [storage.first(con.execute(q, [key])) for key in keys]\n"
+        "for key in keys:\n    choose(queue.first(key))\n",
+        [(2, f"{C}[fetchone-in-loop]"), (3, f"{C}[fetchone-in-loop]")],
+    ),
     "single-records-are-credited": (
         "row = con.execute(q).fetchone()\nfirst = cursor.fetchmany(1)\nvalue = scalar.as_py()\n"
         "head = {n: c[0].as_py() for n, c in zip(names, columns, strict=True)}\n"
-        "for item in cursor.fetchone():\n    use(item)\n",  # a loop's own iterable runs once
+        "for item in cursor.fetchone():\n    use(item)\n"
+        "row = storage.first(con.execute(q))\n"
+        "for item in storage.first(con.execute(q)):\n    use(item)\n",  # an iterable runs once
         [],
     ),
     "a-page-of-rows": ("page = cursor.fetchmany(500)\n", [(1, f"{C}[fetchmany]")]),

@@ -32,6 +32,7 @@ from alphalattice.foundation.feature_engine.panels.identity import (
 )
 from alphalattice.foundation.market_data_ops.storage import world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
 
@@ -319,10 +320,12 @@ class PanelClosureSourceRepository:
                     tables,
                 ):
                     reading.register("panel_missing_base_keys", missing)
-                    observed = reading.execute(
-                        f"""SELECT count(*) FROM panel_missing_base_keys k
+                    observed = storage.first(
+                        reading.execute(
+                            f"""SELECT count(*) FROM panel_missing_base_keys k
                         JOIN {tables["bars"]} r USING (session_date, listing_id)"""
-                    ).fetchone()[0]
+                        )
+                    )[0]
                 if observed:
                     raise ValueError("feature_panel.base_row_not_materialized")
         finally:
@@ -370,12 +373,14 @@ class PanelClosureSourceRepository:
         """Count sector revision and membership rows in the source ledger."""
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), count(*) FILTER (WHERE revision_kind <> 'INSERTED')
                 FROM sector_classification_revision
                 """
-            ).fetchone()
+                )
+            )
         finally:
             connection.close()
         assert row is not None

@@ -17,6 +17,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_format,
 )
+from alphalattice.kernel import storage
 
 
 def market_upgrade_family(identify: Callable[[Path], str | None]) -> Family:
@@ -39,20 +40,24 @@ def market_upgrade_family(identify: Callable[[Path], str | None]) -> Family:
             if created == world.WORKSPACE_MARKET_FORMAT:
                 return False
             with repository.database.read_transaction() as connection:
-                (tables,) = connection.execute(
-                    "SELECT list(table_name) FROM duckdb_tables()"
-                    " WHERE database_name = current_database() AND schema_name = 'main'"
-                ).fetchone()
+                (tables,) = storage.first(
+                    connection.execute(
+                        "SELECT list(table_name) FROM duckdb_tables()"
+                        " WHERE database_name = current_database() AND schema_name = 'main'"
+                    )
+                )
                 if not set(tables or ()) >= set(world.TABLES):
                     raise DataError(
                         "Restore the older workspace's complete market tables before upgrading.",
                         code="upgrade.refused",
                     )
-                (rows,) = connection.execute(
-                    "SELECT (SELECT count(*) FROM raw_daily_bar_current)"
-                    " + (SELECT count(*) FROM corporate_action_current)"
-                    " + (SELECT count(*) FROM provider_symbol_mapping)"
-                ).fetchone()
+                (rows,) = storage.first(
+                    connection.execute(
+                        "SELECT (SELECT count(*) FROM raw_daily_bar_current)"
+                        " + (SELECT count(*) FROM corporate_action_current)"
+                        " + (SELECT count(*) FROM provider_symbol_mapping)"
+                    )
+                )
         if rows:
             raise DataError(
                 "Open this workspace with the release that wrote its market tables.",

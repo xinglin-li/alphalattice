@@ -28,6 +28,12 @@ class _Connection:
     def fetchall(self) -> list[tuple[int, int]]:
         return [self.row]
 
+    def fetchone(self) -> tuple[int, int]:
+        return self.row
+
+    def complete(self) -> None:
+        pass
+
     def register(self, name: str, table: pa.Table) -> None:
         self.statements.append(f"register {name}")
 
