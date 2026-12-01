@@ -210,7 +210,7 @@ def test_sector_ema_artifact_readback_rejects_tampered_table(tmp_path) -> None:
 def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> None:
     source, sectors = _source(60)
     policy = build_sector_context_policy(sector_revision=fixture_digest("sector context revision"))
-    surface, _table, payload = compile_sector_context_surface(
+    surface, table, payload = compile_sector_context_surface(
         source_table=source,
         source_surface_hash=fixture_digest("initial sector context input"),
         policy=policy,
@@ -219,6 +219,9 @@ def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> Non
     assert surface.values.shape == (60, 2, 4)
     assert surface.values.flags.writeable is False
     assert np.isfinite(surface.values).sum() > 0
+    assert surface.manifest.table_content_hash == canonical_hash(
+        {"schema": str(table.schema), "rows": table.to_pylist()}
+    )
 
     changed = source.set_column(
         source.schema.get_field_index("fit_target"),

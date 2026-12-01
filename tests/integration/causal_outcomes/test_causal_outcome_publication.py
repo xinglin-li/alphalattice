@@ -131,7 +131,11 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
     )
     assert reads == [(scope[0], scope[-1])]
     assert surface.formation_count == 316 and surface.last_formation_session == scope[-1]
-    assert CausalRiskReturnReader(resolver.root).read_sessions(surface, scope[-2:]).shape == (2, 1)
+    reader = CausalRiskReturnReader(resolver.root)
+    assert reader.read_sessions(surface, scope[-2:]).shape == (2, 1)
+    assert reader.available_sessions(surface) == scope[1:]
+    expected = CausalRiskReturnReader(resolver.root).read_sessions(surface, scope[1:])
+    assert reader.read_sessions(surface, scope[1:]).tobytes() == expected.tobytes()
     with pytest.raises(RiskReturnSurfaceError, match="return_session_axis_invalid"):
         publisher.publish(
             panel_manifest_ref="fixture",

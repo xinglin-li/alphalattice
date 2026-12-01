@@ -14,6 +14,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.domain_contracts.sector_treatment import (
@@ -153,6 +155,11 @@ def _payload(table: pa.Table) -> bytes:
     sink = pa.BufferOutputStream()
     pq.write_table(table, sink, compression="zstd", use_dictionary=False)
     return cast(bytes, sink.getvalue().to_pybytes())
+
+
+def sector_context_table_digest(table: pa.Table) -> str:
+    """Hash the published schema and logical rows in their original canonical form."""
+    return canonical_hash_with_rows({"schema": str(table.schema)}, key="rows", table=table)
 
 
 def compile_sector_context_arrays(
@@ -372,19 +379,16 @@ def compile_sector_context_surface(
     values.setflags(write=False)
     table = _table(values, output_sessions, sectors)
     payload = _payload(table)
-    rows = table.to_pylist()
-    # The stage's second read of the same inputs answers the table it hashed.
-    table_hash = str(
-        seal_payload_digest(
-            "table_hash", {"schema": str(table.schema), "rows": rows}, digest=canonical_hash
-        )
+    # The exact Parquet payload already made here binds a repeated table in this stage.
+    table_hash = stage_digest(
+        ("sector_context_table",), payload, lambda _: sector_context_table_digest(table)
     )
     if ledger := active_ledger():
         for detail, count in (
             ("sector_axes", len(event_values) + len(listing_values)),
             ("sector_clocks", clock_objects),
             ("sector_causal", causal_checks),
-            ("sector_rows", len(rows)),
+            ("sector_rows", table.num_rows),
         ):
             ledger.add("serialize", detail, origin="host", count=count, inclusive=0, exclusive=0)
     manifest = seal_sector_context_contract(

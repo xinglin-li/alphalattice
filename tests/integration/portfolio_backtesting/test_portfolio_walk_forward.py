@@ -1656,6 +1656,9 @@ def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: P
     marks = store.read_marks(reloaded, sessions=sessions, listing_ids=("AAA", "BBB"))
     assert marks[0] == pytest.approx((0.10, 0.0))
     assert marks[1] == pytest.approx((0.0, 0.10))
+    assert store.read_marks(reloaded, sessions=sessions[1:], listing_ids=("BBB", "AAA")) == (
+        marks[1][::-1],
+    )
 
     # And the consumer marks by *label*. The two sessions move different
     # listings, so using the wrong one is visible rather than a rounding change.
@@ -1714,6 +1717,16 @@ def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: P
     original = pq.read_table(path)
     schema = original.schema.remove_metadata()
     metadata = original.schema.metadata
+    assert metadata is not None
+    assert chunk.content_hash == canonical_hash(
+        {
+            "schema": metadata[b"alphalattice.schema_id"].decode(),
+            "rows": [
+                tuple(str(value) for value in row.values())
+                for row in original.select(["session_date", "listing_id", "row_hash"]).to_pylist()
+            ],
+        }
+    )
 
     def rewrite(replacement, *, stamp: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         # Cast back to the declared schema, because a forger rewriting this file

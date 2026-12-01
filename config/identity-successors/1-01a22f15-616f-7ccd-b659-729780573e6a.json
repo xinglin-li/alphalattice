@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:32128dd897ab74cc89375b29e74f78b123cb88453544a1505c53d1bdc5e8d892",
+   "successor": "blake3:ac11ada425e97dd2f0005ed1be8a8998e9ee0f29b6172e6346ecd628dff3fe30",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b8caa81e5928012aa7e233598cb38277fe0997657bde7dff6c6b52ed3663dca1",
+   "successor": "blake3:d85e55d0165f301879dc3f7359f07932212e3a367ed6787393ecb0467ebd2036",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:611e7fe2fbece0cf510b0b8ab33d07128507057550cd05a63f85f7d3299b4ff0",
+   "successor": "blake3:4979e77ef4d1fdd3295a1a43b70c104f543143d8a5328b8dc2bb4b09434f2f82",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5a4960c6cd530153a1a1ec05ba32b9cf1bc4e8833385f19cd96fe58ed63db028",
+   "successor": "blake3:150a3dac6127b9d13861d17df2e6e73f633bc78b9b7cdf281fc9a38ed84c40b5",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e71444100e3149e76aa2d60eb626bd4ba86da0450bc3b1de804c1ccc674e1218",
+   "successor": "blake3:e7af3c679418b0f8e1809c6643eff9798d4703b1f645160df88d67bfd92d4980",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:adf4a9f7589fde4527c28429c9b92a8af6571b7b2bc8acecbf76fc1dc83593db",
+   "successor": "blake3:000529fc2c906461f8469d94974dd2ea5655edf57c4bea3314ed4d76efb9f633",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3e3b3e35ac5acbe17abd0c3ec85f0d3d2152ec3cde5383f63ebc633ff4d45eb0",
+   "successor": "blake3:5beb9bbb37ff85d5d54e4ecb414e700e811d64aa6a54ae09846056b0122aafbb",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:cc7252ef2ab37faf50ced2d03d12b7932436b9f310c1c9f0bf3822d549f9b65c",
+   "successor": "blake3:efd9126430e884170f095368d325f2760c2edabaea2c11339fc85dac3156a226",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:988c1b403749b1ed13970d4513b7058ee2f996f1938852247db82dd90ac44880",
+   "successor": "blake3:4a441969bf42407354f4fc68fb7915b92ce9f68040a2eab74fa13b658d75d1f1",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:83eda9858276dfef93328b588577a7a52f3669f9566bc5664595e3cd3ded4d0d",
+   "successor": "blake3:b3d3d8ac1652c32f48e0f4acb44f2545a3bfa182080df6023a8197860bdc2368",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:83eda9858276dfef93328b588577a7a52f3669f9566bc5664595e3cd3ded4d0d",
+   "successor": "blake3:b3d3d8ac1652c32f48e0f4acb44f2545a3bfa182080df6023a8197860bdc2368",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:faa2d9023fdf9d7950b6af95d7563a7d4042463e856f4c0d741734dbc23ab16f",
+   "successor": "blake3:fffe403c18fa6991fa43e1d646a33f15d2309281b37a91b28180895a4a5fee45",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:b1e7f2378feec53655a5eba224b4c95620f9b55e9e636e724dca4b6f5da59e4f",
+   "successor": "blake3:e79f33c8f6ff4dc99ff4933dd465c5e64b32dcf85884a4252a8918cfaebcbd5d",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:dddae9ecf5ef655c4f1e33e31c647ebc5c93602e29076eecc957e8321954ba7d",
+   "successor": "blake3:e23fbccffcc1f670b2a4bd73de4b5e084e51a34e5b88ad5d16f665c6d2ae6f97",
+   "change": "Speed up Risk, session marks and Sector surface preparation",
+   "reason": "Risk surfaces and marks stay columnar through publication and reads; the clean replay at this head found every stored first-use and next-day result equal, so the fourteen roles move by source only"
+  }
+ ]
+}

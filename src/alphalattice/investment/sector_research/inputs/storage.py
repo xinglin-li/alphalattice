@@ -15,12 +15,11 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.kernel.identity import blake3_filename, integrity_blake3, tagged_blake3
 
 from .contracts import SectorContextManifest
-from .surface import SectorContextBoundaryError, SectorContextSurface
+from .surface import SectorContextBoundaryError, SectorContextSurface, sector_context_table_digest
 
 
 class SectorContextStore:
@@ -96,9 +95,7 @@ class SectorContextStore:
             if verified_file_digest(data) != manifest.payload_digest:
                 raise SectorContextBoundaryError("alpha_research.sector_context_payload_tampered")
             table = pq.read_table(data).combine_chunks()
-            table_hash = str(
-                canonical_hash({"schema": str(table.schema), "rows": table.to_pylist()})
-            )
+            table_hash = sector_context_table_digest(table)
             if table_hash != manifest.table_content_hash:
                 raise SectorContextBoundaryError("alpha_research.sector_context_table_tampered")
             values = np.column_stack(
