@@ -224,6 +224,8 @@ def _domain_source_paths(
             / "alpha_research"
             / "scores"
             / "product_recipe.py",
+            "alpha_research.scores.study_component": source_root(playpen_root)
+            / "alphalattice/investment/alpha_research/scores/study_component.py",
             "alpha_research.experiments.execution": source_root(playpen_root)
             / "alphalattice"
             / "investment"
