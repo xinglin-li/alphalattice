@@ -143,7 +143,6 @@ def _ewma_clock(
     imputation choice.
     """
 
-    clean = np.nan_to_num(returns, nan=0.0)
     seen = np.isfinite(returns)
     with np.errstate(invalid="ignore"):
         state = np.nanvar(
@@ -153,10 +152,18 @@ def _ewma_clock(
         )
     state = np.where(np.isfinite(state), state, 1e-8)
     history = np.full(returns.shape, np.nan, dtype=np.float64)
-    for index in range(initialization_sessions, returns.shape[0]):
-        history[index] = np.sqrt(np.maximum(state, variance_floor))
-        step = np.square(clean[index])
-        state = np.where(seen[index], decay * state + (1.0 - decay) * step, state)
+    tail = history[initialization_sessions:]
+    active = seen[initialization_sessions:]
+    steps = np.zeros_like(tail)
+    np.square(returns[initialization_sessions:], out=steps, where=active)
+    steps *= 1.0 - decay
+    advance = np.empty_like(state)
+    for past, step, valid in zip(tail, steps, active, strict=True):
+        past[:] = state
+        np.multiply(decay, state, out=advance)
+        np.add(advance, step, out=state, where=valid)
+    np.maximum(tail, variance_floor, out=tail)
+    np.sqrt(tail, out=tail)
     today = np.sqrt(np.maximum(state, variance_floor))
     return history, np.asarray(today, dtype=np.float64)
 

@@ -10788,7 +10788,7 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/risk_research/surfaces/grouped.py::GROUP_ROWS::18": {
+"src/alphalattice/investment/risk_research/surfaces/grouped.py::GROUP_ROWS::20": {
 "class": "LIMIT",
 "count": 1,
 "description": "Cap the native factor rows a replay holds before admitting its Risk surfaces as one catalog snapshot."

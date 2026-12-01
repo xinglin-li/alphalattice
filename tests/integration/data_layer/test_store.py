@@ -1376,6 +1376,65 @@ def _check_a_reader_publishes_one_admission(root, chunks):
         assert (count, admissions) == (expected, 1)
 
 
+def _check_arrow_results_publish_as_one_admission(root):
+    cells = pa.table(
+        {
+            "artifact_id": ["risk-a", "risk-a"],
+            "listing_i": [MOVED, LISTING],
+            "listing_j": [LISTING, LISTING],
+            "value": [0.25, 0.5],
+        }
+    )
+    axis = pa.table(
+        {"artifact_id": ["risk-a", "risk-a"], "position": [1, 0], "listing_id": [MOVED, LISTING]}
+    )
+    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+        publish = getattr(port, "publish_results", None)
+        assert callable(publish), "the writer has no direct Arrow results admission"
+        before = port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()[0][0]
+        execute = duckdb.DuckDBPyConnection.execute
+        inserts = []
+        probes = []
+
+        def record_insert(connection, query, *args, **kwargs):
+            if query.startswith("INSERT INTO lake.results.risk_covariance_"):
+                inserts.append(query)
+            if query.startswith("SELECT 1 FROM lake.results.risk_covariance_"):
+                probes.append((query, args))
+            return execute(connection, query, *args, **kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(duckdb.DuckDBPyConnection, "execute", record_insert)
+            result = publish({"risk_covariance_cell": cells, "risk_covariance_order": axis})
+        assert (result.snapshot, result.rows) == (before + 1, 4)
+        assert len(inserts) == 2 and all("ORDER BY" not in insert for insert in inserts)
+        assert len(probes) == 2
+        assert all(
+            "t.artifact_id IN (?)" in query and args == (("risk-a",),) for query, args in probes
+        )
+        with pytest.raises(DataError, match="already holds rows of these keys"):
+            publish({"risk_covariance_cell": cells, "risk_covariance_order": axis})
+        assert port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall() == [
+            (result.snapshot,)
+        ]
+        assert port.lake.execute(
+            "SELECT listing_i::VARCHAR, listing_j::VARCHAR, value"
+            " FROM lake.results.risk_covariance_cell ORDER BY listing_i, listing_j"
+        ).fetchall() == [(LISTING, LISTING, 0.5), (MOVED, LISTING, 0.25)]
+        assert port.lake.execute(
+            "SELECT position, listing_id::VARCHAR FROM lake.results.risk_covariance_order"
+            " ORDER BY position"
+        ).fetchall() == [(0, LISTING), (1, MOVED)]
+        [(attrs,)] = log.read(
+            "SELECT attrs FROM event WHERE type IN (SELECT type FROM event_type_name"
+            " WHERE named = 'admission.committed')"
+        )
+        assert json.loads(attrs)["tables"] == {
+            "risk_covariance_cell": 2,
+            "risk_covariance_order": 2,
+        }
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1385,6 +1444,7 @@ def _check_a_reader_publishes_one_admission(root, chunks):
         pytest.param(_published_once_they_commit, id="a-record-naming-its-rows"),
         pytest.param(_legacy_rows_read_the_blocks_own_sessions, id="its-own-sessions"),
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
+        pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
         pytest.param(
             partial(_check_a_reader_publishes_one_admission, chunks=1), id="publish-one-batch"
         ),

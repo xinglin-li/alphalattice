@@ -6,9 +6,8 @@ from typing import Final, Protocol
 
 from .decomposition import FactorIdiosyncraticRiskSurface
 
-GROUP_ROWS: Final = 1 << 18
-"""The most native factor rows a replay holds for one catalog snapshot: about 73 sessions of 120
-listings and 24 factors, some 50 MB of Arrow rows at their admission."""
+GROUP_ROWS: Final = 1 << 20
+"""The most native factor rows a replay holds for one catalog snapshot."""
 
 
 class GroupAdmission(Protocol):

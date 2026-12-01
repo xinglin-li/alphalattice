@@ -32,7 +32,7 @@ import shutil
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime, timedelta
 from importlib import resources
 from importlib.util import find_spec
@@ -782,6 +782,37 @@ class StorePort:
                 staged, count, dropped, rewritten, staging=True, retained=retained
             )
 
+    def publish_results(self, rows: Mapping[str, Any]) -> Committed:
+        """Admit Arrow results together, with their rows already ordered at the SQL sink.
+
+        Validate and order the Arrow tables before taking the writer. The result keys,
+        owed event and recovery use the same transaction as a staged results set.
+        """
+        if not rows:
+            raise TypeError("Publish a results set with a nonempty mapping of table names to rows.")
+        admission = uuid7()
+        tables = []
+        prepared = {}
+        for table, values in rows.items():
+            data = _ordered_results(table, values)
+            artifacts = _result_artifacts(data)
+            tables.append(Staged(admission, table, None, data.num_rows, None, artifacts))
+            prepared[table] = data
+        batches = tuple(tables)
+        staged = batches[0] if len(batches) == 1 else StagedSet(admission, batches)
+        with self._writer, ExitStack() as registered:
+            sources = {}
+            for batch in batches:
+                name = f"published_{batch.table}"
+                self.lake.register(name, prepared[batch.table])
+                registered.callback(self.lake.unregister, name)
+                self._registered(batch, name)
+                sources[batch.table] = name
+            count = self._catalog_results(staged, batches, self.log.clock(), sources)
+            if self._block is not None:
+                return Committed(None, count, {}, 0)
+            return self._committed(staged, count, {}, 0)
+
     def publish(
         self,
         table: str,
@@ -1486,18 +1517,32 @@ class StorePort:
         return storage.first(run("SELECT 1 FROM temp.retaining_observations LIMIT 1")) is not None
 
     def _catalog_results(
-        self, staged: Staged | StagedSet, tables: tuple[Staged, ...], known: int
+        self,
+        staged: Staged | StagedSet,
+        tables: tuple[Staged, ...],
+        known: int,
+        ordered_sources: Mapping[str, str] | None = None,
     ) -> int:
         """Write every nonempty table in one snapshot; `_write` checks the named results keys."""
         writes = []
         for batch in tables:
             if not batch.row_count:
                 continue
-            writes.append((batch.table, f"SELECT * FROM {_staged_rows(self.root, batch)}"))
+            relation = (
+                _staged_rows(self.root, batch)
+                if ordered_sources is None
+                else ordered_sources[batch.table]
+            )
+            writes.append((batch.table, f"SELECT * FROM {relation}"))
         count = sum(batch.row_count for batch in tables)
         if count:
             owed = self._owed(staged, known, None, count, {}, 0)
-            self._write(staged.admission_id, writes, owed)
+            artifacts = (
+                {batch.table: batch.artifacts for batch in tables}
+                if ordered_sources is not None
+                else None
+            )
+            self._write(staged.admission_id, writes, owed, ordered_artifacts=artifacts)
         return count
 
     def _write(
@@ -1507,13 +1552,14 @@ class StorePort:
         owed: dict[str, Any],
         *,
         retain: bool = False,
+        ordered_artifacts: Mapping[str, tuple[str, ...]] | None = None,
     ) -> None:
         """Put the owed event and every table's writes in the same catalog transaction. A results
         table's keys are checked inside it, so the checks and the writes read one catalog state."""
         block = self._block
         if block is not None:  # the block's transaction, which its end commits or rolls back
             block.writing = True
-            self._statements(admission, writes, retain=retain)
+            self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
             block.writing = False
             block.owed.append(owed)
             return
@@ -1524,10 +1570,15 @@ class StorePort:
                 "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                 (canonical(info).decode(),),
             ).complete()
-            self._statements(admission, writes, retain=retain)
+            self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
 
     def _statements(
-        self, admission: str, writes: Collection[tuple[str, str]], *, retain: bool
+        self,
+        admission: str,
+        writes: Collection[tuple[str, str]],
+        *,
+        retain: bool,
+        ordered_artifacts: Mapping[str, tuple[str, ...]] | None,
     ) -> None:
         """One admission's supersessions and inserts, in its writes' order, in the open
         transaction."""
@@ -1540,14 +1591,22 @@ class StorePort:
             else:
                 target = f"lake.results.{table}"
                 same = " AND ".join(f"t.{k} = n.{k}" for k in RESULTS_KEYS[table])
-                if storage.first(run(f"SELECT 1 FROM {target} t, ({rows}) n WHERE {same} LIMIT 1")):
+                artifacts = () if ordered_artifacts is None else ordered_artifacts[table]
+                if artifacts:
+                    # Bound keys let DuckLake prune files before the exact key comparison.
+                    names = ", ".join("?" * len(artifacts))
+                    same = f"t.artifact_id IN ({names}) AND {same}"
+                if storage.first(
+                    run(f"SELECT 1 FROM {target} t, ({rows}) n WHERE {same} LIMIT 1", artifacts)
+                ):
                     raise DataError(
                         f"{table} already holds rows of these keys; an artifact's rows are"
                         " admitted once",
                         code="data_layer.result_key_present",
                     )
             order = ", ".join(WORLD_KEYS.get(table) or RESULTS_KEYS[table])
-            run(f"INSERT INTO {target} BY NAME {rows} ORDER BY {order}").complete()
+            ordering = "" if ordered_artifacts is not None else f" ORDER BY {order}"
+            run(f"INSERT INTO {target} BY NAME {rows}{ordering}").complete()
             if self._block is not None:  # a lookup this table feeds is read again when next used
                 self._block.lookups -= {name for name, held in LOOKUPS.items() if held[0] == table}
             if retain:
@@ -1985,11 +2044,7 @@ def stage(
                 else:
                     pq.write_table(data, path)
                     keys, count = data, data.num_rows
-                artifacts = (
-                    tuple(sorted(keys.column("artifact_id").unique().to_pylist()))
-                    if name in RESULTS_KEYS
-                    else ()
-                )
+                artifacts = _result_artifacts(keys) if name in RESULTS_KEYS else ()
                 tables.append(Staged(admission, name, provider_id, count, lag, artifacts))
         except BaseException as error:
             try:
@@ -2002,6 +2057,10 @@ def stage(
         yield tables[0] if len(tables) == 1 else StagedSet(admission, tuple(tables))
     finally:
         drop(held, lock)
+
+
+def _result_artifacts(rows: Any) -> tuple[str, ...]:
+    return tuple(sorted(rows.column("artifact_id").unique().to_pylist()))
 
 
 def lag_rule(spec: Mapping[str, Any], name: str, version: int) -> tuple[int, str]:
@@ -2119,6 +2178,20 @@ def _check_repeated(table: str, data: Any, key: tuple[str, ...], provider_id: st
         )
 
 
+def _ordered_results(table: str, rows: Any) -> Any:
+    """Order Arrow rows by their registered keys using the keys' numeric ranks."""
+    import numpy as np  # lazy: the optional data extra, as Arrow
+
+    key = _admission_key(table, None, False)
+    data = _admission_batch(table, None, rows, key)
+    numbers = _number_keys(data.select(list(key)), ascending=True)
+    order = np.argsort(numbers)
+    sorted_numbers = numbers[order]
+    if (sorted_numbers[1:] == sorted_numbers[:-1]).any():
+        _check_repeated(table, data, key, None)  # names the first repeat in input order
+    return data.take(order)
+
+
 class _BatchAdmission:
     """Stream payloads while retaining only the keys needed for whole-admission validation."""
 
@@ -2166,26 +2239,11 @@ class _BatchAdmission:
 
 
 def _repeated(data: Any, key: tuple[str, ...]) -> tuple[Any, ...] | None:
-    """The first key a later row repeats, in row order; None when every key is once.
-
-    Each key column becomes its rows' positions among its distinct values, and the positions
-    one integer a row, numbered again from the distinct ones whenever their product would pass
-    int64. So the check holds a few bytes a row, never a grouped copy of the keys: a Risk
-    chunk's 2.3 million cells held 1.8 GB in a hash grouping."""
+    """The first key a later row repeats, in row order; None when every key is once."""
     import numpy as np  # lazy: the optional data extra, as Arrow
-    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
 
     keys = data.select(list(key))
-    rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
-    for name in key:
-        column = keys.column(name)
-        distinct = pc.unique(column)
-        if span * len(distinct) > np.iinfo(np.int64).max:
-            rows = np.unique(rows, return_inverse=True)[1].astype(np.int64, copy=False)
-            span = int(rows.max()) + 1
-        rows *= len(distinct)
-        rows += pc.index_in(column, value_set=distinct, skip_nulls=False).to_numpy()
-        span *= len(distinct)
+    rows = _number_keys(keys)
     ordered = np.sort(rows)
     if not (ordered[1:] == ordered[:-1]).any():
         return None
@@ -2193,6 +2251,30 @@ def _repeated(data: Any, key: tuple[str, ...]) -> tuple[Any, ...] | None:
     later[np.unique(rows, return_index=True)[1]] = False  # each key's first row
     first = keys.slice(int(np.argmax(later)), 1).to_pylist()[0]
     return tuple(first[name] for name in key)
+
+
+def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
+    """Encode each key as one integer, optionally preserving its lexicographic order.
+
+    Each column becomes its rows' positions among its distinct values. If the next column's
+    radix would overflow int64, rank the prefix keys by their current integers first.
+    """
+    import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
+
+    rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
+    for name in keys.column_names:
+        column = keys.column(name)
+        distinct = pc.unique(column)
+        if ascending:
+            distinct = distinct.take(pc.sort_indices(distinct))
+        if span * len(distinct) > np.iinfo(np.int64).max:
+            rows = np.unique(rows, return_inverse=True)[1].astype(np.int64, copy=False)
+            span = int(rows.max()) + 1
+        rows *= len(distinct)
+        rows += pc.index_in(column, value_set=distinct, skip_nulls=False).to_numpy()
+        span *= len(distinct)
+    return rows
 
 
 def as_columns(rows: list[dict[str, Any]]) -> dict[str, list[Any]]:

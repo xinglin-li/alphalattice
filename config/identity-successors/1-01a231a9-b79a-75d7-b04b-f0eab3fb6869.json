@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:0d7f6df02af56c90a0a1b9868efa4547be0b005dbbc38884b0e8e84b5649345f",
+   "successor": "blake3:a891a7a5364e60d4593d9888d47a080b16f01acaa84a235e5efcfbbbbc20eb51",
+   "change": "Speed up strategy builds by admitting covariance rows directly",
+   "reason": "The strategy build now writes its risk history in fewer, larger admissions, and at full scale it takes 574 seconds instead of 673; every stored result is unchanged"
+  }
+ ]
+}

@@ -26,9 +26,15 @@ NUMERIC: Final = (
 SECRET_NAME: Final = re.compile(
     r"(?i)(secret|token|password|passwd|api[_-]?key|private[_-]?key|credential)"
 )
+_SECRET_VALUE_FORMS: Final = (
+    ("", "-----BEGIN ", r"[A-Z ]*PRIVATE KEY-----"),
+    (r"\b", "sk-", r"[A-Za-z0-9_-]{16,}"),
+    (r"\b", "rk-", r"[A-Za-z0-9_-]{16,}"),
+    (r"\b", "ghp_", r"[A-Za-z0-9]{20,}"),
+    (r"\b", "AKIA", r"[0-9A-Z]{16}\b"),
+)
 SECRET_VALUE: Final = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|rk)-[A-Za-z0-9_-]{16,}"
-    r"|\bghp_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b"
+    "|".join(before + re.escape(literal) + after for before, literal, after in _SECRET_VALUE_FORMS)
 )
 PART_KEYS: Final = ("part", "min_known_asof_us", "max_known_asof_us")
 
@@ -58,7 +64,7 @@ def admit(
     bad = [name for name in NUMERIC if name in attrs and not _number(attrs[name])]
     if bad or _parts_malformed(attrs.get("parts")):
         raise _refuse("event_attrs_form", f"{', '.join(bad) or 'parts'} malformed")
-    hits = secrets_in(attrs) + (["text"] if text and SECRET_VALUE.search(text) else [])
+    hits = secrets_in(attrs) + (["text"] if text and _text_secret(text) else [])
     hits += _body_secret(body) + _setting_value(row["type"], attrs)
     if hits:
         raise _refuse(
@@ -77,6 +83,13 @@ def admit(
 
 def _number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _text_secret(text: str) -> bool:
+    """Skip the regex on event text with none of its required literal prefixes."""
+    return any(literal in text for _, literal, _ in _SECRET_VALUE_FORMS) and bool(
+        SECRET_VALUE.search(text)
+    )
 
 
 def _admit_text(

@@ -157,9 +157,13 @@ def admit_factor_surfaces(
     for surface in surfaces:
         surface.verify_content()
     log, workspace = opened
-    listed = {item: world_listing(item) for s in surfaces for item in s.ordered_listing_ids}
+    listing_keys = dict.fromkeys(
+        item for surface in surfaces for item in surface.ordered_listing_ids
+    )
+    listed = {item: world_listing(item) for item in listing_keys}
     risk_history.require_risk_listings(list(dict.fromkeys(listed.values())))  # first seen order
-    names = {item: f"risk/sector/{item}" for s in surfaces for item in s.ordered_factor_ids}
+    factor_keys = dict.fromkeys(item for surface in surfaces for item in surface.ordered_factor_ids)
+    names = {item: f"risk/sector/{item}" for item in factor_keys}
     for name in names.values():
         history.define("factor", name, "A sector factor of the installed Risk decomposition.")
     with log.reading() as con:
@@ -170,18 +174,30 @@ def admit_factor_surfaces(
 
     blocks: dict[str, list[Any]] = {"factor_cov": [], "factor_loading": [], "specific_risk": []}
     for surface in surfaces:
-        listings = [listed[item] for item in surface.ordered_listing_ids]
-        factor_ids = [lineage[item] for item in surface.ordered_factor_ids]
+        listings = pa.array(
+            [listed[item] for item in surface.ordered_listing_ids], type=pa.string()
+        )
+        factor_ids = pa.array(
+            [lineage[item] for item in surface.ordered_factor_ids], type=pa.string()
+        )
         n, k = len(listings), len(factor_ids)
+        factors = np.arange(k)
+        factor_columns = factor_ids.take(np.tile(factors, k))
+        recipe = pa.scalar(surface.recipe_hash, type=pa.string())
+        digest = pa.scalar(surface.producer_identity, type=pa.string())
+        day = pa.scalar(surface.formation_session, type=pa.date32())
         for target, axis, values in (
             (
                 "factor_cov",
-                {"factor_i": np.repeat(factor_ids, k), "factor_j": np.tile(factor_ids, k)},
+                {"factor_i": factor_ids.take(np.repeat(factors, k)), "factor_j": factor_columns},
                 surface.factor_covariance,
             ),
             (
                 "factor_loading",
-                {"listing_id": np.repeat(listings, k), "factor": np.tile(factor_ids, n)},
+                {
+                    "listing_id": listings.take(np.repeat(np.arange(n), k)),
+                    "factor": factor_ids.take(np.tile(factors, n)),
+                },
                 surface.exposures,
             ),
             ("specific_risk", {"listing_id": listings}, surface.idiosyncratic_variance),
@@ -190,9 +206,9 @@ def admit_factor_surfaces(
             blocks[target].append(
                 pa.table(
                     {
-                        "recipe_key": [surface.recipe_hash] * count,
-                        "input_digest": [surface.producer_identity] * count,
-                        "as_of": pa.array([surface.formation_session] * count, type=pa.date32()),
+                        "recipe_key": pa.repeat(recipe, count),
+                        "input_digest": pa.repeat(digest, count),
+                        "as_of": pa.repeat(day, count),
                         **axis,
                         "value": values.ravel(),
                     }
