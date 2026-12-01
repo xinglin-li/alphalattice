@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -18,13 +19,16 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
     read_workspace_component_inputs,
     workspace_score_source_identity,
 )
+from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
+from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
 from alphalattice.kernel.identity import file_stamp
+from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
 )
@@ -240,6 +244,12 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
         expected_source_hash=workspace_score_source_identity(input_workspace),
         ordered_feature_ids=input_features,
     )
+    admitted_workers = []
+
+    def record_calls(target, **options):
+        admitted_workers.append((options["workers"], options.get("preload_models", True)))
+        return child_calls(target, **options)
+
     for day in DAYS:
         complete, training = read_workspace_component_inputs(
             input_workspace, formation=day, training_factor_ids=training_ids, **request
@@ -267,6 +277,24 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
                 actual.flags.f_contiguous and not actual.flags.c_contiguous
             )
         _same_source(complete, inference, publisher)
+        if day == DAYS[0]:
+            lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
+            with monkeypatch.context() as owned:
+                owned.setattr(
+                    execution_port(),
+                    "kept_worker_admission",
+                    lambda: KeptWorkerAdmission(2, record_calls),
+                )
+                with use_resource_lease(lease), warm_child_workers(2, modules=()):
+                    parallel, parallel_training = read_workspace_component_inputs(
+                        input_workspace, formation=day, training_factor_ids=training_ids, **request
+                    )
+            assert admitted_workers == [(2, False)]
+            assert parallel_training is not None
+            assert parallel_training.raw_formula_values.tobytes() == (
+                training.raw_formula_values.tobytes()
+            )
+            _same_source(complete, parallel, publisher)
 
 
 def test_prepared_history_is_immutable_and_projects_independent_callers(

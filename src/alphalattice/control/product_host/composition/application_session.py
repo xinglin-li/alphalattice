@@ -376,18 +376,22 @@ class WorkspaceApplicationSession:
                 )
             )
             start_log_reader()
-            # First use's Feature build needs all its workers, the Daily's the Task's own worker
-            # first: each starts them after claim, so their imports run beside the stages before
-            # the build rather than inside it. The Daily's further workers start at its need.
-            warm = (
-                worker_processes(cores)
-                if task.task_kind == "workspace_preparation"
-                else int(task.task_kind == _DAILY_ADVANCEMENT)
+            # Preparation starts workers after claim so their imports overlap source reads.
+            # The Daily starts its own worker there and adds its other workers as needed.
+            training = task.task_kind == "model_training_input_preparation"
+            if training:
+                admission = _admit_kept_workers()
+                warm = admission.width if admission is not None else 0
+            elif task.task_kind == "workspace_preparation":
+                warm = worker_processes(cores)
+            else:
+                warm = int(task.task_kind == _DAILY_ADVANCEMENT)
+            module = (
+                "alphalattice.control.product_host.composition.strategy_score_inputs"
+                if training
+                else "alphalattice.foundation.feature_engine.runtime.service"
             )
-            with warm_child_workers(
-                warm,
-                modules=("alphalattice.foundation.feature_engine.runtime.service", "pandas"),
-            ) as start_workers:
+            with warm_child_workers(warm, modules=(module, "pandas")) as start_workers:
                 yield start_workers if warm else None
 
     def execution_identity(self, implementation_hash: str) -> str:

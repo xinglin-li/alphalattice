@@ -5548,7 +5548,7 @@
           "close_idle_loky(self) -> None"
         ],
         "KeptCallFactory": [
-          "__call__(self, target: str, *, workers: int, cancelled: Callable[[], bool] | None=None, opens: Iterable[Path] | None=None) -> AbstractContextManager[KeptCalls]"
+          "__call__(self, target: str, *, workers: int, cancelled: Callable[[], bool] | None=None, opens: Iterable[Path] | None=None, preload_models: bool=True) -> AbstractContextManager[KeptCalls]"
         ],
         "KeptCalls": [
           "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None) -> None",

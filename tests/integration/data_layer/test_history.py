@@ -430,9 +430,11 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             context, wide = copy_context(), ExitStack()
             context.run(wide.enter_context, session.task_resources(wider, clock))
             initial_resizes = len(arrow_resizes)
+            narrower.task_kind = "model_training_input_preparation"
             try:
-                with session.task_resources(narrower, clock):
+                with session.task_resources(narrower, clock) as warm:
                     assert execution.TASK_LEASES.current() == 1
+                    assert warm is None
                     assert reader_threads() == 2
                     assert len(arrow_resizes) == initial_resizes
                     assert port.lake.execute(settings).fetchone() == (4, 4)

@@ -38,6 +38,7 @@ from alphalattice.control.product_host.storage.plan_previews import (
     PreviewRegistry,
 )
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
+from alphalattice.control.task_control.child import ChildInterrupted
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -70,6 +71,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
     ModelLifecycle,
 )
+from alphalattice.kernel.execution import ExecutionStopped
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.research_authoring.model_training import (
@@ -714,6 +716,8 @@ class ModelTrainingInputApplication:
                     ),
                 ),
             )
+        except (ChildInterrupted, ExecutionStopped):
+            raise
         except (ValueError, OSError, RuntimeError) as error:
             if str(error) == "model_training.cancelled_at_safe_checkpoint":
                 return StageExecutionResult(StageDisposition.CANCELLED)

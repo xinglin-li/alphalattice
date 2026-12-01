@@ -67,6 +67,7 @@ class KeptCallFactory(Protocol):
         workers: int,
         cancelled: Callable[[], bool] | None = None,
         opens: Iterable[Path] | None = None,
+        preload_models: bool = True,
     ) -> AbstractContextManager[KeptCalls]:
         """Open and settle an ordered call set within the admitted worker count."""
         ...
