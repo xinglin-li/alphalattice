@@ -862,6 +862,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
 @pytest.mark.parametrize(
     "missing_directory", [None, ".codex/agents"], ids=["complete", "missing-declared-directory"]
 )
+# Both lock exports inherit the Python selection from the test's child environment.
+@override(Change("wheel-test-python", {"UV_PYTHON": sys.executable}))
 def test_a_built_wheel_holds_the_exact_runtime_content_set(
     tmp_path: Path, missing_directory: str | None
 ) -> None:
@@ -895,7 +897,16 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("raise RuntimeError('retired staging file')\n", encoding="utf-8")
         built = spawn.run(
-            ["uv", "build", "--wheel", "--offline", "--out-dir", str(tmp_path)],
+            [
+                "uv",
+                "build",
+                "--wheel",
+                "--offline",
+                "--python",
+                sys.executable,
+                "--out-dir",
+                str(tmp_path),
+            ],
             cwd=source,
             check=missing_directory is None,
             capture_output=True,
