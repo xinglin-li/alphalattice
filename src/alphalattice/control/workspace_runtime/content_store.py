@@ -969,6 +969,7 @@ class ContentAddressedStore:
         capacity: Callable[[int], None] | None = None,
         peers: Mapping[str, Path] | None = None,
         held_columns: Callable[[str], Path | None] | None = None,
+        retain_columns: Callable[[Mapping[str, npt.NDArray[Any]]], str | None] | None = None,
         link: Callable[..., None] | None = None,
     ) -> None:
         """Configure a content store and optional write-capacity check.
@@ -977,10 +978,12 @@ class ContentAddressedStore:
             root: Workspace or store root used by this owner.
             uri_prefix: Public artifact address prefix; its trailing slash is removed.
             capacity: Optional capacity check called with the byte count before each atomic write.
-            peers: A category's folder in another root of the same workspace that names equal
-                models by the same file name: a model it holds is linked, never written again.
+            peers: A category's peer folder in the same workspace that names equal
+                bodies by the same file name: a body it holds is linked, never written again.
             held_columns: The body another owner holds under a lane's digest (the data root's
                 array door), or None: equal bytes are linked, never written again.
+            retain_columns: The array door's workspace hold, required before a cross-volume
+                citation can be published; None when the same bytes name a different layout.
             link: The caller's verified link owner (`link_body`): it names a held file only when
                 its bytes equal the content, answering whether it did, and copies where a volume
                 refuses links; required with `peers` or `held_columns`.
@@ -989,6 +992,7 @@ class ContentAddressedStore:
         self.uri_prefix = uri_prefix.rstrip("/")
         self.capacity = capacity
         self.peers, self.held_columns, self.link = dict(peers or {}), held_columns, link
+        self.retain_columns = retain_columns
 
     @staticmethod
     def require_hash(value: str) -> None:
@@ -1233,13 +1237,35 @@ class ContentAddressedStore:
                 if kind is not None:
                     record_file_fact(target, kind, content_hash, stat=stat, _content=content)
             return content_hash
+        if self._column_body(target, content_hash) != target:
+            return content_hash
+        peer = self.peers.get(category)
+        held = peer / target.name if peer is not None else None
+        if self.held_columns is not None and (held is None or not held.is_file()):
+            held = self.held_columns(content_hash)
+            if held is not None and self.retain_columns is not None and held.is_file():
+                parent = next(path for path in target.parents if path.is_dir())
+                if parent.stat().st_dev != held.stat().st_dev:
+                    retained = self.retain_columns(arrays)
+                    if retained is None:
+                        held = None
+                    else:
+                        if retained != content_hash:
+                            raise ContentAddressedStoreError("content_store.identity_reused")
+                        self.publish_document(
+                            category=category,
+                            payload=json.dumps(content_hash).encode(),
+                            extension="json",
+                            _address=content_hash,
+                        )
+                        return content_hash
         with span("serialize", "columns"):
             table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
             table = table.replace_schema_metadata({"shape": json.dumps(list(shapes.pop()))})
             sink = pa.BufferOutputStream()
             pq.write_table(table, sink, use_dictionary=False)
         payload = sink.getvalue().to_pybytes()
-        self._place(target, payload, self.held_columns(content_hash) if self.held_columns else None)
+        self._place(target, payload, held)
         if kind is not None:
             record_file_fact(
                 target,
@@ -1250,17 +1276,33 @@ class ContentAddressedStore:
             )
         return content_hash
 
+    def _column_body(self, target: Path, content_hash: str) -> Path:
+        """Use a locally published table or its explicit, relocatable data-root citation."""
+        if self.retain_columns is None or self.held_columns is None or target.is_file():
+            return target
+        citation = target.with_suffix(".json")
+        if not citation.is_file():
+            return target
+        if citation.read_bytes() != json.dumps(content_hash).encode():
+            raise ContentAddressedStoreError("content_store.artifact_tampered")
+        held = self.held_columns(content_hash)
+        if held is None or not held.is_file():
+            raise ContentAddressedStoreError(f"content_store.artifact_missing:{content_hash}")
+        return held
+
     def holds_columns(self, *, category: str, content_hash: str) -> bool:
         """Whether this store holds the Parquet table a digest names."""
-        return self.artifact_path(
+        target = self.artifact_path(
             category=category, content_hash=content_hash, extension="parquet"
-        ).is_file()
+        )
+        return self._column_body(target, content_hash).is_file()
 
     def load_columns(self, *, category: str, content_hash: str) -> dict[str, npt.NDArray[Any]]:
         """Read one table's columns, flat; in full proof, prove its digest names them."""
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension="parquet"
         )
+        target = self._column_body(target, content_hash)
         if _FULL_PROOF.get() is None:
             return self._columns(target)
         kind = _column_kind(self)
@@ -1278,13 +1320,15 @@ class ContentAddressedStore:
         columns = self.load_columns(category=category, content_hash=content_hash)
         return b"".join(values.tobytes() for values in columns.values())
 
-    def publish_document(self, *, category: str, payload: bytes, extension: str) -> str:
-        """Write one JSON document or rendered page, named by the digest of its bytes."""
+    def publish_document(
+        self, *, category: str, payload: bytes, extension: str, _address: str | None = None
+    ) -> str:
+        """Seal document bytes, using the cited table's address when writing a column citation."""
         if extension not in {"json", "html"}:
             raise ContentAddressedStoreError("content_store.document_type_invalid")
         content_hash = tagged_blake3(integrity_blake3(payload))
         target = self.artifact_path(
-            category=category, content_hash=content_hash, extension=extension
+            category=category, content_hash=_address or content_hash, extension=extension
         )
         if target.is_file() and target.read_bytes() != payload:
             raise ContentAddressedStoreError("content_store.identity_reused")

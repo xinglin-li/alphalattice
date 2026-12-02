@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -43,10 +43,11 @@ from alphalattice.control.product_host.storage.retention import (
     BoundedStorageRetentionOwner,
     StorageRetentionError,
     file_content_hash,
+    input_cleanup_state,
     pending_input_cleanups,
     require_no_pending_cleanup,
 )
-from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
@@ -67,6 +68,8 @@ from alphalattice.foundation.research_foundation.runtime.delta import VerifiedPr
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+
+_RELEASED_TASK_STATES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 
 
 def _strings(value: object) -> set[str]:
@@ -161,6 +164,12 @@ class ResearchInputStorage:
             )
         return dict(data["pins"])
 
+    def _holding_tasks(self) -> Iterator[TaskRecord]:
+        """Read the complete Task authority and yield those that still hold storage."""
+        for task in self.session.task_control_registry.tasks():
+            if task.lifecycle not in _RELEASED_TASK_STATES:
+                yield task
+
     def _references(self) -> dict[str, Any]:
         """Every fact a cleanup plan depends on, whose hash stales a plan when one changes. The
         research inputs are not among them: they are kept once on the data root behind the
@@ -168,8 +177,7 @@ class ResearchInputStorage:
         manifest = read_research_workspace_manifest(self.workspace)
         tasks = [
             (str(task.task_id), task.input.input_hash, task.lifecycle.value)
-            for task in self.session.task_control_registry.tasks()
-            if task.lifecycle not in {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
+            for task in self._holding_tasks()
         ]
         evidence: dict[str, Any] = {
             "manifest": manifest.manifest_hash,
@@ -252,13 +260,12 @@ class ResearchInputStorage:
             },
         }
 
-    def _source_references(self, *, busy: bool) -> dict[str, Any]:
+    def _source_references(self, *, busy: bool, superseded_only: bool = False) -> dict[str, Any]:
         """Release classified completed snapshots, never raw history or recovery patches.
 
-        A generation no research input captured is kept while it is the current one or the
-        previous one; past the previous it is superseded, and the chunks no kept generation
-        names are released under the confirmed plan, a composition's that no generation
-        published among them.
+        The current receipt and active Panel name the sealed successor. Source-only settlement
+        considers only its predecessor's chunks. The explicit cleanup may also take unrooted
+        chunks outside that generation.
         """
 
         artifacts = self.workspace / "artifacts"
@@ -275,22 +282,29 @@ class ResearchInputStorage:
             if (digest := blake3_from_filename(path.stem)) is not None
         }
         market = MarketDataRepository(self.workspace)
-        active = PanelStateRepository(
-            market.database, market_data=market
-        ).feature_panel_snapshot_for_active("us-current-index-research")
+        panels = PanelStateRepository(market.database, market_data=market)
+        active = panels.feature_panel_snapshot_for_active("us-current-index-research")
         if active is None:
             if busy:
                 return {"targets": {}, "roots": sorted(panel_hashes), "status": "PREPARING"}
             raise ValueError("storage.current_panel_root_unavailable")
         current = str(active["snapshot_hash"])
         protected_panels.add(current)
+        protected_panels.update(
+            str(row["snapshot_hash"])
+            for row in panels.feature_panel_snapshot_lifecycles()
+            if row["lifecycle"] == "ACTIVE"
+        )
         receipt = DuckDbWorkspaceMaintenanceRegistry.read_data_update_receipt(market.path)
-        if receipt is None:
-            # Without a data update's receipt no generation is known to precede the current.
-            protected_panels.update(panel_hashes)
-        elif receipt.after.panel_hash == current:
-            protected_panels.add(receipt.before.panel_hash)
-        else:
+        superseded = (
+            receipt.before.panel_hash
+            if receipt is not None and receipt.after.panel_hash == current
+            else None
+        )
+        if superseded_only and (superseded is None or superseded == current):
+            return {"targets": {}, "roots": sorted(protected_panels)}
+        if superseded is None:
+            # Without a current update receipt no generation is known to precede this one.
             protected_panels.update(panel_hashes)
         # Formal Foundation/PM history is retained: this task grants no retirement of it.
         heads = []
@@ -304,26 +318,44 @@ class ResearchInputStorage:
         if busy:
             protected_panels.update(panel_hashes)
         resolver = ArtifactResolver(artifacts)
-        protected: set[Path] = set()
-        for panel_hash in protected_panels:
+
+        def panel_chunks(panel_hash: str) -> set[Path]:
             panel = resolver.load_feature_panel_manifest(
                 resolver.feature_panel_manifest_uri(panel_hash)
             )
-            protected.update(
+            return {
                 panel_root / "chunks" / f"{blake3_filename(chunk['chunk_hash'])}.parquet"
                 for chunk in panel["chunks"]
-            )
-        outcomes = CausalExecutionOutcomeDevelopmentReader(artifacts).artifacts
-        for outcome in (*outcomes.manifests(), *outcomes.development_only_manifests()):
-            protected.update(
-                outcomes._parquet_path(c.split, c.content_hash) for c in outcome.development_chunks
-            )
+            }
+
+        protected: set[Path] = set()
+        for panel_hash in protected_panels:
+            chunks = panel_chunks(panel_hash)
+            if panel_hash == current and any(not chunk.is_file() for chunk in chunks):
+                raise ValueError("storage.current_panel_root_unavailable")
+            protected.update(chunks)
+        if not superseded_only:
+            outcomes = CausalExecutionOutcomeDevelopmentReader(artifacts).artifacts
+            for outcome in (*outcomes.manifests(), *outcomes.development_only_manifests()):
+                protected.update(
+                    outcomes._parquet_path(c.split, c.content_hash)
+                    for c in outcome.development_chunks
+                )
         targets = {}
         if not busy:
-            # The chunks no kept generation names: a superseded generation's own, and those a
-            # composition wrote that no generation published (11 of `dh-append`'s 24).
-            for path in sorted((panel_root / "chunks").glob("*.parquet")):
-                if path not in protected:
+            candidates: Iterable[Path]
+            if superseded_only:
+                candidates = (
+                    panel_chunks(superseded)
+                    if superseded is not None
+                    and superseded in panel_hashes
+                    and superseded not in protected_panels
+                    else ()
+                )
+            else:
+                candidates = (panel_root / "chunks").glob("*.parquet")
+            for path in sorted(candidates):
+                if path not in protected and path.is_file():
                     targets[path.relative_to(self.workspace).as_posix()] = file_content_hash(path)
         return {
             "targets": dict(sorted(targets.items())),
@@ -332,6 +364,70 @@ class ResearchInputStorage:
             "outcome_roots": sorted(protected_outcomes),
             "data_receipt": receipt.content_hash if receipt else None,
         }
+
+    @staticmethod
+    def panel_retirement_candidate(workspace: Path) -> str | None:
+        """Observe a sealed update without taking any action on its predecessor."""
+        path = MarketDataRepository(workspace).path
+        if not path.is_file():
+            return None
+        receipt = DuckDbWorkspaceMaintenanceRegistry.read_data_update_receipt(path)
+        if receipt is None or receipt.before.panel_hash == receipt.after.panel_hash:
+            return None
+        return receipt.content_hash
+
+    def settle_panel_retirement(self, candidate: str) -> int:
+        """Settle the observed update under the Host's exclusive idle writer turn."""
+        if next(self._holding_tasks(), None) is not None:
+            return 0
+        pending, settled = input_cleanup_state(self.workspace, panel_retirement=candidate)
+        if settled:
+            return 0
+        source = self._source_references(busy=False, superseded_only=True)
+        if source.get("data_receipt") != candidate:
+            return 0
+        targets = source["targets"]
+        if pending:
+            for plan_hash in pending:
+                if self.owner.input_plan(plan_hash).get("panel_retirement") == candidate:
+                    return self._apply_sources(plan_hash, references=source, targets=targets)
+            return 0  # The current admission belongs to its manual owner.
+        if not targets:
+            return 0
+        return self._apply_sources(None, references=source, targets=targets)
+
+    def _apply_sources(
+        self,
+        plan_hash: str | None,
+        *,
+        references: dict[str, Any],
+        targets: dict[str, str],
+    ) -> int:
+        from ....foundation.feature_engine.panels.retention_residue import (  # lazy: a residue
+            PanelRetentionResidueOwner,
+        )
+
+        def reconcile() -> None:
+            PanelRetentionResidueOwner(
+                workspace=self.workspace,
+                resolver=ArtifactResolver(self.workspace / "artifacts"),
+            ).reconcile_physical_availability()
+
+        references_hash = canonical_hash(references)
+        if plan_hash is None:
+            plan_hash = self.owner.publish_input_plan(
+                {
+                    "references_hash": references_hash,
+                    "targets": targets,
+                    "panel_retirement": references["data_receipt"],
+                }
+            )
+        return self.owner.apply_input_plan(
+            plan_hash,
+            references_hash=references_hash,
+            eligible_targets=targets,
+            reconcile_panels=reconcile,
+        )
 
     def readback(self) -> dict[str, Any]:
         """Read exact input/evidence roots, physical/logical bytes and pending cleanup state.
@@ -602,27 +698,15 @@ class ResearchInputStorage:
                 remains confirmable after repair.
         """
 
-        from ....foundation.feature_engine.panels.retention_residue import (  # lazy: a residue
-            PanelRetentionResidueOwner,
-        )
-
         if caller != "HUMAN":
             raise ValueError("storage.human_confirmation_required")
         with self.session.mutation_gate.hold():
             evidence = self._references()
-            deleted = self.owner.apply_input_plan(
+            deleted = self._apply_sources(
                 plan_hash,
-                references_hash=canonical_hash(evidence),
-                eligible_targets=evidence["source"]["targets"],
+                references=evidence,
+                targets=evidence["source"]["targets"],
             )
-            if any(
-                relative.startswith("artifacts/feature-panel/")
-                for relative in evidence["source"]["targets"]
-            ):
-                PanelRetentionResidueOwner(
-                    workspace=self.workspace,
-                    resolver=ArtifactResolver(self.workspace / "artifacts"),
-                ).reconcile_physical_availability()
             # The confirmed plan's relinks, through the model's owner: it proves the copy holds
             # the packs' bytes before it swaps, and finishes an interrupted swap.
             relinked: dict[str, int] = {}

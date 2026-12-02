@@ -82,7 +82,7 @@ STRICT_READERS = {
         "_approved_plans _waiting confirm.approve receipt_task "
         "readback reusable prepare admit _step _planned _audit_parent _supplemented",
     ),
-    "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_references"),
+    "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
     "control/task_control/registry.py": (
         "DuckDbTaskControlRegistry",
         "active_task stale_active_tasks",

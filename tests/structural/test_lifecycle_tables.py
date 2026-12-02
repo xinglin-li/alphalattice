@@ -331,7 +331,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "resumes it once due; a cancelling one is not waiting",
     (
         "control/product_host/storage/input_references.py",
-        "ResearchInputStorage._references",
+        "_RELEASED_TASK_STATES",
         "CANCELLED,SUCCEEDED",
     ): FINISHED,
     ("control/task_control/registry.py", "_TERMINAL_TASKS", "BLOCKED,CANCELLED,SUCCEEDED"): ENDED,

@@ -850,7 +850,7 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
             storage.pin(fixture_digest("unknown input"), pinned=True, caller="HUMAN")
         plan = storage.plan()
         assert plan["bindings"] == []
-        assert list(plan["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(plan["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
         with pytest.raises(ValueError, match="human_confirmation"):
             storage.confirm(plan["plan_hash"], caller="INSTALLED_AGENT")
         # A self-consistent forged plan still cannot include a protected chunk.
@@ -906,7 +906,7 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
             references_hash=canonical_hash({"retired": plan["references_hash"]}),
             eligible_targets=plan["targets"],
         )
-        assert resumed == 1
+        assert resumed == 2
         assert storage.confirm(plan["plan_hash"], caller="HUMAN")["deleted_paths"] == 0
         for bundle in (a, b):  # the inputs are untouched by any cleanup
             assert read_factor_bundle(tmp_path, bundle.binding_hash) == bundle
@@ -1255,7 +1255,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
         connection = SimpleNamespace(request=request)
         monkeypatch.setattr(sys, "stdin", io.StringIO())
         preview = client.reclaim_storage(connection, None)
-        assert list(preview["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(preview["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
         hash_only = ["--confirm", preview["plan_hash"]]
         with pytest.raises(SystemExit):
             cli._client_fields(parser, parser.parse_args(["storage", "reclaim", *hash_only]))
@@ -1265,7 +1265,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch.setattr(sys, "stdin", Terminal("no\n"))
         for case, flags, count in (
             ("declined", (), 0),
-            ("pinned", approval, 3),
+            ("pinned", approval, 4),
             ("repeated", (), 0),
         ):
             args = parser.parse_args(["storage", "reclaim", *flags])
@@ -1338,6 +1338,11 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
         lambda *_: {"snapshot_hash": digests["c"]},
     )
     monkeypatch.setattr(
+        PanelStateRepository,
+        "feature_panel_snapshot_lifecycles",
+        lambda *_: ({"snapshot_hash": digests["c"], "lifecycle": "ACTIVE"},),
+    )
+    monkeypatch.setattr(
         DuckDbWorkspaceMaintenanceRegistry,
         "read_data_update_receipt",
         lambda *_: SimpleNamespace(
@@ -1356,21 +1361,75 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.proves("product_host.panel_cleanup_keeps_current_and_previous_generations")
 def test_source_snapshot_roots_keep_current_previous_and_release_the_rest(tmp_path, monkeypatch):
-    """The current generation and the one before the last data update are kept, every other
-    chunk released; a busy workspace releases none, and without a data update's receipt every
-    generation is kept and only a chunk no generation published is released."""
+    """Keep a predecessor with a holder at settlement, and release it once the holder is gone."""
     from alphalattice.control.data_platform.maintenance.registry import (
         DuckDbWorkspaceMaintenanceRegistry,
     )
-    from alphalattice.control.product_host.storage.retention import file_content_hash
+    from alphalattice.control.product_host.storage.retention import (
+        file_content_hash,
+        pending_input_cleanups,
+    )
+    from alphalattice.foundation.feature_engine.panels.retention_residue import (
+        PanelRetentionResidueOwner,
+    )
+    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 
     chunk = _panel_generations(tmp_path, monkeypatch)
+    projected = []
+    monkeypatch.setattr(
+        PanelRetentionResidueOwner,
+        "reconcile_physical_availability",
+        lambda _: projected.append("panel availability"),
+    )
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         storage = ResearchInputStorage(session)
         view = storage._source_references(busy=False)
-        assert list(view["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(view["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
+        assert (tmp_path / chunk("b")).is_file()
         assert view["targets"][chunk("e")] == file_content_hash(tmp_path / chunk("e"))
         assert storage._source_references(busy=True)["targets"] == {}
+        candidate = view["data_receipt"]
+        with session.mutation_gate.hold(), monkeypatch.context() as missing:
+            missing.setattr(
+                DuckDbWorkspaceMaintenanceRegistry, "read_data_update_receipt", lambda *_: None
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        with session.mutation_gate.hold(), monkeypatch.context() as late:
+            late.setattr(
+                PanelStateRepository,
+                "feature_panel_snapshot_lifecycles",
+                lambda *_: ({"snapshot_hash": "blake3:" + "b" * 64, "lifecycle": "ACTIVE"},),
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert (tmp_path / chunk("b")).is_file()
+
+        def projection_interrupted(_):
+            raise OSError("simulated availability interruption")
+
+        with session.mutation_gate.hold(), monkeypatch.context() as interrupted:
+            interrupted.setattr(
+                PanelRetentionResidueOwner,
+                "reconcile_physical_availability",
+                projection_interrupted,
+            )
+            with pytest.raises(OSError, match="availability interruption"):
+                storage.settle_panel_retirement(candidate)
+        assert not (tmp_path / chunk("b")).exists()
+        assert all((tmp_path / chunk(name)).is_file() for name in "acde")
+        assert len(pending_input_cleanups(tmp_path)) == 1
+        with session.mutation_gate.hold():
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert pending_input_cleanups(tmp_path) == ()
+        assert projected == ["panel availability"]
+        scanned = []
+        with session.mutation_gate.hold(), monkeypatch.context() as repeated:
+            repeated.setattr(
+                PanelStateRepository,
+                "feature_panel_snapshot_lifecycles",
+                lambda *_: scanned.append("panel roots") or (),
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert scanned == []
         monkeypatch.setattr(
             DuckDbWorkspaceMaintenanceRegistry, "read_data_update_receipt", lambda *_: None
         )

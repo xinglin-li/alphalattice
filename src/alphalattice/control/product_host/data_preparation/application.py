@@ -1414,6 +1414,7 @@ class WorkspacePreparationApplication:
             plan = self._planned(plan_hash)
             if plan is None:
                 raise ValueError("workspace_preparation.preview_required")
+            require_no_pending_cleanup(self.session.workspace)
             resume = plan.predecessor_task_id
             if plan.existing_inputs is None:
                 self._sources_allowed()

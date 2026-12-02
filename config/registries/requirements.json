@@ -3606,7 +3606,7 @@
       "lower_layer": "Discovery uses the installed distribution metadata and workspace files, and startup checks the import set of a fresh serving Host."
     },
     "product_host.panel_cleanup_keeps_current_and_previous_generations": {
-      "description": "A cleanup keeps the current Panel generation and the one before the last data update, and releases nothing while a Task is busy.",
+      "description": "Panel retention keeps the current generation and releases a sealed update's predecessor only after an idle settlement rereads the holders and finds none.",
       "lower_layer": "The generations are a real workspace's Panel files read under its writer session.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",

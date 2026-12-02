@@ -87,8 +87,14 @@ def test_initialization_creates_real_factor_inputs_and_reopens_without_strategie
 def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
     tmp_path: Path,
     at_cutoff: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: Operator storage caps leave preparation identity and dated admission unchanged."""
+    """Storage caps leave preparation identity unchanged; pending cleanup precedes admission."""
+    from alphalattice.control.product_host.storage.retention import (
+        BoundedStorageRetentionOwner,
+        StorageRetentionError,
+        file_content_hash,
+    )
     from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
     from tests.workspace_maintenance.local_data_provider import recording_provider
 
@@ -125,6 +131,40 @@ def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
             requested - timedelta(days=1) if at_cutoff else requested
         )
         assert previews[0]["plan_hash"] == previews[1]["plan_hash"]
+        if not at_cutoff:
+            relative = "artifacts/feature-panel/chunks/obsolete.parquet"
+            chunk = tmp_path / relative
+            chunk.parent.mkdir(parents=True, exist_ok=True)
+            chunk.write_bytes(b"obsolete panel chunk")
+            targets = {relative: file_content_hash(chunk)}
+            retention = BoundedStorageRetentionOwner(tmp_path)
+            references = fixture_digest("cleanup references")
+            plan_hash = retention.publish_input_plan(
+                {"references_hash": references, "targets": targets}
+            )
+            unlink = Path.unlink
+
+            def chunk_in_use(path, *args, **kwargs):
+                if path == chunk:
+                    raise PermissionError("chunk held open")
+                return unlink(path, *args, **kwargs)
+
+            with monkeypatch.context() as held:
+                held.setattr(Path, "unlink", chunk_in_use)
+                with pytest.raises(PermissionError, match="chunk held open"):
+                    retention.apply_input_plan(
+                        plan_hash, references_hash=references, eligible_targets=targets
+                    )
+            with pytest.raises(StorageRetentionError, match="Resume approved cleanup") as refused:
+                app.confirm(previews[0]["plan_hash"], caller="HUMAN")
+            assert refused.value.failure_code == "storage.cleanup_recovery_required"
+            assert session.task_control_registry.tasks() == ()
+            assert (
+                retention.apply_input_plan(
+                    plan_hash, references_hash=references, eligible_targets=targets
+                )
+                == 1
+            )
         tasks = []
         for gib, preview in zip((10, 20), previews, strict=True):
             store.write(gib * 1024**3, chosen_by="HUMAN", chosen_at=OBSERVED_AT)

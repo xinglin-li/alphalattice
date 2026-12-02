@@ -22,6 +22,7 @@ def keep_array(
     *,
     packed: bytes | memoryview | None = None,
     durable: bool = True,
+    require_workspace: bool = False,
 ) -> str:
     """Keep one array through the door (`arrays`) and return the digest a document cites: in a
     Host, on its log and held by its workspace; in another process, on the log it holds (`held`),
@@ -32,6 +33,11 @@ def keep_array(
     with _held_log() as found:
         current = found
     log, workspace, root = current if current is not None else (held(), None, data_root())
+    if require_workspace and workspace is None:
+        raise DataError(
+            "Open the workspace before citing an array held at the data root.",
+            code="data_layer.array_workspace_required",
+        )
     if packed is not None:
         return arrays.keep_packed(root, log, packed, workspace=workspace, durable=durable)
     assert columns is not None

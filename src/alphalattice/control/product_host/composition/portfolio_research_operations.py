@@ -1197,16 +1197,29 @@ class PortfolioResearchOperations:
         """Use the writer and backup holds after Tasks and automatic backup."""
         from alphalattice.foundation.data_layer.history import store  # lazy: on use
 
+        from ..storage.input_references import ResearchInputStorage  # lazy: idle retention
+
         if self.dispatcher.stop_requested():
             return
+        candidate = ResearchInputStorage.panel_retirement_candidate(
+            self.workspace_session.workspace
+        )
         try:
             with self.workspace_session.mutation_gate.try_hold(timeout_seconds=0.01):
                 if self._tasks_wait():
                     return
-                if port := store():
-                    # Task context takes the log before querying the dispatcher.
-                    with port.log.reading():
-                        self.dispatcher.run_between_tasks(port.maintain_idle)
+                port = store()
+                if port is None:
+                    return
+
+                def maintain() -> None:
+                    port.maintain_idle()
+                    if candidate is not None:
+                        self.storage.settle_panel_retirement(candidate)
+
+                # Task context takes the log before querying the dispatcher.
+                with port.log.reading():
+                    self.dispatcher.run_between_tasks(maintain)
         except GateBusy:
             pass
 
@@ -2016,7 +2029,6 @@ class PortfolioResearchOperations:
                 "DATA_ISSUE_DELEGATE",
                 "DATA_ISSUE_REVOKE",
                 "DATA_UPDATE_RUN",
-                "WORKSPACE_PREPARE_CONFIRM",
                 "RESEARCH_INPUT_CONFIRM",
                 "MODEL_TRAINING_INPUT_PREPARE",
                 "FEATURE_CATALOG_BUILD",

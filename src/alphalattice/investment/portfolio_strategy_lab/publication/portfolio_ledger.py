@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from itertools import groupby
 from pathlib import Path
@@ -96,8 +96,22 @@ def _door_body(content_digest: str) -> Path | None:
         return None
 
 
+def _retain_door_columns(columns: Mapping[str, npt.NDArray[Any]]) -> str | None:
+    """Keep a workspace citation only if the array owner admits this exact layout."""
+    try:
+        return str(history.keep_array(columns, require_workspace=True))
+    except DataError as error:
+        if error.failure.code != "data_layer.array_digest_reused":
+            raise
+        return None
+
+
 PUBLIC_NAMESPACE = "public"
 PENDING_FINALIZATION_NAMESPACE = "pending-finalization"
+_WEIGHT_LANE_PEERS = {
+    "lanes/final-weights": "lanes/boundary-weights",
+    "lanes/boundary-weights": "lanes/final-weights",
+}
 
 
 def ledger_peers(lab: Path) -> dict[str, dict[str, Path]]:
@@ -307,8 +321,12 @@ class PortfolioLedgerStore(ObservationStore):
             self.root,
             uri_prefix="playpen://portfolio-strategy-lab/public",
             capacity=capacity,
-            peers=ledger_peers(self.root.parent)[PUBLIC_NAMESPACE],
+            peers={
+                **ledger_peers(self.root.parent)[PUBLIC_NAMESPACE],
+                **{category: self.root / peer for category, peer in _WEIGHT_LANE_PEERS.items()},
+            },
             held_columns=_door_body,
+            retain_columns=_retain_door_columns,
             link=link_body,
         )
 

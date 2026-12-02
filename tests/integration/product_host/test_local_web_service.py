@@ -53,7 +53,7 @@ from alphalattice.control.task_control.registry import TaskQueueFull
 from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
-from alphalattice.interface.local_application import client, native_bridge
+from alphalattice.interface.local_application import client, native_bridge, workbench_assets
 from alphalattice.interface.local_application.answers import continuation_problem
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -122,11 +122,8 @@ def test_assets_are_cached_by_content_hash_and_nothing_else_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     "Assets are cached by content hash and nothing else is."
-    manifest_path = (
-        Path(__file__).resolve().parents[3]
-        / "src/alphalattice/interface/local_application/assets/workbench-manifest.json"
-    )
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    built_assets = workbench_assets.built_files(workbench_assets.ROOT)
+    manifest = json.loads(built_assets["workbench-manifest.json"])
     _status, headers, body = _request(read_only_live, "/")
     page = body.decode("utf-8")
     assert headers.get("Cache-Control") == "no-store"
@@ -2167,6 +2164,11 @@ def test_storage_cleanup_offers_its_exact_confirmation(
             PanelStateRepository,
             "feature_panel_snapshot_for_active",
             lambda *_: {"snapshot_hash": current},
+        )
+        monkeypatch.setattr(
+            PanelStateRepository,
+            "feature_panel_snapshot_lifecycles",
+            lambda *_: ({"snapshot_hash": current, "lifecycle": "ACTIVE"},),
         )
         monkeypatch.setattr(
             ArtifactResolver,

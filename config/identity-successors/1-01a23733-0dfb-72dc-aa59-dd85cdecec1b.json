@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:582a32bb3fa4aa607f5e1c295a78f3cef4e72dceb6b4d5503d55e92c4350047b",
+   "successor": "blake3:d3cb5c2d5f15d2aaa860bb90fe1cf4e789ac1ea310caef81157d2d00022a9839",
+   "change": "Reuse equal Portfolio files and retire superseded Feature panels",
+   "reason": "Equal values: equal Portfolio weights and realized returns are stored once and cited, and a superseded Feature panel generation is released once no Task holds it, with the current generation unchanged. Five roles take new implementation identities only because the changed writers are in their closures. A clean replay at this head compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c25ca6167780702a027d63cde74460ef104099a7e1ed1fb118a5865eed2d2799",
+   "successor": "blake3:784841e41c6f28f2f7cd6a9fbd63257d98b26bba8553806f6562bb7b1d36b81e",
+   "change": "Reuse equal Portfolio files and retire superseded Feature panels",
+   "reason": "Equal values: equal Portfolio weights and realized returns are stored once and cited, and a superseded Feature panel generation is released once no Task holds it, with the current generation unchanged. Five roles take new implementation identities only because the changed writers are in their closures. A clean replay at this head compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:1387071d4613323798dc57686a68069fcb8f0e5f0d45f909a994c3c473ee18de",
+   "successor": "blake3:1f01965f6873d0076726a81b898ecbf7755a68ea8c922dba1df230f5abc1b6b0",
+   "change": "Reuse equal Portfolio files and retire superseded Feature panels",
+   "reason": "Equal values: equal Portfolio weights and realized returns are stored once and cited, and a superseded Feature panel generation is released once no Task holds it, with the current generation unchanged. Five roles take new implementation identities only because the changed writers are in their closures. A clean replay at this head compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:32bed1e3d3ac3276c941274f90f276e8eba40f25bcd8c5859d375f991c91f852",
+   "successor": "blake3:dcb1469200eeb870508186521f1ccc292dced2b5852b92fd16ba9d92bcdb9da4",
+   "change": "Reuse equal Portfolio files and retire superseded Feature panels",
+   "reason": "Equal values: equal Portfolio weights and realized returns are stored once and cited, and a superseded Feature panel generation is released once no Task holds it, with the current generation unchanged. Five roles take new implementation identities only because the changed writers are in their closures. A clean replay at this head compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:735c89dd404f04c650bbb186af8c879c47e51b35d67607aff974f74517e5f0ca",
+   "successor": "blake3:382653966ed09e6c55f6fc3f3aa2d3be3d0d0c85a20028d736a93037d882d6e6",
+   "change": "Reuse equal Portfolio files and retire superseded Feature panels",
+   "reason": "Equal values: equal Portfolio weights and realized returns are stored once and cited, and a superseded Feature panel generation is released once no Task holds it, with the current generation unchanged. Five roles take new implementation identities only because the changed writers are in their closures. A clean replay at this head compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  }
+ ]
+}

@@ -407,7 +407,12 @@ class LocalBackgroundDispatcher:
         if not self._lock.acquire(blocking=False):
             return
         try:
-            if not self._closed and not self._running and self._admitting == 1:
+            if (
+                not self._closed
+                and not self._running
+                and not self._serving
+                and self._admitting == 1
+            ):
                 action()
         finally:
             self._lock.release()

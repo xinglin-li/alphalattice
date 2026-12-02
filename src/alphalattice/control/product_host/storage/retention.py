@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -43,9 +44,13 @@ def file_content_hash(path: Path) -> str:
     return digest
 
 
-def pending_input_cleanups(workspace: Path) -> tuple[str, ...]:
+def input_cleanup_state(
+    workspace: Path, *, panel_retirement: str | None = None
+) -> tuple[tuple[str, ...], bool]:
+    """Read pending plans and whether the named sealed update's cleanup finished."""
     root = workspace / "artifacts/storage-governance"
     pending = []
+    settled = False
     for path in sorted((root / "input-cleanup-started").glob("*.json")):
         payload = json.loads(path.read_text(encoding="utf-8"))
         identity = blake3_from_filename(path.stem)
@@ -60,7 +65,13 @@ def pending_input_cleanups(workspace: Path) -> tuple[str, ...]:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Cleanup receipt changed."
             )
-    return tuple(pending)
+        elif panel_retirement is not None and payload.get("panel_retirement") == panel_retirement:
+            settled = True
+    return tuple(pending), settled
+
+
+def pending_input_cleanups(workspace: Path) -> tuple[str, ...]:
+    return input_cleanup_state(workspace)[0]
 
 
 def require_no_pending_cleanup(workspace: Path) -> None:
@@ -153,8 +164,11 @@ class BoundedStorageRetentionOwner:
         *,
         references_hash: str,
         eligible_targets: dict[str, str],
+        reconcile_panels: Callable[[], None] | None = None,
     ) -> int:
         """Journal authorised intent before unlink; recovery repeats this exact plan.
+
+        Complete Panel cleanup after the caller's availability projection succeeds.
 
         A target the journalled plan already released is not asked to be
         eligible again: it is gone, and the resume releases only what remains.
@@ -233,6 +247,10 @@ class BoundedStorageRetentionOwner:
             target.unlink()
             deleted += 1
         self._publish_availability(tuple(payload["targets"]), plan_hash)
+        if reconcile_panels is not None and any(
+            relative.startswith("artifacts/feature-panel/") for relative in payload["targets"]
+        ):
+            reconcile_panels()
         self._publish("input-cleanup-completed", plan_hash, payload)
         return deleted
 
