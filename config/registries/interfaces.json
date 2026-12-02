@@ -5594,6 +5594,8 @@
           "running(self, execution_id: UUID, timeout: float | None, heartbeat: ExecutionHeartbeat, *, publication_check: PublicationCheck | None=None) -> AbstractContextManager[None]",
           "cancel(self, execution_id: UUID | None) -> None",
           "register_pool(self, pool: T, *, name: str, host_lifetime: bool=False) -> T",
+          "hand_back_pool(self, pool: Any) -> bool",
+          "adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
           "kept_worker_admission(self) -> KeptWorkerAdmission | None",
           "close_idle_loky(self, *, deadline: float | None=None) -> None"

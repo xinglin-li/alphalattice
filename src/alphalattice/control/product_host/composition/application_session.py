@@ -22,13 +22,18 @@ from alphalattice.capabilities.domain_contracts.project_layout import installati
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
     current_allowed_logical_processors,
+    resident_memory_pressure,
     worker_processes,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.composition.resource_estimates import gate_for
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
-from alphalattice.control.task_control.child import child_calls, warm_child_workers
+from alphalattice.control.task_control.child import (
+    child_calls,
+    install_memory_check,
+    warm_child_workers,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.ledger import SubmittingAgent
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
@@ -103,8 +108,10 @@ def _admit_kept_workers() -> KeptWorkerAdmission | None:
 
 
 def install_task_worker_admission() -> None:
-    """Expose admitted Task workers to reusable owners through the execution port."""
+    """Expose admitted Task workers to reusable owners through the execution port, and bind the
+    memory meter that keeps or retires spare ones."""
     install_kept_worker_admission(_admit_kept_workers)
+    install_memory_check(resident_memory_pressure)
 
 
 def _apply_task_reader_policy() -> int:

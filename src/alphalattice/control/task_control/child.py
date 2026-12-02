@@ -61,6 +61,7 @@ from alphalattice.capabilities.domain_contracts.host_stop import (
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_phase,
+    open_source_role_acquisition,
     source_role_acquisition,
 )
 from alphalattice.capabilities.domain_contracts.spans import (
@@ -150,6 +151,49 @@ def _cancel_idle(pool: ProcessPoolExecutor) -> None:
     """Cancel the pool's pending idle retirement, with `_WORKER_LOCK` held."""
     if (timer := _IDLE.pop(pool, None)) is not None:
         timer.cancel()
+
+
+@dataclass(frozen=True)
+class _Spare:
+    start: _Start
+    timer: threading.Timer
+
+
+_SPARES: dict[ProcessPoolExecutor, _Spare] = {}
+"""The idle healthy kept workers Tasks that finished handed to the Host (`_hand_back`), oldest
+first, so a later Task adopts one started as its own start would be before it starts a worker
+(`_adopted`).
+One no Task adopts retires after `KEPT_WORKER_IDLE_SECONDS`, before any start of a worker beside
+it (`_worker`), past the last finished Task's width (`_hand_back`), and at the Host's stop
+(`retire_idle_workers`): a spare never runs beside a worker a Task had to start. A retiring one
+stays in `_RETIRING` until its shutdown succeeds."""
+type _Start = tuple[int, tuple[str, ...], bool]
+_RETIRING: dict[ProcessPoolExecutor, threading.Event] = {}
+"""Each spare taken out of `_SPARES` to retire, until its shutdown has succeeded (`_stop_spare`):
+a worker's start waits for them before it publishes one (`_await_retiring`), and the Host's stop
+joins each, one whose shutdown failed included."""
+_STARTS: weakref.WeakKeyDictionary[ProcessPoolExecutor, _Start] = weakref.WeakKeyDictionary()
+"""How each kept worker started: its native thread width, the modules it imported ahead and
+whether it lowered its priority. A spare serves only a start of the same, so it holds what a
+worker started anew would hold."""
+_PHASES: weakref.WeakKeyDictionary[ProcessPoolExecutor, str] = weakref.WeakKeyDictionary()
+"""The caller phase whose digests each kept worker holds until that phase's release."""
+
+
+_MEMORY_METER: dict[str, Callable[[], bool]] = {}
+"""Process state: the Host's memory meter (`install_memory_check`). While it reads short, a Task's
+workers are not kept as spares and a spare is retired, never adopted."""
+
+
+def _memory_short() -> bool:
+    """Whether the Host's memory meter, when one is bound, reads short."""
+    short = _MEMORY_METER.get("short")
+    return short is not None and short()
+
+
+def install_memory_check(short: Callable[[], bool]) -> None:
+    """Bind the Host's memory meter to the spare kept workers."""
+    _MEMORY_METER["short"] = short
 
 
 _BELL: Bell | None = None
@@ -694,6 +738,10 @@ def _submitted(
     ended = hand_off(opens)
     try:
         pool = _worker(worker, threads=threads)
+        phase = open_source_phase(pool, partial(_release_phase, pool))
+        if phase is not None:
+            with _WORKER_LOCK:
+                _PHASES[pool] = phase
         future = pool.submit(
             _call,
             target,
@@ -705,7 +753,7 @@ def _submitted(
             process_config().get(DATA_ROOT_ENV),
             preload_models,
             worker_resource_lease(threads),
-            open_source_phase(pool, partial(_release_phase, pool)),
+            phase,
         )
     except BrokenProcessPool:
         ended()
@@ -726,6 +774,9 @@ def _submitted(
 
 def _release_phase(pool: ProcessPoolExecutor, phase: str) -> None:
     """Queue release on the exact worker that read the phase."""
+    with _WORKER_LOCK:
+        if _PHASES.get(pool) == phase:
+            del _PHASES[pool]
     with suppress(RuntimeError):  # A shut-down or broken pool takes its holdings with it.
         pool.submit(_forget_phase, phase)
 
@@ -780,11 +831,121 @@ def _retire_idle(worker: _WorkerKey, pool: ProcessPoolExecutor, *, scheduled: bo
 
 
 def retire_idle_workers() -> None:
-    """Join the Host's idle reusable workers. Active and task-owned pools stay held."""
+    """Join the Host's idle reusable workers and its spares. Active and task-owned pools stay
+    held."""
     with _WORKER_LOCK:
         idle = [(worker, pool) for worker, pool in _WORKERS.items() if not _BUSY.get(pool)]
+        for pool in list(_SPARES):
+            _retiring(pool)
+        spares = list(_RETIRING)  # each retirement in flight or whose shutdown failed
+    for pool in spares:
+        _stop_spare(pool)
     for worker, pool in idle:
         _retire_idle(worker, pool, scheduled=False)
+
+
+def _hand_back(owned: _TaskWorkers) -> None:
+    """At a Task's finish, hand its idle healthy kept workers to the Host as spares (`_SPARES`),
+    the spares capped at the Task's width, oldest retired first; none while the Task stops or
+    memory reads short."""
+    if stop_reason() is not None or _memory_short():
+        return
+    timers, retired = [], []
+    with _WORKER_LOCK:
+        width = len(owned.pools)
+        for worker, pool in list(owned.pools.items()):
+            if getattr(pool, "_pending_work_items", None) or not _healthy(pool):
+                continue
+            execution_port().hand_back_pool(pool)  # its Task entry, when it holds one
+            del owned.pools[worker]
+            timer = threading.Timer(KEPT_WORKER_IDLE_SECONDS, _retire_spare, (pool,))
+            timer.daemon = True
+            _SPARES[pool] = _Spare(_STARTS.get(pool, (1, (), False)), timer)
+            timers.append(timer)
+        while len(_SPARES) > width:
+            retired.append(_retiring(next(iter(_SPARES))))
+    for timer in timers:
+        timer.start()
+    for pool in retired:
+        _stop_spare(pool)
+
+
+def _healthy(pool: ProcessPoolExecutor) -> bool:
+    """Whether a kept worker's process still runs and its pool still takes calls."""
+    native: Any = pool
+    processes = list(getattr(native, "_processes", {}).values())
+    if getattr(native, "_broken", False) or getattr(native, "_shutdown_thread", False):
+        return False
+    return bool(processes) and all(process.is_alive() for process in processes)
+
+
+def _adopted(start: _Start, retired: list[ProcessPoolExecutor]) -> ProcessPoolExecutor | None:
+    """With `_WORKER_LOCK` held, the oldest spare started as `start` would start one, taken into
+    the current Task: enrolled in it (`adopt_pool`) and its doorbell cleared of an earlier Task's
+    ring. A spare that is unhealthy or holds another caller phase's digests, and every spare
+    while memory reads short, is never adopted: it joins `retired`. A stop the Task accepted
+    before the transfer leaves the spare with the Host and is raised."""
+    if not _SPARES:
+        return None
+    short = _memory_short()
+    acquired = open_source_role_acquisition()
+    phase = None if acquired is None else acquired.phase
+    for pool, spare in list(_SPARES.items()):
+        if short or not _healthy(pool) or _PHASES.get(pool, phase) != phase:
+            retired.append(_retiring(pool))
+        elif spare.start == start:
+            if (reason := stop_reason()) is not None:  # a stop accepted first: it stays a spare
+                raise ExecutionStopped(reason)
+            _drop_spare(pool)
+            execution_port().adopt_pool(pool, name="task-child")
+            if (bell := _BELLS.get(pool)) is not None:
+                bell.clear()
+            return pool
+    return None
+
+
+def _drop_spare(pool: ProcessPoolExecutor) -> ProcessPoolExecutor:
+    """With `_WORKER_LOCK` held, take a spare out of `_SPARES` and cancel its idle wait."""
+    _SPARES.pop(pool).timer.cancel()
+    return pool
+
+
+def _retiring(pool: ProcessPoolExecutor) -> ProcessPoolExecutor:
+    """With `_WORKER_LOCK` held, move a spare from `_SPARES` to `_RETIRING`, where it stays
+    until its process has exited (`_stop_spare`)."""
+    _RETIRING[_drop_spare(pool)] = threading.Event()
+    return pool
+
+
+def _retire_spare(pool: ProcessPoolExecutor) -> None:
+    """Retire a spare no Task adopted within `KEPT_WORKER_IDLE_SECONDS`."""
+    with _WORKER_LOCK:
+        spare = _SPARES.get(pool)
+        if spare is None or spare.timer is not threading.current_thread():
+            return  # Adopted or retired while it waited for the lock.
+        _retiring(pool)
+    _stop_spare(pool)
+
+
+def _stop_spare(pool: ProcessPoolExecutor) -> None:
+    """End a retiring spare as an idle kept worker retires, and only once its shutdown has
+    succeeded take it out of `_RETIRING`; one that raises stays for the Host's stop to join."""
+    pool.shutdown(wait=True, cancel_futures=True)
+    with _WORKER_LOCK:
+        exited = _RETIRING.pop(pool, None)
+    if exited is not None:
+        exited.set()
+
+
+def _await_retiring() -> None:
+    """Wait until every retiring spare's process has exited, within the call close allowance;
+    past it, refuse by name rather than start beside one or stop with one alive."""
+    with _WORKER_LOCK:
+        exits = list(_RETIRING.values())
+    deadline = time.monotonic() + CALL_CLOSE_SECONDS
+    for exited in exits:
+        if not exited.wait(max(0.0, deadline - time.monotonic())):
+            raise child_process.TreeNotStopped("spawn.tree_not_stopped: a retiring spare remains")
 
 
 def _new_close_deadline() -> float:
@@ -1010,6 +1171,16 @@ def _task_owns_pool(pool: ProcessPoolExecutor) -> bool:
         return owned is not None and pool in owned.pools.values()
 
 
+def spare_task_workers() -> None:
+    """At a finished Task's end, before its workers are joined (`stop_task_workers`), hand its idle
+    healthy ones to the Host as spares (`_hand_back`)."""
+    lease = current_resource_lease()
+    with _WORKER_LOCK:
+        owned = _TASK_WORKERS.get(lease) if lease is not None else None
+    if owned is not None:
+        _hand_back(owned)
+
+
 def stop_task_workers() -> None:
     """Join this Task's workers before a terminal outcome can release its running place."""
     lease = current_resource_lease()
@@ -1106,33 +1277,69 @@ type _WarmImports = tuple[tuple[str, ...], str | None, ResourceLease | None]
 def _worker(
     worker: _WorkerKey, *, threads: int | None, warm: _WarmImports | None = None
 ) -> ProcessPoolExecutor:
-    """The kept worker at `worker`, started if none; a kept one leaves its idle wait, so it is not
-    retired between its selection and the call `_hold` counts."""
+    """The kept worker at `worker`: the one there, else for a Task a spare another Task handed
+    back that started as this one would (`_adopted`), else one started and published only once
+    every spare has retired and its shutdown succeeded (`_await_retiring`), so no spare runs
+    beside it and no caller sharing the place submits before then. A kept one leaves its idle
+    wait, so it is not retired between its selection and the call `_hold` counts."""
+    kept = None
+    while kept is None:  # each pass waits, within its allowance, for the retiring shutdowns
+        retired: list[ProcessPoolExecutor] = []
+        try:
+            kept = _kept_or_started(worker, threads, warm, retired)
+        finally:  # before the started worker's process: it starts with its first call
+            for pool in retired:
+                _stop_spare(pool)
+        if kept is None:
+            _await_retiring()
+    return kept
+
+
+def _kept_or_started(
+    worker: _WorkerKey,
+    threads: int | None,
+    warm: _WarmImports | None,
+    retired: list[ProcessPoolExecutor],
+) -> ProcessPoolExecutor | None:
+    """`_worker`'s step under the lock: the kept or adopted worker, else one started and
+    published when no spare retires; None, with `retired` filled, while one still does."""
     with _WORKER_LOCK:
         workers = _kept_workers(worker)
         kept = workers.get(worker)
         if kept is not None:
             _cancel_idle(kept)
-        else:
-            context = multiprocessing.get_context("spawn")
-            bell = context.Event()
-            lower_priority = (
-                workers is not _WORKERS
-                and type(worker) is int
-                and worker > 0
-                and task_has_parallel_policy()
-            )
-            kept = workers[worker] = execution_port().register_pool(
-                ProcessPoolExecutor(
-                    max_workers=worker_width(1),
-                    mp_context=context,
-                    initializer=_worker_started,
-                    initargs=(cpu_width(threads), warm, bell, lower_priority),
-                ),
-                name="task-child",
-                host_lifetime=workers is _WORKERS,
-            )
-            _BELLS[kept] = bell
+            return kept
+        width = cpu_width(threads)
+        lower_priority = (
+            workers is not _WORKERS
+            and type(worker) is int
+            and worker > 0
+            and task_has_parallel_policy()
+        )
+        start = width, () if warm is None else warm[0], lower_priority
+        if workers is not _WORKERS:
+            if (reason := stop_reason()) is not None:  # a stopping Task takes no worker
+                raise ExecutionStopped(reason)
+            if (kept := _adopted(start, retired)) is not None:
+                workers[worker] = kept
+                return kept
+            retired += [_retiring(pool) for pool in list(_SPARES)]
+        if retired or _RETIRING:
+            return None
+        context = multiprocessing.get_context("spawn")
+        bell = context.Event()
+        kept = workers[worker] = execution_port().register_pool(
+            ProcessPoolExecutor(
+                max_workers=worker_width(1),
+                mp_context=context,
+                initializer=_worker_started,
+                initargs=(width, warm, bell, lower_priority),
+            ),
+            name="task-child",
+            host_lifetime=workers is _WORKERS,
+        )
+        _BELLS[kept] = bell
+        _STARTS[kept] = start
         return kept
 
 

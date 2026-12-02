@@ -1,7 +1,7 @@
 """Task execution, scheduling and cancellation."""
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import Future
+from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -107,6 +107,14 @@ class ExecutionPort(Protocol):
 
     def register_pool[T](self, pool: T, *, name: str, host_lifetime: bool = False) -> T:
         """Register a pool and declare when its bounded workers live with the Host."""
+        ...
+
+    def hand_back_pool(self, pool: Any) -> bool:
+        """Release a running Task-owned executor from its Task, so it outlives the Task."""
+        ...
+
+    def adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None:
+        """Enroll a running executor the Host holds in the current Task."""
         ...
 
     def loky_stream[T](

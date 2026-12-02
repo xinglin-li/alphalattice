@@ -56,7 +56,13 @@ from alphalattice.kernel.resources import (
     worker_width,
 )
 
-from .child import ChildInterrupted, ChildStartFailed, ChildStopDeadline, stop_task_workers
+from .child import (
+    ChildInterrupted,
+    ChildStartFailed,
+    ChildStopDeadline,
+    spare_task_workers,
+    stop_task_workers,
+)
 from .contracts import (
     FAILURE_CODE_MAX_LENGTH,
     StageFailureCause,
@@ -1140,6 +1146,7 @@ class TaskControlRunner:
     def _finish_task(self, receipt: TaskStageReceipt) -> TaskRecord:
         """Verify teardown and settle declared borrows according to the committed outcome."""
         if active_task_resources():
+            spare_task_workers()
             stop_task_workers()
             check_task_resources()
         task = self.registry.verify_work_item(receipt)

@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[3]
 _WEAK_OWNER_DIRECTORIES = {
     # Callers retain the pools. The weak keys only track the names of live owners.
     "src/alphalattice/kernel/execution/pool.py::_POOLS",
+    "src/alphalattice/control/task_control/child.py::_STARTS",  # each live worker's start
+    "src/alphalattice/control/task_control/child.py::_PHASES",  # each live worker's phase
 }
 # Module-level context state that holds a mapping but caches nothing: the scan reads past it.
 _CONTEXT_STATE = {
@@ -42,6 +44,9 @@ _MODULE_STATE = {
     "src/alphalattice/control/task_control/child.py::_TASK_WORKERS": "a Task's live workers",
     "src/alphalattice/control/task_control/child.py::_BUSY": "each worker pool's running calls",
     "src/alphalattice/control/task_control/child.py::_IDLE": "each idle worker pool's retire time",
+    "src/alphalattice/control/task_control/child.py::_SPARES": "the Host's live spare workers",
+    "src/alphalattice/control/task_control/child.py::_RETIRING": "spares whose exit is awaited",
+    "src/alphalattice/control/task_control/child.py::_MEMORY_METER": "the Host's bound meter",
     "src/alphalattice/control/task_control/scratch.py::_OPEN_SCOPES": (
         "open Task scratch and its unsettled users"
     ),

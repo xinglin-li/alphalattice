@@ -1,5 +1,6 @@
 """The process owner gives real children bounded, isolated streams and lifetimes."""
 
+import gc
 import importlib.util
 import json
 import logging
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext, suppress
@@ -47,7 +49,8 @@ TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
 @pytest.mark.proves("execution.registered_pools_keep_their_workers")
 def test_registered_pools_keep_their_workers() -> None:
-    """Register both pools and close the first without stopping the second's worker."""
+    """Register both pools and close the first without stopping the second's worker; a Task's
+    pool, once ended or handed back, is kept by nothing the execution owner holds."""
     owner = process_execution()
     with (
         owner.register_pool(ThreadPoolExecutor(1), name="first-test-pool") as first,
@@ -63,6 +66,8 @@ def test_registered_pools_keep_their_workers() -> None:
         with owner.register_pool(ThreadPoolExecutor(1), name="returned") as returned:
             assert returned.submit(lambda: 2).result(timeout=1) == 2
             assert returned.submit(current_resource_lease).result(timeout=1) is task
+        handed = owner.register_pool(ThreadPoolExecutor(1), name="handed")
+        assert owner.hand_back_pool(handed) and not owner.hand_back_pool(handed)
         leaked = owner.register_pool(ThreadPoolExecutor(1), name="scope-proof")
         with pytest.raises(ResourceLeftOpen, match=r"executor:scope-proof at .*test_spawn\.py:"):
             finish_task_resources()
@@ -73,6 +78,11 @@ def test_registered_pools_keep_their_workers() -> None:
         pytest.raises(ResourceLeftOpen, match=str(task.holder)),
     ):
         leaked.submit(lambda: 3)
+    handed.shutdown()
+    dropped = [weakref.ref(returned), weakref.ref(handed)]
+    del returned, handed
+    gc.collect()
+    assert [pool() for pool in dropped] == [None, None]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

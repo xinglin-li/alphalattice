@@ -45,6 +45,11 @@ _DEFAULT_EXECUTION_TIMEOUT_SECONDS = 24 * 60 * 60
 _LOKY_IDLE_SECONDS = 300  # Loky's existing idle allowance, also the Host slot's bound.
 _LOG = logging.getLogger(__name__)
 _POOLS: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
+_HAND_BACK = "_task_hand_back"
+"""The attribute a Task-owned executor carries while its Task holds it: its hand-back, which
+releases its Task entry and restores its own submit and shutdown, the executor left running
+for the Host to hold (`hand_back_pool`). Its shutdown drops it, so nothing outlives the
+executor."""
 _POOL_LOCK = Lock()
 _process_pool_owner: Callable[[ProcessPoolExecutor, str], None] | None = None
 _kept_worker_admission: Callable[[], KeptWorkerAdmission | None] | None = None
@@ -114,6 +119,21 @@ class ExecutionPool:
             caller = sys._getframe(1)
             _own_task_executor(pool, name, (caller.f_code.co_filename, caller.f_lineno))
         return pool
+
+    def hand_back_pool(self, pool: Any) -> bool:
+        """Release a running Task-owned executor from its Task, so it outlives the Task; False
+        when the pool is no Task's."""
+        hand_back = vars(pool).pop(_HAND_BACK, None) if hasattr(pool, "__dict__") else None
+        if hand_back is None:
+            return False
+        hand_back()
+        return True
+
+    def adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None:
+        """Enroll a running executor the Host holds in the current Task, as `register_pool`
+        enrolls a new one."""
+        caller = sys._getframe(1)
+        _own_task_executor(pool, name, (caller.f_code.co_filename, caller.f_lineno))
 
     def registered_pool_names(self) -> tuple[str, ...]:
         """Return the names of the pools currently held in this process."""
@@ -504,6 +524,7 @@ def _own_task_executor(
 ) -> None:
     native: Any = pool
     submit, shutdown = pool.submit, pool.shutdown
+    own = {name: vars(native)[name] for name in ("submit", "shutdown") if name in vars(native)}
     retiring = None
     resource: TaskResource | None = None
 
@@ -526,6 +547,7 @@ def _own_task_executor(
         if resource is not None:
             resource.release()
             vars(native).pop("shutdown", None)
+            vars(native).pop(_HAND_BACK, None)
             native.submit = closed
 
     def guarded[T](call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
@@ -539,6 +561,13 @@ def _own_task_executor(
         assert resource is not None
         resource.check_owner()
 
+    def hand_back() -> None:
+        assert resource is not None
+        resource.release()
+        for method in ("submit", "shutdown"):
+            vars(native).pop(method, None)
+        vars(native).update(own)
+
     resource = register_task_resource(
         ("process-pool:" if isinstance(pool, ProcessPoolExecutor) else "executor:") + name,
         end,
@@ -546,6 +575,7 @@ def _own_task_executor(
     )
     if resource is not None:
         native.shutdown, native.submit = end, guarded
+        vars(native)[_HAND_BACK] = hand_back
 
 
 def process_execution() -> ExecutionPool:
