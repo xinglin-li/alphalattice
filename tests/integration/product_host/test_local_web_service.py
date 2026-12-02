@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import closing, nullcontext, suppress
+from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
@@ -995,7 +995,12 @@ def test_shutdown_joins_a_slow_authenticated_handler(
                 reading_source = entered_scope
                 entered_scope = True
 
-            return source_identity.source_read_admission(mark_source_read)
+            # The RUN reads as its Host process's first read would: a process holds the role it
+            # read first, so after an earlier test in this worker it would read no source.
+            stack = ExitStack()
+            stack.enter_context(source_identity.source_read_admission(mark_source_read))
+            stack.enter_context(source_identity.observe_source_closures(lambda _closure: None))
+            return stack
 
         def finish_one_source_read(path):
             facts = source_version(path)
