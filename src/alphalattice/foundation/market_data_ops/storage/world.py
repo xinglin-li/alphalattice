@@ -1254,13 +1254,15 @@ def _universe_home(connection: Any) -> tuple[str, int, str] | None:
     return None
 
 
-def universe_archive_tables(
-    database: Path, connection: Any, *, root: Path | None = None
-) -> dict[str, Any]:
-    """Preserve the legacy table shape for a backup or a frozen selection of this workspace."""
+@contextmanager
+def read_universe_selection(
+    connection: Any, *, root: Path | None = None
+) -> Iterator[tuple[tuple[str, int, str], Any, sqlite3.Connection] | None]:
+    """Open the world and log proved by a workspace's sealed universe selection."""
     home = _universe_home(connection)
     if home is None:
-        return {}
+        yield None
+        return
     workspace_id, sequence, event_id = home
     with history.catalog_session(root) as catalog, _log_connection(root) as log:
         if (
@@ -1273,6 +1275,17 @@ def universe_archive_tables(
             )
         ):
             raise ValueError("market_data_ops.catalog_selection_unavailable")
+        yield home, catalog, log
+
+
+def universe_archive_tables(
+    database: Path, connection: Any, *, root: Path | None = None
+) -> dict[str, Any]:
+    """Preserve the legacy table shape for a backup or a frozen selection of this workspace."""
+    with read_universe_selection(connection, root=root) as selected:
+        if selected is None:
+            return {}
+        home, catalog, log = selected
         return _universe_archive_tables(database, connection, home, catalog, log)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import math
+import sqlite3
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
@@ -889,18 +890,56 @@ class MarketDataRepository(WorkspaceRepository):
         self, market_profile_id: str
     ) -> UniverseBootstrapRecord | None:
         pending = self._workspace_universe._workspace_universe_bootstrap(market_profile_id)
-        if pending is not None or (workspace_id := self._universe_writer_workspace()) is None:
+        if pending is not None:
             return pending
-        return world_tables.universe_bootstrap(
-            market_profile_id, world_tables.LATEST, workspace_id=workspace_id
-        )
+        if (workspace_id := self._universe_writer_workspace()) is not None:
+            return world_tables.universe_bootstrap(
+                market_profile_id, world_tables.LATEST, workspace_id=workspace_id
+            )
+        with self._workspace_universe_selection() as selected:
+            if selected is None:
+                return None
+            home, catalog, log = selected
+            return world_tables.universe_bootstrap(
+                market_profile_id,
+                self._cutoff(),
+                workspace_id=home[0],
+                connection=catalog,
+                log=log,
+                through=home[1],
+            )
+
+    @contextmanager
+    def _workspace_universe_selection(
+        self,
+    ) -> Iterator[tuple[tuple[str, int, str], Any, sqlite3.Connection] | None]:
+        if not self.path.is_file():
+            yield None
+            return
+        with (
+            self._connect(read_only=True) as connection,
+            world_tables.read_universe_selection(connection) as selected,
+        ):
+            yield selected
 
     def _workspace_membership_events(self, market_profile_id: str) -> tuple[MembershipEvent, ...]:
         pending = self._workspace_universe._workspace_membership_events(market_profile_id)
-        if (workspace_id := self._universe_writer_workspace()) is None:
-            return pending
-        settled = world_tables.membership_events(market_profile_id, workspace_id=workspace_id)
-        return world_tables.merge_membership_events(settled, pending)
+        if (workspace_id := self._universe_writer_workspace()) is not None:
+            settled = world_tables.membership_events(market_profile_id, workspace_id=workspace_id)
+            return world_tables.merge_membership_events(settled, pending)
+        with self._workspace_universe_selection() as selected:
+            if selected is None:
+                return pending
+            home, catalog, log = selected
+            settled = world_tables.membership_events(
+                market_profile_id,
+                self._cutoff(),
+                workspace_id=home[0],
+                connection=catalog,
+                log=log,
+                through=home[1],
+            )
+            return world_tables.merge_membership_events(settled, pending)
 
     def _cutoff(self) -> int:
         return (

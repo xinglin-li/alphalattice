@@ -903,7 +903,11 @@ class WorkspaceDataUpdateApplication:
         change = plan.change
         if change is None:
             return (
-                task.failure_code == "data.full_history_audit_approval_required"
+                task.failure_code
+                in {
+                    "data.full_history_audit_approval_required",
+                    "workspace_maintenance.candidate_recheck_source_changed",
+                }
                 and state.panel_hash == plan.before.panel_hash
                 and state.panel_manifest_revision == plan.before.manifest_revision
                 and self._recheck_working_revision(task, plan) == state.manifest_revision
@@ -1733,7 +1737,10 @@ class WorkspaceDataUpdateApplication:
         if task.lifecycle is not TaskLifecycle.BLOCKED:
             return task
         if not self.resumes(task.failure_code):
-            if plan.change is None:
+            if (
+                plan.change is None
+                and task.failure_code != "workspace_maintenance.candidate_recheck_source_changed"
+            ):
                 return task
             state = read_workspace_inputs(
                 self.session.workspace, plan.binding, allow_transition=True

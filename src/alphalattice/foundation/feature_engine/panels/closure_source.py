@@ -17,7 +17,10 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    open_workspace_database,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -251,8 +254,8 @@ class PanelClosureSourceRepository:
         display-symbol order.  Reconstructing from Parquet would therefore
         preserve membership but lose the floating-point operation order.
         """
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
+        database = WorkspaceDatabase(self._database_path.parent)
+        with database.connect(read_only=True) as connection:
             rows = connection.execute(
                 """
                 SELECT l.listing_id
@@ -265,8 +268,6 @@ class PanelClosureSourceRepository:
                 """,
                 [manifest_revision],
             ).fetchall()
-        finally:
-            connection.close()
         listing_ids = tuple(str(row[0]) for row in rows)
         if not listing_ids or len(listing_ids) != len(set(listing_ids)):
             raise ValueError("manifest calculation listing axis is incomplete or ambiguous")

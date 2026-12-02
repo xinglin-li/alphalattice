@@ -626,6 +626,7 @@ class WorkspaceMaintenanceCoordinator:
         if (
             working is not None
             and self.manifest.revision_sha256 != working.revision_sha256
+            and self.registry.working_manifest(cycle.cycle_id) != self.manifest.revision_sha256
             and not self.panel_state.admits_feature_candidate_subset(
                 candidate_revision=working.revision_sha256,
                 result_revision=self.manifest.revision_sha256,
@@ -653,6 +654,7 @@ class WorkspaceMaintenanceCoordinator:
             now,
             resuming_quality_deferred=resuming_quality_deferred,
             maintenance_work_budget=maintenance_work_budget,
+            recheck_manifest=working,
             hold=hold,
         )
 
@@ -664,6 +666,7 @@ class WorkspaceMaintenanceCoordinator:
         *,
         resuming_quality_deferred: bool,
         maintenance_work_budget: int | None,
+        recheck_manifest: UniverseManifest | None,
         hold: _CycleHold,
     ) -> WorkspaceMaintenanceOutcome:
         # After U0 the request must bind exact active membership. Initialization
@@ -1090,12 +1093,12 @@ class WorkspaceMaintenanceCoordinator:
             requested = self.market_data.load_universe_manifest_revision(
                 request.membership_revision
             )
-            # A saved candidate can fail qualification without ever joining the
-            # Panel's axis. Historical members keep their owed source work;
-            # unknown names remain for the Feature owner's refusal.
-            never_admitted = {item.listing_id for item in requested.listings} - {
-                item.listing_id for item in axis
-            }
+            # The plan and the proved recheck parent delimit candidate work.
+            # Historical members still owe source work on the calculation axis.
+            candidates = {item.listing_id for item in requested.listings}
+            if recheck_manifest is not None:
+                candidates.update(item.listing_id for item in recheck_manifest.listings)
+            never_admitted = candidates - {item.listing_id for item in axis}
             invalidations = tuple(
                 item
                 for item in invalidations
