@@ -1042,23 +1042,50 @@ SCANNER_TEMP_LIMIT = 64
 past about 80 characters they cross the 260-character path limit and it exits 2 (1114-T1-13)."""
 
 
-def scanner_temp(default: str, environ: dict[str, str], *, windows: bool) -> str | None:
+def scanner_temp(default: str, profile: str | None, *, windows: bool) -> str | None:
     """Where semgrep's scratch and its TEMP go: the default (None), unless on Windows it is longer
-    than SCANNER_TEMP_LIMIT, as a stage's run-allocated TEMP is; then the user's own temp folder."""
-    if not windows or len(default) <= SCANNER_TEMP_LIMIT or not environ.get("LOCALAPPDATA"):
+    than SCANNER_TEMP_LIMIT, as a stage's run-allocated TEMP is; then the temp folder of the
+    account's own profile."""
+    if not windows or len(default) <= SCANNER_TEMP_LIMIT or not profile:
         return None
-    return str(Path(environ["LOCALAPPDATA"]) / "Temp")
+    return str(Path(profile) / "AppData" / "Local" / "Temp")
+
+
+@lru_cache(maxsize=1)
+def _account_profile() -> str | None:
+    """The profile folder Windows holds for this process's account. USERPROFILE and LOCALAPPDATA
+    cannot answer: a test process points them at a home of its own, deep in the run's TEMP and
+    with no Temp folder, and the scan's short TEMP must exist."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    open_token = ctypes.WinDLL("advapi32").OpenProcessToken
+    profile_of = ctypes.WinDLL("userenv").GetUserProfileDirectoryW
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    open_token.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    profile_of.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    token, size = wintypes.HANDLE(), wintypes.DWORD(1024)
+    if not open_token(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        return None
+    folder = ctypes.create_unicode_buffer(size.value)
+    try:
+        return folder.value if profile_of(token, folder, ctypes.byref(size)) else None
+    finally:
+        kernel.CloseHandle(token)
 
 
 def _scanner_folder(prefix: str) -> tempfile.TemporaryDirectory[str]:
     return tempfile.TemporaryDirectory(
         prefix=prefix,
-        dir=scanner_temp(tempfile.gettempdir(), dict(os.environ), windows=os.name == "nt"),
+        dir=scanner_temp(tempfile.gettempdir(), _account_profile(), windows=os.name == "nt"),
     )
 
 
 def _semgrep_environment(root: Path) -> dict[str, str]:
-    short = scanner_temp(tempfile.gettempdir(), dict(os.environ), windows=os.name == "nt")
+    short = scanner_temp(tempfile.gettempdir(), _account_profile(), windows=os.name == "nt")
     return {
         **os.environ,
         **({"TEMP": short, "TMP": short} if short else {}),

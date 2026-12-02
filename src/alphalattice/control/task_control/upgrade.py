@@ -77,24 +77,35 @@ class _Registry(Protocol):
 
 
 @contextmanager
-def log_of(database_path: Path, root: Path | None = None) -> Iterator[tuple[Any, str | None]]:
-    """The log's connection and the id it knows `database_path`'s workspace by (None when it
-    knows none), read without taking a data root: the held log's in its holder, a read-only
-    attach elsewhere or of the data root `root` names, nothing when there is no log."""
-    folder = str(database_path.resolve().parent.parent)
-    query = "SELECT workspace_id FROM workspace WHERE folder = ?"
-    log = holding() if root is None else None
+def _log(root: Path | None) -> Iterator[Any]:
+    """The log's connection, read without taking a data root: the held log's in its holder (when
+    `root` is unnamed or the held one), a read-only attach elsewhere or of the data root `root`
+    names, None when there is no log."""
+    log = holding() if root is None or root.resolve() == data_root().resolve() else None
     if log is not None:
         with log.reading() as connection:
-            row = connection.execute(query, [folder]).fetchone()
-            yield connection, None if row is None else str(row[0])
+            yield connection
         return
     root = data_root() if root is None else root
     if not (root / "machine" / "log.sqlite").is_file():
-        yield None, None
+        yield None
         return
     with closing(attach(root)) as connection:
-        row = connection.execute(query, [folder]).fetchone()
+        yield connection
+
+
+@contextmanager
+def log_of(database_path: Path, root: Path | None = None) -> Iterator[tuple[Any, str | None]]:
+    """The log's connection (`_log`) and the id it knows `database_path`'s workspace by (None
+    when it knows none, or there is no log)."""
+    folder = str(database_path.resolve().parent.parent)
+    with _log(root) as connection:
+        if connection is None:
+            yield None, None
+            return
+        row = connection.execute(
+            "SELECT workspace_id FROM workspace WHERE folder = ?", [folder]
+        ).fetchone()
         yield connection, None if row is None else str(row[0])
 
 
@@ -225,6 +236,17 @@ def task_rows(database_path: Path, root: Path | None = None) -> dict[str, list[d
             rows = [dict(zip(names, values, strict=True)) for values in cursor.fetchall()]
             found[table] = sorted(rows, key=lambda row: repr(sorted(row.items())))
         return found
+
+
+def logged_tasks(workspace_id: str, root: Path | None = None) -> list[str]:
+    """The Tasks the log (`root`'s when named) holds under `workspace_id`, the id a restored
+    workspace opens as: its first open keeps each as the log holds it."""
+    with _log(root) as connection:
+        if connection is None:
+            return []
+        query = "SELECT json_group_array(task_id) FROM workspace_task WHERE workspace_id = ?"
+        found = connection.execute(query, [workspace_id]).fetchone()
+    return [str(task) for task in json.loads(found[0])]
 
 
 def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int:

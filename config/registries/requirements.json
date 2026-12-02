@@ -3387,6 +3387,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "product_host.a_backup_generation_is_proved_once_in_a_request": {
+      "description": "A backup generation's seal, its validator and a read of it in one request hash its body once, as the request's verification census counts it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
+    },
     "product_host.a_capability_runs_through_the_door_and_its_projections": {
       "description": "PLUGIN_LIST names each capability from its manifest and PLUGIN_INVOKE runs a built-in over the Host's route, answering its receipt keyed as the plugin contract keys it; `plugin run` takes its options and its help from the capability's input schema.",
       "owner": "alphalattice.control.product_host",

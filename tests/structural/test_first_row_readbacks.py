@@ -60,6 +60,7 @@ SQLITE_READERS = {
             "_record_imported_heartbeat",
             "_verify_import.read",
             "log_of",
+            "logged_tasks",
             "read_heartbeat",
             "write_heartbeat",
         )

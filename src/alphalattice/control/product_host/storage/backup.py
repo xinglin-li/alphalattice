@@ -39,8 +39,18 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    recorded_data_root,
+    resolve_workspace_data_root,
+)
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
@@ -50,7 +60,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.task_control.registry import TASK_CONTROL_DATABASE_FILENAME
-from alphalattice.control.task_control.upgrade import create_0_2_7_store, task_rows
+from alphalattice.control.task_control.upgrade import (
+    create_0_2_7_store,
+    logged_tasks,
+    task_rows,
+)
 from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -231,7 +245,8 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
             The sealed generation.
         """
         draft = cls.model_construct(**{"market_format": None, **values}, generation_hash="0" * 64)
-        return cls(**values, generation_hash=canonical_hash(draft._body()))
+        sealed = seal_payload_digest("generation_hash", draft._body(), digest=canonical_hash)
+        return cls(**values, generation_hash=sealed)
 
     def _body(self) -> dict[str, Any]:
         """What the hash seals: every field but the hash, and no market format a generation
@@ -243,7 +258,12 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _sealed(self) -> Self:
-        if canonical_hash(self._body()) != self.generation_hash:
+        # Proved once in a stage: the payload its seal just hashed, or read again, hashes nothing.
+        expected = self.generation_hash
+        if (
+            scoped_payload_digest(self._body(), "generation_hash", expected, digest=canonical_hash)
+            != expected
+        ):
             raise WorkspaceBackupError("workspace_backup.generation_invalid")
         return self
 
@@ -987,7 +1007,20 @@ class WorkspaceBackups:
 
     def _restore_task_control(self, target: Path, entries: list[BackupEntry]) -> None:
         """Write the Tasks back as a 0.2.7 Task Control store, each table filled by name; the
-        restored workspace's first open moves them onto the log its process holds."""
+        restored workspace's first open moves them onto the log its process holds.
+
+        A Task the log of the root the restored workspace opens already holds under the
+        workspace's id stays as that log holds it, so it is not written: a generation may hold it
+        at an earlier state (one waiting for its review), and the move keeps the log's Task and
+        would refuse the earlier copy as unequal. This lookup alone never stops a restore: when
+        the root its manifest records cannot be resolved, or that root's log cannot be read (an
+        earlier release's schema, a file it cannot open), the generation's Tasks are restored
+        whole. Every other read of the log still fails closed."""
+        try:
+            opens_in, _ = resolve_workspace_data_root(recorded_data_root(target))
+            logged = logged_tasks(self.workspace_id, opens_in)
+        except (WorkspaceDataRootRefusal, DataError, sqlite3.Error, OSError):
+            logged = []
         database = target / TASK_CONTROL_DATABASE
         create_0_2_7_store(database)
         connection = open_workspace_database(database, read_only=False)
@@ -1001,6 +1034,8 @@ class WorkspaceBackups:
                 source = self.objects.path(entry.digest).as_posix().replace("'", "''")
                 connection.execute(
                     f"INSERT INTO \"{table}\" BY NAME SELECT * FROM read_parquet('{source}')"
+                    " WHERE NOT list_contains(?::VARCHAR[], CAST(task_id AS VARCHAR))",
+                    [logged],
                 )
         finally:
             connection.close()
