@@ -395,27 +395,38 @@ def test_runtime_measurement_cannot_move_a_covariance_identity() -> None:
     assert not any(module.endswith("telemetry.process_metrics") for module in closure)
 
 
-def test_every_declared_development_owner_actually_moves_the_identity(tmp_path: Path) -> None:
+def test_every_declared_development_owner_actually_moves_the_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every declared development owner actually moves the identity."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.kernel.clock import wall_time_ns
+
+    clock = wall_time_ns() + 10_000_000_000  # past the scratch copy's racy window
+    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+
+    def started(root: Path) -> str:  # a process started now; one process holds its first read
+        with source_identity.observe_source_closures(lambda _closure: None):
+            return str(risk_development_source_closure_hash(root))
 
     root = tmp_path / "playpen"
     for path in (*RISK_DEVELOPMENT_SOURCE_PATHS, "config/identity-roles.json"):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((PLAYPEN_ROOT / path).read_bytes())
-    baseline = risk_development_source_closure_hash(root)
+    baseline = started(root)
 
     for path in RISK_DEVELOPMENT_SOURCE_PATHS:
         target = root / path
         original = target.read_bytes()
         target.write_bytes(original + b"\n_AN_EDIT_TO_AN_ACTIVE_DEVELOPMENT_OWNER = 1\n")
-        assert risk_development_source_closure_hash(root) != baseline, path
+        assert started(root) != baseline, path
         target.write_bytes(original + b"\n# a comment is not syntax\n")
-        assert risk_development_source_closure_hash(root) == baseline, path
+        assert started(root) == baseline, path
         target.write_bytes(original)
     # And restoring every file restores the identity, so the moves above were
     # caused by the edits rather than by the copy.
-    assert risk_development_source_closure_hash(root) == baseline
+    assert started(root) == baseline
 
 
 @pytest.mark.parametrize(

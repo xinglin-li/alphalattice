@@ -1041,7 +1041,6 @@
     "alphalattice.foundation.feature_engine.storage.repositories::<module>": {
       "alphalattice.foundation.market_data_ops.storage.duckdb._canonical_hash": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._selected_providers": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
-      "alphalattice.foundation.market_data_ops.storage.duckdb._source_prefix_arrow_hash": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._utc_aware": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._utc_naive": "The existing Arrow, UTC and storage hash bytes remain the equality fence."
     },

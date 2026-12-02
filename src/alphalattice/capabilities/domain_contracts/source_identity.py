@@ -1031,7 +1031,7 @@ def _canonical_tree(tree: ast.Module, key: tuple[str, str]) -> _Canonical:
         for name, modules in scan.plain.items()
         if name not in scan.other and name not in scan.named and scan.covered(name)
     }
-    template = _Template(single, rooted, key[1])
+    template = _Template(single, rooted, key[1], scan.leading)
     return _Canonical(
         key=key,
         walked=scan.walked,
@@ -1204,6 +1204,39 @@ class _Scan:
                 )
 
 
+def _bound_order(block: list[Any]) -> list[Any]:
+    """A leading import block in the order of the names its imports bind. An import that binds a
+    name an earlier one bound (or any name, through ``*``) stays after it, since the later binding
+    is the one a module reads; only independent imports are free of their order."""
+    names = [set(_binds(statement)) for statement in block]
+    after = [
+        {
+            earlier
+            for earlier in range(index)
+            if names[earlier] & names[index] or "*" in names[earlier] | names[index]
+        }
+        for index in range(len(block))
+    ]
+    ordered: list[Any] = []
+    placed: set[int] = set()
+    while len(ordered) < len(block):
+        free = (i for i in range(len(block)) if i not in placed and after[i] <= placed)
+        index = min(free, key=lambda i: _binds(block[i]))
+        placed.add(index)
+        ordered.append(block[index])
+    return ordered
+
+
+def _binds(statement: ast.Import | ast.ImportFrom) -> tuple[str, ...]:
+    """The names an import binds, in its order: what a module reads, whatever its path's spelling
+    or the statement's place in its block."""
+    return tuple(
+        alias.asname
+        or (alias.name if isinstance(statement, ast.ImportFrom) else alias.name.partition(".")[0])
+        for alias in statement.names
+    )
+
+
 def _leading(body: list[ast.stmt]) -> list[int]:
     """The imports that open a body, before its first statement that is not an import or prose."""
     found: list[int] = []
@@ -1256,9 +1289,11 @@ class _Template:
     """Write a module's tree as text in one pass, each resolvable imported name a placeholder.
 
     A name read at each use is a placeholder there and its import is left out. Any other import
-    keeps its place and the names it binds, its target a placeholder too, so its path's spelling
-    is not read. Every bare string is left out, and an emptied block reads ``Pass()``. The text
-    is split at the placeholders: text, then each placeholder's number and the text after.
+    keeps the names it binds, its target a placeholder too, so its path's spelling is not read;
+    in a leading import block it is written in the order of the names it binds, so sorting the
+    block moves nothing, and elsewhere it keeps its place. Every bare string is left out, and an
+    emptied block reads ``Pass()``. The text is split at the placeholders: text, then each
+    placeholder's number and the text after.
     """
 
     def __init__(
@@ -1266,10 +1301,12 @@ class _Template:
         single: Mapping[str, _Reference],
         rooted: Mapping[str, frozenset[str]],
         package: str,
+        leading: set[int],
     ):
         self.single = single
         self.rooted = rooted
         self.package = package
+        self.leading = leading
         self.parts: list[str] = []
         self.text: list[str] = []
         self.references: list[_Reference] = []
@@ -1316,6 +1353,9 @@ class _Template:
 
     def listed(self, values: list[Any]) -> None:
         statements = bool(values) and isinstance(values[0], ast.stmt)
+        if statements and sum(id(item) in self.leading for item in values) > 1:
+            block = iter(_bound_order([v for v in values if id(v) in self.leading]))
+            values = [next(block) if id(item) in self.leading else item for item in values]
         self.text.append("[")
         written = 0
         for item in values:
@@ -1416,9 +1456,8 @@ type _FileVersion = tuple[bool, Stamp | None]
 type _RoleInput = tuple[
     Path, tuple[str, ...], str, str, NumberDecidingRule, tuple[tuple[str, str, str], ...]
 ]
-type _RoleClosure = tuple[tuple[tuple[Path, _FileVersion], ...], str]
-
-_ROLE_CLOSURES = BoundedMemo[_RoleInput, _RoleClosure](capacity=128)
+_ROLE_CLOSURES = BoundedMemo[_RoleInput, str](capacity=128)
+"""Each role's closure identity as this process first read it: the code it imported."""
 _MODULE_STAMPS = BoundedMemo[tuple[Path, str], tuple[Stamp, _Canonical]](capacity=2048)
 _ROLE_READ = Lock()
 _PHASE_LOCK = Lock()
@@ -1577,6 +1616,10 @@ def source_rule_closure_hash(
         semantic_owner: Stable owner identifier included in the closure binding.
         numerical_role: Stable numerical role identifier included in the closure binding.
 
+    One process reads one identity: a closure is observed at its first read in a process and
+    held for the process's life, since the process runs the code it imported; a process started
+    after an edit observes it again, and a read under ``observe_source_closures`` is always cold.
+
     Returns:
         Canonical identity of the role, owner, numerical module closure and other tracked files.
     """
@@ -1585,12 +1628,10 @@ def source_rule_closure_hash(
         # A held closure is valid only while the installed route table reads the same.
         key = root, tracked_paths, semantic_owner, numerical_role, rule, _installed_routes()
         observing = _SOURCE_OBSERVER.get() is not None
-        inputs = _ClosureInputs(None if observing else _ACQUIRED_ROLE_SOURCES.get())
         held = None if observing else _ROLE_CLOSURES.get(key)
-        if held is not None and _matches_role(
-            held[0], inputs.recorded_at, inputs.acquired.confirmed
-        ):
-            return held[1]
+        if held is not None:
+            return held
+        inputs = _ClosureInputs(None if observing else _ACQUIRED_ROLE_SOURCES.get())
         python = {path: path.startswith("src/") and path.endswith(".py") for path in tracked_paths}
         modules = tuple(
             ".".join(PurePosixPath(path).with_suffix("").parts[1:])
@@ -1616,8 +1657,14 @@ def source_rule_closure_hash(
                 }
             ),
         )
-        if not observing and inputs.stable():
-            _ROLE_CLOSURES[key] = tuple(inputs.versions.items()), digest
+        if observing:
+            return digest
+        # The first accepted identity is the one this process holds. A read inside a stamp's
+        # racy window, or of a file that changed while it was read, cannot be held, so it is
+        # withheld rather than returned: one process never reads two identities.
+        if not inputs.stable():
+            raise ValueError(f"shared_kernel.source_identity_unsettled:{numerical_role}")
+        _ROLE_CLOSURES[key] = digest
         return digest
 
 

@@ -1251,7 +1251,7 @@ def _call(
                 held_offline(),
                 _numerical_threads(threads, preload_models=preload_models),
                 stage_digests(digests),  # the phase hashes a payload once
-                source_role_acquisition(fresh=True),  # each call observes its sources
+                source_role_acquisition(),  # a closure this process read holds: its code
                 collect() as ledger,
                 _worker_span(target, trace, rows),
             ):

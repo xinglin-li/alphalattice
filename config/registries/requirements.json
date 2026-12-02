@@ -1753,6 +1753,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.arrow_content_hash_reads_logical_values": {
+      "description": "If a table's content hash read the bytes an exporter leaves under a null slot or its batch layout, the same rows read twice could hash apart and a stored proof would move with no value changed.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.census_counts_each_hash_of_bytes": {
       "description": "If the census missed a hash outside its named owners, or named it at the identity helper instead of its caller, a repeat or a bypass of the verification center would stay invisible to every census reading.",
       "owner": "alphalattice.capabilities.domain_contracts",

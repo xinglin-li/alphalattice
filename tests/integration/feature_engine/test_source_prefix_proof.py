@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 from blake3 import blake3
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     live_workspace_connections,
@@ -129,9 +130,9 @@ def _batch_proofs(
 def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, factor_ids):
     """Pre-batch value framing in the year-sealed envelope of a prefix in one year.
 
-    This oracle queries each bound directly and normalizes its Arrow IPC; it does not call the
-    batch/scalar implementation or a private production hash helper. It retains the original SQL
-    column order, null bits, IEEE values and UTF-8 request envelope, including empty results. A
+    This oracle queries each bound directly and hashes its rows with the Arrow identity owner; it
+    does not call the batch/scalar implementation. It retains the original SQL column order, null
+    bits, IEEE values and UTF-8 request envelope, including empty results. A
     prefix within its cutoff's year holds no closed year, so the envelope binds just these values.
     """
     assert start.year == end.year
@@ -170,11 +171,7 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
         """,
         params=[scope, catalog_hash, start, end],
     ).to_arrow_table()
-    normalized = rows.replace_schema_metadata(None).combine_chunks()
-    sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, normalized.schema) as writer:
-        writer.write_table(normalized)
-    values_hash = f"blake3:{blake3(memoryview(sink.getvalue())).hexdigest()}"
+    values_hash = arrow_table_content_hash(rows)
     payload = {
         "kind": "FeatureSourcePrefixProofV2",
         "listing_ids": scope,

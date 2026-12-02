@@ -10,12 +10,12 @@ from typing import cast
 import pyarrow as pa
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-    arrow_table_logical_hash,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     PanelBaseValueClosureManifest,
@@ -328,7 +328,7 @@ class FeatureClosureLedger:
         table: pa.Table,
     ) -> FeatureBaseClosurePatch:
         """Publish immutable patch rows and their sealed patch record."""
-        logical_hash = arrow_table_logical_hash(table)
+        logical_hash = arrow_table_content_hash(table)
         artifact = self._store.publish_parquet(
             category="feature-ledger/patch-rows",
             content_hash=logical_hash,

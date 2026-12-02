@@ -8,6 +8,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -23,6 +24,7 @@ from alphalattice.capabilities.domain_contracts.identity_successors import (
 from alphalattice.capabilities.domain_contracts.source_identity import (
     current_module_name,
     number_deciding_rule,
+    observe_source_closures,
     source_component_id_from_tracked_path,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
@@ -385,6 +387,7 @@ MODEL = (
     "from .storage import reader\n"
     "from .storage import writer\n"
     "from .helper import offset\n"
+    "from .helper import scale as step, Y\n"
     "from .helper import offset as step\n"
     "from .helper import scale as rate\n\n"
     "if TYPE_CHECKING:\n    from .helper import Y\n\n"
@@ -465,12 +468,22 @@ EDITS: dict[str, tuple[Callable[[Path], None], Seen]] = {
         ),
         Seen.ROTATES,
     ),
-    "imports kept for their effect reordered": (
+    "imports kept for their effect reordered": (  # a leading block is a set: a sort moves nothing
         _replaced(
             MODEL_PATH,
             (
                 "from .storage import reader\nfrom .storage import writer\n",
                 "from .storage import writer\nfrom .storage import reader\n",
+            ),
+        ),
+        Seen.SAME,
+    ),
+    "imports that rebind one name reordered": (  # the later binding is the one read
+        _replaced(
+            MODEL_PATH,
+            (
+                "from .helper import scale as step, Y\nfrom .helper import offset as step\n",
+                "from .helper import offset as step\nfrom .helper import scale as step, Y\n",
             ),
         ),
         Seen.ROTATES,
@@ -500,6 +513,16 @@ EDITS: dict[str, tuple[Callable[[Path], None], Seen]] = {
         Seen.ROTATES,
     ),
 }
+
+
+def _settled_clock(monkeypatch: pytest.MonkeyPatch) -> int:
+    """A clock past every scratch file's racy window: its first identity is held."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.kernel.clock import wall_time_ns
+
+    clock = wall_time_ns() + 10_000_000_000
+    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+    return clock
 
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
@@ -559,10 +582,8 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     assert sorted(number_deciding_closure(entry, root=tmp_path, rule=rule)) == modules
 
     from alphalattice.capabilities.domain_contracts import source_identity
-    from alphalattice.kernel.clock import wall_time_ns
 
-    clock = wall_time_ns() + 10_000_000_000  # a settled scratch tree without waiting on its clock
-    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+    clock = _settled_clock(monkeypatch)
     if edit == "same-tick rewrite":
         model = source / MODEL_PATH
         # A same-size rewrite sees the exact same stamp on a coarse filesystem within its tick.
@@ -592,12 +613,14 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     monkeypatch.setattr(source_identity, "canonical_hash", hashed)
     monkeypatch.setattr(Path, "read_bytes", read)
 
+    run = uuid4().hex
+
     def identity(role="EXAMPLE") -> str:
         return source_rule_closure_hash(
             root=tmp_path,
             tracked_paths=("src/alphalattice/control/host/entry.py",),
             semantic_owner="host",
-            numerical_role=role,
+            numerical_role=f"{role}:{run}",  # this run's own: a process holds what it read
         )
 
     if edit == "unchanged":
@@ -614,6 +637,12 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
             probe.setattr(source_identity.FileDigestTrust, "version", staticmethod(observe_version))
             before = identity()
         assert len(observations) == 2  # opening and final confirmation for one acquired source
+    elif edit == "same-tick rewrite":  # a first read inside the racy window is withheld
+        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
+            identity()
+        with source_identity.observe_source_closures(lambda _closure: None):
+            before = identity()
+        closures.clear()
     else:
         before = identity()
     if edit != "same-tick rewrite":
@@ -631,9 +660,17 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     else:
         change(source)
     role = "ALSO_EXAMPLE" if edit == "module shared by two roles" else "EXAMPLE"
-    assert (Seen.SAME if identity(role) == before else Seen.ROTATES) is expected
+    if edit == "same-tick rewrite":  # still withheld: nothing unsettled is ever held
+        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
+            identity()
+        closures.clear()
+    else:  # a settled read is held: this process keeps it
+        assert identity() == before
+    with source_identity.observe_source_closures(lambda _closure: None):  # a new process's read
+        after = identity(role)
+    assert (Seen.SAME if after == before else Seen.ROTATES) is expected
     if edit == "unchanged":
-        assert len(closures) == 1 and source_reads == initial_reads
+        assert len(closures) == 2 and source_reads == initial_reads
         reached: list[dict[str, str]] = []
         with source_identity.observe_source_closures(reached.append):
             assert identity() == before
@@ -641,7 +678,11 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     elif edit == "module shared by two roles":
         assert len(closures) == 2 and source_reads == initial_reads
         _assert_shared_advancement_source_stamp(source / MODEL_PATH, identity, monkeypatch)
-    elif edit in ("constant changed", "same-tick rewrite", "rewrite with restored mtime"):
+    elif edit == "same-tick rewrite":
+        assert (
+            len(closures) == 1 and source_reads[len(initial_reads) :] == [source / MODEL_PATH] * 2
+        )
+    elif edit in ("constant changed", "rewrite with restored mtime"):
         assert len(closures) == 2 and source_reads[len(initial_reads) :] == [source / MODEL_PATH]
 
 
@@ -676,32 +717,29 @@ def _assert_shared_advancement_source_stamp(model, identity, monkeypatch):
         utime(staged, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         staged.replace(model)
 
-    with source_identity.source_read_admission(lambda: None):
+    with source_identity.source_read_admission(lambda: None):  # one process reads one identity
         assert implementation(None) == before
-        assert versions.count(model) == 1
-        versions.clear()
-        with source_identity.source_role_acquisition():
+        with source_identity.source_role_acquisition(fresh=True):
             assert implementation(None) == before
             assert implementation(None) == before
-        assert versions.count(model) == 1
-        versions.clear()
+        assert versions.count(model) == 0  # each call, each acquisition: the process's read
         with source_identity.source_role_acquisition():
             assert identity("COLD_FIRST") != identity("COLD_SECOND")
         assert versions.count(model) == 2  # one opening and one stability check
-        with source_identity.source_role_acquisition():
+        replace_source(original.replace("SHIFT = 1", "SHIFT = 2"))
+        with source_identity.source_role_acquisition(fresh=True):
+            assert implementation(None) == before  # this process runs the code it imported
+        with source_identity.observe_source_closures(lambda _closure: None):
+            assert implementation(None) != before  # a process started after the edit
+        replace_source(original)
+        with source_identity.observe_source_closures(lambda _closure: None):
             assert implementation(None) == before
-            replace_source(original.replace("SHIFT = 1", "SHIFT = 2"))
-            with source_identity.source_role_acquisition(fresh=True):
-                assert implementation(None) != before
-            replace_source(original)
-            with source_identity.source_role_acquisition(fresh=True):
-                assert implementation(None) == before
 
 
 @pytest.mark.proves("domain_contracts.source_identity_survives_relocation")
 @pytest.mark.parametrize("numerical", [False, True], ids=["external", "numerical"])
 def test_a_rule_closure_carries_the_semantic_binding_of_an_import(
-    tmp_path: Path, numerical: bool
+    tmp_path: Path, numerical: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Requirement (LAWS.md ID3): both closure forms preserve resolved source identity on a move."""
     from alphalattice.capabilities.domain_contracts.source_identity import (
@@ -710,6 +748,7 @@ def test_a_rule_closure_carries_the_semantic_binding_of_an_import(
         source_rule_closure_hash,
     )
 
+    _settled_clock(monkeypatch)
     entry = "src/alphalattice/control/host/entry.py"
     entry_module = "alphalattice.control.host.entry"
     binding = "alphalattice.kernel.storage"
@@ -820,7 +859,6 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
 ) -> None:
     """requirement (LAWS.md ID1): a cached canonical form gives a cold parse's digests, any entry
     it cannot prove from the one read it decodes is parsed again, and no older file is removed."""
-    from itertools import count
 
     from alphalattice.capabilities.domain_contracts import source_identity
     from alphalattice.capabilities.domain_contracts.source_identity import (
@@ -839,10 +877,8 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
         ("alphalattice.investment.desk.model",),
         NumberDecidingRule(frozenset({"desk"}), frozenset()),
     )
-    fresh = count()  # each call keys its process memo anew, as a new process would
-    monkeypatch.setattr(
-        source_identity, "change_xxh3_128_hex", lambda _: f"{tmp_path.name}-{next(fresh)}"
-    )
+    # each call keys its process memo anew, as a new process would, unique to this run
+    monkeypatch.setattr(source_identity, "change_xxh3_128_hex", lambda _: uuid4().hex)
     parses: list[str] = []
     parse = ast.parse
     monkeypatch.setattr(
@@ -1275,12 +1311,18 @@ def test_preparation_identity_tracks_the_data_rule_and_not_grant_mechanics(tmp_p
     grant = tmp_path / "src/alphalattice/control/data_platform/delegation.py"
     grant.write_text("GRANT = 1\n", encoding="utf-8")
     monkeypatch.setattr(application, "resolve_playpen_root", lambda _: tmp_path)
+    _settled_clock(monkeypatch)
+
+    def started() -> str:  # a process started now; this one holds what it first read
+        with observe_source_closures(lambda _closure: None):
+            return str(application._implementation())
+
     before = application._implementation()
     grant.write_text("GRANT = 2\n", encoding="utf-8")
-    assert application._implementation() == before
+    assert application._implementation() == before == started()
     rule = tmp_path / "src/alphalattice/control/data_platform/data_decision_rule.py"
     rule.write_text("VALUE = 2\n", encoding="utf-8")
-    assert application._implementation() != before
+    assert application._implementation() == before != started()
 
 
 @pytest.mark.proves("domain_contracts.source_identity_reads_alike_on_every_python")

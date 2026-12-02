@@ -369,9 +369,26 @@ def test_legacy_partial_receipt_recovers_the_original_epoch_layout(tmp_path, mon
 
 
 def test_a_recipe_published_before_partition_reuse_republishes_its_exact_bytes(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A recipe published before partition reuse republishes its exact bytes."""
+    """A recipe published before partition reuse republishes its exact bytes, and a body sealed
+    under the IPC digest before the logical one is reused and counted so, never written again."""
+    from alphalattice.foundation.feature_engine.panels import closure, closure_artifacts
+
+    resolver, database, snapshot_hash = _fixture_workspace(tmp_path / "sealed")
+    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    store = PanelClosureArtifactStore(resolver)
+    with monkeypatch.context() as earlier:  # the publisher before the logical digest
+        earlier.setattr(
+            closure, "arrow_table_content_hash", closure_artifacts.sealed_before_content_hash
+        )
+        sealed = PanelClosurePublisher(resolver=resolver, source=source, store=store).publish()
+    bodies = sorted(store.root.rglob("*.parquet"))
+    upgraded = PanelClosurePublisher(resolver=resolver, source=source, store=store).publish()
+    assert bodies and sorted(store.root.rglob("*.parquet")) == bodies
+    assert upgraded.recipes[snapshot_hash] == sealed.recipes[snapshot_hash]
+    assert upgraded.newly_written_bytes == 0
+    assert upgraded.content_reused_artifact_count > sealed.content_reused_artifact_count
 
     resolver, database, snapshot_hash = _fixture_workspace(tmp_path)
     source = PanelClosureSourceRepository(database_path=database, resolver=resolver)

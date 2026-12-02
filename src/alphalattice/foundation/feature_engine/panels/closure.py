@@ -15,6 +15,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
@@ -31,7 +32,6 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
 )
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-    arrow_table_logical_hash,
     ordered_key_hash,
     ordered_value_hash,
 )
@@ -399,7 +399,7 @@ class PanelClosurePublisher:
             ) or not self._availability_describes(snapshot, table):
                 superseded.add(snapshot.snapshot_hash)
                 continue
-            content_hash = arrow_table_logical_hash(table)
+            content_hash = arrow_table_content_hash(table)
             reference = self._publish_table(
                 category="availability",
                 content_hash=content_hash,
@@ -492,7 +492,7 @@ class PanelClosurePublisher:
                     )
                 )
             table = pa.concat_tables(tables).combine_chunks()
-            assignment_content = arrow_table_logical_hash(table)
+            assignment_content = arrow_table_content_hash(table)
             reference = self._publish_table(
                 category="row-receipts",
                 content_hash=assignment_content,
@@ -721,7 +721,8 @@ class PanelClosurePublisher:
         reference: ClosureArtifactRef = self._store.publish_parquet(
             category=category, content_hash=content_hash, kind=kind, table=table
         )
-        if existed:
+        # Another digest in the reference is the body the store held from before the logical one.
+        if existed or reference.content_hash != content_hash:
             self._reused += 1
         else:
             self._new_bytes += reference.byte_count

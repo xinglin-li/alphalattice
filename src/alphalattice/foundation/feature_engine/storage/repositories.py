@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload, runtime_checkable
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -95,7 +96,6 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     _canonical_hash,
     _selected_providers,
-    _source_prefix_arrow_hash,
     _utc_aware,
     _utc_naive,
 )
@@ -2326,7 +2326,7 @@ class FeatureStateRepository(WorkspaceRepository):
                     .order("session_date, listing_id")
                     .to_arrow_table()
                 )
-            hashes[end] = _source_prefix_arrow_hash(prefix)
+            hashes[end] = arrow_table_content_hash(prefix)
             del prefix
         return hashes
 
@@ -2371,7 +2371,7 @@ class FeatureStateRepository(WorkspaceRepository):
             connection.sql(statement, params=params).to_arrow_reader() as reader,
         ):
             rows = reader.read_all()
-        return _source_prefix_arrow_hash(rows)
+        return arrow_table_content_hash(rows)
 
     def seal_closed_feature_years(
         self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection

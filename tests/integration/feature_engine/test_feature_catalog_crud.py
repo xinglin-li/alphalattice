@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.quant.factor_enums import FactorFamily
@@ -217,12 +218,14 @@ def test_research_formula_value_children_are_bounded_reused_and_tamper_checked(t
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.foundation.feature_engine.catalog.research_values import (
         VALUE_CATEGORY,
+        ResearchFormulaColumn,
         ResearchFormulaValues,
         column_binding_hash,
     )
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,
     )
+    from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
     charged = []
     store = PanelClosureArtifactStore(
@@ -245,6 +248,31 @@ def test_research_formula_value_children_are_bounded_reused_and_tamper_checked(t
     np.testing.assert_array_equal(owner.values(first), values)
     legacy = ResearchFormulaValues(PanelClosureArtifactStore(ArtifactResolver(tmp_path / "legacy")))
     assert legacy.publish(values=values, **binding).values == first.values
+    # a column sealed before the logical digest names its table's Arrow IPC stream: read as is
+    table = pa.table(
+        {"value_bits": values.reshape(-1).view("<u8"), "available": ~np.isnan(values).reshape(-1)}
+    )
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    reference = store.publish_parquet(
+        category=VALUE_CATEGORY,
+        content_hash=tagged_blake3(identity_blake3(sink.getvalue())),
+        kind="ResearchFormulaValues",
+        table=table,
+    )
+    sealed = ResearchFormulaColumn.create(**binding, values=reference, available_count=3)
+    np.testing.assert_array_equal(owner.values(sealed), values)
+    # after an upgrade, publishing those rows again keeps the one body sealed before it
+    upgraded = PanelClosureArtifactStore(ArtifactResolver(tmp_path / "upgraded"))
+    earlier = upgraded.publish_parquet(
+        category=VALUE_CATEGORY,
+        content_hash=reference.content_hash,
+        kind="ResearchFormulaValues",
+        table=table,
+    )
+    again = ResearchFormulaValues(upgraded).publish(values=values, **binding)
+    assert again.values == earlier and len(list(upgraded.root.rglob("*.parquet"))) == 1
 
     def refuse(_size):
         raise RuntimeError("capacity refused")

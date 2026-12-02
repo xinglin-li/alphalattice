@@ -99,8 +99,9 @@ def ordered_value_hash(
     return tagged_blake3(digest)
 
 
-def arrow_table_logical_hash(table: pa.Table) -> str:
-    """Hash the exact Arrow schema and buffers, independent of Parquet layout."""
+def sealed_before_content_hash(table: pa.Table) -> str:
+    """The content hash a body sealed before the logical digest records: its table's Arrow IPC
+    stream. Read only to find or accept such a body; nothing new is sealed with it."""
     sink = pa.BufferOutputStream()
     normalized = table.replace_schema_metadata(None).combine_chunks()
     with ipc.new_stream(sink, normalized.schema) as writer:
@@ -200,9 +201,19 @@ class PanelClosureArtifactStore:
         table: pa.Table,
     ) -> ClosureArtifactRef:
         """Publish a Parquet closure child with logical and physical hashes; one already
-        published keeps its own bytes."""
+        published keeps its own bytes.
+
+        Rows already sealed under the digest that preceded the logical one are that body: its
+        reference is returned and nothing is written again, so an upgrade stores each body once.
+        """
         name = self._name(category, content_hash, ".parquet")
         data = self.files.read(name)
+        if data is None:
+            earlier = sealed_before_content_hash(table)
+            held = self.files.read(self._name(category, earlier, ".parquet"))
+            if held is not None:
+                content_hash, data = earlier, held
+                name = self._name(category, earlier, ".parquet")
         if data is None:
             metadata = dict(table.schema.metadata or {})
             metadata.update(
@@ -312,7 +323,7 @@ class PanelClosureArtifactStore:
 
 __all__ = [
     "PanelClosureArtifactStore",
-    "arrow_table_logical_hash",
     "ordered_key_hash",
     "ordered_value_hash",
+    "sealed_before_content_hash",
 ]

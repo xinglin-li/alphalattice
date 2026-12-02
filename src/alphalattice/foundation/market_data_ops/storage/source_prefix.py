@@ -17,10 +17,10 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _canonical_hash,
     _selected_provider_sql,
-    _source_prefix_arrow_hash,
 )
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
@@ -144,9 +144,9 @@ def market_data_source_prefix_proofs(
             "listing_ids": scope,
             "start": start,
             "through": through,
-            "providers": _source_prefix_arrow_hash(providers),
-            "raw": _source_prefix_arrow_hash(raw),
-            "actions": _source_prefix_arrow_hash(actions),
+            "providers": arrow_table_content_hash(providers),
+            "raw": arrow_table_content_hash(raw),
+            "actions": arrow_table_content_hash(actions),
         }
     )
 

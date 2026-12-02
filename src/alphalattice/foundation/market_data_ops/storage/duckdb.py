@@ -5,11 +5,10 @@ from __future__ import annotations
 import functools
 import json
 import math
-from collections.abc import Buffer, Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
-from io import RawIOBase
 from itertools import chain, groupby
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
@@ -361,31 +360,6 @@ def _record_events(
         },
     ):
         record_delta(connection, "actions", f"FROM {name}", "effective_date", observed_at)
-
-
-class _SourcePrefixHashSink(RawIOBase):
-    """Hash the original IPC writes without retaining another complete table buffer."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.digest = identity_blake3()
-
-    def writable(self) -> bool:
-        return True
-
-    def write(self, value: Buffer) -> int:
-        view = memoryview(value)
-        self.digest.update(view)
-        return view.nbytes
-
-
-def _source_prefix_arrow_hash(table: pa.Table) -> str:
-    """Hash normalized source columns without depending on their batch layout."""
-    normalized = table.replace_schema_metadata(None).combine_chunks()
-    with _SourcePrefixHashSink() as sink:
-        with pa.ipc.new_stream(sink, normalized.schema) as writer:
-            writer.write_table(normalized)
-        return tagged_blake3(sink.digest)
 
 
 def _action_hash(event: CorporateActionEvent) -> str:
