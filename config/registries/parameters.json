@@ -4900,9 +4900,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/candidates/qualification.py::_oos_evidence::0.05": {
+"src/alphalattice/investment/alpha_research/candidates/qualification.py::confirmed::0.05": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Set the Holm significance threshold for confirming either Alpha evidence direction."
 },
 "src/alphalattice/investment/alpha_research/candidates/qualification.py::_score_correlations::2": {
 "class": "METHOD",

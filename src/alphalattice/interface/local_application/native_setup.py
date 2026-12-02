@@ -549,12 +549,17 @@ def host_readiness(
     project: Path, host: str, binding: NativeResearchBinding | None
 ) -> list[dict[str, Any]]:
     """One advisory dependency list: the measured facts, what they enable and who fills them."""
-    from alphalattice.capabilities.knowledge.model_store import default_store_root, recipe_readiness
+    from alphalattice.capabilities.knowledge.model_store import (  # lazy: On demand for Doctor.
+        RETRIEVAL_STORE,
+        default_store_root,
+        recipe_readiness,
+    )
 
     facts = _host_facts(binding)
     # What the agent fills is read from the first use's own source, so the two never disagree.
     fillable = {key: dict(item) for key, item in agent_setup().items()}
-    packs = recipe_readiness(default_store_root())
+    store_root = default_store_root()
+    packs = recipe_readiness(store_root, RETRIEVAL_STORE)
     queue = (
         {"present": True, "scope": "HOST_FEATURE"}
         if host == "claude-code"
@@ -582,7 +587,7 @@ def host_readiness(
     python_version = str(recorded_environment()["python"])
     workbench_ready = workbench_assets.workbench_current()
     specifications = (
-        *_environment_specs(project, default_store_root()),
+        *_environment_specs(project, store_root),
         (
             "python",
             python_version.split(".")[:2] == ["3", "14"],

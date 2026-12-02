@@ -106,9 +106,10 @@ class AlphaCandidateStatus(StrEnum):
 
 
 class AlphaOosEvidenceClassification(StrEnum):
-    """Name positive, mixed, undetected, negative or unavailable out-of-sample evidence."""
+    """Name the direction, confirmation and availability of out-of-sample evidence."""
 
     POSITIVE_OOS_EVIDENCE = "POSITIVE_OOS_EVIDENCE"
+    DIRECTIONAL_NOT_CONFIRMED = "DIRECTIONAL_NOT_CONFIRMED"
     MIXED_OOS_EVIDENCE = "MIXED_OOS_EVIDENCE"
     NO_DETECTABLE_EFFECT = "NO_DETECTABLE_EFFECT"
     NEGATIVE_OOS_EVIDENCE = "NEGATIVE_OOS_EVIDENCE"

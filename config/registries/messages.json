@@ -2,6 +2,24 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "alpha_research.negative_holm_confirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Negative in direction · confirmed under Holm", "zh-CN": "方向为负 · 经 Holm 确认" }
+    },
+    "alpha_research.positive_holm_confirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Positive in direction · confirmed under Holm", "zh-CN": "方向为正 · 经 Holm 确认" }
+    },
+    "alpha_research.positive_holm_unconfirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
+    },
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
     "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
@@ -977,8 +995,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Run the locked retrieval setup online as the agent's act, disclosing it in one line. An empty cache needs no second person question or renewed first-use network consent. Only software outside the lock needs the person's permission. Then use install_retrieval_pack --install retrieval-store. Keep packs outside the workspace; network acquisition still needs its permission.",
-        "zh-CN": "由智能体联网运行已锁定的检索环境设置，并用一句话告知用户。缓存为空时，无需再次询问用户，也无需重新取得首次使用的联网同意。锁定清单之外的软件仍须经用户许可。然后运行 `install_retrieval_pack --install retrieval-store`。将模型包保存在工作区之外；联网获取仍需相应许可。"
+        "en": "Run the locked retrieval setup online as the agent's act, disclosing it in one line. An empty cache needs no second person question or renewed first-use network consent. Only software outside the lock needs the person's permission. With download permission, run python -m alphalattice.control.product_host.composition.retrieval_pack_setup --install retrieval-store --network using the product's interpreter. Keep packs outside the workspace; network acquisition still needs its permission.",
+        "zh-CN": "由智能体联网运行已锁定的检索环境设置，并用一句话告知用户。缓存为空时，无需再次询问用户，也无需重新取得首次使用的联网同意。锁定清单之外的软件仍须经用户许可。获得下载许可后，使用产品的 Python 解释器运行 `python -m alphalattice.control.product_host.composition.retrieval_pack_setup --install retrieval-store --network`。将模型包保存在工作区之外；联网获取仍需相应许可。"
       }
     },
     "native_setup.workbench_build": {

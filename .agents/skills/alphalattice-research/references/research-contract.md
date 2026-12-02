@@ -14,6 +14,11 @@ For a requested window, universe, model or clock change, the [request index](int
   it did and `DIRECTIONAL_NOT_CONFIRMED` when it did not; a study saved before that
   class keeps `POSITIVE_OOS_EVIDENCE` with `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED`.
   Describe either unconfirmed form as directionally positive and unconfirmed.
+- Alpha family qualification requires positive mean rank IC and spread with a
+  Holm-adjusted p-value at or below 0.05 for `POSITIVE_OOS_EVIDENCE`. A positive
+  direction without Holm confirmation is `DIRECTIONAL_NOT_CONFIRMED` and is
+  outside the positive candidate set. Earlier sealed reports may show it under
+  the former positive class with `DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED`.
 - A Risk report linked to an equal-weight book is report-only. A Portfolio declaration naming a completed Risk study on the same input sizes by it: `iv1` and `iv2` use per-name volatility; a catalog `portfolio.policy` uses its declared covariance construction (equal weight, minimum variance, score/risk/cost or sector deviation).
 - A model author implements the scaffold's `fit` and `predict` contract, runs `alphalattice model check <model>`, then uses `alphalattice model sandbox <model>` on a copy at rest with the Host stopped (`host stop`). Activating it is the person's decision: the lead asks them in one line and relays their yes.
 - Portfolio construction, Alternative Evidence, CRO review and report form a book's review path. A development report is not an installed strategy, prospective validation, protected permit, current recommendation or trading instruction.

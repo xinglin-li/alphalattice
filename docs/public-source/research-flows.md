@@ -34,6 +34,12 @@ Preparation and updates can publish immutable inputs. Each study retains its inp
 
 Read Factor coverage, evidence class and `reason_codes` before curation, and Alpha's support before drafting a book. The reason code `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` always means positive direction without confirmation at the study's false-discovery threshold. Newly classified evidence puts it in `DIRECTIONAL_NOT_CONFIRMED` and keeps `POSITIVE_OOS_EVIDENCE` for confirmed direction; a study saved before that class keeps it under `POSITIVE_OOS_EVIDENCE`. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.
 
+Alpha family qualification includes a positive direction in `POSITIVE_OOS_EVIDENCE`
+only with Holm confirmation. `DIRECTIONAL_NOT_CONFIRMED` retains the directional
+evidence and leaves the candidate outside the positive and development-admissible sets.
+An earlier sealed assessment can show the same direction in the former positive
+class with the reason `DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED`.
+
 An activated agent model can be qualified with its declared family. Its current refit binds the state projected by its adapter and its numerical binding. For kinds other than `LINEAR` and `TREE`, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED` because tree diagnostics read the installed family. The [model extension path](extending.md#alpha-model-extension) describes its contract, sandbox and activation requirements.
 
 Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in `portfolio.risk_task_id`; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.

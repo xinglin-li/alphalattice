@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from scripts.run_current_universe_onboarding import _latest_common_us_session
@@ -1188,10 +1189,56 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(
     assert disclosure["failure_reason_counts"]
 
 
-def test_interactive_calendar_date_resolves_to_common_us_session() -> None:
+def test_interactive_calendar_date_resolves_to_common_us_session(monkeypatch) -> None:
+    """An interactive date and a candidate recheck use exchange sessions across closures."""
+    from alphalattice.control.data_platform import candidate_requalification
+
     assert (
         _latest_common_us_session(on_or_before=date(2026, 8, 2), observed_at=OBSERVED_AT) == AS_OF
     )
+    digest = blake3_digest(b"calendar-recheck")
+    stamp = datetime(2026, 7, 2, 18, tzinfo=UTC)
+    facts = SimpleNamespace(
+        candidate_symbols=("PENDING",),
+        source_manifest=SimpleNamespace(content_hash=digest),
+        standard=ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+    )
+    monkeypatch.setattr(
+        candidate_requalification, "bootstrap_from_candidate_manifest_document", lambda _: facts
+    )
+    row = SimpleNamespace(
+        state="RAW_FAILED", listing_id="listing-pending", symbol="PENDING", updated_at=stamp
+    )
+    held = SimpleNamespace(active_candidate_manifest_document={}, status="RESEARCH_READY")
+    market = SimpleNamespace(
+        readiness=SimpleNamespace(load=lambda _: held),
+        universe_bootstrap=lambda _: facts,
+        latest_current_universe_onboarding_disclosure=lambda **_: {"onboarding_id": digest},
+        source_admission_manifest=lambda **_: SimpleNamespace(listings=(), revision_sha256=digest),
+        current_universe_onboarding_run=lambda _: SimpleNamespace(
+            onboarding_id=digest, candidate_manifest_hash=digest
+        ),
+        current_universe_onboarding_listings=lambda _: (row,),
+    )
+    plan = candidate_requalification.CandidateDataRequalification.plan
+    qualifier = SimpleNamespace(
+        market_data=market,
+        market_profile_id="us-current-index-research",
+        research_history_start=lambda _: date(2016, 7, 1),
+        _context=lambda *_, **__: None,
+    )
+    assert (
+        plan(
+            qualifier,
+            observed_at=datetime(2026, 7, 3, 20, tzinfo=UTC),
+            target_session=date(2026, 7, 2),
+        )
+        is None
+    )
+    due = plan(
+        qualifier, observed_at=datetime(2026, 7, 6, 4, tzinfo=UTC), target_session=date(2026, 7, 2)
+    )
+    assert due is not None and due.listing_ids == (row.listing_id,)
 
 
 def test_provider_wide_deferred_degrades_only_on_resume_and_keeps_successes(

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from importlib import import_module
 from typing import Any, Final, Protocol, cast
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 
@@ -13,12 +14,15 @@ from alphalattice.capabilities.data.errors import DataQualityError
 
 CALENDAR_SCHEMA_VERSION: Final = "calendar-schedule-v1"
 SUPPORTED_CALENDARS: Final = frozenset({"XNYS", "XNAS"})
+_US_EXCHANGE_TZ = ZoneInfo("America/New_York")
 
 
 class _ExchangeCalendar(Protocol):
     schedule: Any
 
     def sessions_in_range(self, start: date, end: date) -> Iterable[Any]: ...
+
+    def date_to_session(self, day: date, *, direction: str) -> Any: ...
 
 
 def calendar_schedule_schema() -> pa.Schema:
@@ -55,6 +59,29 @@ def _python_date(value: Any) -> date:
             "calendar session label is invalid", code="data.provider_schema_drift"
         )
     return result
+
+
+def _us_session(day: date, *, direction: str) -> date:
+    calendars = import_module("exchange_calendars")  # lazy: Only needed for session-day reads.
+    calendar = cast(_ExchangeCalendar, calendars.get_calendar("XNYS"))
+    return _python_date(calendar.date_to_session(day, direction=direction))
+
+
+def _us_day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, _US_EXCHANGE_TZ).astimezone(UTC)
+
+
+def next_us_session_day_start(stamp: datetime) -> datetime:
+    """Return the start of the first US exchange session day after the stamp's local date."""
+    local_day = stamp.astimezone(_US_EXCHANGE_TZ).date()
+    return _us_day_start(_us_session(local_day + timedelta(days=1), direction="next"))
+
+
+def us_session_day_window(observed_at: datetime) -> tuple[datetime, datetime]:
+    """Return the civil day bounds of the latest US session on or before this observation."""
+    local_day = observed_at.astimezone(_US_EXCHANGE_TZ).date()
+    session = _us_session(local_day, direction="previous")
+    return _us_day_start(session), _us_day_start(session + timedelta(days=1))
 
 
 def materialize_calendar_schedule(

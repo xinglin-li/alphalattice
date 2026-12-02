@@ -13,6 +13,7 @@ from typing import Any, Protocol
 import pyarrow as pa
 from pydantic import TypeAdapter
 
+from alphalattice.capabilities.data.calendar import next_us_session_day_start
 from alphalattice.control.data_platform.contracts import (
     DataRemediationActorError,
     DataRemediationActorSubmission,
@@ -1732,6 +1733,7 @@ class WorkspaceMaintenanceCoordinator:
             universe_point_in_time_qualified=False,
             sector_point_in_time_qualified=False,
         )
+        recheck_at = next_us_session_day_start(observed_at)
         quarantines = tuple(
             ListingQuarantine.create(
                 listing_id=listing_id,
@@ -1747,7 +1749,7 @@ class WorkspaceMaintenanceCoordinator:
                         listing_id,
                     ]
                 ),
-                recheck_after_at=observed_at + timedelta(days=1),
+                recheck_after_at=recheck_at,
             )
             for listing_id in excluded_ids
         )
@@ -1782,11 +1784,7 @@ class WorkspaceMaintenanceCoordinator:
                         if item.listing_id == listing.listing_id
                     )
                 ),
-                valid_until=(
-                    None
-                    if listing.listing_id in observation_by_id
-                    else observed_at + timedelta(days=1)
-                ),
+                valid_until=(None if listing.listing_id in observation_by_id else recheck_at),
                 requalification_conditions=(
                     ()
                     if listing.listing_id in observation_by_id

@@ -867,7 +867,17 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     monkeypatch.setattr(importlib.metadata, "distribution", lambda _: distribution)
     monkeypatch.setattr(retrieval_environment, "load", lambda: missing != "retrieval_runtime")
     monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "packs")
-    monkeypatch.setattr(model_store, "recipe_readiness", lambda *_: {"ready": True})
+
+    def installed_pack(store, pack):
+        present = pack in model_store.RETRIEVAL_STORE_PACKS
+        return model_store.PackStatus(
+            pack,
+            model_store.PACK_INSTALLED if present else model_store.PACK_ABSENT,
+            None,
+            model_store.pack_directory(store, pack),
+        )
+
+    monkeypatch.setattr(model_store, "pack_status", installed_pack)
     # Linux, here, without libgomp1: the locked Node finds libatomic, LightGBM finds no OpenMP.
     linux = {sys.platform: setup.SYSTEM_LIBRARIES["linux"]}
     monkeypatch.setattr(setup, "SYSTEM_LIBRARIES", linux if missing == "system_libraries" else {})
@@ -961,6 +971,17 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
         assert all(item["present"] is True for item in items.values())
     elif not installed:
         assert items[missing]["present"] is (None if missing == "network" else False)
+    if missing == "installed-workbench":
+        packs = items["retrieval_runtime"]["facts"]["packs"]
+        assert (packs["recipe"], packs["ready"]) == (model_store.RETRIEVAL_STORE, True)
+        assert (packs["encoder"]["pack"], packs["reranker"]["pack"]) == tuple(
+            pack.pack_id for pack in model_store.RETRIEVAL_STORE_PACKS
+        )
+    if missing == "retrieval_runtime":
+        assert (
+            "-m alphalattice.control.product_host.composition.retrieval_pack_setup"
+            " --install retrieval-store --network" in items[missing]["how_to_fill"]
+        )
     if missing == "installed_leg":
         commands = items[missing]["facts"]["commands"]
         assert (

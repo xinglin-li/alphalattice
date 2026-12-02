@@ -454,20 +454,21 @@ def _oos_evidence(
         mean_ic = cast(float | None, values["mean_rank_ic"])
         mean_spread = cast(float | None, values["mean_gross_decile_spread"])
         adjusted_p = adjusted[candidate_id]
+        confirmed = adjusted_p <= 0.05
         failure_codes: tuple[str, ...]
         if not bool(values["complete"]) or mean_ic is None or mean_spread is None:
             classification = AlphaOosEvidenceClassification.INSUFFICIENT_EVIDENCE
             reason_codes = ("COMMON_OOS_EVIDENCE_INCOMPLETE",)
             failure_codes = ("alpha_research.oos_evidence_insufficient",)
-        elif mean_ic > 0.0 and mean_spread > 0.0:
+        elif mean_ic > 0.0 and mean_spread > 0.0 and confirmed:
             classification = AlphaOosEvidenceClassification.POSITIVE_OOS_EVIDENCE
-            reason_codes = (
-                "DIRECTIONALLY_POSITIVE_HOLM_CONFIRMED"
-                if adjusted_p <= 0.05
-                else "DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED",
-            )
+            reason_codes = ("DIRECTIONALLY_POSITIVE_HOLM_CONFIRMED",)
             failure_codes = ()
-        elif mean_ic < 0.0 and mean_spread < 0.0 and adjusted_p <= 0.05:
+        elif mean_ic > 0.0 and mean_spread > 0.0:
+            classification = AlphaOosEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+            reason_codes = ("DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED",)
+            failure_codes = ()
+        elif mean_ic < 0.0 and mean_spread < 0.0 and confirmed:
             classification = AlphaOosEvidenceClassification.NEGATIVE_OOS_EVIDENCE
             reason_codes = ("DIRECTIONALLY_NEGATIVE_HOLM_CONFIRMED",)
             failure_codes = ()

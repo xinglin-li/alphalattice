@@ -666,7 +666,10 @@ class RecoveringHistoryProvider(ShortHistoryAdditionProvider):
 def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transition(tmp_path):
     """Control: Feature recheck scope resolves only across request own raw transition."""
 
-    from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
+    from alphalattice.foundation.feature_engine.inputs.contracts import (
+        FeatureCandidateRecheck,
+        ListingQuarantine,
+    )
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         build_quality_filtered_research_manifest,
     )
@@ -736,8 +739,41 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
         qualification_obligations=planned_parent.obligations_for_derivation(),
     )
     market_data.bootstrap(prior)
-    scope = FeatureCandidateRecheck(planned_parent.revision_sha256, (newq,))
-    # Planned and resolved against the parent of its day.
+    readiness = market_data.readiness.load(gate.market_profile_id)
+    assert readiness is not None
+    market_data.readiness.save(
+        market_profile_id=readiness.market_profile_id,
+        status=readiness.status,
+        active_manifest_id=prior.manifest_id,
+        active_manifest_revision=prior.revision_sha256,
+        active_membership_fingerprint=readiness.active_membership_fingerprint,
+        active_candidate_manifest_document=readiness.active_candidate_manifest_document,
+        pending_membership_fingerprint=readiness.pending_membership_fingerprint,
+        pending_candidate_manifest_document=readiness.pending_candidate_manifest_document,
+        last_checked_at=readiness.last_checked_at,
+        last_changed_at=readiness.last_changed_at,
+        failure_code=readiness.failure_code,
+        observed_at=changed_at,
+    )
+    due = changed_at + timedelta(days=1)
+    first_daily = due - timedelta(hours=8)
+    gate.panel_state.record_listing_quarantines(
+        candidate_manifest_revision=planned_parent.revision_sha256,
+        quarantines=(
+            ListingQuarantine.create(
+                listing_id=newq,
+                reason_codes=("SECTOR_CLASSIFICATION_UNAVAILABLE",),
+                evidence_hash=fixture_digest("newq-sector-evidence"),
+                execution_receipt_hash=fixture_digest("newq-quarantine-receipt"),
+                recheck_after_at=due,
+            ),
+        ),
+        observed_at=changed_at,
+    )
+
+    # The first Daily plans the Feature and Raw retries before the old elapsed-day cutoff.
+    scope = gate.plan_feature_candidate_recheck(observed_at=first_daily)
+    assert scope == FeatureCandidateRecheck(planned_parent.revision_sha256, (newq,))
     assert (
         gate.resolve_feature_candidate_recheck(scope, prior_revision=prior.revision_sha256)
         == planned_parent
@@ -745,8 +781,7 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
 
     # The raw retry falls due; the provider has caught up, so it admits IPO
     # and the parent moves through the retry's own transition.
-    due = changed_at + timedelta(days=1)
-    raw_scope = gate.candidate_data.plan(observed_at=due, target_session=due.date())
+    raw_scope = gate.candidate_data.plan(observed_at=first_daily, target_session=due.date())
     assert (
         raw_scope is not None
         and raw_scope.qualified_parent_revision == scope.parent_manifest_revision

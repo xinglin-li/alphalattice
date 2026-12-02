@@ -1,0 +1,209 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:a4b18e55e530dd8ad4903ba8b43128af9ffad15cde5ea9d6800487900ec5ab73",
+   "successor": "blake3:c83b4a63cb567129507955a814a9d1d3434f308ae916dcbccb283b8725e4e045",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:c8763ceac58dcbefea6a5928860a23febc5a7ac2bcac49df04d650e9be13d2fb",
+   "successor": "blake3:196712014114b40b0795d009c741125c2c77e55201bafebfaf5f96f8e26c0adb",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:e4f0dd136d4e191ffa0629433a9389d455a487fc10c1b4609709cef16c32a61c",
+   "successor": "blake3:3b95f30bc184ade75e3acccee06a7ca7ec6c2b067b42702b42491cb5f35d9cdb",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:18f5746cc6609297b95395e8a882b793f09b66e27a76f8ffb250f0d32cba0675",
+   "successor": "blake3:192e4fa5e42f1a913d04a573a1d9973571f704329a9fdfffad7ff851b106d2b9",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:4aff741deaf0c85e4d25cd3b2e66159d4a92de2fa5334df6220207447bf6e75e",
+   "successor": "blake3:f4b9b4086f3b46b281b343010d304ef951a33e20953e248f9380e2fd051e6cd8",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:962f34bd74d58d26c7ddc03b368a39186e460f99a4a2b794d67cb5d20f11d802",
+   "successor": "blake3:fe511237f9e9dccd4df0a9550bd337ec5a674b2e872a620c9ced30bd112b61a3",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:c9f75318a40f81f5525b9b9fa2a58b91a322f3663632f2e366f32b1d2ad1435e",
+   "successor": "blake3:d8197bc76f09dd4907da3e01120952eac25c308f74773fb47e6123ec64c26d58",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:5cb92251636279028eaa6b566c00cb2c4910fcaa324cb77dbaae493d3338492e",
+   "successor": "blake3:fce16b6c733bab12d3da76e645cb3a02de2dc82c1e5c65424b35656e988b8333",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:df668ad71727cae44934bef878b4ce8c7147a8c8fb3a546b62dabb4c5015488e",
+   "successor": "blake3:da38cc125572c888d21cfe1746e3eecfd203b29e035bf7f2f2d225c567f7ea3f",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:d77bc5c4b3d70052abe2c941c6ddbbd5454f8331a886a28ec2d75969b64932c1",
+   "successor": "blake3:85b1c40ae06e4dfb8afb84a1a8e1db1c7b6cf85c6dff15c611c36d87e2065204",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:e8da6fe8d5e36df46b0b3d337a174f5ba7a4d32b4bd603f430fc345771835b5a",
+   "successor": "blake3:582a32bb3fa4aa607f5e1c295a78f3cef4e72dceb6b4d5503d55e92c4350047b",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:37a35b8cf23f31ae81700e4d8761ee2f5f290fc91da23133a9cb37818bfc40f9",
+   "successor": "blake3:a8f585341192fc911bc71246bfcb317ffaa731d3a91316452b662da9150612ff",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:562c6c7792be8ab6d236ae62418d864c1da57f0e78fbee28c2d14e27bdc6587f",
+   "successor": "blake3:1387071d4613323798dc57686a68069fcb8f0e5f0d45f909a994c3c473ee18de",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:ac55d0865952f07fa69853a3c1afc3f64e8af5e82ebdad108250ba07d1f9b161",
+   "successor": "blake3:9d42cfbf2ecc03d72760c39c6c9cc2976b350135401839252f4301c5b4db67fe",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:042f67a379b2ce5f99336827ed40e50e8fd933a0ddba0064a2fcc0253d1feded",
+   "successor": "blake3:a2a716cdfb32c9b0b396dbb81ce703a63cf534da245b1d34f5fad702c8523048",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:da335ad7dc12f493fb377f11ddb13d1aded07e9e4b60223c186306ee482a7b27",
+   "successor": "blake3:407ce121de28bd7d9e02d30ed45fec5839339618d221fd80d72e224ef65b9058",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:3c509ff0968fe1416b0c5f238fe526409b597ef7134e6ae604f28fae2956afa9",
+   "successor": "blake3:551e4aff494ded6f50a7310820d9c19a4bd42439e2d45b5289dd55449af24abb",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:89ec2258d8642bbb3833c806857dc2e2ea8137a4ce1f09fe752193530bd11032",
+   "successor": "blake3:46577f5deaa4672876ecf532c4c78c0c35c15f36b546ac7a7991391987fb5a9e",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c2071940f9506aab75fee3457b618df7c5de91192594695638bba47cb19c3ac1",
+   "successor": "blake3:0f4cec51f80f8cb5a5238a2290e5969c0be95dd9547f87db28f5519412c6caf6",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:af0f447ba5fc8b6b4bec1b05374713a044ed8ae40b6da436e5083d83eb5a54c3",
+   "successor": "blake3:7b6cebba9ea35eb05dfc622b39315e3900df726a33991843992ba27833251b0b",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:399bf5d63373bed0177cac5cc3a432558a2180996be458d82dbf9dd554e9b224",
+   "successor": "blake3:adebb62501a2765a240c6aab82731e9ec68d51348d48fe1e9d02b2c08b18f0e6",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3821ad1c1da2fc86f00e95fad233973a4d5cf9ae28869bd47c5766ef1aad592c",
+   "successor": "blake3:735c89dd404f04c650bbb186af8c879c47e51b35d67607aff974f74517e5f0ca",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:fee8e027470b5db24e4bae332ef7b18c55ed435cfa8bf9ca0e634a92d76b2123",
+   "successor": "blake3:c5d9956a2469cba0fe37e63bdad54122a65c326c454e33e70608cae4a84b1a5a",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:fee8e027470b5db24e4bae332ef7b18c55ed435cfa8bf9ca0e634a92d76b2123",
+   "successor": "blake3:c5d9956a2469cba0fe37e63bdad54122a65c326c454e33e70608cae4a84b1a5a",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:189b2acaa67d40076718459726f3aa364c861bbfb59c4efc5e6a5603f541c3f4",
+   "successor": "blake3:be8fa177231bb0c4ec0d8d2a02ea28b2c55491ee06f0884b061f1db98f89dd98",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:29c869ec7f79cd256a3100db5f20bbaafc929cab293e3f47539a33257ba04e47",
+   "successor": "blake3:7a41cab28c279392dd0218992221e409c9ef74d8dfb3f26ae8960d62aca0eec5",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:a5580af47ebee0d55f7abbdda2d9b68077bfa91ea88d9e78af269188006b2a1e",
+   "successor": "blake3:a8c263002208740e1d7580faa7e6e280a1d31194cdbb4276f5cc8edcc51fcabf",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:2ef9a78fd999b04facc2b18858d11988a920a8a30e6912bbfe67dee54b18ae50",
+   "successor": "blake3:f1ff59374d1b183328c629c822da7920251d6e7a05d82c640f094ce520573e1a",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:d56a6f23bb5e86c2fa3cc2f22dfb19c3d3a1c5603238afd0e6927966426a613c",
+   "successor": "blake3:722943fab121ab87f43366bf378075122c73420ba07a1968be9b68fbba90ae2d",
+   "change": "Clarify Alpha evidence, Daily retries and Doctor retrieval checks",
+   "reason": "Lawful change with a named candidate-set change: an Alpha candidate whose mean IC and spread are positive, but whose Holm-adjusted p-value exceeds 0.05, is classed directional but not confirmed and leaves the positive and development-admissible sets; earlier sealed reports keep their class. Daily retries and readiness share one exchange session-day rule, and Doctor checks the installed Evidence recipe. The card's own successor records were re-recorded on the composed base, with the same 29 roles. A clean replay at this head compared 47,371 records across 11 listing families, all equal."
+  }
+ ]
+}

@@ -86,6 +86,9 @@ from alphalattice.investment.alpha_research.candidates.qualification import (
 from alphalattice.investment.alpha_research.candidates.qualification_task import (
     AlphaFamilyQualification,
 )
+from alphalattice.investment.alpha_research.evaluation.viability import (
+    AlphaValidationRobustnessEvidence,
+)
 from alphalattice.investment.alpha_research.experiments.bindings import (
     build_alpha_development_program,
 )
@@ -111,7 +114,11 @@ from alphalattice.investment.alpha_research.experiments.mandate import (
     AlphaResearchModelRecipe,
     build_current_alpha_research_model_mandate,
 )
-from alphalattice.kernel.identity import blake3_from_filename, blake3_hex
+from alphalattice.investment.alpha_research.targets.execution_outcome import (
+    AlphaTargetLane,
+    build_alpha_target_policy,
+)
+from alphalattice.kernel.identity import blake3_from_filename
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResolvedResearchAuthority,
@@ -269,14 +276,29 @@ def test_legacy_batch_codec_preserves_variable_arity_and_rejects_duplicates() ->
         )
 
 
-def test_qualification_family_is_complete_independent_of_batch_readback_order() -> None:
-    def batch_result(label: str) -> AlphaExperimentBatchResult:
-        spec_hash = fixture_digest(("indexed-spec", label))
+def test_qualification_family_is_complete_independent_of_batch_readback_order(monkeypatch) -> None:
+    """Qualification tests the whole family and admits only Holm-confirmed positive evidence."""
+    catalog = build_installed_alpha_model_catalog()
+    mandate = build_current_alpha_research_model_mandate(catalog=catalog)
+    policy = build_alpha_target_policy(
+        lane=AlphaTargetLane.LOG_RETURN_RANK_GAUSS, sector_revision=HASH
+    )
+    program = _program(mandate, target_policy_hashes=(policy.policy_hash,))
+    recipes = tuple(
+        mandate.admit_proposal(
+            proposal=proposal.model_copy(update={"target_lane": policy.lane}),
+            catalog=catalog,
+            admitted_target_lanes=(policy.lane,),
+        )
+        for proposal in _proposals((1.0, 3.0))
+    )
+
+    def batch_result(recipe: AlphaResearchModelRecipe, label: str) -> AlphaExperimentBatchResult:
         candidate = seal_contract(
             AlphaExperimentCandidateResult,
             {
-                "candidate_id": f"agent-linear-{blake3_hex(spec_hash)[:16]}",
-                "spec_hash": spec_hash,
+                "candidate_id": candidate_id_for_spec(recipe),
+                "spec_hash": recipe.spec_hash,
                 "development_report_hash": fixture_digest("development-report"),
                 "inference_evidence_hash": fixture_digest("inference-evidence"),
                 "numerical_result_hashes": (fixture_digest("numerical-result"),),
@@ -293,7 +315,7 @@ def test_qualification_family_is_complete_independent_of_batch_readback_order() 
         return seal_contract(
             AlphaExperimentBatchResult,
             {
-                "program_hash": fixture_digest("program"),
+                "program_hash": program.program_hash,
                 "batch_hash": fixture_digest(("indexed-batch", label)),
                 "development_surface_hash": fixture_digest("development-surface"),
                 "development_surface_binding_hash": fixture_digest("development-surface-binding"),
@@ -306,8 +328,8 @@ def test_qualification_family_is_complete_independent_of_batch_readback_order() 
             "result_hash",
         )
 
-    initial = batch_result("initial")
-    refinement = batch_result("refinement")
+    initial = batch_result(recipes[0], "initial")
+    refinement = batch_result(recipes[1], "refinement")
     attempted = (initial.candidates[0].candidate_id, refinement.candidates[0].candidate_id)
 
     indexed = _index_attempted_family(
@@ -316,6 +338,48 @@ def test_qualification_family_is_complete_independent_of_batch_readback_order() 
     )
 
     assert set(indexed) == set(attempted)
+    scores = (
+        (0.10, 0.09, -0.14, -0.08, 0.10, -0.06),
+        (0.13, 0.11, 0.118, 0.115, 0.125, 0.12),
+    )
+    _qualification_rows(
+        monkeypatch,
+        {
+            candidate_id: AlphaValidationRobustnessEvidence(
+                candidate_id, rank_ics, tuple(value / 10 for value in rank_ics)
+            )
+            for candidate_id, rank_ics in zip(attempted, scores, strict=True)
+        },
+    )
+    registry = family_registry(
+        program_hash=program.program_hash,
+        recipes={
+            candidate_id: (recipe, indexed[candidate_id][0].batch_hash)
+            for candidate_id, recipe in zip(attempted, recipes, strict=True)
+        },
+        batch_results=(initial, refinement),
+    )
+    result = qualify_alpha_model_candidates(
+        program=program,
+        registry=registry,
+        batch_results=(refinement, initial),
+        nominated_candidate_ids=(),
+        fold_plan=None,
+        fold_plans={policy.lane: SimpleNamespace(target_policy=policy)},
+        train_session_count=1,
+        store=_QualificationStore(),
+        model_catalog=catalog,
+        model_mandate=mandate,
+    )
+    evidence = result.oos_evidence
+    assert evidence is not None
+    unconfirmed, confirmed = evidence.records
+    assert unconfirmed.mean_rank_ic > 0 and unconfirmed.mean_gross_decile_spread > 0
+    assert unconfirmed.holm_adjusted_p_value > 0.05 >= confirmed.holm_adjusted_p_value
+    assert unconfirmed.classification == "DIRECTIONAL_NOT_CONFIRMED"
+    assert confirmed.classification == "POSITIVE_OOS_EVIDENCE"
+    assert evidence.positive_candidate_ids == (attempted[1],)
+    assert result.qualification.development_admissible_ids == (attempted[1],)
     with pytest.raises(ValueError, match="qualification_attempted_family_incomplete"):
         _index_attempted_family(attempted_ids=attempted, batch_results=(initial, initial))
 
@@ -368,6 +432,17 @@ class _QualificationStore:
     def publish_viability(self, _value):
         return None
 
+    def load_development_estimator_state(self, _value):
+        pytest.fail("A non-nominated candidate entered current refit")
+
+
+def _qualification_rows(monkeypatch, robustness=None):
+    def rows(*, candidate_id, **_):
+        evidence = SimpleNamespace() if robustness is None else robustness[candidate_id]
+        return SimpleNamespace(), evidence
+
+    monkeypatch.setattr(qualification_module, "_candidate_rows", rows)
+
 
 def _qualification_dependencies(
     monkeypatch: pytest.MonkeyPatch,
@@ -381,11 +456,7 @@ def _qualification_dependencies(
         "_index_attempted_family",
         lambda **_kwargs: {candidate_id: (SimpleNamespace(), candidate_result)},
     )
-    monkeypatch.setattr(
-        qualification_module,
-        "_candidate_rows",
-        lambda **_kwargs: (SimpleNamespace(), SimpleNamespace()),
-    )
+    _qualification_rows(monkeypatch)
     monkeypatch.setattr(
         qualification_module,
         "_historical_mean_benchmark",
@@ -543,7 +614,11 @@ def test_registry_and_goal_progress_enforce_target_and_budget() -> None:
         )
 
 
-def _program(model_mandate: AlphaResearchModelMandate | None = None) -> AlphaResearchProgram:
+def _program(
+    model_mandate: AlphaResearchModelMandate | None = None,
+    *,
+    target_policy_hashes: tuple[str, ...] | None = None,
+) -> AlphaResearchProgram:
     mandate = model_mandate or _model_mandate()
     return seal_contract(
         AlphaResearchProgram,
@@ -564,6 +639,7 @@ def _program(model_mandate: AlphaResearchModelMandate | None = None) -> AlphaRes
             "research_goal_hash": fixture_digest("research-goal"),
             "model_mandate_hash": mandate.mandate_hash,
             "model_catalog_hash": mandate.catalog_binding.catalog_hash,
+            **({"target_policy_hashes": target_policy_hashes} if target_policy_hashes else {}),
         },
         "program_hash",
     )

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
 
+from alphalattice.capabilities.data.calendar import us_session_day_window
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
@@ -34,7 +35,6 @@ from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
 
-_CANDIDATE_DATA_RECHECK_DELAY = timedelta(days=1)
 _FAILED_CANDIDATE_STATES = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
 
 
@@ -116,6 +116,7 @@ class CandidateDataRequalification:
         if run.candidate_manifest_hash != bootstrap.source_manifest.content_hash:
             return None
         existing = {item.listing_id for item in parent.listings}
+        session_start, _ = us_session_day_window(observed_at)
         requested = tuple(
             sorted(
                 item.listing_id
@@ -123,8 +124,7 @@ class CandidateDataRequalification:
                 if item.state in _FAILED_CANDIDATE_STATES
                 and item.listing_id not in existing
                 and item.symbol in bootstrap.candidate_symbols
-                and item.updated_at.replace(tzinfo=UTC) + _CANDIDATE_DATA_RECHECK_DELAY
-                <= observed_at.astimezone(UTC)
+                and item.updated_at.replace(tzinfo=UTC) < session_start
             )
         )
         if not requested:
