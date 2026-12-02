@@ -2228,6 +2228,16 @@
 "class": "LIMIT",
 "count": 2
 },
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_HEADROOM::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Auto keeps two available logical processors for foreground work."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_MAXIMUM_SHARE::0.75": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Auto gives parallel first-use work at most three quarters of allowed logical processors."
+},
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::MAXIMUM_SESSION_THREADS::16": {
 "class": "LIMIT",
 "count": 1,

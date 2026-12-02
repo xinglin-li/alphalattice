@@ -232,8 +232,7 @@ class RiskArtifactStore:
             if values.shape != (asset_count, asset_count) or not np.isfinite(values).all():
                 raise RiskArtifactError("risk_research.covariance_chunk_matrix_invalid")
             packed[index] = values[lower]
-        content = packed.tobytes(order="C")
-        packed_bytes_sha256 = _packed_digest(content)
+        packed_bytes_sha256 = _packed_digest(memoryview(packed).cast("B"))
         content_hash = canonical_hash(
             {
                 "dtype": "little-endian-float64",
@@ -256,6 +255,7 @@ class RiskArtifactStore:
         if history.recording():
             self.admit_covariance(chunk, ordered_listing_ids, packed)
         else:  # a writer outside the Host keeps the packed file, admitted when it resumes there
+            content = packed.tobytes(order="C")
             target = self._path("covariance/chunks", content_hash, "bin")
             if target.exists() and target.read_bytes() != content:
                 raise RiskArtifactError("risk_research.covariance_chunk_identity_reused")

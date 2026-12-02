@@ -148,6 +148,51 @@ def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
     )
 
 
+@contextmanager
+def below_normal_thread() -> Iterator[bool]:
+    """Run the block on this thread at below-normal priority (Windows); elsewhere as it is.
+
+    Yields whether the priority was lowered.
+    """
+    if sys.platform != "win32":
+        yield False
+        return
+    # Its own prototypes: an untyped call truncates the thread's pseudo-handle and fails.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentThread.restype = wintypes.HANDLE
+    kernel.GetThreadPriority.argtypes = (wintypes.HANDLE,)
+    kernel.SetThreadPriority.argtypes = (wintypes.HANDLE, ctypes.c_int)
+    thread = kernel.GetCurrentThread()
+    before = kernel.GetThreadPriority(thread)
+    lowered = bool(kernel.SetThreadPriority(thread, -1))  # THREAD_PRIORITY_BELOW_NORMAL
+    try:
+        yield lowered
+    finally:
+        if lowered:
+            kernel.SetThreadPriority(thread, before)
+
+
+def lower_worker_priority() -> None:
+    """Keep a parallel worker below the person's foreground processes."""
+    if sys.platform == "win32":
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.GetPriorityClass.argtypes = (wintypes.HANDLE,)
+        kernel.GetPriorityClass.restype = wintypes.DWORD
+        kernel.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.SetPriorityClass.restype = wintypes.BOOL
+        process = kernel.GetCurrentProcess()
+        if kernel.GetPriorityClass(process) not in (
+            subprocess.IDLE_PRIORITY_CLASS,
+            subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+        ) and not kernel.SetPriorityClass(process, subprocess.BELOW_NORMAL_PRIORITY_CLASS):
+            raise ctypes.WinError(ctypes.get_last_error())
+    else:
+        current = os.nice(0)
+        if current < 5:
+            os.nice(5 - current)
+
+
 def watch_parent() -> None:
     """End a kept worker after its parent's sentinel becomes ready."""
     parent = multiprocessing.parent_process()

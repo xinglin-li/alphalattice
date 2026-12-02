@@ -33,6 +33,7 @@ from .port import (
     prefer_task,
     preferred_task,
 )
+from .spawn import below_normal_thread
 from .timers import TIMERS, Timer, Timers
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "Subscription",
     "Timer",
     "Timers",
+    "below_normal_thread",
     "cancel_execution",
     "carry_cancellation",
     "child_process",

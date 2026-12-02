@@ -491,6 +491,7 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
         CpuBudget,
         CpuBudgetStore,
         MachineLoad,
+        budget_cores,
         parse_cpu_budget,
         plan_execution,
     )
@@ -528,6 +529,10 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
         1,
         1,
     )
+    assert [
+        budget_cores(CpuBudget(), machine(load), polite=True)[0] for load in (0.0, 12.1, 31.0)
+    ] == [24, 17, 1]
+    assert budget_cores(CpuBudget(cpu_budget=28), machine(31.0), polite=True)[0] == 28
     assert parse_cpu_budget("8") == 8 and parse_cpu_budget("auto") == "auto"
     for refused in ("0", "eight", -1, True, 1.5, 4096):
         with pytest.raises(ValueError, match=r"execution.cpu_budget_invalid"):

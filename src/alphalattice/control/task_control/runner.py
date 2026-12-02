@@ -41,6 +41,7 @@ from alphalattice.kernel.execution import (
     ExecutionHeartbeat,
     ExecutionStopped,
     carry_cancellation,
+    child_process,
     execution_port,
     stop_reason,
 )
@@ -50,6 +51,8 @@ from alphalattice.kernel.resources import (
     carry_resource_lease,
     check_task_resources,
     finish_task_resources,
+    task_has_parallel_policy,
+    task_parallel_width,
     worker_width,
 )
 
@@ -293,7 +296,12 @@ class _WorkPool:
         }
 
     def has_room(self) -> bool:
-        return len(self) < self.width
+        return len(self) < task_parallel_width(self.width)
+
+    @staticmethod
+    def _run_parallel(call: Callable[[], StageExecutionResult]) -> StageExecutionResult:
+        with child_process.below_normal_thread():
+            return call()
 
     def start(
         self, definition: WorkItemDefinition, call: Callable[[], StageExecutionResult]
@@ -303,6 +311,8 @@ class _WorkPool:
             self._finished.append((definition, call()))
             self.failed_stage_id = None
         else:
+            if task_has_parallel_policy():
+                call = partial(self._run_parallel, call)
             future = self._executor.submit(
                 carry_task_scratch(
                     carry_cancellation(

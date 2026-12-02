@@ -447,6 +447,12 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             session.task_control_registry.overlapping = lambda _task: False
             with session.task_resources(wider, clock):
                 assert execution.TASK_LEASES.current() == 4
+            fixed.setattr(execution, "busy_logical_processors", lambda **_kw: 3.0)
+            with session.task_resources(narrower, clock):
+                assert execution.TASK_LEASES.current() == 4
+            narrower.task_kind = "workspace_preparation"
+            with session.task_resources(narrower, clock):
+                assert execution.TASK_LEASES.current() == 1
             assert reader_threads() is None
             assert len(arrow_resizes) == initial_resizes
         port.lake.execute("BEGIN TRANSACTION").complete()

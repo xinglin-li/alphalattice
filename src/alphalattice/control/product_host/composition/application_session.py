@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.environment import recorded_envi
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    busy_logical_processors,
     current_allowed_logical_processors,
     worker_processes,
 )
@@ -341,8 +342,25 @@ class WorkspaceApplicationSession:
         budget = store.read()
         places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
         shares = places > 1 and self.task_control_registry.overlapping(task)
-        machine = machine_load(sample_busy=shares and budget.cpu_budget == "auto")
-        cores, reason = budget_cores(budget, machine)
+        polite = task.task_kind == "workspace_preparation"
+        automatic = budget.cpu_budget == "auto"
+        machine = machine_load(sample_busy=(shares or polite) and automatic)
+        cores, reason = budget_cores(budget, machine, polite=polite)
+        processor_ids = current_allowed_logical_processors() if polite and automatic else ()
+        workers = cores
+        if processor_ids:
+            workers, _ = budget_cores(
+                budget, machine.model_copy(update={"busy_processors": None}), polite=True
+            )
+
+        def live_width() -> int:
+            if not processor_ids:
+                return workers
+            busy = busy_logical_processors(0.0, processor_ids=processor_ids)
+            load = machine.model_copy(update={"busy_processors": busy})
+            available, _ = budget_cores(budget, load, polite=True)
+            return min(workers, available)
+
         ceiling = (
             machine.processors
             if budget.cpu_budget == "auto"
@@ -350,13 +368,19 @@ class WorkspaceApplicationSession:
         )
         if shares:
             cores = max(1, min(cores, ceiling // places))
+            workers = max(1, min(workers, ceiling // places))
             reason += f"; its share of {places} running places"
+        if processor_ids:
+            reason += f"; independent units share up to {workers} cores as load changes"
         with (
             ExitStack() as after_release,
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
-            TASK_LEASES.lease(task.task_id, cores, ceiling) as beside,
+            TASK_LEASES.lease(task.task_id, cores, ceiling, workers=workers) as beside,
             below_normal_thread() if beside else nullcontext(False) as lowered,
-            task_resource_lifetime(strict=installation() == "checkout"),
+            task_resource_lifetime(
+                strict=installation() == "checkout",
+                parallel_width=live_width if polite else None,
+            ),
         ):
             after_release.callback(_finish_task_readers)
             reader_threads = _apply_task_reader_policy()

@@ -1376,7 +1376,7 @@ def _check_a_reader_publishes_one_admission(root, chunks):
         assert (count, admissions) == (expected, 1)
 
 
-def _check_arrow_results_publish_as_one_admission(root):
+def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
     cells = pa.table(
         {
             "artifact_id": ["risk-a", "risk-a"],
@@ -1385,6 +1385,14 @@ def _check_arrow_results_publish_as_one_admission(root):
             "value": [0.25, 0.5],
         }
     )
+    if dictionary:
+        cells = pa.table(
+            {
+                name: cells[name].dictionary_encode()
+                for name in ("artifact_id", "listing_i", "listing_j")
+            }
+            | {"value": cells["value"]}
+        )
     axis = pa.table(
         {"artifact_id": ["risk-a", "risk-a"], "position": [1, 0], "listing_id": [MOVED, LISTING]}
     )
@@ -1445,6 +1453,10 @@ def _check_arrow_results_publish_as_one_admission(root):
         pytest.param(_legacy_rows_read_the_blocks_own_sessions, id="its-own-sessions"),
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
         pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
+        pytest.param(
+            partial(_check_arrow_results_publish_as_one_admission, dictionary=True),
+            id="results-dictionary-arrow",
+        ),
         pytest.param(
             partial(_check_a_reader_publishes_one_admission, chunks=1), id="publish-one-batch"
         ),

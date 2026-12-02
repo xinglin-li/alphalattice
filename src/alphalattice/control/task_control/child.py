@@ -39,7 +39,6 @@ from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial
-from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -91,6 +90,8 @@ from alphalattice.kernel.resources import (
     bound_native_threads,
     cpu_width,
     current_resource_lease,
+    task_has_parallel_policy,
+    task_parallel_width,
     task_resource_lifetime,
     use_resource_lease,
     worker_resource_lease,
@@ -380,22 +381,39 @@ class ChildCalls:
         self._shipped: dict[tuple[_WorkerKey, str], ProcessPoolExecutor] = {}
         self._flag = Path(self._folder.name) / "cancel"
 
+    def _next_worker(self) -> _WorkerKey:
+        if not task_has_parallel_policy():
+            busy = {item.worker for item in self._pending}
+            oldest = self._pending[0].worker if self._pending else 1
+            return next(
+                (place for place in range(1, self._workers + 1) if place not in busy), oldest
+            )
+        worker: _WorkerKey | None = None
+        while worker is None:
+            width = task_parallel_width(self._workers)
+            running = [item for item in self._pending if not item.settled()]
+            busy = {item.worker for item in running}
+            if len(busy) < width:
+                worker = next(place for place in range(1, width + 1) if place not in busy)
+            else:
+                # Drain active work while leaving its answers in submission order.
+                self._wait_for(running[0])
+                checkpoint()
+                _check_cancelled(self._cancelled)
+        return worker
+
     def make(
         self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
     ) -> None:
-        """Make the next call on `arguments` without waiting for it.
+        """Submit the next call, waiting for room when the Task has a live parallel policy.
 
-        It goes to the first worker with none of these calls pending; with all of them busy,
-        behind the oldest call, whose worker frees first. Each of `shared` -- an argument's
+        With a fixed pool, a call can queue behind the oldest call when every worker is busy.
+        Each of `shared` -- an argument's
         name to its content key and value, the same for many calls -- goes to each worker
         once in these calls: later calls name it by its key, and the worker holds it until
         these calls close. A worker started again receives it again.
         """
-        busy = {item.worker for item in self._pending}
-        worker = next(
-            (place for place in range(1, self._workers + 1) if place not in busy),
-            self._pending[0].worker if self._pending else 1,
-        )
+        worker = self._next_worker()
         if shared:
             pool = _worker(worker, threads=1)
             sent: dict[str, Any] = {"__call_set__": self._folder.name}
@@ -419,18 +437,21 @@ class ChildCalls:
             )
         )
 
+    def _wait_for(self, submitted: _Submitted) -> dict[str, Any]:
+        with span("wait", "worker"):
+            return _waited(
+                submitted,
+                self._flag,
+                self._cancelled,
+                lambda: [item.pool for item in self._pending if item is not submitted],
+                settle_by=self._settlement_deadline,
+            )
+
     def answer(self) -> Any:
         """The oldest unanswered call's answer, raising its failure as `run_in_child` does."""
         submitted = self._pending[0]
         try:
-            with span("wait", "worker"):
-                answer = _waited(
-                    submitted,
-                    self._flag,
-                    self._cancelled,
-                    lambda: [item.pool for item in islice(self._pending, 1, None)],
-                    settle_by=self._settlement_deadline,
-                )
+            answer = self._wait_for(submitted)
         except BaseException:
             if submitted.settled():
                 self._pending.popleft()
@@ -1095,12 +1116,18 @@ def _worker(
         else:
             context = multiprocessing.get_context("spawn")
             bell = context.Event()
+            lower_priority = (
+                workers is not _WORKERS
+                and type(worker) is int
+                and worker > 0
+                and task_has_parallel_policy()
+            )
             kept = workers[worker] = execution_port().register_pool(
                 ProcessPoolExecutor(
                     max_workers=worker_width(1),
                     mp_context=context,
                     initializer=_worker_started,
-                    initargs=(cpu_width(threads), warm, bell),
+                    initargs=(cpu_width(threads), warm, bell, lower_priority),
                 ),
                 name="task-child",
                 host_lifetime=workers is _WORKERS,
@@ -1149,9 +1176,11 @@ def _join_worker(
     vars(pool)["_task_child_joined"] = True
 
 
-def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell) -> None:
+def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell, parallel: bool) -> None:
     global _BELL
     _BELL = bell
+    if parallel:
+        child_process.lower_worker_priority()
     bound_native_threads(threads)
     threading.Thread(target=child_process.watch_parent, name="parent-watch", daemon=True).start()
     # The worker's DuckDB driver, installed in the storage port before any call opens a file.

@@ -294,9 +294,13 @@ def write_risk_covariance(
         values = packed if len(pending) == len(identities) else packed[pending]
         cells = pa.table(
             {
-                "artifact_id": ids.take(np.repeat(groups, width)),
-                "listing_i": names.take(np.tile(row, len(pending))),
-                "listing_j": names.take(np.tile(col, len(pending))),
+                "artifact_id": pa.DictionaryArray.from_arrays(np.repeat(groups, width), ids),
+                "listing_i": pa.DictionaryArray.from_arrays(
+                    np.tile(row.astype(np.int32), len(pending)), names
+                ),
+                "listing_j": pa.DictionaryArray.from_arrays(
+                    np.tile(col.astype(np.int32), len(pending)), names
+                ),
                 "value": values.ravel(),
             }
         )

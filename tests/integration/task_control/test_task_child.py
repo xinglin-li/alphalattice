@@ -411,7 +411,12 @@ def ended(*, cancelled) -> None:  # type: ignore[no-untyped-def]
 def sized(*, value: int, size: int, cancelled) -> dict[str, object]:  # type: ignore[no-untyped-def]
     if value < 0:
         raise ValueError("fixture.refused_by_name")
-    return {"value": value, "pid": os.getpid(), "payload": b"x" * size}
+    return {
+        "value": value,
+        "pid": os.getpid(),
+        "payload": b"x" * size,
+        "priority": psutil.Process().nice(),
+    }
 
 
 @pytest.mark.proves(
@@ -422,6 +427,7 @@ def sized(*, value: int, size: int, cancelled) -> dict[str, object]:  # type: ig
     ("case", "code", "name"),
     [
         pytest.param("spread", "", "", id="spread"),
+        pytest.param("live-width", "", "", id="live-width"),
         pytest.param("trusted-arrow", "", "", id="trusted-arrow"),
         pytest.param("trusted-commit-cancel", "", "", id="trusted-commit-cancel"),
         pytest.param("trusted-output-schema", "", "", id="trusted-output-schema"),
@@ -493,6 +499,37 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
     if code.startswith(("plugin_registry.", "task_control.")):
         _check_invoke_refusal(tmp_path, monkeypatch, case, code, name)
         return
+    if case == "live-width":
+        from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+        from alphalattice.kernel.resources import task_resource_lifetime
+
+        width = 1
+        leases = TaskCpuLeases()
+        with (
+            leases.lease(uuid4(), 1, 3, workers=3),
+            task_resource_lifetime(strict=True, parallel_width=lambda: width),
+            child.warm_child_workers(0, modules=()),
+            child_calls(f"{HERE}:sized", workers=3) as calls,
+        ):
+            assert leases.current() == 1
+            for value in range(4):
+                if value == 2:
+                    width = 2
+                calls.make({"value": value, "size": 8})
+            answers = [calls.answer() for _ in range(4)]
+        assert [answer["value"] for answer in answers] == list(range(4))
+        assert answers[0]["pid"] == answers[1]["pid"]
+        assert len({answer["pid"] for answer in answers}) <= 2
+        if sys.platform == "win32":
+            assert all(
+                answer["priority"]
+                in (psutil.IDLE_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS)
+                for answer in answers
+            )
+        else:
+            assert all(answer["priority"] >= 5 for answer in answers)
+        _check_falling_child_width(monkeypatch)
+        return
     if case != "spread":
         _check_trusted_refusal(tmp_path, monkeypatch, case, code, name)
         return
@@ -507,6 +544,66 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
     assert [answer["value"] for answer in answers] == list(range(6))
     assert len({answer["pid"] for answer in answers}) == 3
     assert answers[4]["payload"] == b"x" * 12_000_000
+
+
+def _check_falling_child_width(monkeypatch) -> None:
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+    from alphalattice.kernel.resources import task_resource_lifetime
+
+    width = 1
+    replies = []
+    waited = []
+    workers = []
+    slots = 0
+
+    class Reply(Future):
+        def __init__(self, value, answer):
+            super().__init__()
+            self.value = value
+            self.answer = answer
+
+        def result(self, timeout=None):
+            if not self.done():
+                waited.append(self.value)
+                self.answer.write_bytes(pickle.dumps(self.value))
+                self.set_result({"status": "OK"})
+            return super().result(timeout)
+
+    class Pool:
+        def __init__(self, **_kwargs):
+            nonlocal slots
+            slots += 1
+            self.slot = slots
+
+        def submit(self, _call, _target, arguments, _flag, _threads, answer, *_context):
+            active = sum(not reply.done() for reply in replies)
+            assert active < width, "new work was submitted above the lowered worker limit"
+            reply = Reply(arguments["value"], Path(answer))
+            replies.append(reply)
+            workers.append(self.slot)
+            return reply
+
+        def shutdown(self, *, wait, cancel_futures):
+            pass
+
+    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    leases = TaskCpuLeases()
+    with (
+        leases.lease(uuid4(), 1, 3, workers=3),
+        task_resource_lifetime(strict=True, parallel_width=lambda: width),
+        child.warm_child_workers(0, modules=()),
+        child_calls(f"{HERE}:sized", workers=3) as calls,
+    ):
+        calls.make({"value": 0})
+        width = 3
+        for value in (1, 2):
+            calls.make({"value": value})
+        assert workers == [1, 2, 3]
+        assert not waited
+        width = 1
+        calls.make({"value": 3})
+        assert waited == [0, 1, 2]
+        assert [calls.answer() for _ in range(4)] == [0, 1, 2, 3]
 
 
 @pytest.mark.proves("task_control.alpha_child_returns_parts_to_host")

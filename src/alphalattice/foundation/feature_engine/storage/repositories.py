@@ -330,6 +330,7 @@ class _FeatureWriteBatch:
     offered_cutoff_sets: set[str]
     receipts: list[list[object]]
     runs: list[list[object]] | None
+    changed_years: set[int]
 
 
 _RECEIPT_STAGE_COLUMNS = (
@@ -1647,7 +1648,7 @@ class FeatureStateRepository(WorkspaceRepository):
                             f"{insert_mode} INTO feature_daily_current ({inserted_columns}) "
                             f"SELECT {inserted_columns} FROM {stage_name}"
                         )
-                        self._clear_feature_year_seals(connection, row_sessions)
+                        self._clear_feature_year_seals(connection, row_sessions, batch=_batch)
                     connection.unregister(stage_name)
                     record("current_write", started)
                 if revisions:
@@ -1847,7 +1848,7 @@ class FeatureStateRepository(WorkspaceRepository):
                              AND session_date IN (SELECT unnest(?))""",
                             [verified_receipt, listing_id, catalog_hash, unstamped],
                         )
-                        self._clear_feature_year_seals(connection, unstamped)
+                        self._clear_feature_year_seals(connection, unstamped, batch=_batch)
         finally:
             if owns_connection:
                 started = time.perf_counter()
@@ -1904,6 +1905,7 @@ class FeatureStateRepository(WorkspaceRepository):
                     offered_cutoff_sets=set(),
                     receipts=[],
                     runs=[] if len(set(listing_ids)) == len(listing_ids) else None,
+                    changed_years=set(),
                 )
                 receipts = tuple(
                     self.upsert_feature_materialization(
@@ -1931,6 +1933,8 @@ class FeatureStateRepository(WorkspaceRepository):
                     for write in bounded
                 )
                 self._write_batch_rows(connection, batch, record=record)
+                if batch.changed_years:
+                    forget_year_facts(connection, FEATURE_YEAR, years=batch.changed_years)
                 started = time.perf_counter()
             record("batch_commit", started)
         finally:
@@ -2417,17 +2421,20 @@ class FeatureStateRepository(WorkspaceRepository):
 
     @staticmethod
     def _clear_feature_year_seals(
-        connection: duckdb.DuckDBPyConnection, sessions: Iterable[date] | None = None
+        connection: duckdb.DuckDBPyConnection,
+        sessions: Iterable[date] | None = None,
+        *,
+        batch: _FeatureWriteBatch | None = None,
     ) -> None:
-        """A write to Feature rows ends the seals of their years, in its own transaction.
-
-        Every catalog's: a layered catalog's rows compose from its parts' rows. None clears all.
-        """
-        forget_year_facts(
-            connection,
-            FEATURE_YEAR,
-            years=None if sessions is None else {session.year for session in sessions},
-        )
+        """A write ends its years' seals for every catalog in the writer's transaction."""
+        if sessions is None:
+            forget_year_facts(connection, FEATURE_YEAR)
+            return
+        years = {session.year for session in sessions}
+        if batch is None:
+            forget_year_facts(connection, FEATURE_YEAR, years=years)
+        else:
+            batch.changed_years.update(years)
 
     def materialization_source_windows(
         self,

@@ -75,8 +75,6 @@
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_context.py::_panel_stores_resolvable_at_their_owner::from alphalattice.control.product_host.research_authoring.panel_methodology_sources import PanelMethodologySourceRoots, resolve_corrected_panel_snapshot_hash": 1,
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_context.py::_sector_context_stores_readable_at_their_owner::from alphalattice.investment.sector_research.inputs.storage import SectorContextStore": 1,
     "src/alphalattice/control/product_host/research_authoring/risk_reports.py::RiskReportLinks.export::from alphalattice.interface.local_application.experiment_report import render_linked_risk_report": 1,
-    "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::below_normal_thread::from ctypes import wintypes": 1,
-    "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::below_normal_thread::import ctypes": 1,
     "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::CurrentUniverseMaintenance._publish_progress::from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate": 1,
     "src/alphalattice/foundation/market_data_ops/sources/providers.py::YFinanceMarketDataProvider._module::import yfinance as yf": 1,
     "src/alphalattice/interface/local_application/answers.py::_declared_answers::from .operations import table": 1,

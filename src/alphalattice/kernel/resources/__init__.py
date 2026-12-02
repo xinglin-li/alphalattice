@@ -43,6 +43,8 @@ __all__ = [
     "open_file_limit",
     "raise_open_file_limit",
     "register_task_resource",
+    "task_has_parallel_policy",
+    "task_parallel_width",
     "task_resource_lifetime",
     "use_resource_lease",
     "worker_resource_lease",
@@ -121,9 +123,12 @@ class ResourceLeftOpen(RuntimeError):
 
 
 class _TaskResources:
-    def __init__(self, lease: ResourceLease, strict: bool) -> None:
+    def __init__(
+        self, lease: ResourceLease, strict: bool, parallel_width: Callable[[], int] | None
+    ) -> None:
         self.lease = lease
         self.strict = strict
+        self.parallel_width = parallel_width
         self.open: dict[TaskResource, None] = {}
         self.ended = False
         self.lock = Lock()
@@ -252,10 +257,14 @@ def _finish_task_resources(*, preparing: bool, succeeded: bool) -> None:
 
 
 @contextmanager
-def task_resource_lifetime(*, strict: bool) -> Iterator[None]:
-    """Carry a grant's open resources for one Task execution, even on exception."""
+def task_resource_lifetime(
+    *, strict: bool, parallel_width: Callable[[], int] | None = None
+) -> Iterator[None]:
+    """Carry a grant's resources and live parallel limit for a Task execution."""
     lease = current_resource_lease()
-    token = _TASK_RESOURCES.set(_TaskResources(lease, strict) if lease is not None else None)
+    token = _TASK_RESOURCES.set(
+        _TaskResources(lease, strict, parallel_width) if lease is not None else None
+    )
     try:
         yield
     finally:
@@ -263,6 +272,20 @@ def task_resource_lifetime(*, strict: bool) -> Iterator[None]:
             finish_task_resources()
         finally:
             _TASK_RESOURCES.reset(token)
+
+
+def task_has_parallel_policy() -> bool:
+    """Whether the Task admitted below-normal parallel workers."""
+    scope = _TASK_RESOURCES.get()
+    return scope is not None and scope.parallel_width is not None
+
+
+def task_parallel_width(requested: int) -> int:
+    """Read the Task's current parallel limit at an independent unit's admission."""
+    scope = _TASK_RESOURCES.get()
+    if requested > 1 and scope is not None and scope.parallel_width is not None:
+        return max(1, min(requested, scope.parallel_width()))
+    return requested
 
 
 def current_resource_lease() -> ResourceLease | None:

@@ -2011,6 +2011,7 @@ class WorkspacePreparationApplication:
             # The onboarding this preparation runs, which its preview reads, never a later one
             # sharing its candidate manifest (a maintenance retry of its failed candidates).
             self._save(task, ONBOARDING, {"onboarding_id": onboarding.runner.onboarding_id})
+            onboarding.runner.hydration_workers = 4
             retained = onboarding.runner.retained_progress()
             activity = self._bound_listing_observer(task, execution, stage, retained)
             onboarding.runner.listing_observer = activity.observe

@@ -165,6 +165,7 @@ from alphalattice.kernel.resources import (
     carry_resource_lease,
     cpu_width,
     current_resource_lease,
+    task_has_parallel_policy,
     worker_width,
 )
 
@@ -699,11 +700,13 @@ class FeatureFoundationService:
         # The Task's cores, as the Host applied its CPU budget when the Task started (B7);
         # outside a Task none is applied and the build takes one worker.
         lease = current_resource_lease()
-        workers = worker_width(
-            self.feature_workers
-            if self.feature_workers is not None
-            else worker_processes(cpu_width() if lease is not None else 1)
-        )
+        if self.feature_workers is not None:
+            workers = worker_width(self.feature_workers)
+        elif lease is None:
+            workers = 1
+        else:
+            budget = worker_width() if task_has_parallel_policy() else cpu_width()
+            workers = worker_width(worker_processes(budget))
         kernel_capability = self.base.kernel_registry.installed_capability_hash
         # The shipped kernels are rebuilt in the worker, since their functions do not
         # pickle; a registry this build was given crosses as itself.

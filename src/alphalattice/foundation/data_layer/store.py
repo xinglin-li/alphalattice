@@ -2309,7 +2309,10 @@ def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
     rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
     for name in keys.column_names:
         column = keys.column(name)
+        dictionary = pa.types.is_dictionary(column.type)
         distinct = pc.unique(column)
+        if dictionary:
+            distinct = distinct.dictionary_decode()
         if ascending:
             distinct = distinct.take(pc.sort_indices(distinct))
         if span * len(distinct) > np.iinfo(np.int64).max:
@@ -2318,8 +2321,20 @@ def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
         rows *= len(distinct)
         # The integer lookup contains every distinct value, including null. Use its buffers
         # through DLPack so Arrow's NumPy conversion does not import pandas on a cold stage.
-        ordinals = pc.index_in(column, value_set=distinct, skip_nulls=False)
-        chunks = ordinals.iterchunks() if isinstance(ordinals, pa.ChunkedArray) else (ordinals,)
+        if dictionary:
+            # Rank each dictionary value once, then gather the integer ranks by row.
+            chunks = (
+                pc.take(
+                    pc.index_in(values.dictionary, value_set=distinct, skip_nulls=False),
+                    values.indices,
+                )
+                if not values.null_count
+                else pc.index_in(values, value_set=distinct, skip_nulls=False)
+                for values in column.iterchunks()
+            )
+        else:
+            ordinals = pc.index_in(column, value_set=distinct, skip_nulls=False)
+            chunks = ordinals.iterchunks() if isinstance(ordinals, pa.ChunkedArray) else (ordinals,)
         offset = 0
         for chunk in chunks:
             stop = offset + len(chunk)
