@@ -30,7 +30,10 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     with _array_reader() as (root, read):
-        return inputs.view(root, read, binding_hash, _workspace_id(read, workspace) or "-")
+        holder = _workspace_id(read, workspace)
+        if holder is not None:
+            return inputs.view(root, read, binding_hash, holder)
+        return inputs.view(root, read, binding_hash, "-", door=workspace / inputs.DOOR)
 
 
 def research_input_workspace(holder: Path) -> Path | None:
@@ -47,7 +50,8 @@ def research_input_kept(binding_hash: str, workspace: Path | None = None) -> boo
 
     with _array_reader() as (root, read):
         holder = _workspace_id(read, workspace) if workspace is not None else None
-        return inputs.kept(root, read, binding_hash, holder)
+        door = workspace / inputs.DOOR if workspace is not None and holder is None else None
+        return inputs.kept(root, read, binding_hash, holder, door=door)
 
 
 def research_input_manifest_held(binding_hash: str, payload: bytes) -> bool:

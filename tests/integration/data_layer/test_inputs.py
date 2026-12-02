@@ -45,6 +45,14 @@ def _tree(folder: Path) -> dict[str, bytes]:
     return {path.relative_to(folder).as_posix(): path.read_bytes() for path in files}
 
 
+def _junction(target: Path, link: Path) -> None:
+    """A folder link to `target`: a junction on Windows, a symlink elsewhere."""
+    if os.name == "nt":
+        __import__("_winapi").CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def _holders(log: Any, digest: str) -> list[tuple[str, str]]:
     rows = log.read(
         "SELECT r.root_kind, r.root_id FROM live_ref r JOIN artifact a"
@@ -108,13 +116,15 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
     monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: apart, raising=False)
     files = {"market-data.duckdb": b"db", "binding.json": b"{}"}
     binding, views = fixture_digest("a"), {}
+    pooled = f"databases/{blake3_filename(fixture_digest('db'))}/market-data.duckdb"
     try:
         for name in ("w1", "w2"):
             workspace = tmp_path / name
             folder = _binding(workspace / "bound", files)  # the workspace's own files
             history.open_history(name, name, workspace)
             if not history.research_input_kept(binding, workspace):  # as a bind keeps it
-                history.keep_research_input(binding, _laid_out(binding, folder))
+                laid_out = [*_laid_out(binding, folder), (pooled, folder / "market-data.duckdb")]
+                history.keep_research_input(binding, laid_out)
             history.hold_research_input(binding)  # the second holder, where its place keeps it
             # A bind names the workspace in Windows' extended spelling for its file I/O.
             spelled = Path("\\\\?\\" + str(workspace.resolve())) if os.name == "nt" else workspace
@@ -145,6 +155,58 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         assert history.carry_research_inputs(tmp_path / "w2", copy) == 1  # the carry brings it
         carried = copy / inputs.CARRIED / blake3_hex(inputs.file_digest(own))
         assert carried.samefile(own)  # one file record still
+        unknown = tmp_path / "unknown"  # a copy the log does not know, door and all
+        shutil.copytree(tmp_path / "w2", unknown)
+        before = _tree(tmp_path / "w2")
+        assert history.research_input_kept(binding, unknown)
+        seen = history.research_input_root(binding, unknown)
+        assert seen.is_relative_to(unknown) and _tree(seen / name) == files
+        assert _tree(tmp_path / "w2") == before  # nothing written in another workspace
+        planted = seen / name / "market-data.duckdb"
+        planted.unlink()
+        planted.write_bytes(b"planted")  # a copied view's file that is no kept body
+        (seen / name / "extra.json").write_bytes(b"{}")
+        assert _tree(history.research_input_root(binding, unknown) / name) == files
+        forged = tmp_path / "forged"  # a copy whose door lists other files under the kept id
+        shutil.copytree(unknown, forged)
+        blobs = forged / "research-inputs" / ".door" / "blobs"
+        listed = next(p for p in blobs.iterdir() if p.read_bytes().startswith(b"[["))
+        listed.write_text(json.dumps(json.loads(listed.read_bytes())[:-1]))
+        assert not history.research_input_kept(binding, forged)
+        with pytest.raises(DataError) as forged_read:
+            history.research_input_root(binding, forged)
+        assert forged_read.value.failure.code == "data_layer.input_invalid"
+        member = shutil.copytree(unknown, tmp_path / "member")  # other bytes under a kept digest
+        blobs = (member / inputs.DOOR / "blobs").iterdir()
+        blob = next(p for p in blobs if p.read_bytes() == b"db")
+        blob.write_bytes(b"xx")
+        assert not history.research_input_kept(binding, member)
+        alias = shutil.copytree(unknown, tmp_path / "alias")  # a pooled file of other bytes
+        (alias / seen.relative_to(unknown) / pooled).write_bytes(b"xx")
+        outside = shutil.copytree(unknown, tmp_path / "outside")  # paths leading out of a copy
+        within = seen.relative_to(unknown)
+        (outside / within / name / "extra.json").write_bytes(b"{}")
+        (outside / "staged").mkdir()
+        (outside / "staged" / "kept.json").write_bytes(b"{}")
+        staged = within / f".{name}.{os.getpid()}{inputs.STAGED}"
+        kept_outside, linked = _tree(outside), []
+        for part, target in (
+            (inputs.DOOR, inputs.DOOR),  # the door itself, its bodies matching their seals
+            (inputs.DOOR / "views", inputs.DOOR / "views"),
+            (within / "databases", within / "databases"),  # the pooled paths
+            (staged, Path("staged")),  # the staging sibling
+            (within / name / "nested", Path("staged")),  # a folder nested in the view's binding
+        ):
+            copy = shutil.copytree(unknown, tmp_path / f"linked-{len(linked)}")
+            shutil.rmtree(copy / part, ignore_errors=True)
+            _junction(outside / target, copy / part)
+            linked.append(copy)
+        assert not history.research_input_kept(binding, linked[0])
+        for copy in (member, alias, *linked):
+            with pytest.raises(DataError) as wrong:
+                history.research_input_root(binding, copy)
+            assert wrong.value.failure.code == "data_layer.input_invalid", copy.name
+        assert _tree(outside) == kept_outside
         shutil.rmtree(tmp_path / "w1")  # the person deletes the first workspace's folder
         assert _tree(views["w2"] / name) == files
         assert inputs.kept(root, log.read, binding, "w2")

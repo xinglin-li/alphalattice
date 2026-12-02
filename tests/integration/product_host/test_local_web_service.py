@@ -2702,12 +2702,18 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         monkeypatch.setattr(owner, staged_copy, copy_input)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
-    # digest is refused by a read, and by a later binding that would reuse it:
-    # equal bytes are kept once, so the source's own view holds the same body
-    # and the Panel reader refuses the changed chunk before anything is kept.
+    # digest is refused by a read, and by a later binding that would reuse it.
+    # On one volume equal bytes are kept once, so the source's own view holds
+    # the same body and the Panel reader refuses the changed chunk before
+    # anything is kept; across volumes the kept body is its own file, and the
+    # kept check refuses it.
     binding = bind_factor_inputs(**bind)
     enhanced = read_factor_bundle(workspace, binding.binding_hash)
-    kept = next(factor_input_paths(workspace, binding.binding_hash)[0].rglob("*.parquet"))
+    view = factor_input_paths(workspace, binding.binding_hash)[0]
+    kept = next(view.rglob("*.parquet"))
+    twin = source / kept.relative_to(view)
+    shared = twin.is_file() and twin.samefile(kept)
+    refusal = r"feature_panel\.chunk_unresolved" if shared else "input_file_tampered"
     poisoned = kept.read_bytes()
     kept.write_bytes(poisoned[:-1] + bytes([poisoned[-1] ^ 1]))
     try:
@@ -2716,7 +2722,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         other = tmp_path / "other"
         other.mkdir()
         publish_research_workspace_manifest(other, _manifest("binding-boundaries-other"))
-        with pytest.raises(AuthoringError, match=r"feature_panel\.chunk_unresolved"):
+        with pytest.raises(AuthoringError, match=refusal):
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)

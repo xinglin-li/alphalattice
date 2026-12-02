@@ -34,11 +34,13 @@ from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import sealed_file_holds
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
@@ -121,11 +123,15 @@ def _confined(relative: str) -> str:
     return relative
 
 
-def kept(root: Path, read: Any, binding_hash: str, holder: str | None = None) -> bool:
-    """Whether this data root keeps the binding where `holder` (a workspace id) reads it: its
-    relation, its manifest and every member's body present (none collected)."""
+def kept(
+    root: Path, read: Any, binding_hash: str, holder: str | None = None, *, door: Path | None = None
+) -> bool:
+    """Whether this data root keeps the binding where `holder` (a workspace id) reads it, or a
+    reader the log does not know through the door its folder carries (`door`): its relation, its
+    manifest and every member's body present (none collected)."""
     try:
-        _listed(root, read, binding_hash, _reading_place(read, binding_hash, holder))
+        place = _reading_place(read, binding_hash, holder, door)
+        _listed(root, read, binding_hash, place, door=door)
     except DataError:
         return False
     return True
@@ -401,13 +407,14 @@ def members(
     holder: str | None = None,
     *,
     generation: Collection[str] | None = None,
+    door: Path | None = None,
 ) -> list[tuple[str, Path]]:
-    """A kept binding's files where `holder` (a workspace id) reads it (`_reading_place`), or in
-    the pool `root` of a verified backup generation, whose file set `generation` names: each
-    digest resolves only to a body that file set lists. Each relative path and the body holding
-    its bytes, in path order."""
-    place = None if generation is not None else _reading_place(read, binding_hash, holder)
-    listed = _listed(root, read, binding_hash, place, generation=generation)
+    """A kept binding's files where `holder` (a workspace id) reads it (`_reading_place`, through
+    `door` for a reader the log does not know), or in the pool `root` of a verified backup
+    generation, whose file set `generation` names: each digest resolves only to a body that file
+    set lists. Each relative path and the body holding its bytes, in path order."""
+    place = None if generation is not None else _reading_place(read, binding_hash, holder, door)
+    listed = _listed(root, read, binding_hash, place, generation=generation, door=door)
     return [(relative, body) for relative, _digest, body in listed]
 
 
@@ -446,57 +453,97 @@ def _listed(
     place: str | None = None,
     *,
     generation: Collection[str] | None = None,
+    door: Path | None = None,
 ) -> list[tuple[str, str, Path]]:
-    """A kept binding's manifest at `place` (None: the data root), or in a verified generation's
-    pool: each relative path, its digest and its body, in path order."""
+    """A kept binding's manifest at `place` (None: the data root; a door, read through `door`
+    when named), or in a verified generation's pool: each relative path, its digest and its body,
+    in path order. A door's manifest lies in a person's folder: it is read only as the bytes its
+    seal names, each path confined to its binding, before any member is looked up. A door a
+    reader's folder carries (`door`) holds a member only as the bytes its digest names."""
+    copied = door is not None and place is not None
     digest = _manifest_digest(read, binding_hash)
-    manifest = _body(root, read, INPUT, digest, place, generation=generation) if digest else None
+    held = {"generation": generation, "door": door}
+    manifest = _body(root, read, INPUT, digest, place, **held) if digest else None
     if manifest is None:
         raise DataError(
             f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
         )
+    payload = manifest.read_bytes()
+    if place is not None and stage_digest(("input-members", digest), payload, blake3_digest) != (
+        digest
+    ):
+        raise DataError(
+            f"the research input {binding_hash} at its door is not its kept manifest",
+            code="data_layer.input_invalid",
+        )
     found = []
-    for relative, digest in json.loads(manifest.read_bytes()):
-        body = _body(root, read, INPUT, digest, place, generation=generation)
+    for relative, digest in json.loads(payload):
+        relative = _confined(str(relative)) if place is not None else relative
+        body = _body(root, read, INPUT, digest, place, **held)
         if body is None:
             raise DataError(
                 f"a file of the research input {binding_hash} is gone",
                 code="data_layer.input_missing",
             )
+        if copied and not sealed_file_holds(body, str(digest)):
+            raise DataError(
+                f"a file of the research input {binding_hash} at its door is not its kept bytes",
+                code="data_layer.input_invalid",
+            )
         found.append((str(relative), str(digest), body))
     return found
 
 
-def view(root: Path, read: Any, binding_hash: str, holder: str) -> Path:
+def view(
+    root: Path, read: Any, binding_hash: str, holder: str, *, door: Path | None = None
+) -> Path:
     """The `research-inputs/` folder of the workspace `holder` names (its id on the log), where
     the binding reads as it was bound: each member linked at its relative path, its binding's
     folder made whole beside its place and renamed in, so a reader never sees a part of one. A
-    copy's identities (its binding, its workspace) are read from this place, as from the old."""
-    place = _reading_place(read, binding_hash, holder)
-    door = _door(read, place) if place is not None else None
+    copy's identities (its binding, its workspace) are read from this place, as from the old. A
+    reader the log does not know reads a door's binding through the door its own folder carries
+    (`door`), and its view is made there, never in another workspace's folder."""
+    place = _reading_place(read, binding_hash, holder, door)
+    copied = door if door is not None and place is not None else None  # a reader's folder's door
+    door = (door or _door(read, place)) if place is not None else None
     folder = (door or root) / VIEWS.parent / holder / VIEWS.name  # a door mirrors the root
     binding_name = blake3_filename(binding_hash)
-    if (folder / binding_name).is_dir():
+    if copied is None and (folder / binding_name).is_dir():
         return folder
-    found = members(root, read, binding_hash, place)
+    found = _listed(root, read, binding_hash, place, door=copied)
     staged = folder / f".{binding_name}.{os.getpid()}{STAGED}"
+    if copied is not None:  # every path of the view inside the reader's folder, before any use
+        for path in (folder / binding_name, staged, *(folder / r for r, _d, _b in found)):
+            _confine(copied, path)
+        # A copied view is the binding only once each verified member is held there.
+        if (folder / binding_name).is_dir():
+            if _established(folder, binding_name, found):
+                return folder
+            shutil.rmtree(folder / binding_name)
+    digests = {relative: digest for relative, digest, _held in found}
     shutil.rmtree(staged, ignore_errors=True)
-    for relative, body in found:
+    for relative, _digest, body in found:
         target = staged / PurePosixPath(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(body, target)
     for shared in (p for p in staged.iterdir() if p.name != binding_name):  # pooled databases
         for relative, path in folder_files(shared):
             place = folder / shared.name / relative
-            if not place.exists():
-                place.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    replace_with_retry(
-                        path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
+            if place.exists():  # a pooled file another binding placed: the same bytes, or refused
+                if not _holds(place, path, digests[f"{shared.name}/{relative}"]):
+                    raise DataError(
+                        f"a pooled file of the research input {binding_hash} is not its kept bytes",
+                        code="data_layer.input_invalid",
                     )
-                except OSError:  # another reader placed the same body first
-                    if not place.is_file():
-                        raise
+                continue
+            place.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                replace_with_retry(
+                    path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
+                )
+            except OSError:  # another reader placed the same body first
+                if not place.is_file():
+                    raise
     (staged / binding_name).mkdir(parents=True, exist_ok=True)
     # A scanner that opens a fresh link by its name here holds the folder against its rename
     # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
@@ -516,21 +563,55 @@ def view(root: Path, read: Any, binding_hash: str, holder: str) -> Path:
     return folder
 
 
+def _established(folder: Path, binding_name: str, found: list[tuple[str, str, Path]]) -> bool:
+    """Whether the view in `folder` holds each verified member's bytes at its path (`_holds`),
+    and its binding's folder holds no other file."""
+    own = {relative for relative, _d, _b in found if relative.startswith(f"{binding_name}/")}
+    try:
+        present = {f"{binding_name}/{name}" for name, _ in folder_files(folder / binding_name)}
+        return present == own and all(_holds(folder / r, b, d) for r, d, b in found)
+    except OSError:
+        return False
+
+
+def _holds(path: Path, body: Path, digest: str) -> bool:
+    """Whether `path` holds a verified member's bytes: its very body, or bytes its digest
+    names."""
+    return path.is_file() and (path.samefile(body) or sealed_file_holds(path, digest))
+
+
+def _confine(door: Path, path: Path) -> None:
+    """Refuse `path` by name unless it lies in the workspace folder that carries `door` with no
+    link-like part that could lead out of it (`resolve_confined`), before anything there is
+    read, removed or placed."""
+    workspace = door.parent.parent
+    try:
+        resolve_confined(
+            workspace, path.relative_to(workspace).as_posix(), reject_existing_hardlink=False
+        )
+    except (ValueError, WorkspaceSecurityError) as error:
+        raise DataError(
+            f"a research input view leaves its workspace: {path}", code="data_layer.input_invalid"
+        ) from error
+
+
 def folder_files(source: Path) -> Iterable[tuple[str, Path]]:
-    """Every file under `source` by its relative POSIX path, refusing a linked folder or file."""
+    """Every file under `source` by its relative POSIX path, refusing a link-like folder or file
+    (`is_link_like`: a symbolic link, or a Windows junction or other reparse point) before the
+    walk descends into it or reads it."""
 
     def refuse(error: OSError) -> None:
         raise error
 
     for parent, folders, names in os.walk(source, onerror=refuse):
         for name in folders:
-            if Path(parent, name).is_symlink():
+            if is_link_like(Path(parent, name)):
                 raise DataError(
                     "a research input folder is a link", code="data_layer.input_invalid"
                 )
         for name in names:
             path = Path(parent, name)
-            if path.is_symlink():
+            if is_link_like(path):
                 raise DataError("a research input file is a link", code="data_layer.input_invalid")
             yield path.relative_to(source).as_posix(), path
 
@@ -583,11 +664,14 @@ def _door(read: Any, place: str) -> Path | None:
     return Path(rows[0][0]) / DOOR if rows and rows[0][0] else None
 
 
-def _path(root: Path, read: Any, artifact: str, place: str | None) -> Path | None:
-    """Where an artifact's body lies: under the data root's blobs/, or its workspace's door."""
+def _path(
+    root: Path, read: Any, artifact: str, place: str | None, door: Path | None = None
+) -> Path | None:
+    """Where an artifact's body lies: under the data root's blobs/, or its workspace's door (or
+    `door`, a copy of it a reader's folder carries)."""
     if place is None:
         return root / "blobs" / artifact
-    door = _door(read, place)
+    door = door or _door(read, place)
     return None if door is None else door / "blobs" / artifact
 
 
@@ -608,14 +692,18 @@ def _body(
     place: str | None = None,
     *,
     generation: Collection[str] | None = None,
+    door: Path | None = None,
 ) -> Path | None:
     if generation is not None:  # only a body the verified generation lists, wherever it lay
         held = [a for a, _s, _p in _bodies(read, kind, digest) if f"blobs/{a}" in generation]
         return root / "blobs" / held[0] if held else None
     known = _known(read, kind, digest, place)
-    target = None if known is None or known[1] != "present" else _path(root, read, known[0], place)
+    present = known is not None and known[1] == "present"
+    target = _path(root, read, known[0], place, door) if known is not None and present else None
     if target is None:
         return None
+    if door is not None and place is not None:  # a door a reader's folder carries: read inside it
+        _confine(door, target)
     staged = _unplaced.get(target)
     if staged is not None and staged.is_file():
         return staged
@@ -623,12 +711,22 @@ def _body(
     return target if place is None or target.is_file() else None
 
 
-def _reading_place(read: Any, binding_hash: str, holder: str | None) -> str | None:
+def _reading_place(
+    read: Any, binding_hash: str, holder: str | None, door: Path | None = None
+) -> str | None:
     """Where `holder` reads a binding: its own door when that keeps the binding's manifest (a
-    workspace on another volume than the data root), else the data root."""
-    digest = _manifest_digest(read, binding_hash) if holder is not None else None
-    known = _known(read, INPUT, digest, holder) if digest else None
-    return holder if known is not None and known[1] == "present" else None
+    workspace on another volume than the data root), else the data root. A reader the log does
+    not know as a workspace (none, or a copy before its Host opens it) reads the data root while
+    that keeps the binding, else the door whose manifest body it reaches: through `door`, the
+    copy of a door its folder carries, when named."""
+    digest = _manifest_digest(read, binding_hash)
+    places = [p for _a, state, p in _bodies(read, INPUT, digest or "") if state == "present"]
+    if holder is not None and holder in places:
+        return holder
+    if None in places or (holder is not None and _door(read, holder) is not None):
+        return None
+    doors = (place for place in places if place is not None)
+    return next((p for p in doors if _body(Path(), read, INPUT, str(digest), p, door=door)), None)
 
 
 def _keeping_place(root: Path, read: Any, workspace: str | None) -> str | None:

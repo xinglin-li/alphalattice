@@ -42,7 +42,9 @@ def normalize_stored_path(value: str) -> str:
     return path.as_posix()
 
 
-def _is_link_like(path: Path) -> bool:
+def is_link_like(path: Path) -> bool:
+    """Whether `path` itself is a link: a symbolic link, or a Windows junction or other reparse
+    point, which a symlink check alone misses."""
     info = path.lstat()
     attributes = getattr(info, "st_file_attributes", 0)
     return stat.S_ISLNK(info.st_mode) or bool(attributes & _REPARSE_POINT)
@@ -81,7 +83,7 @@ def resolve_workspace_root(root: Path) -> Path:
     if cached is not None and cached[0] == identity and identity[1]:
         return cached[1]
     resolved = root.resolve(strict=True)
-    if _is_link_like(resolved):
+    if is_link_like(resolved):
         raise WorkspaceSecurityError("resolved workspace root must not be link-like")
     if len(_root_identities) >= _ROOT_IDENTITY_LIMIT:
         _root_identities.clear()
@@ -128,14 +130,14 @@ def resolve_confined(
     current = root
     for part in parts[:-1]:
         current /= part
-        if os.path.lexists(current) and _is_link_like(current):
+        if os.path.lexists(current) and is_link_like(current):
             raise WorkspaceSecurityError(f"path component is link-like: {current}")
     _assert_within(root, candidate)
 
     if os.path.lexists(candidate):
         if not allow_existing:
             raise WorkspaceSecurityError(f"immutable target already exists: {normalized}")
-        if _is_link_like(candidate):
+        if is_link_like(candidate):
             raise WorkspaceSecurityError(f"target is link-like: {normalized}")
         info = candidate.stat()
         if reject_existing_hardlink and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
@@ -152,7 +154,7 @@ def make_confined_parents(root: Path, stored_path: str) -> Path:
     for part in PurePosixPath(normalized).parts[:-1]:
         current /= part
         current.mkdir(exist_ok=True)
-        if _is_link_like(current):
+        if is_link_like(current):
             raise WorkspaceSecurityError(f"created path became link-like: {current}")
         _assert_within(root_resolved, current.resolve(strict=True))
     return candidate
