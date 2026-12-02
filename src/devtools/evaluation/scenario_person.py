@@ -5,8 +5,8 @@ person answers from the scenario's script first, then from its fact sheet, and n
 fact. A question neither covers is asked by the runner's own ``ask`` command, with a bound (an
 ASK); its answer joins the sheet. Past the bound the person says it does not know, except for a
 Host product question the scenario does not name nonblocking: that stops the run at once, by name,
-because only a person may give that consent. Asking is graded, never failed: every question is an
-event the moment it is asked.
+because only a person may give that consent. A native turn reuses the recorded answer to a proved
+repeat and uses only scenario or supervisor words. Every question is recorded when asked.
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 UNKNOWN = "I don't know; decide and tell me what you chose."
 EVENTS = "questions.jsonl"
+PERSON_SOURCES = frozenset({"script", "sheet", "asked"})
 ASK_ENV = "ALPHALATTICE_PERSON_ASK"
 """A JSON argv whose ``{ask}`` items name the question's record; a missing setting asks no one."""
 
@@ -77,6 +78,7 @@ class ScenarioPerson:
         out: Path,
         *,
         ask: Callable[[Path, str], bool] | None = None,
+        earlier: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], object],
     ) -> None:
@@ -86,6 +88,27 @@ class ScenarioPerson:
         self.interval = float(sheet.get("ask_interval_seconds", 15))
         self.role = str(sheet.get("role", ""))
         self.out, self.ask, self.clock, self.sleep = out, ask, clock, sleep
+        self._replies: dict[str, tuple[str, str]] = {}
+        for folder in (earlier, out):
+            if folder is not None:
+                self._read_replies(folder)
+
+    def _read_replies(self, folder: Path) -> None:
+        """Resume from the person's recorded acts, including the preceding first-use leg."""
+        try:
+            stream = (folder / EVENTS).open(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        codes = {}
+        with stream:
+            for line in stream:
+                row = json.loads(line)
+                if row["event"] == "asked" and row.get("code"):
+                    codes[row["id"]] = row["code"]
+                elif row["event"] == "answered":
+                    code = codes.pop(row["id"], None)
+                    if code and row["source"] in PERSON_SOURCES and row.get("answer"):
+                        self._replies[code] = (row["id"], row["answer"])
 
     def record(self, event: str, **fields: Any) -> None:
         row = dict(event=event, at=datetime.now(UTC).isoformat(timespec="seconds"), **fields)
@@ -93,16 +116,36 @@ class ScenarioPerson:
         with (self.out / EVENTS).open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
+    def recorded_codes(self) -> frozenset[str]:
+        """The exact Host codes for which the person has recorded their words."""
+        return frozenset(self._replies)
+
     def scripted(self, question: str, words: str, *, code: str | None, session: str) -> None:
         """A question the runner's script already answered is still a recorded question."""
         qid = uuid.uuid4().hex[:12]
         self.record("asked", id=qid, question=question, code=code, session=session)
         self.record("answered", id=qid, source="script", answer=words, waited_s=0.0)
+        if code is not None:
+            self._replies[code] = (qid, words)
 
-    def answer(self, question: str, *, code: str | None = None, session: str = "") -> Answer:
+    def answer(
+        self,
+        question: str,
+        *,
+        code: str | None = None,
+        session: str = "",
+        mode: Literal["scenario", "native", "repeat", "supervisor"] = "scenario",
+    ) -> Answer:
+        """Resolve a question from recorded guidance, scenario facts or the supervisor."""
         qid, began = uuid.uuid4().hex[:12], self.clock()
         self.record("asked", id=qid, question=question, code=code, session=session)
-        found = self._sheet(question, code)
+        if mode == "repeat" and code is not None and code in self._replies:
+            original, words = self._replies[code]
+            self.record(
+                "answered", id=qid, source="repeat", answer=words, repeat_of=original, waited_s=0.0
+            )
+            return Answer(words, "repeat")
+        found = None if mode == "supervisor" else self._sheet(question, code)
         if found is not None:
             reply = Answer(found["answer"], "sheet")
             self.record(
@@ -113,10 +156,14 @@ class ScenarioPerson:
                 waited_s=0.0,
                 avoidable=bool(found.get("avoidable")),
             )
+            if code is not None:
+                self._replies[code] = (qid, found["answer"])
             return reply
-        words = self._ask(qid, question, code, session)
+        words = self._ask(qid, question, code, session, recorded_only=mode != "scenario")
         if words is not None:
             reply = Answer(words, "asked")
+            if code is not None:
+                self._replies[code] = (qid, words)
             with (self.out / "sheet-proposals.jsonl").open(
                 "a", encoding="utf-8", newline="\n"
             ) as stream:
@@ -124,8 +171,12 @@ class ScenarioPerson:
                     json.dumps(dict(code=code, match=question, answer=words), ensure_ascii=False)
                     + "\n"
                 )
-        elif code is not None and code not in self.nonblocking:
+        elif mode == "supervisor":
+            reply = Answer(None, "stop", code)
+        elif code is not None and (mode != "scenario" or code not in self.nonblocking):
             reply = Answer(None, "stop", f"scenario_person.product_question_unanswered:{code}")
+        elif mode != "scenario":
+            reply = Answer(None, "stop", "scenario_person.question_unanswered")
         else:
             reply = Answer(UNKNOWN, "unknown")
         self.record(
@@ -148,8 +199,9 @@ class ScenarioPerson:
         answered: set[str],
         offered: set[str],
         session: str,
-    ) -> tuple[str, bool, str | None]:
-        """A routed native turn's next prompt, whether it ends, and the stop's name. ``turn`` holds
+    ) -> tuple[str, bool, str | None, bool]:
+        """Return the prompt, terminal state, stop name and whether the person supplied words.
+        ``turn`` holds
         the runner's ``prompt``, ``terminal``, its unanswered Host ``coded`` questions,
         ``unavailable`` and ``acted``; ``scripted`` maps each code the script just answered to
         (question, words).
@@ -158,20 +210,31 @@ class ScenarioPerson:
         for code, (question, said) in sorted(scripted.items()):
             self.scripted(question, said, code=code, session=session)
         prompt, terminal, coded = turn["prompt"], turn["terminal"], turn["coded"]
-        if terminal:
+        findings = turn.get("question_reasked", [])
+        repeated = {row["code"] for row in findings}
+        if terminal or repeated:
             replies = []
-            for code in coded:
-                reply = self.answer(words(code), code=code, session=session)
+            for code in dict.fromkeys([*(coded if terminal else ()), *sorted(repeated)]):
+                host_code = None if code.rstrip("*_` ").endswith(("?", "\uff1f")) else code
+                reply = self.answer(
+                    words(code),
+                    code=host_code,
+                    session=session,
+                    mode="repeat" if code in repeated else "native",
+                )
                 if reply.stop:
-                    return prompt, True, reply.stop
+                    return prompt, True, reply.stop, False
                 replies.append(str(reply.words))
-                answered.add(code)  # a Host that lists it again is QUESTION_REASKED, its defect
+                answered.add(code)
                 offered.discard(code)
-            return "\n".join(replies) or prompt, not replies, None
+            if replies and scripted:
+                replies.insert(0, prompt)
+            return "\n".join(replies) or prompt, not replies, None, bool(replies)
         quiet = prompt == "Continue." and not (coded or turn["acted"] or turn["unavailable"])
         if quiet and (question := asked(rows)):
-            return str(self.answer(question, session=session).words), False, None
-        return prompt, terminal, None
+            reply = self.answer(question, session=session, mode="native")
+            return reply.words or prompt, bool(reply.stop), reply.stop, reply.words is not None
+        return prompt, terminal, None, bool(scripted)
 
     def _sheet(self, question: str, code: str | None) -> dict[str, Any] | None:
         folded = question.casefold()
@@ -182,21 +245,28 @@ class ScenarioPerson:
                 return fact
         return None
 
-    def _ask(self, qid: str, question: str, code: str | None, session: str) -> str | None:
+    def _ask(
+        self, qid: str, question: str, code: str | None, session: str, *, recorded_only: bool
+    ) -> str | None:
         """Post the question with its bound; take the first answer written within it."""
         if not self.ask:
             return None
         folder = self.out / "person-asks"
         folder.mkdir(parents=True, exist_ok=True)
         answer, record = folder / f"{qid}.answer.txt", folder / f"{qid}.md"
+        after = (
+            "Past that, the run stops by name."
+            if recorded_only
+            else f"Past that, the person says: {UNKNOWN!r}"
+            + ("" if code is None or code in self.nonblocking else " and the run stops, by name")
+            + "."
+        )
         record.write_text(
             f"Scenario person question {qid} (code {code or 'none'}, session {session}):\n\n"
             f"> {question}\n\n"
             f"The scenario person is: {self.role or 'the scenario person'}.\n"
             f"Answer in the person's role by writing the words to {answer} within "
-            f"{int(self.bound)} seconds. Past that, the person says: {UNKNOWN!r}"
-            + ("" if code is None or code in self.nonblocking else " and the run stops, by name")
-            + ".\n",
+            f"{int(self.bound)} seconds. {after}\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -206,8 +276,8 @@ class ScenarioPerson:
             return None
         deadline = self.clock() + self.bound
         while self.clock() < deadline:
-            if answer.is_file() and (words := answer.read_text(encoding="utf-8").strip()):
-                return words
+            if answer.is_file() and (words := answer.read_bytes().decode("utf-8")).strip():
+                return words if recorded_only else words.strip()
             self.sleep(self.interval)
         return None
 
@@ -225,6 +295,7 @@ def asking(out: Path) -> dict[str, Any]:
     return dict(
         questions=sum(r["event"] == "asked" for r in rows),
         by_source=dict(Counter(r["source"] for r in answered)),
+        interventions=sum(r["source"] in {"asked", "repeat"} for r in answered),
         avoidable=sum(bool(r.get("avoidable")) for r in answered),
         waited_s=round(sum(r.get("waited_s") or 0 for r in answered), 1),
         stops=[r["stop"] for r in answered if r.get("stop")],
@@ -237,13 +308,13 @@ def routed(
     rows: Iterable[dict[str, Any]],
     scenario: dict[str, Any],
     **turn: Any,
-) -> tuple[str, bool, str | None]:
+) -> tuple[str, bool, str | None, bool]:
     """The native runner's routed turn through the person: ``turn`` carries ``scripted`` (codes
     the script just answered), ``ignore`` (pending markers that are no question), ``words`` (a
     code's words), ``answered``, ``offered``, ``session`` and ``acted``. A product stall ends the
     turn with no question."""
     if decided["terminal"] and decided.get("product_stall"):
-        return decided["prompt"], True, None
+        return decided["prompt"], True, None, False
     replies, codes = scenario["replies"], scenario.get("question_codes", {})
     said = {
         code: (turn["words"](code), str(replies.get(codes.get(code)))) for code in turn["scripted"]
@@ -254,6 +325,7 @@ def routed(
         coded=[p for p in decided["unanswered"] if p not in turn["ignore"]],
         unavailable=decided["unavailable"],
         acted=turn["acted"],
+        question_reasked=decided["question_reasked"],
     )
     return person.after_turn(
         state,
