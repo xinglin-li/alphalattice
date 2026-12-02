@@ -14,6 +14,7 @@ import threading
 import tomllib
 import zipfile
 from configparser import ConfigParser
+from hashlib import sha256
 from importlib import metadata as metadata_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -156,6 +157,7 @@ class _Loopback:
         self.closing: set[int] = set()  # a Host that closes each connection after its answer
         self.sent: list[dict[str, object]] = []  # each request body, as it reached a port
         self.retiring: dict[int, Path] = {}
+        self.legacy_keys: dict[int, str] = {}
 
     def connection(self, host: str, port: int, timeout: float) -> SimpleNamespace:
         ended: list[bool] = []  # this connection, once a closing Host has answered on it
@@ -175,9 +177,11 @@ class _Loopback:
             ended.extend([True] * (port in self.closing))
             return SimpleNamespace(status=200, read=lambda: body)
 
-        def request(_method: str, _path: str, body: bytes, headers: object) -> None:
+        def request(_method: str, _path: str, body: bytes, headers: dict[str, str]) -> None:
             if ended:  # as a connection that may not reopen refuses before sending
                 raise thin_cli.http.client.NotConnected
+            if port in self.legacy_keys:
+                assert headers[thin_cli.WORKSPACE_HEADER] == self.legacy_keys[port]
             self.sent.append(json.loads(body))
 
         return SimpleNamespace(
@@ -193,9 +197,18 @@ _TEST_BUILD = ("0.2.9", "blake3:" + "a" * 64)
 
 
 def _record(
-    root: Path, workspace: Path, port: int, *, build: tuple[object, object] = _TEST_BUILD
-) -> None:
+    root: Path,
+    workspace: Path,
+    port: int,
+    *,
+    build: tuple[object, object] = _TEST_BUILD,
+    legacy: bool = False,
+) -> Path:
+    """Record the current or the release's SHA-256 filename independently from the reader."""
     path = thin_cli.endpoint_path(root, workspace)
+    if legacy:
+        key = sha256(os.fsencode(os.path.normcase(str(workspace.resolve())))).hexdigest()
+        path = path.with_name(key + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
@@ -212,6 +225,7 @@ def _record(
         ),
         encoding="utf-8",
     )
+    return path
 
 
 def _workspace(path: Path) -> Path:
@@ -224,6 +238,8 @@ RESIDENT = {
     "no-host-running": (1, ["thin:a"]),
     "a-host-running": (0, ["thin:a"]),
     "another-version": (1, ["thin:a"]),
+    "0.2.9-sha256-running": (1, ["thin:a"]),
+    "0.2.9-sha256-stopped": (1, ["thin:a"]),
     "another-code-build": (1, ["cli:a"]),
     "unreadable-build": (1, ["thin:a"]),
     "invalid-setting-predecessor-thin": (0, [None]),
@@ -296,6 +312,7 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
         monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
     foreign_builds = {
         "another-version": ("0.2.8", _TEST_BUILD[1]),
+        "0.2.9-sha256-running": (None, None),
         "another-code-build": (_TEST_BUILD[0], "blake3:" + "b" * 64),
         "unreadable-build": (_TEST_BUILD[0], {"bad": "identity"}),
         "invalid-setting-predecessor-thin": ("0.2.8", _TEST_BUILD[1]),
@@ -306,10 +323,17 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
     elif case in foreign_builds:
-        _record(roots["a"], workspaces["a"], 40001, build=foreign_builds[case])
+        legacy = case == "0.2.9-sha256-running"
+        record = _record(
+            roots["a"], workspaces["a"], 40001, build=foreign_builds[case], legacy=legacy
+        )
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
-        loopback.retiring[40001] = thin_cli.endpoint_path(roots["a"], workspaces["a"])
+        loopback.retiring[40001] = record
+        if legacy:
+            loopback.legacy_keys[40001] = record.stem
+    elif case == "0.2.9-sha256-stopped":
+        _record(roots["a"], workspaces["a"], 40001, legacy=True)
     elif case == "idle-past-its-bound":
         _record(roots["a"], workspaces["a"], 40001)  # it retired; its port no longer answers
     elif case == "a-crashed-hosts-record":

@@ -488,6 +488,7 @@ def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(
     machine.mkdir(parents=True)
     with closing(sqlite3.connect(machine / "log.sqlite")) as prior:
         prior.execute("PRAGMA user_version = 16")
+        prior.execute("PRAGMA journal_mode = WAL")
     before = _files(older)
     for open_root in (create_data_root, HostLog.open, attach, reading_session):
         with pytest.raises(DataError, match="start a fresh data root") as stale:

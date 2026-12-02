@@ -59,6 +59,7 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     canonical_json,
     identity_blake3,
+    legacy_host_endpoint_sha256,
     tagged_blake3,
 )
 
@@ -341,10 +342,13 @@ def _process_stamp() -> _ProcessBuildProof:
     return _ProcessBuildProof(_read_stamp())
 
 
+def _workspace_location(workspace: Path) -> bytes:
+    return os.fsencode(os.path.normcase(str(workspace.resolve())))
+
+
 def workspace_connection_key(workspace: Path) -> str:
     """Bind the request to the canonical workspace location."""
-    location = os.fsencode(os.path.normcase(str(workspace.resolve())))
-    return tagged_blake3(identity_blake3(location))
+    return tagged_blake3(identity_blake3(_workspace_location(workspace)))
 
 
 def connection_path(workspace: Path) -> Path:
@@ -438,8 +442,26 @@ def delivery_loss(
 def endpoint_path(root: Path, workspace: Path) -> Path:
     """The endpoint record a Host serving `workspace` on data root `root` writes, beside the
     root's lock under the workspace's key; the record names the workspace it serves."""
+    return _endpoint_path(root, blake3_filename(workspace_connection_key(workspace)))
+
+
+def legacy_endpoint_path(root: Path, workspace: Path) -> Path:
+    """The record a 0.2.9 Host writes and the request key it accepts as the filename stem."""
+    return _endpoint_path(root, legacy_host_endpoint_sha256(_workspace_location(workspace)))
+
+
+def host_endpoint_paths(root: Path, workspace: Path) -> tuple[Path, Path, Path]:
+    """Find the endpoint paths used by this build, 0.2.9 and 0.2.7."""
+    return (
+        endpoint_path(root, workspace),
+        legacy_endpoint_path(root, workspace),
+        workspace / "runtime/local-research-connection.json",
+    )
+
+
+def _endpoint_path(root: Path, key: str) -> Path:
     folder = root.resolve() / "machine" / ENDPOINT_FOLDER
-    path = folder / f"{blake3_filename(workspace_connection_key(workspace))}.json"
+    path = folder / f"{key}.json"
     if path.is_symlink() or not path.resolve().is_relative_to(folder):
         raise ValueError("local_client.connection_path_escapes_workspace")
     return path
@@ -458,21 +480,25 @@ def connection_port(
         or not 32 <= len(token) <= 128
     ):
         raise ValueError("local_client.connection_unreadable")
-    target = urlsplit(url)
+    try:
+        target = urlsplit(url)
+        port = target.port
+    except ValueError:
+        raise ValueError("local_client.connection_not_local") from None
     if (
         not Path(workspace).is_absolute()
         or target.scheme != "http"
         or target.hostname != "127.0.0.1"
-        or not target.port
+        or not port
         or target.username is not None
         or target.password is not None
         or target.path not in ("", "/")
         or target.query
         or target.fragment
-        or url.rstrip("/") != f"http://127.0.0.1:{target.port}"
+        or url.rstrip("/") != f"http://127.0.0.1:{port}"
     ):
         raise ValueError("local_client.connection_not_local")
-    return target.port
+    return port
 
 
 def select(argv: list[str], cwd: Path) -> Invocation | None:
@@ -536,24 +562,36 @@ def _styles() -> list[list[str | None]]:
     return [[stream.encoding, stream.errors] for stream in streams]
 
 
-def _endpoint(path: Path) -> dict[str, str] | None:
+def read_host_endpoint(path: Path, *, workspace: Path | None = None) -> dict[str, str] | None:
     """An endpoint record, validated; None when no Host has written it."""
     try:
         with path.open("rb") as stream:
             raw = stream.read(4097)
     except FileNotFoundError:
         return None
+    except OSError:
+        raise ValueError("local_client.connection_unreadable") from None
     if len(raw) > 4096:
         raise ValueError("local_client.connection_unreadable")
-    record = json.loads(raw)
-    connection_port(
-        record.get("schema_id", "local-research-connection"),
-        record["workspace"],
-        record["workspace_id"],
-        record["url"],
-        record["instance"],
-        record["token"],
-    )
+    try:
+        record = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ValueError("local_client.connection_unreadable") from None
+    if not isinstance(record, dict):
+        raise ValueError("local_client.connection_unreadable")
+    try:
+        connection_port(
+            record.get("schema_id", "local-research-connection"),
+            record["workspace"],
+            record["workspace_id"],
+            record["url"],
+            record["instance"],
+            record["token"],
+        )
+    except KeyError:
+        raise ValueError("local_client.connection_unreadable") from None
+    if workspace is not None and Path(record["workspace"]).resolve() != workspace.resolve():
+        raise ValueError("local_client.connection_unreadable")
     return dict(record)
 
 
@@ -701,7 +739,7 @@ def resident_host(timeout: float) -> tuple[dict[str, str], http.client.HTTPConne
         records = [Path(e.path) for e in entries if e.name.endswith(".json") and not e.is_symlink()]
     found = []
     for path in sorted(records):
-        record = _endpoint(path)
+        record = read_host_endpoint(path)
         exchange = None if record is None else _connect(record, timeout)
         if record is not None and exchange is not None:
             found.append((record, exchange))
@@ -736,11 +774,11 @@ def _confirmed(record: Mapping[str, str], exchange: http.client.HTTPConnection) 
     return False
 
 
-def _headers(record: Mapping[str, str]) -> dict[str, str]:
+def _headers(record: Mapping[str, str], *, workspace_key: str | None = None) -> dict[str, str]:
     return {
         "Content-Type": "application/json",
         CLIENT_HEADER: record["token"],
-        WORKSPACE_HEADER: workspace_connection_key(Path(record["workspace"]).resolve()),
+        WORKSPACE_HEADER: workspace_key or workspace_connection_key(Path(record["workspace"])),
         INSTANCE_HEADER: record["instance"],
     }
 
@@ -771,6 +809,8 @@ def _retire(
     record: Mapping[str, str],
     exchange: http.client.HTTPConnection,
     timeout: float,
+    *,
+    workspace_key: str | None = None,
 ) -> None:
     """Ask only the authenticated old Host to stop, then wait for discovery to retire."""
     deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
@@ -782,7 +822,7 @@ def _retire(
             "POST",
             OPERATIONS_PATH,
             body=b'{"operation":"HOST_STOP"}',
-            headers={**_headers(record), "Connection": "close"},
+            headers={**_headers(record, workspace_key=workspace_key), "Connection": "close"},
         )
         response = exchange.getresponse()
         answer = json.loads(response.read())
@@ -796,7 +836,7 @@ def _retire(
         exchange.close()
 
     def retired(_left: float) -> bool:
-        current = _endpoint(path)
+        current = read_host_endpoint(path)
         return current is None or current["instance"] != record["instance"]
 
     remaining = deadline - monotonic()
@@ -805,17 +845,30 @@ def _retire(
     wait_until(retired, timeout=remaining, what="the old Host to stop")
 
 
+def _named_connection(
+    path: Path, workspace: Path, timeout: float
+) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
+    record = read_host_endpoint(path)
+    if record is None or Path(record["workspace"]).resolve() != workspace:
+        return None
+    exchange = _connect(record, timeout)
+    return None if exchange is None else (record, exchange)
+
+
 def connect_current_host(
     workspace: Path, timeout: float, *, retire: bool = True
 ) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
     """Connect to this build and retire a predecessor only when the new launch is allowed."""
     path = connection_path(workspace)
-    record = _endpoint(path)
-    if record is None or Path(record["workspace"]).resolve() != workspace:
+    found = _named_connection(path, workspace, timeout)
+    if found is None:
+        if retire and configured_residency() is not None:
+            legacy = legacy_endpoint_path(data_root(), workspace)
+            previous = _named_connection(legacy, workspace, timeout)
+            if previous is not None:
+                _retire(legacy, *previous, timeout, workspace_key=legacy.stem)
         return None
-    exchange = _connect(record, timeout)
-    if exchange is None:
-        return None
+    record, exchange = found
     try:
         matches = matches_host_build(
             record.get("build_version"), record.get("build_code"), record.get("build_stamp")

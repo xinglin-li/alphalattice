@@ -1236,6 +1236,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         log.parent.mkdir(parents=True)
         with contextlib.closing(sqlite3.connect(log)) as database:
             database.execute("PRAGMA user_version = 16")  # the 0.2.9 archive
+            database.execute("PRAGMA journal_mode = WAL")
         before = manifest.read_bytes(), log.read_bytes()
         command = ["--workspace", str(legacy), "serve", "--no-browser"]
         result = spawn.run(

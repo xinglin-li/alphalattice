@@ -20,6 +20,7 @@ from ._digests import (
     integrity_sha256_lock,
     integrity_sha256_model_release,
     is_blake3,
+    legacy_host_endpoint_sha256,
     tagged_blake3,
 )
 from .file_facts import (
@@ -74,6 +75,7 @@ __all__ = [
     "integrity_sha256_lock",
     "integrity_sha256_model_release",
     "is_blake3",
+    "legacy_host_endpoint_sha256",
     "record_sealed",
     "seal_kept",
     "seal_read",

@@ -1932,6 +1932,18 @@
       "seconds": 5,
       "lower_layer": "The controller's phase loop references the native turn monitor, which imports subprocess, and the unit layer refuses it; the table stands in the owner and the monitor and starts no process."
     },
+    "evaluation.fresh_upgrade_keeps_the_released_root": {
+      "description": "The fresh-root upgrade report compares every earlier root path and digest before recording byte equality.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.fresh_upgrade_requires_a_named_refusal": {
+      "description": "The fresh-root upgrade proof accepts the earlier root's refusal only when the candidate exits unsuccessfully and names the schema mismatch and the supported next action.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.golden_consumers_queue_behind_their_builder": {
       "description": "Under a parallel run, a session golden's first consumer keeps its place and builds it, and its other consumers are queued where the recorded work ahead passes that build, or last when it is unrecorded, never blocked on its lock.",
       "owner": "devtools.evaluation",

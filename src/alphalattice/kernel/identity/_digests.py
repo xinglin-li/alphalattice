@@ -10,9 +10,13 @@ from os import PathLike
 from typing import BinaryIO, Final, Protocol, Self
 
 
+def _sha256_hex(data: Buffer) -> str:
+    return _sha256(data).hexdigest()
+
+
 def integrity_sha256_lock(data: Buffer) -> str:
     """Emit the SHA-256 checksum recorded for the external uv lock file."""
-    return _sha256(data).hexdigest()
+    return _sha256_hex(data)
 
 
 def integrity_sha256_browser_style(data: Buffer) -> bytes:
@@ -33,6 +37,11 @@ def integrity_hmac_sha256(key: bytes, body: bytes) -> str:
     import hmac  # lazy: only committee authentication needs HMAC.
 
     return hmac.new(key, body, _sha256).hexdigest()
+
+
+def legacy_host_endpoint_sha256(data: Buffer) -> str:
+    """Read the workspace key used by the 0.2.9 Host discovery and request protocol."""
+    return _sha256_hex(data)
 
 
 class Blake3Digest(Protocol):

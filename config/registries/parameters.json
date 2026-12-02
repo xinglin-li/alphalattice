@@ -1,5 +1,10 @@
 {
 "entries": {
+"src/alphalattice/foundation/data_layer/root.py::_SQLITE_HEADER_BYTES::100": {
+"class": "METHOD",
+"count": 1,
+"description": "Read the SQLite database header to refuse a different log format before SQLite opens its WAL."
+},
 "src/alphalattice/capabilities/domain_contracts/host_stop.py::HOST_STOP_SECONDS::30.0": {
 "class": "LIMIT",
 "count": 1,

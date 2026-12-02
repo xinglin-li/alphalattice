@@ -40,6 +40,7 @@ from alphalattice.kernel.config import data_root as data_root
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
+_SQLITE_HEADER_BYTES: Final = 100
 """`PRAGMA user_version` of the databases this code creates; it refuses any other. A change to
 any schema file, or to how world derives the rows a root holds, takes the next number, so a root
 an earlier build made is refused by name."""
@@ -154,16 +155,24 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
 def require_log_schema(path: Path, connection: sqlite3.Connection | None = None) -> None:
     """Refuse another log format before a writable open or attachment.
 
-    The version is committed before the log is published and stays fixed. The read goes through
-    SQLite's read lock and the WAL, so a writer appending or checkpointing the live log never
-    shows it a half-written file; an attachment reads it on its own read-only connection.
+    The user version is committed in the main database before the log is published and never
+    changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
+    Before admitting a log, still check its version through SQLite's live read lock and WAL.
     """
-    if connection is None:
-        uri = sqlite_read_only_uri(path.absolute())
-        with closing(sqlite3.connect(uri, uri=True)) as reader:
-            found = reader.execute("PRAGMA user_version").fetchone()[0]
-    else:
-        found = connection.execute("PRAGMA user_version").fetchone()[0]
+    with path.open("rb") as stream:
+        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
+    found = (
+        int.from_bytes(header[60:64], "big", signed=True)
+        if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
+        else None
+    )
+    if found in (None, SCHEMA_VERSION):
+        if connection is None:
+            uri = sqlite_read_only_uri(path.absolute())
+            with closing(sqlite3.connect(uri, uri=True)) as reader:
+                found = reader.execute("PRAGMA user_version").fetchone()[0]
+        else:
+            found = connection.execute("PRAGMA user_version").fetchone()[0]
     if found != SCHEMA_VERSION:
         raise DataError(
             f"{path} is schema version {found}. This product reads version {SCHEMA_VERSION}. "

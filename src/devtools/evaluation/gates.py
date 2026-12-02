@@ -7,7 +7,7 @@ the release lane's own rules. The scenario person's questions, each recorded whe
 join the sample's transcript as events. No model is called here (Inspect's ``none`` model): the
 hosts under test run their scenario's own models inside the leg.
 
-    python -m devtools.evaluation.gates --source SHA --run RUN [--previous 0.2.3] [--full]
+    python -m devtools.evaluation.gates --source SHA --run RUN [--previous 0.2.9] [--full]
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from devtools.evaluation.scenario_person import EVENTS, asking
 ROOT = Path(__file__).resolve().parents[3]
 LEG = "scripts.agent_eval.runners.native_leg"
 HOSTS = ("claude-code", "codex")
+DEFAULT_PREVIOUS = "0.2.9"
 WAIT_SECONDS = 14_400
 
 
@@ -80,7 +81,7 @@ def gates(source: str) -> Any:
 def release_gates(
     source: str,
     run: Path,
-    previous: str | None = "0.2.3",
+    previous: str | None = DEFAULT_PREVIOUS,
     smoke: bool = True,
     leg: tuple[str, ...] = (),
 ) -> Task:
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", required=True, help="the exact develop SHA under test")
     parser.add_argument("--run", required=True, type=Path, help="an owned run")
     parser.add_argument(
-        "--previous", default="0.2.3", help="the release the upgrade axis starts from"
+        "--previous", default=DEFAULT_PREVIOUS, help="the release the upgrade axis starts from"
     )
     parser.add_argument("--full", action="store_true", help="the full scenario, not the smoke")
     args = parser.parse_args(argv)

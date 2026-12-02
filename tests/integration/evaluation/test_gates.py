@@ -49,6 +49,8 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
         "upgrade-axis": True,
     }
     assert result["hosts"]["codex"]["verdicts"] == {"native-codex": True, "resource-budget": True}
+    assert json.loads((tmp_path / "run/claude-code/leg.json").read_bytes())["previous"] == "0.2.9"
+    assert json.loads((tmp_path / "run/codex/leg.json").read_bytes())["previous"] is None
     assert result["hosts"]["codex"]["asking"]["questions"] == 1
     assert json.loads((tmp_path / "run/gates.json").read_text()) == json.loads(
         json.dumps(result, default=str)
@@ -70,5 +72,14 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
             gates, "run_gates", lambda *a, hosts=hosts, **k: {**result, "hosts": hosts}
         )
         assert gates.main(["--source", SHA, "--run", str(tmp_path / "run")]) == 1
-    monkeypatch.setattr(gates, "run_gates", lambda *a, **k: result)
-    assert gates.main(["--source", SHA, "--run", str(tmp_path / "run")]) == 0
+    requested = []
+
+    def run_with_previous(*args, previous, **options):
+        requested.append(previous)
+        return result
+
+    monkeypatch.setattr(gates, "run_gates", run_with_previous)
+    argv = ["--source", SHA, "--run", str(tmp_path / "run")]
+    assert gates.main(argv) == 0
+    assert gates.main([*argv, "--previous", "0.2.7"]) == 0
+    assert requested == ["0.2.9", "0.2.7"]
