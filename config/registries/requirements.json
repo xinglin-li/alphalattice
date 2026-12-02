@@ -1790,6 +1790,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.installed_roles_reach_the_blake3_cutover": {
+      "description": "Each installed role keeps its BLAKE3 cutover anchor and every effective recorded value current.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "The check calls the installed identity owners and reads the actual checkout ledger against a pinned cutover capture."
+    },
     "domain_contracts.offered_commands_start_with_the_persons_launch": {
       "description": "Every offered command starts with the person's own launch, their uvx line or the installed command, and names a set data root with --data-root.",
       "owner": "alphalattice.capabilities.domain_contracts",
