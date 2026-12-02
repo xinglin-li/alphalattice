@@ -328,6 +328,8 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
     AX11 marked its review criterion MET on a text file listing its exports; both are exact
     reads a goal attaches under DATA_FEATURES, and another stage is refused."""
 
+    from alphalattice.control.product_host.composition.goal_check import goal_refusal
+
     app, head, calls, _body, _tasks = goal_app
     for reference_id, request in (
         (
@@ -341,16 +343,19 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
         ("trial", {"operation": "FEATURE_TRIAL_READBACK", "feature_trial_id": fixture_digest("d")}),
     ):
         reference = {"reference_id": reference_id, "label": reference_id, "request": request}
-        with pytest.raises(ValueError, match="reference_operation_not_admitted"):
-            app.operate(
-                Request(
-                    operation="GOAL_ATTACH",
-                    goal_hash=head["goal_hash"],
-                    change_reason="Another stage",
-                    goal_reference={**reference, "stage": "ALPHA"},
-                ),
-                "HUMAN",
-            )
+        wrong_stage = Request(
+            operation="GOAL_ATTACH",
+            goal_hash=head["goal_hash"],
+            change_reason="Another stage",
+            goal_reference={**reference, "stage": "ALPHA"},
+        )
+        with pytest.raises(ValueError, match="reference_operation_not_admitted") as error:
+            app.operate(wrong_stage, "HUMAN")
+        refusal = goal_refusal(error.value, wrong_stage)
+        schema_request = {"operation": "GOAL_SCHEMA"}
+        assert (refusal.get("next_requests") or {}).get("schema") == schema_request
+        schema = app.operate(Request(**schema_request), "HUMAN")
+        assert request["operation"] in schema["grammar"]["stage_reads"]["DATA_FEATURES"]
         head = app.operate(
             Request(
                 operation="GOAL_ATTACH",
@@ -1889,6 +1894,8 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
     assert offers["show"] == {"operation": "GOAL_SHOW", "goal_id": goal_id}
     retry = offers["retry"]
     assert retry == request_of(["strategy-book", "preview", "--file", str(spec)])
+    assert "--goal" not in shlex.split(named["next_commands"]["retry"])
+    assert "--data-root" not in shlex.split(named["next_commands"]["retry"])
     continued = LocalResearchClient(live.workspace).request(retry)
     assert (continued["spec_hash"], continued["admission_hash"]) == (
         _planned["data"]["spec_hash"],
@@ -1899,11 +1906,10 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
     assert code == 2 and refused["data"]["failure_code"] == "goal.closed_open_a_follow_up"
 
 
-def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(
-    live, tmp_path, monkeypatch
-):
+def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live):
     """A served sealing answer offers experience recording once with exact owner reads."""
     from alphalattice.interface.local_application.client import LocalResearchClient, compact_display
+    from alphalattice.interface.local_application.message_catalog import catalog_words
     from tests.portfolio_strategy_lab.node_runner import read_in_chinese
     from tests.workspace_task_runner.task_control_support import task_contract
 
@@ -1950,30 +1956,16 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(
     }
     sealed = client.request(request)
     assert sealed["status"] == "COMPLETE", sealed
-    assert sealed["next_action"] == "RECORD_THE_EXPERIENCE"
+    assert "next_action" not in sealed
+    template = catalog_words()["goal.experience.optional_recording"]["en"]
+    offer = template.format(subject=gid)
+    assert sealed["detail"] == offer
     assert gid in sealed["detail"] and "alphalattice_maintainer" in sealed["detail"]
     words = read_in_chinese([sealed["detail"]], missing="UI Node unavailable", required=True)
     assert words["missing"] == [] and words["read"] != [sealed["detail"]]
-    # Over a bound (the workspace's notes), and with a note on the goal now sealed, the CLI's
-    # offer lists them to review first; else it stands.
-    from alphalattice.interface.local_application.native_setup import REVIEW_FIRST, record_offer
-
-    monkeypatch.chdir(tmp_path)
-    (notes := live.workspace / "agent-notes").mkdir()
-    for number in range(21):
-        (notes / f"note-{number}.md").write_text(f"On {gid}." * (number == 0), encoding="utf-8")
-    offered, kept = dict(sealed), dict(sealed)
-    record_offer(offered, live.workspace)
-    record_offer(kept, tmp_path / "absent")
-    review = REVIEW_FIRST.format(subject="workspace_notes, agent-notes/note-0.md")
-    assert (offered["detail"], kept) == (f"{review} {sealed['detail']}", sealed)
-    assert (
-        read_in_chinese([REVIEW_FIRST], missing="UI Node unavailable", required=True)["missing"]
-        == []
-    )
     reads = sealed["next_requests"]
     compact = compact_display(sealed)["data"]
-    assert compact["next_action"] == sealed["next_action"]
+    assert "next_action" not in compact
     assert compact["detail"] == sealed["detail"]
     assert compact["next_requests"] == reads
     assert reads["show"] == {"operation": "GOAL_SHOW", "goal_id": gid}
@@ -1984,7 +1976,7 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(
     assert shown["goal"]["state"] == "COMPLETE" and "next_action" not in shown
     repeated = client.request(request)
     assert repeated["status"] == "REFUSED"
-    assert repeated.get("next_action") != "RECORD_THE_EXPERIENCE"
+    assert repeated.get("detail") != offer
 
 
 def test_the_case_page_routes_answer_from_goals_and_never_admit_a_task(live):

@@ -57,8 +57,8 @@ alphalattice experience recall --query "momentum after costs" --limit 5
 
 Record an experience after reviewing an ended trial or Task, or after reviewing
 a goal. Use `experience record` for the hypothesis, method, conclusion,
-lessons and verdict. When the sealing answer offers `RECORD_THE_EXPERIENCE`,
-follow its offered readbacks. The [command reference](commands.md) also covers
+lessons and verdict. A sealed goal offers readbacks for optional experience
+recording. The [command reference](commands.md) also covers
 `experience list` and read-only `experience sql`.
 
 ## Read an installed strategy's book and positions

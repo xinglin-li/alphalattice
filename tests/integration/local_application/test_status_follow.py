@@ -2316,9 +2316,9 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     continued = _first_use(host, setup_ready=False)
     assert "installed_leg" not in continued.get("missing", {})
     assert host.goals.first_use() is not None and continued["first_use"]["road"]
-    program, *rooted = command_prefix()  # the data root this test's commands run under, named
+    program, *rooted = command_prefix()
     assert program == shutil.which("alphalattice", path=str(held))
-    assert rooted == ["--data-root", str(Path(os.environ["ALPHALATTICE_DATA_ROOT"]).absolute())]
+    assert rooted == []
     posix = command({"operation": "STORAGE_CAP_SHOW"}, quoting="posix")
     assert posix and shlex.split(posix)[0] == Path(command_prefix()[0]).as_posix()
     assert not (held / "queries").exists()

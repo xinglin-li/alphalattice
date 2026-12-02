@@ -1790,6 +1790,7 @@ def test_a_review_request_naming_a_book_the_workspace_does_not_hold_is_refused_i
     """A review request naming a book the workspace does not hold is refused in words."""
 
     from alphalattice.interface.local_application.cli_contract import refusal_words
+    from alphalattice.interface.local_application.client import LocalResearchClient
 
     workspace, report = http_book
     service = start_service(workspace, build_authority(tmp_path=tmp_path, report=report), tmp_path)
@@ -1819,6 +1820,18 @@ def test_a_review_request_naming_a_book_the_workspace_does_not_hold_is_refused_i
                 assert (status, body["failure_code"]) == (400, code), (route, body)
                 assert body["detail"] == refusal_words(code)["detail"], (route, body)
                 assert body["next_action"] == refusal_words(code)["next_action"]
+        task = str(UUID(int=9))
+        incomplete = {
+            "operation": "EVIDENCE_CRO",
+            "update_task_id": task,
+            "position_basis": "CONDITIONAL_ESTIMATE",
+        }
+        body = LocalResearchClient(workspace).request(incomplete)
+        assert body["failure_code"] == "product_host.evidence_review_update_selector_invalid"
+        assert body["next_requests"].get("readback") == {
+            "operation": "RESEARCH_UPDATE_READBACK",
+            "task_id": task,
+        }
     finally:
         service.session.stop()
 

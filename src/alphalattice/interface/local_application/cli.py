@@ -2134,13 +2134,10 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
             "detail": detail,
         }
         if error.recorded is not None:
-            if error.failure_code == "research_workspace.data_root_conflict":
-                option = join([DATA_ROOT_OPTION, error.recorded], shell())
-                body["required_options"] = [DATA_ROOT_OPTION, error.recorded]
-            else:
-                option = f"{DATA_ROOT_OPTION} <absolute-folder>"
             body["recorded_data_root"] = error.recorded
-            body["detail"] = detail.format(root=error.recorded, option=option)
+            body["detail"] = detail.format(
+                root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
+            )
         print(json.dumps(body))
         return 2
     finally:
@@ -2525,12 +2522,6 @@ def _command(
 
     def after(document: dict[str, Any], answer: dict[str, Any]) -> None:
         _read_lead(document, workspace=args.workspace, goal=args.goal, after=True, answer=answer)
-        if answer.get("next_action") == "RECORD_THE_EXPERIENCE":
-            from alphalattice.interface.local_application.native_setup import record_offer
-
-            note_loaded("alphalattice.interface.local_application.native_setup")
-
-            record_offer(answer, Path(args.workspace))
 
     routed = args.routed_document
     if isinstance(routed, LocalResearchClientError):
@@ -2879,6 +2870,10 @@ def _read_lead(
             continue
 
         reason = safe_failure_code(receipt.get("reason")) or "native_bridge.lead_usage_read_failed"
+        if operation == "GOAL_SUBMIT" and reason == "native_bridge.lead_usage_not_observed":
+            session = agent_session(cli_invocation.environment())
+            if session is not None and session[0] == "codex":
+                continue
         words = refusal_words(reason) or refusal_words("native_bridge.lead_usage_read_failed")
         print(
             json.dumps(

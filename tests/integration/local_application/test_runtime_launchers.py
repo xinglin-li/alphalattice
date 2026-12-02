@@ -25,7 +25,6 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import (
-    data_root_option,
     resolve_playpen_root,
     runtime_json,
 )
@@ -1226,7 +1225,6 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         import sqlite3
 
         from alphalattice.foundation.data_layer import history
-        from alphalattice.interface.local_application.cli_contract import join, shell
         from tests.portfolio_strategy_lab.cli_support import SCRIPT, cli_environment
 
         legacy = tmp_path / "earlier"
@@ -1292,21 +1290,30 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         conflict = "research_workspace.data_root_conflict"
         missing = "research_workspace.data_root_missing"
         messages = runtime_json("config/registries/messages.json")["entries"]
-        for invoke in (lambda: entry.main(chinese), lambda: entry.main()):
-            with monkeypatch.context() as command:
-                command.setattr(sys, "argv", ["alphalattice", *chinese])
+        with monkeypatch.context() as command:
+
+            def invoke(line, *, forwarded):
+                command.setattr(sys, "argv", ["alphalattice", *line])
+                return entry.main() if forwarded else entry.main(line)
+
+            for forwarded in (False, True):
                 with history.own_root(tmp_path / "conflicting"):
-                    assert invoke() == 2
+                    plain = [*chinese[:-2], "schema", "show", "WORKSPACE_SHOW"]
+                    assert invoke(plain, forwarded=forwarded) == 0
+                    capsys.readouterr()
+                    wrong = ["--data-root", str(tmp_path / "conflicting"), *chinese]
+                    assert invoke(wrong, forwarded=forwarded) == 2
                 refused = json.loads(capsys.readouterr().out)
                 assert refused["failure_code"] == conflict
-                assert refused["required_options"] == ["--data-root", str(replacement)]
+                assert refused["recorded_data_root"] == str(replacement)
+                assert "required_options" not in refused
                 expected = messages[conflict + ".detail"]["words"]["zh-CN"]
                 assert refused["detail"] == expected.format(
-                    root=replacement, option=join(refused["required_options"], shell())
+                    root=replacement, option="`--workspace`"
                 )
                 replacement.rmdir()
                 command.delenv("ALPHALATTICE_DATA_ROOT", raising=False)
-                assert invoke() == 2
+                assert invoke(chinese, forwarded=forwarded) == 2
                 refused = json.loads(capsys.readouterr().out)
                 assert refused["failure_code"] == missing
                 assert refused["detail"] == messages[missing + ".detail"]["words"]["zh-CN"].format(
@@ -1383,12 +1390,19 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         assert routes[1]["next_action"] == "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
         assert all(r["command_field"] == "terminal_command" for r in routes)
         command = exited["terminal_command"]
-        assert command[1:] == [*data_root_option(), *launch]  # the program, this data root
+        assert command[1:] == launch
         assert Path(command[0]).stem.casefold() == "alphalattice"
         resolved = shutil.which(command[0])
         assert resolved and Path(resolved).is_file()
+        assert "terminal_environment" not in exited
         if escape == "denied" and lang == "en" and panel_host == "codex":
+            from alphalattice.control.product_host.composition import entry
+            from alphalattice.control.product_host.composition.research_workspace import (
+                initialize_research_workspace,
+            )
+            from alphalattice.foundation.data_layer import history
             from alphalattice.interface.local_application import native_setup
+            from alphalattice.kernel.config import DATA_ROOT_ENV
 
             marker = native_setup.ROOT / ".codex" / native_setup.PROJECT_DECLARATION_NAME
 
@@ -1398,6 +1412,46 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             monkeypatch.setattr(native_setup, "declare_project", deny_declaration)
             configured = native_setup._configure("codex", taken)
             assert configured["next_commands"]["serve"] == exited["terminal_command"]
+
+            fresh = tmp_path / "unbound"
+            selected = tmp_path / "selected data"
+            terminal_default = tmp_path / "terminal default"
+            manifest = fresh / "research-workspace.json"
+            with monkeypatch.context() as terminal:
+                terminal.setattr(entry, "serve", web_launcher.main)
+                with history.own_root(terminal_default):
+                    assert (
+                        entry.main(
+                            [
+                                "--data-root",
+                                str(selected),
+                                "--workspace",
+                                str(fresh),
+                                "serve",
+                                "--no-browser",
+                                "--detach",
+                            ]
+                        )
+                        == 2
+                    )
+                handoff = json.loads(capsys.readouterr().out)
+                assert handoff["failure_code"] == exited["failure_code"]
+                assert not manifest.exists()
+                retry = handoff["terminal_command"]
+                assert "--data-root" not in retry
+                environment = handoff.get("terminal_environment", {})
+
+                def initialize(arguments: list[str]) -> int:
+                    workspace = Path(arguments[arguments.index("--workspace") + 1])
+                    initialize_research_workspace(workspace)
+                    return 0
+
+                terminal.setattr(entry, "serve", initialize)
+                with history.own_root(Path(environment.get(DATA_ROOT_ENV, terminal_default))):
+                    assert entry.main(retry[1:]) == 0
+            assert json.loads(manifest.read_text("utf-8"))["data_root"] == str(selected.resolve())
+            assert environment == {DATA_ROOT_ENV: str(selected.resolve())}
+            assert "terminal_environment" in handoff["detail"]
         assert not list(tmp_path.glob("alphalattice-host-*.log"))
     assert spawns.fault_handlers and all(value == "1" for value in spawns.fault_handlers)
     assert spawns.spawned and all(child.poll() is not None for child in spawns.spawned)

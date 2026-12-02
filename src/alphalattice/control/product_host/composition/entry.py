@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -246,12 +247,14 @@ def _require_data_root_log_schema(root: Path) -> None:
             ) from error
 
 
-def _bind_workspace_data_root(workspace: Path) -> None:
+def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
     recorded = recorded_data_root(workspace)
     if recorded is None:
         return
-    chosen, relocate = resolve_workspace_data_root(recorded)
+    chosen, relocate = resolve_workspace_data_root(
+        recorded, require_matching_override=require_matching_override
+    )
     if relocate:
         from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
 
@@ -269,20 +272,22 @@ def _bind_workspace_data_root(workspace: Path) -> None:
 
 
 def _run(argv: list[str] | None) -> int:
+    line = sys.argv[1:] if argv is None else argv
     try:
-        arguments = apply_data_root_option(sys.argv[1:] if argv is None else argv)
+        arguments = apply_data_root_option(line)
     except DataRootInvalid as error:  # refused before the thin path or any command reads it
         from alphalattice.interface.local_application.cli import refuse_usage  # lazy: refusal
 
         return refuse_usage(str(error))
     hand_on_launch()
     process_config()
+    bind_data_root = partial(
+        _bind_workspace_data_root, require_matching_override=len(arguments) != len(line)
+    )
     try:
         if argv is None:
             try:
-                if (
-                    code := thin_cli.invoke(arguments, bind_data_root=_bind_workspace_data_root)
-                ) is not None:
+                if (code := thin_cli.invoke(arguments, bind_data_root=bind_data_root)) is not None:
                     return code
             except thin_cli.DeliveryLost as error:
                 from alphalattice.interface.local_application.cli import (  # lazy: lost reply
@@ -299,7 +304,7 @@ def _run(argv: list[str] | None) -> int:
                 restore=restore,
                 sandbox=sandbox,
                 plugin=plugin,
-                bind_data_root=_bind_workspace_data_root,
+                bind_data_root=bind_data_root,
             )
         )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe

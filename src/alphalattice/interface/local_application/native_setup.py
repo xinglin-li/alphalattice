@@ -323,11 +323,6 @@ MEMORY_DOMAINS: Final = ("operating", "person", "method", "strategy", "state")
 """A memory's `domain` (as `method:<card>`, `strategy:<package>`), each with its review moment."""
 REVIEW_DAYS: Final = 30
 """A method memory verified longer ago than this is due for review."""
-REVIEW_FIRST: Final = (
-    "The person's user layer needs review first ({subject}): start alphalattice_maintainer in "
-    "CLEAN mode, re-verifying, revising, merging or deleting each item by the maintenance Skill's "
-    "rules within its bounds; then record."
-)
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 type _Fields = dict[str, str]
 type _Layer = tuple[dict[str, tuple[_Fields, str]], _Fields, dict[str, _Fields]]
@@ -394,21 +389,6 @@ def _tiers(user: Path, workspace: Path | None) -> _Layer:
     added = (user / "guide.md", *user.glob("cards/*.md"), *user.glob("skills/*.md"))
     additions = {p.relative_to(user).as_posix(): _read(p)[0] or {} for p in added if p.is_file()}
     return memories, notes, additions
-
-
-def record_offer(answer: dict[str, Any], workspace: Path) -> None:
-    """A sealing answer's record offer lists what the person's layer needs reviewed first.
-
-    Args:
-        answer: The sealing answer, its detail changed in place; otherwise it stands.
-        workspace: Its workspace, whose notes count; the person's layer is the nearest up from
-            here.
-    """
-    here = Path.cwd()
-    project = next((p for p in (here, *here.parents) if (p / ".alphalattice/user").is_dir()), here)
-    if items := user_layer(project, workspace, _client(workspace)).get("items"):
-        review = str(worded(REVIEW_FIRST)).replace("{subject}", items)
-        answer["detail"] = f"{review} {answer.get('detail', '')}".rstrip()
 
 
 def _client(workspace: Path | None) -> Any:

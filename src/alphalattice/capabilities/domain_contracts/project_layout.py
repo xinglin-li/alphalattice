@@ -43,8 +43,7 @@ INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
 """The forwarded setting that names the caller's installation kind (`installation`)."""
 """The forwarded setting that carries the caller's own uvx launch, as a JSON list, to the Host."""
 DATA_ROOT_OPTION: Final = "--data-root"
-"""The global option an offered command names its data root with, one argv form on every
-system and shell; the console entry applies it before anything reads the data root."""
+"""The console entry applies this explicit override before anything reads the data root."""
 RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
 _UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
 _PRODUCT_COMMAND: Final = re.compile(r"alphalattice(?:[@=<>~!].*)?")
@@ -241,10 +240,13 @@ def absolute_recorded_data_root(value: str) -> str:
     return value
 
 
-def resolve_workspace_data_root(recorded: str | None) -> tuple[Path, bool]:
+def resolve_workspace_data_root(
+    recorded: str | None, *, require_matching_override: bool = True
+) -> tuple[Path, bool]:
     """Resolve the process override and the workspace's recorded root before using either.
 
     Return the chosen folder and whether relocation must be recorded by the manifest owner.
+    A workspace command can use the recorded folder over an inherited machine default.
     """
     override = process_config().public.get(DATA_ROOT_ENV)
     chosen = (
@@ -257,7 +259,7 @@ def resolve_workspace_data_root(recorded: str | None) -> tuple[Path, bool]:
     original = Path(absolute_recorded_data_root(recorded))
     if original.is_absolute() and original.is_dir():
         original = original.resolve()
-        if chosen is not None and chosen != original:
+        if require_matching_override and chosen is not None and chosen != original:
             raise WorkspaceDataRootRefusal("research_workspace.data_root_conflict", recorded)
         return original, False
     if chosen is None:
@@ -268,8 +270,7 @@ def resolve_workspace_data_root(recorded: str | None) -> tuple[Path, bool]:
 def apply_data_root_option(arguments: list[str]) -> list[str]:
     """Apply a global `--data-root <dir>` as this process's data root, before the thin path or
     any owner reads it, and return the line without it; the Host and every child inherit it as
-    ALPHALATTICE_DATA_ROOT. As with every global option, a later one wins (an offered command's
-    own, then one the person adds after the action), and every one leaves the line, so no parser
+    ALPHALATTICE_DATA_ROOT. A later option wins, and every one leaves the line so no parser
     meets one it would not apply. A missing, empty, option-like or relative value, or an
     ALPHALATTICE_DATA_ROOT that is set but names no absolute folder, is refused by name
     (`DataRootInvalid`) before any command runs, on the thin and the full path alike."""
@@ -302,12 +303,6 @@ def hand_on_launch() -> None:
         declare(Change("uvx-launch", {LAUNCH_SETTING: json.dumps(list(launch))}), native=True)
 
 
-def data_root_option() -> tuple[str, ...]:
-    """The data root an offered command carries: this process's own, when one is set."""
-    value = process_config().public.get(DATA_ROOT_ENV, "").strip()
-    return (DATA_ROOT_OPTION, str(Path(value).absolute())) if value else ()
-
-
 def command_prefix(
     *,
     portable: bool = False,
@@ -317,12 +312,11 @@ def command_prefix(
 ) -> tuple[str, ...]:
     """Return the tool-installed command, available in every host's fresh shell, as this
     process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
-    carries. A bundled action uses the same installed tool as its role's permission and names
-    the serving Host's data root explicitly."""
+    carries. A bundled action uses the same installed tool as its role's permission."""
     if portable:
         return ("alphalattice",)
     if action:
-        return (*bundle_tool_command(), *action, DATA_ROOT_OPTION, str(data_root().absolute()))
+        return (*bundle_tool_command(), *action)
     values = process_config().public if environment is None else environment
     search = None if environment is None else environment.get("PATH")
     forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
@@ -331,7 +325,7 @@ def command_prefix(
     if launch is None and kind == "uvx":  # a uvx line not repeated: its environment's command
         found = shutil.which("alphalattice", path=search)
         launch = (str(Path(found).absolute()),) if found else None
-    return (*(launch or _tool(values, search, cwd)), *data_root_option())
+    return launch or _tool(values, search, cwd)
 
 
 def bundle_tool_command(installed: tuple[str, ...] | None = None) -> tuple[str, ...]:

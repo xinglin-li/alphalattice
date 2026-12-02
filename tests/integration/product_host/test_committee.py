@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.research_delivery import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     ResearchWorkspaceManifest,
+    publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -1124,9 +1125,13 @@ def _assert_readme_routes(
         _dated=lambda _: (readback, EVIDENCE),
         _file_floor=lambda *_: None,
     )
+    manifest = _manifest(f"qa-bundle-route-{uuid4().hex[:12]}").model_copy(
+        update={"data_root": str(data_root.resolve())}
+    )
+    publish_research_workspace_manifest(workspace, manifest)
     host = LocalPortfolioWebSession(
         workspace=workspace,
-        workspace_manifest=_manifest(f"qa-bundle-route-{uuid4().hex[:12]}"),
+        workspace_manifest=manifest,
         resolver=_Resolver(_resolved()),
     )
     goal = str(UUID(int=7))
@@ -1172,6 +1177,7 @@ def _assert_readme_routes(
             offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
             assert offered is not None, role
             line = offered[1]
+            assert "--data-root" not in line
             card = role_cards / f"{committee.REVIEWERS[role]}.md"
             render = native_setup._guidance_renderer(installed, "claude-code")
             permissions = render(card.read_bytes(), card.relative_to(project).as_posix())

@@ -54,7 +54,6 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.publication.goals import (
-    EXPERIENCE_RECORD_WORDS,
     GoalRefusal,
     GoalStore,
     sessions_of,
@@ -70,6 +69,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -1870,9 +1870,8 @@ class GoalApplication:
         if hypothesis_id is not None:
             answer["hypothesis_id"] = hypothesis_id
         if request.operation == "GOAL_SUBMIT" and saved.completion is not None:
-            answer.update(
-                next_action="RECORD_THE_EXPERIENCE",
-                detail=EXPERIENCE_RECORD_WORDS.format(subject=saved.goal_id),
+            answer["detail"] = str(worded("goal.experience.optional_recording")).format(
+                subject=saved.goal_id
             )
             answer["next_requests"].update(
                 {

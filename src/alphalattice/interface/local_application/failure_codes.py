@@ -352,6 +352,18 @@ def _way_back(
     """A refused request's way back: the same request corrected where only a field sent empty
     broke it, else a read of the named field's valid values; none where neither stands."""
 
+    wait_field = set(reasons) == {"wait_seconds"} or reasons == {
+        "": "local_application.wait_seconds_invalid"
+    }
+    if request.get("operation") == "STATUS" and wait_field:
+        try:
+            task = str(UUID(str(request.get("task_id"))))
+        except ValueError:
+            return {}
+        return {
+            **refusal_words("local_application.wait_seconds_invalid"),
+            "next_requests": {"wait": {"operation": "STATUS", "task_id": task}},
+        }
     corrected = _without_empty(fields, request)
     read = {} if corrected is not None else _request_read(reasons, request)
     if corrected is None and not read:

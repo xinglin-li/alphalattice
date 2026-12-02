@@ -86,7 +86,9 @@ holds the installation and launch procedure.
    On Claude Code desktop, the agent can start it in the app's Terminal panel.
    Without a panel, the first start can ask you to run the offered
    `terminal_command` once in a terminal you own, outside the agent's command
-   shell. Tell the agent when it is running so it can continue. If Codex cannot
+   shell. If the answer includes `terminal_environment`, set those environment
+   variables in that terminal before running the command. Tell the agent when
+   the Host is running so it can continue. If Codex cannot
    detach the Host, follow its offered terminal route as well. A detached Host
    stops after 15 idle minutes when no work is due. To keep it resident, add
    `--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future

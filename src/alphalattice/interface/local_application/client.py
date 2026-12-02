@@ -2129,6 +2129,12 @@ def _next_commands(
             continue
         line = command(request, prefix=prefix)
         if line is not None:
+            if (
+                name == "wait"
+                and body.get("failure_code") == "local_client.request_invalid"
+                and request.get("operation") == "STATUS"
+            ):
+                line += " --wait"
             found[name] = {"command": line, "choose": choices(request)} if left else line
     return found or None
 
@@ -2247,11 +2253,12 @@ HOST_WAIT = 20.0
 than the time left, and its answer needs a moment to arrive."""
 
 
-def _kept_options(client: LocalResearchClient, view: str = "compact") -> tuple[str, ...]:
-    """The context every command this call prints keeps: its view, its language and the goal it
-    named, so the agent copies a command and never retypes them."""
+def _kept_options(
+    client: LocalResearchClient, view: str = "compact", *, keep_goal: bool = True
+) -> tuple[str, ...]:
+    """Keep the view, language and, unless closed, the named goal in the next command."""
     language = ANSWER_LANGUAGE.get()
-    goal = getattr(client, "goal", None)
+    goal = getattr(client, "goal", None) if keep_goal else None
     return (
         *(("--view", view) if view != "compact" else ()),
         *(("--lang", language) if language != "en" else ()),
@@ -3773,7 +3780,8 @@ def run(
         """Print the owner's answer in its envelope, ``extra`` beside it; return its exit code."""
 
         assert body is not None
-        options = _kept_options(client, display_view)
+        closed_goal = body.get("failure_code") == "goal.closed_open_a_follow_up"
+        options = _kept_options(client, display_view, keep_goal=not closed_goal)
         commands = _next_commands(body, client.workspace, listed=listed, options=options)
         task_id = body.get("task_id")
         operation = document.get("operation")

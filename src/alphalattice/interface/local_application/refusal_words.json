@@ -252,6 +252,11 @@
   "detail": "The request breaks the named field rules in `reasons`. Restore the missing field from the original offer, or read the offered valid values, change the named field and send it again. `schema_command` reads the field's valid form. Never select the latest plan in place of the original. A schema read grants no permission.",
   "next_action": "CORRECT_THE_REQUEST"
  },
+ "local_application.wait_seconds_invalid": {
+  "message_id": "local_application.wait_seconds_invalid.detail",
+  "detail": "`--wait-seconds` is one Host read of up to 20 seconds. Follow this Task with the offered `--wait` command. Set `--max-wait` for a shorter deadline than one hour.",
+  "next_action": "SEND_THE_OFFERED_REQUEST"
+ },
  "native_bridge.accepted_answer_not_recorded": {
   "detail": "The answer is accepted, but its Team exchange could not be recorded. Retry the same accepted answer from its original bound session.",
   "next_action": "RETRY_FROM_THE_ORIGINAL_SESSION"
@@ -570,6 +575,11 @@
  "goal.closed_open_a_follow_up": {
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
+ },
+ "goal.reference_operation_not_admitted": {
+  "message_id": "goal.reference_operation_not_admitted.detail",
+  "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+  "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "goal.first_use_after_preparation": {
   "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
@@ -1031,7 +1041,7 @@
  },
  "research_workspace.data_root_conflict": {
    "message_id": "research_workspace.data_root_conflict.detail",
-   "detail": "This workspace uses {root}. Use {option}.",
+   "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
    "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
  },
  "research_workspace.data_root_missing": {

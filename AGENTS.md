@@ -17,9 +17,8 @@ hint applies only to its own part.
 No release ships or writes it. Read its index and guide first, plus
 `agent-notes/INDEX.md` when continuing a workspace that has one. This layer refines
 this guide without widening permissions. Verify what a memory names before acting.
-A sealing goal offers `RECORD_THE_EXPERIENCE`: follow it through the
-alphalattice-maintenance Skill with its Goal and Task reads. The Host triggers it;
-you summarize it. Record the person's corrections verbatim at once and back up
+A sealed goal offers optional experience recording through the alphalattice-maintenance
+Skill, with its Goal and Task reads. Record the person's corrections verbatim at once and back up
 their layer before upgrading.
 
 ## Delegate and ask for decisions
@@ -159,7 +158,7 @@ says. Only after it proves the shell outside every Job, set
 Codex's panel capability is undeclared; never infer a panel from the host name.
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use the available Terminal panel through `run_in_terminal`; on Codex, use an available agent-driven Terminal panel in the same way. If detached start is refused, choose the first applicable `terminal_routes` offer and run `terminal_command` yourself there. Only without such a panel, give the person the same command for a terminal they own, then wait for their word. The Host cannot inspect your tools; its escape and authenticated readiness checks still decide STARTED.
+On Claude Code desktop, use `run_in_terminal`; on Codex, use an available agent-driven Terminal panel. If detached start is refused, choose the first applicable `terminal_routes` offer. Apply `terminal_environment` if present, then run `terminal_command` there. Only without such a panel, give the person the same steps for their terminal and wait for their word. Escape and authenticated readiness still decide STARTED.
 
 The app may ask the person to approve that one line.
 

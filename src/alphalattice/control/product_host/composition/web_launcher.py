@@ -46,7 +46,9 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    WorkspaceDataRootRefusal,
     command_prefix,
+    recorded_data_root,
     runtime_json,
 )
 from alphalattice.capabilities.domain_contracts.waits import pause
@@ -77,7 +79,7 @@ from alphalattice.interface.local_application.web import (
     LAUNCH_KEY_VARIABLE,
     OPEN_THE_WORKBENCH,
 )
-from alphalattice.kernel.config import consume_secret
+from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import bound_native_threads, raise_open_file_limit
 
@@ -204,6 +206,7 @@ def _refusal(
     *,
     message_id: str | None = None,
     terminal_command: list[str] | None = None,
+    terminal_environment: dict[str, str] | None = None,
     terminal_routes: list[dict[str, str]] | None = None,
     launch_context: dict[str, int | None] | None = None,
     cause: str | None = None,
@@ -221,6 +224,8 @@ def _refusal(
         answer["message_id"] = message_id
     if terminal_command is not None:
         answer["terminal_command"] = terminal_command
+    if terminal_environment is not None:
+        answer["terminal_environment"] = terminal_environment
     if terminal_routes is not None:
         answer["terminal_routes"] = terminal_routes
     if launch_context is not None:
@@ -425,6 +430,10 @@ def _detach(
             win32_error = error.winerror
         else:
             win32_error = None
+        terminal_environment = None
+        with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
+            if recorded_data_root(arguments.workspace) is None:
+                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
         return _refusal(
             "local_web.detached_breakaway_denied",
             str(worded(message_id)),
@@ -445,6 +454,7 @@ def _detach(
             terminal_command=terminal_serve_command(
                 arguments.workspace, port=arguments.port, new_research=new_research
             ),
+            terminal_environment=terminal_environment,
         )
     except BaseException:
         os.close(reader)

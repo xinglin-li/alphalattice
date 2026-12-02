@@ -27,7 +27,7 @@ At first use and any refusal naming a missing dependency, follow Open the worksp
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell.
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use the available Terminal panel through `run_in_terminal`; on Codex, use an available agent-driven Terminal panel in the same way. If detached start is refused, choose the first applicable `terminal_routes` offer and run `terminal_command` yourself there. Only without such a panel, give the person the same command for a terminal they own, then wait for their word. The Host cannot inspect your tools; its escape and authenticated readiness checks still decide STARTED.
+On Claude Code desktop, use `run_in_terminal`; on Codex, use an available agent-driven Terminal panel. If detached start is refused, choose the first applicable `terminal_routes` offer. Apply `terminal_environment` if present, then run `terminal_command` there. Only without such a panel, give the person the same steps for their terminal and wait for their word. Escape and authenticated readiness still decide STARTED.
 
 The app may ask the person to approve that one line.
 

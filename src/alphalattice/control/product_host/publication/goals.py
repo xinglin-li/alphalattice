@@ -40,12 +40,6 @@ from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from alphalattice.kernel.execution import EVENTS
 from alphalattice.kernel.identity import blake3_filename
 
-EXPERIENCE_RECORD_WORDS = (
-    "Start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), "
-    "the person's corrections in their own words, and the Tasks' readbacks; then tell the "
-    "person in one line what was added, merged or deleted."
-)
-
 
 class GoalRefusal(ValueError):
     """A Goal refusal carrying its already-read revision for an exact recovery offer."""

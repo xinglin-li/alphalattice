@@ -5539,6 +5539,10 @@ class PortfolioResearchOperations:
                     book = {**_request_fields(request, *study), "result_hash": receipt}
             return refused(code, book=book, task_id=str(request.experiment_task_id), kind=subject)
         if base in SELECTOR_CODES:
+            if base == "product_host.evidence_review_update_selector_invalid" and (
+                request.update_task_id is not None
+            ):
+                return refused(code, task_id=str(request.update_task_id))
             return refused(code)
         return None
 

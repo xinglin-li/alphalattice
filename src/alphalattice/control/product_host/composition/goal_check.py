@@ -377,6 +377,8 @@ def goal_refusal(
             ).model_dump(mode="json", exclude_none=True, exclude_defaults=True)
             offers["retry"] = retry
         answer["next_requests"] = offers
+    elif code == "goal.reference_operation_not_admitted":
+        answer["next_requests"] = {"schema": {"operation": "GOAL_SCHEMA"}}
     elif code == "goal.conclusion_requires_evidence" and isinstance(error, GoalRefusal):
         goal = error.goal
         identity = {"goal_id": str(goal.goal_id), "goal_hash": goal.goal_hash}

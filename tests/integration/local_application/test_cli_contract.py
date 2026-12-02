@@ -401,13 +401,26 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
         )
         for missing in (False, True)
     ]
-    + [("COMMITTEE_SUBMIT", False)],
+    + [("COMMITTEE_SUBMIT", False), ("STATUS", False)],
     ids=lambda value: value if isinstance(value, str) else ("missing" if value else "invalid"),
 )
 def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
-    read_only_live, tmp_path, operation, missing
+    read_only_live, tmp_path, operation, missing, monkeypatch
 ) -> None:
     """A request's field refusal names its rule and offers a read without choosing another plan."""
+    if operation == "STATUS":
+        monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+        task_id = str(uuid4())
+        code, refusal, _ = _cli(
+            read_only_live.workspace, "task", "show", task_id, "--wait-seconds", "3600"
+        )
+        assert (code, refusal["failure_code"]) == (2, "local_client.request_invalid")
+        assert "--max-wait" in (refusal.get("detail") or "")
+        follow = shlex.split(refusal["next_commands"]["wait"])
+        assert follow[-4:] == ["task", "show", task_id, "--wait"]
+        assert "--data-root" not in follow
+        return
+
     saved = tmp_path / "request.json"
     request = {"operation": operation}
     field = {

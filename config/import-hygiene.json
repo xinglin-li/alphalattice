@@ -84,7 +84,6 @@
     "src/alphalattice/interface/local_application/cli.py::_answer_parts::from alphalattice.foundation.factor_research.programs.program import FactorResearchDeterministicEvidence": 1,
     "src/alphalattice/interface/local_application/cli.py::_bind::from alphalattice.interface.local_application.native_bridge import NativeBridgeError, session_project": 1,
     "src/alphalattice/interface/local_application/cli.py::_bind::from alphalattice.interface.local_application.native_setup import files_unavailable": 1,
-    "src/alphalattice/interface/local_application/cli.py::_command.after::from alphalattice.interface.local_application.native_setup import record_offer": 1,
     "src/alphalattice/interface/local_application/cli.py::_declaration_fields::from alphalattice.capabilities.alpha_modeling.declaration import AlphaModelDeclaration": 1,
     "src/alphalattice/interface/local_application/cli.py::_declaration_sections::from alphalattice.investment.alpha_research.experiments.authoring import AlphaDevelopmentSection": 1,
     "src/alphalattice/interface/local_application/cli.py::_declaration_sections::from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import AlphaLifecycleSection": 1,

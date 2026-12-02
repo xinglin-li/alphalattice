@@ -1136,9 +1136,12 @@ def explain(
                 "`update_publication_hash` and `position_basis` (`CONDITIONAL_ESTIMATE` or "
                 "`OBSERVED_RESEARCH_ENTRY`), as the update's readback offers them -- and one is "
                 "missing or the basis is neither."
+                + (" Read the named update's review_selector." if task_id else "")
             ),
             "next_action": "NAME_THE_UPDATE_TASK_PUBLICATION_AND_BASIS",
-            "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}},
+            "next_requests": {"readback": {"operation": "RESEARCH_UPDATE_READBACK", **task}}
+            if task
+            else {"history": {"operation": "RESEARCH_HISTORY"}},
         }
     if base == "product_host.evidence_review_selector_ambiguous":
         return {

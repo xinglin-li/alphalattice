@@ -9,8 +9,10 @@ workspace's Host when none answers; later commands reuse it. Global
 `--data-root <dir>` names the data root for one command and the Host it starts,
 in place of `ALPHALATTICE_DATA_ROOT`. The last `--data-root` wins if repeated.
 Give an absolute folder without leading or trailing whitespace. Empty, padded
-or relative values are refused before the command runs. Offered commands include
-your safe launch prefix and the data root when explicitly selected. A uvx line that carries a
+or relative values are refused before the command runs. An existing workspace
+supplies its recorded data root when you use `--workspace` alone. If an explicit
+`--data-root` conflicts, remove it and retry. Offered commands use your safe launch prefix.
+A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
 the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
 the [agent guide](../../AGENTS.md) owns procedures and person decisions.

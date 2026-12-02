@@ -433,6 +433,33 @@
         "zh-CN": "标记为 ACHIEVED 时，请在已声明的交付项中填写已验证的引用；若未声明交付项，请使用 result。"
       }
     },
+    "goal.experience.optional_recording": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; then tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读。然后用一句话告知用户新增、合并或删除了什么。"
+      }
+    },
+    "goal.schema.refusal_action": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An offered next action to address a refusal, when available.",
+        "zh-CN": "如有可用的后续操作，会给出处理拒绝的方法。"
+      }
+    },
+    "goal.schema.sealing_detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An optional experience recording offer, present only on the sealing answer.",
+        "zh-CN": "可选的经验记录提示，仅在封存目标的回答中提供。"
+      }
+    },
     "goal.time.title": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -1210,10 +1237,28 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This launch could not prove escape from Windows Job containment, so it left no detached Host running. On Claude Code desktop, first run terminal_command yourself in an available agent-driven Terminal panel; Codex uses the same route when its panel is available. Only without such a panel, give the person that command for a terminal they own and wait for their word. Both routes keep the same escape and readiness checks; the app may ask approval for the line.",
-        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，因此没有留下独立运行的 宿主。在 Claude Code 桌面应用中，优先自行通过可用的代理工具在 Terminal 面板运行 terminal_command；Codex 的面板可用时也走同一路径。只有没有这种面板时，才把同一命令交给本人在其持有的终端运行，并等待本人的话。两条路径都保留相同的脱离约束和就绪检查；应用可能要求批准这一行命令。"
+        "en": "The launch could not prove escape from the Windows Job and left no detached Host running. Use an available agent-driven Terminal panel. Without one, give the person these steps for their terminal and wait for their word. Set any variables in terminal_environment in that terminal, then run terminal_command. Escape and readiness checks still apply. The app may ask for approval.",
+        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的宿主。请使用可由代理操作的 Terminal 面板。若没有这样的面板，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先在该终端设置其中的环境变量，再运行 terminal_command。脱离约束和就绪检查仍然适用，应用可能要求批准。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
+    },
+    "local_application.wait_seconds_invalid.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "`--wait-seconds` is one Host read of up to 20 seconds. Follow this Task with the offered `--wait` command. Set `--max-wait` for a shorter deadline than one hour.",
+        "zh-CN": "`--wait-seconds` 指定宿主单次读取的等待时间，最多 20 秒。请用提供的 `--wait` 命令继续跟踪此任务。若要将等待上限设为一小时以内，请设置 `--max-wait`。"
+      }
+    },
+    "goal.reference_operation_not_admitted.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+        "zh-CN": "所选阶段不允许附上此读取请求。请在提供的目标结构说明中查看 `grammar.stage_reads`，其中列出了各阶段允许的读取请求。"
+      }
     },
     "cli.confirmation.question_code": {
       "owner": "alphalattice.interface.local_application",
@@ -1360,8 +1405,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The declared Terminal panel is the first offered route after this launch could not prove escape from Windows Job containment and left no detached Host running. On Claude Code desktop, run terminal_command yourself through the available panel tool; Codex follows the same route when available. Only without an agent-driven panel, give the person the same command for their terminal and wait for their word. The escape and readiness checks still apply; the app may ask approval for the line.",
-        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的 宿主；已声明的 Terminal 面板是优先提供的路径。在 Claude Code 桌面应用中，自行通过可用的面板工具运行 terminal_command；Codex 可用时也走同一路径。只有没有可由代理操作的面板时，才将同一命令交给本人在其终端运行，并等待本人的话。脱离约束和就绪检查仍然适用；应用可能要求批准这一行命令。"
+        "en": "The launch could not prove escape from the Windows Job and left no detached Host running. Use the declared Terminal panel first. If no agent-driven panel is available, give the person these steps for their terminal and wait for their word. Set any variables in terminal_environment in that terminal, then run terminal_command. Escape and readiness checks still apply. The app may ask for approval.",
+        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的宿主。请优先使用已声明的 Terminal 面板。若没有可由代理操作的面板，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先在该终端设置其中的环境变量，再运行 terminal_command。脱离约束和就绪检查仍然适用，应用可能要求批准。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
@@ -1409,12 +1454,11 @@
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [
-        "root",
-        "option"
+        "root"
       ],
       "words": {
-        "en": "This workspace uses {root}. Use {option}.",
-        "zh-CN": "此工作区使用的数据根目录为 {root}。请使用 {option}。"
+        "en": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
+        "zh-CN": "此工作区使用的数据根目录为 {root}。请从原命令中去掉 `--data-root` 及其参数值，再重试。"
       }
     },
     "research_workspace.data_root_missing.detail": {

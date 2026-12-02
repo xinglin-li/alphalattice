@@ -476,7 +476,7 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     assert list(hosts.iterdir()) == [] and all(anchored) and (named is None or anchored)
     assert counts == ({} if named is None else {f"{named}.count": b"1\n" * launches})
     if case == "claude-code-under-uv":  # the Host names it from the settings and cwd it is sent
-        tool = (shutil.which("alphalattice", path=str(console)), *project_layout.data_root_option())
+        tool = (shutil.which("alphalattice", path=str(console)),)
         assert cli_invocation.command_prefix() == tool
         sent = {key: os.environ[key] for key in thin_cli.CLI_ENVIRONMENT if key in os.environ}
         (own := tmp_path / "host" / "cwd").mkdir(parents=True)
@@ -1012,7 +1012,7 @@ def test_resource_names_and_printed_commands_survive_the_installed_layout(
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((ROOT / name).read_bytes())
     monkeypatch.setattr(project_layout, "resolve_playpen_root", lambda _: installed)
-    command = ("alphalattice", *project_layout.data_root_option())
+    command = ("alphalattice",)
     assert project_layout.command_prefix() == command
     assert cli_contract.entry(tmp_path) == (*command, "--workspace", str(tmp_path.resolve()))
     from alphalattice.interface.local_application import client

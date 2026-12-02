@@ -166,9 +166,9 @@ def test_a_uvx_launch_is_its_command_line_cut_before_this_processs_arguments(
 @pytest.mark.parametrize(
     ("launch", "root", "prefix"),
     [
-        pytest.param(json.dumps(UVX), "data", (*UVX, "--data-root"), id="uvx with its data root"),
+        pytest.param(json.dumps(UVX), "data", tuple(UVX), id="uvx with a data root"),
         pytest.param(json.dumps(UVX), "", tuple(UVX), id="uvx on the default data root"),
-        pytest.param(None, "data", ("alphalattice", "--data-root"), id="the tool, its data root"),
+        pytest.param(None, "data", ("alphalattice",), id="the tool with a data root"),
         pytest.param("[]", "", ("alphalattice",), id="an unreadable launch names the tool"),
         pytest.param(
             json.dumps(PRIVATE), "", ("alphalattice",), id="a forwarded credential names the tool"
@@ -176,27 +176,25 @@ def test_a_uvx_launch_is_its_command_line_cut_before_this_processs_arguments(
         pytest.param(
             json.dumps(["uvx", "--from", "https://p.example/w.whl?sig=s", "alphalattice"]),
             "data",
-            ("alphalattice", "--data-root"),
-            id="a forwarded signed URL names the tool, its data root",
+            ("alphalattice",),
+            id="a forwarded signed URL names the tool",
         ),
     ],
 )
 def test_an_offered_command_is_the_callers_launch_and_data_root(tmp_path, launch, root, prefix):
-    """A forwarded command's offers start with the caller's launch and name the data root a
-    launch set, so following one reaches the same Host and data."""
+    """The workspace supplies its data root when following the caller's launch."""
     from alphalattice.kernel.config import Change, override
 
     settings = {"PATH": "", **({LAUNCH_SETTING: launch} if launch else {})}
     with override(Change("test", {DATA_ROOT_ENV: str(tmp_path / root) if root else None})):
         offered = command_prefix(environment=settings, cwd=tmp_path)
-    assert offered[: len(prefix)] == prefix
-    assert offered[len(prefix) :] == ((str(tmp_path / root),) if root else ())
+    assert offered == prefix
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
 def test_a_uvx_caller_whose_line_is_not_repeated_is_offered_its_environments_command(tmp_path):
     """A uvx caller whose line may carry a credential is offered its environment's absolute
-    command with its data root, never the line and never a bare name another shell resolves."""
+    command, never the line or a bare name another shell resolves."""
     from alphalattice.kernel.config import Change, override
 
     folder = tmp_path / "bin"
@@ -209,7 +207,7 @@ def test_a_uvx_caller_whose_line_is_not_repeated_is_offered_its_environments_com
     with override(Change("test", {DATA_ROOT_ENV: str(tmp_path / "data")})):
         offered = command_prefix(environment=settings, cwd=tmp_path)
     assert Path(offered[0]).samefile(program) and Path(offered[0]).is_absolute()
-    assert offered[1:] == ("--data-root", str(tmp_path / "data"))
+    assert len(offered) == 1
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")

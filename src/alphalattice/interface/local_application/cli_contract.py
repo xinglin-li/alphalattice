@@ -2461,7 +2461,7 @@ def entry(
         workspace: The workspace the command acts on.
         options: The global options the caller gave besides the workspace.
         full: Keep the explicit as-given workspace for another workspace's initial phase.
-        action: A bundle's command with the role's tool and the Host's data root and workspace.
+        action: A bundle's command with the role's tool and the Host's workspace.
 
     Returns:
         The command, the workspace flag with its value unless bound, and the options.
