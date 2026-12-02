@@ -216,20 +216,23 @@ def _editable_inputs(package: Path, root: Path) -> tuple[str, dict[str, Path], d
     ):
         paths[name] = runtime_resources.resource_path(root, name)
 
+    declarations = project["project"]
     try:
         installed = distribution("alphalattice")
-        routing = installed.read_text("entry_points.txt")
-    except PackageNotFoundError as error:
-        raise ValueError("local_client.connection_unreadable") from error
-    if not routing:
-        raise ValueError("local_client.connection_unreadable")
-    declarations = project["project"]
+    except PackageNotFoundError:
+        # Served from its source with nothing installed (a replay's shared environment): the
+        # routes are the ones the source declares below, and its version the one it states.
+        version, routing = str(declarations.get("version") or ""), None
+    else:
+        version, routing = installed.version, installed.read_text("entry_points.txt")
+        if not routing:
+            raise ValueError("local_client.connection_unreadable")
     declared = {
         "project.scripts": declarations.get("scripts", {}),
         "project.entry-points": declarations.get("entry-points", {}),
         "installed.entry_points.txt": routing,
     }
-    return installed.version, paths, declared
+    return version, paths, declared
 
 
 def _stamps(paths: Mapping[str, Path]) -> dict[str, list[int] | None]:

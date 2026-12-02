@@ -1,6 +1,6 @@
 """Adapter families: each kind's built-ins declared through entry points, loaded at first use.
 
-A kind is one entry point group of the installed distribution (`alphalattice.alpha_models`,
+A kind is one entry point group of the product (`alphalattice.alpha_models`,
 `alphalattice.risk_estimators`, `alphalattice.sector_forecasts`): each entry maps an id to the
 class its module installs. The group is the family list's one home; setuptools writes it sorted
 by name, so a catalog states its own order, the one inside its hash, by id. This loader resolves
@@ -16,23 +16,40 @@ from __future__ import annotations
 import importlib
 import inspect
 import re
+import tomllib
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 
 _DISTRIBUTION = "alphalattice"
 _EXTENSION_ID = re.compile(r"[a-z][a-z0-9_]*")
 
 
-def declared(group: str) -> dict[str, metadata.EntryPoint]:
-    """The installed distribution's entry points in `group`, by id: the routes the loader takes
-    and the source identity binds."""
+def product_entry_points() -> metadata.EntryPoints:
+    """Every product entry point: the installed distribution's, or, for a source tree served with
+    its dependencies alone, the ones its pyproject.toml declares. Anything else declares none."""
     try:
-        installed = metadata.distribution(_DISTRIBUTION)
+        return metadata.distribution(_DISTRIBUTION).entry_points
     except metadata.PackageNotFoundError:
-        return {}  # dependencies alone: nothing is declared, and every id is refused by name
-    return {point.name: point for point in installed.entry_points.select(group=group)}
+        pass
+    package = Path(__file__).resolve().parents[2]
+    project = package.parent.parent / "pyproject.toml"
+    if package.parent.name != "src" or not project.is_file():
+        return metadata.EntryPoints()
+    groups = tomllib.loads(project.read_text("utf-8"))["project"].get("entry-points", {})
+    return metadata.EntryPoints(
+        metadata.EntryPoint(name=name, value=value, group=group)
+        for group, table in sorted(groups.items())
+        for name, value in sorted(table.items())
+    )
+
+
+def declared(group: str) -> dict[str, metadata.EntryPoint]:
+    """The product's entry points in `group`, by id: the routes the loader takes and the source
+    identity binds."""
+    return {point.name: point for point in product_entry_points().select(group=group)}
 
 
 def conforms(protocol: type) -> Callable[[object], bool]:
@@ -115,4 +132,4 @@ class AdapterKind[T]:
         return adapter
 
 
-__all__ = ["AdapterKind", "conforms", "declared"]
+__all__ = ["AdapterKind", "conforms", "declared", "product_entry_points"]

@@ -10,6 +10,7 @@ import pytest
 from alphalattice.capabilities.alpha_modeling.catalog import CAMPAIGN_MODELS, PRODUCTION_MODELS
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaModelAdapter
 from alphalattice.capabilities.alpha_modeling.extension import ALPHA_MODELS
+from alphalattice.capabilities.domain_contracts import adapter_families as families
 from alphalattice.capabilities.domain_contracts.adapter_families import AdapterKind
 from alphalattice.investment.alpha_research.experiments.panel_methodology_models import (
     PANEL_MODELS,
@@ -53,6 +54,7 @@ CATALOGS: dict[str, tuple[str, ...]] = {
 
 
 @pytest.mark.proves("domain_contracts.the_catalogs_and_entry_points_name_the_same_built_ins")
+@pytest.mark.parametrize("served", ["installed", "source"])
 @pytest.mark.parametrize(
     "kind_name",
     [
@@ -61,9 +63,25 @@ CATALOGS: dict[str, tuple[str, ...]] = {
         pytest.param("sector", id="sector"),
     ],
 )
-def test_the_catalogs_and_the_entry_points_name_the_same_built_ins(kind_name: str) -> None:
+def test_the_catalogs_and_the_entry_points_name_the_same_built_ins(
+    kind_name: str, served: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A catalog id no entry point declares, and a declared built-in no catalog lists, are
-    named, so a catalog's ordered ids and the one list of modules never drift."""
+    named, so a catalog's ordered ids and the one list of modules never drift; a checkout served
+    with nothing installed declares the same built-ins from its pyproject.toml."""
+    if served == "source":  # the installed declarations, stated in a source tree's pyproject
+        group = KINDS[kind_name][0].group
+        lines = [f'[project.entry-points."{group}"]']
+        lines += [f'{p.name} = "{p.value}"' for p in families.declared(group).values()]
+        (tmp_path / "pyproject.toml").write_text("\n".join(lines) + "\n", "utf-8")
+        served_from = tmp_path / "src" / "alphalattice" / "capabilities" / "domain_contracts"
+        monkeypatch.setattr(families, "__file__", str(served_from / "adapter_families.py"))
+        unknown = families.metadata.PackageNotFoundError
+
+        def nothing_installed(name: str) -> families.metadata.Distribution:
+            raise unknown(name)
+
+        monkeypatch.setattr(families.metadata, "distribution", nothing_installed)
     listed, declared = set(CATALOGS[kind_name]), KINDS[kind_name][0].ids()
     assert not listed - declared, (
         f"catalog ids no entry point declares: {sorted(listed - declared)}"

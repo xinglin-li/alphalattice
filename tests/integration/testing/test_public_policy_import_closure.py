@@ -379,8 +379,8 @@ def _assert_explicit_plugin_registrations(
     monkeypatch.setattr(Path, "rglob", no_scan)
     plugins = registry.PluginRegistry(tmp_path)
     assert calls == ["alphalattice"]
-    if case == "source_only":
-        assert plugins.capabilities == ()
+    if case == "source_only":  # served from its source: the built-in its pyproject declares
+        assert plugins.capabilities == (builtin,)
         return
     if case == "unknown_effect":
         with pytest.raises(registry.PluginRefused) as refused:

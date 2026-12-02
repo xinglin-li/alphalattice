@@ -12,7 +12,6 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
-from importlib import metadata
 from pathlib import Path, PurePosixPath
 from threading import Lock, get_ident
 from typing import Any, cast
@@ -38,7 +37,7 @@ from alphalattice.kernel.identity import (
     tagged_blake3,
 )
 
-from .adapter_families import declared
+from .adapter_families import declared, product_entry_points
 from .identity import canonical_hash
 
 _PHYSICAL_NAMESPACE_GROUPS = frozenset(
@@ -789,11 +788,8 @@ _KIND_GROUP = re.compile(r"keyword\('group',Constant\('(alphalattice\.[^']+)'")
 
 
 def _installed_routes() -> tuple[tuple[str, str, str], ...]:
-    """Every installed product entry point, by group and name: the table a route reads."""
-    try:
-        points = metadata.distribution("alphalattice").entry_points
-    except metadata.PackageNotFoundError:
-        return ()
+    """Every product entry point, by group and name: the table a route reads."""
+    points = product_entry_points()
     return tuple(sorted((point.group, point.name, point.value) for point in points))
 
 

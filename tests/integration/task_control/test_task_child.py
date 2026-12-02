@@ -688,7 +688,7 @@ def _installed_fixture(tmp_path, monkeypatch, name, effect, body, required, sche
         encoding="utf-8",
     )
     distribution = metadata.PathDistribution(info)
-    monkeypatch.setattr(plugins, "metadata", SimpleNamespace(distribution=lambda _: distribution))
+    monkeypatch.setattr(plugins, "product_entry_points", lambda: distribution.entry_points)
     return plugins.PluginRegistry(tmp_path), source
 
 
@@ -855,11 +855,7 @@ def _check_trusted_arrow(tmp_path, monkeypatch) -> None:
     installed = tomllib.loads(manifest.read_text("utf-8"))["project"]["entry-points"][group]
     entry, target = next(iter(installed.items()))
     entries = metadata.EntryPoints([metadata.EntryPoint(entry, target, group)])
-    monkeypatch.setattr(
-        plugins,
-        "metadata",
-        SimpleNamespace(distribution=lambda _: SimpleNamespace(entry_points=entries)),
-    )
+    monkeypatch.setattr(plugins, "product_entry_points", lambda: entries)
     snapshot = CatalogRead(snapshot_id="lake:1", input_versions={})
     shipped = plugins.PluginRegistry(tmp_path)
     spec = shipped.trusted_spec(entry)

@@ -26,6 +26,7 @@ from uuid import uuid4, uuid7
 
 from pydantic import JsonValue, StringConstraints, ValidationError
 
+from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
@@ -640,12 +641,7 @@ def _invoke_verified(
 
 
 def _builtin_entries() -> metadata.EntryPoints:
-    try:
-        installed = metadata.distribution("alphalattice")
-    except metadata.PackageNotFoundError:
-        # The historical source runner installs the locked dependencies alone.
-        return metadata.EntryPoints()
-    return installed.entry_points.select(group=_GROUP)
+    return product_entry_points().select(group=_GROUP)
 
 
 def confined_file(root: Path, relative: Path) -> Path:

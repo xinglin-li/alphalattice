@@ -14,6 +14,7 @@ import threading
 import tomllib
 import zipfile
 from configparser import ConfigParser
+from importlib import metadata as metadata_module
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
@@ -495,6 +496,7 @@ BUILD_IDENTITY_INPUTS = (
     "wheel-contract",
     "editable-route",
     "editable-declaration",
+    "source-declaration",
     "editable-contract",
     "editable-runtime",
     "editable-same-bytes-racy",
@@ -523,6 +525,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     route.write_text("[alphalattice.capabilities]\na = package:First\n", encoding="utf-8")
     project = tmp_path / "pyproject.toml"
     project.write_text(
+        '[project]\nversion = "0.2.12"\n'
         '[project.entry-points."alphalattice.capabilities"]\na = "package:First"\n'
         '[tool.setuptools.package-data]\nalphalattice = ["**/*.json"]\n',
         encoding="utf-8",
@@ -553,6 +556,13 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
     if installed:
         seal_wheel()
+    if changed.startswith("source-"):  # a checkout served from its source, nothing installed
+        unknown = metadata_module.PackageNotFoundError
+
+        def nothing_installed(name: str) -> metadata_module.Distribution:
+            raise unknown(name)
+
+        monkeypatch.setattr(metadata_module, "distribution", nothing_installed)
     monkeypatch.syspath_prepend(str(site))
     monkeypatch.setattr(thin_cli, "__file__", str(source))
 
@@ -620,7 +630,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             route.write_text("[alphalattice.capabilities]\na = package:Second\n", encoding="utf-8")
         elif changed.endswith("-contract"):
             operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
-        elif changed == "editable-declaration":
+        elif changed in {"editable-declaration", "source-declaration"}:
             project.write_text(project.read_text("utf-8").replace("First", "Second"), "utf-8")
         elif changed == "editable-runtime":
             runtime.write_text('{"entries": {}}', encoding="utf-8")

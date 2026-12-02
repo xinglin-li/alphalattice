@@ -1894,6 +1894,18 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
+      "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_stand_in_member_reads_its_printed_route_back": {
+      "description": "A scripted review member reads the submit route its bundle prints, quoted for the served shell, back as the exact arguments the Host joined.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.answer_observer_judges_its_own_hosts": {
       "description": "A test's teardown judges the answers of the Hosts it or a wider fixture started and fails naming their Task; another scope's Host neither fails it nor goes unsaid.",
       "owner": "devtools.evaluation",
