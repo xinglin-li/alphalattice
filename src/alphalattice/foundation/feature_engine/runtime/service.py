@@ -11,6 +11,8 @@ from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from functools import partial
+from pathlib import Path
+from traceback import StackSummary, walk_tb
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -171,6 +173,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 _PANEL_CONNECTION_SESSION_BUDGET = 630
+_FAILURE_TRACEBACK_MAX_FRAMES = 16
 # The sufficient development preparation has 17 candidates and two years of history.
 PREPARATION_HOST_LISTINGS = 17
 _PREPARATION_HOST_DAYS = 733
@@ -1171,6 +1174,14 @@ class FeatureFoundationService:
                     current_target_sessions[-1].isoformat() if current_target_sessions else None
                 ),
                 "detail": " ".join(str(exc).split())[:500],
+                "traceback": tuple(
+                    f"{Path(frame.filename).name}:{frame.lineno} in {frame.name}"
+                    for frame in StackSummary.extract(
+                        walk_tb(exc.__traceback__),
+                        limit=-_FAILURE_TRACEBACK_MAX_FRAMES,
+                        lookup_lines=False,
+                    )
+                ),
             }
             # A closure file the ledger could not place on disk (a sharing
             # violation that outlasted its retry bound) is the same retryable

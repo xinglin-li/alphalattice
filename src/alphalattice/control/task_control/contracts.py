@@ -86,6 +86,7 @@ class StageFailureCause(ContractModel):
         last_session: The last session that unit was computing.
         row_count: The source's recorded row count, or its recorded unknown marker.
         sanitizer_code: The source sanitizer's recorded subcode, when supplied.
+        traceback: The raising stack's file names, line numbers and function names.
     """
 
     exception_type: str = Field(min_length=1, max_length=120)
@@ -96,12 +97,13 @@ class StageFailureCause(ContractModel):
     last_session: date | None = None
     row_count: Annotated[int, Field(ge=0, strict=True)] | Literal["UNKNOWN"] | None = None
     sanitizer_code: str | None = Field(default=None, max_length=120)
+    traceback: tuple[str, ...] | None = Field(default=None, max_length=16)
 
     @model_serializer(mode="wrap")
     def serialize_recorded_facts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Keep causes recorded before source facts byte-equivalent and hash-compatible."""
+        """Omit facts absent from earlier causes so their recorded hashes still verify."""
         fields = handler(self)
-        for key in ("row_count", "sanitizer_code"):
+        for key in ("row_count", "sanitizer_code", "traceback"):
             if fields.get(key) is None:
                 fields.pop(key, None)
         return fields
@@ -142,6 +144,7 @@ class StageFailureCause(ContractModel):
                     "last_session": facts.get("last_session"),
                     "row_count": facts.get("row_count"),
                     "sanitizer_code": text("sanitizer_code", 120),
+                    "traceback": facts.get("traceback"),
                 }
             )
         except ValueError:

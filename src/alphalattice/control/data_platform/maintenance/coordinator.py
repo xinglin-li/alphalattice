@@ -226,6 +226,7 @@ def _feature_failure_cause(coverage_summary: Mapping[str, object]) -> dict[str, 
         "unit": failure.get("listing_id"),
         "first_session": failure.get("first_target_session"),
         "last_session": failure.get("last_target_session"),
+        "traceback": failure.get("traceback"),
     }
 
 

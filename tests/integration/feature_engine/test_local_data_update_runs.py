@@ -1792,6 +1792,10 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
         "first_target_session": "2026-09-01",
         "last_target_session": NOW.date().isoformat(),
         "detail": "",
+        "traceback": (
+            "service.py:1143 in build",
+            "repositories.py:2402 in seal_closed_feature_years",
+        ),
     }
 
     def exhausted(self, request, **kwargs):
@@ -1859,6 +1863,7 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
             }
         else:
             assert status["failure_code"] == "feature.materialization_failed"
+            cause["traceback"] = list(failure["traceback"])
         assert status["failure_cause"] == cause
         assert _json(service, "/api/data-update")["failure_cause"] == cause
     finally:

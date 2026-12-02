@@ -320,12 +320,32 @@ def _runtime_view(
         JOIN feature_input_cutoff_set AS cutoffs USING (cutoff_set_hash)"""
     if layer is None:
         return rows
-    owner = {factor_id: index for index, (_hash, axis) in enumerate(layer) for factor_id in axis}
-    values = ", ".join(f'p{owner[factor_id]}."{factor_id}"' for factor_id in factors)
+    owner = {
+        factor_id: (part, field)
+        for part, (_hash, axis) in enumerate(layer)
+        for field, factor_id in enumerate(axis, start=1)
+    }
+    values = ", ".join(f'p{owner[factor_id][0]}."{factor_id}"' for factor_id in factors)
+    fields = ", ".join(f'"{factor_id}"' for factor_id in factors)
+    # DuckDB binds quoted identifiers case-insensitively as well.
+    factor_names = {factor_id.casefold() for factor_id in factors}
+    default_prefix = "_part_cutoffs_"
+    cutoff_prefix = default_prefix
+    if any(f"{default_prefix}{part}" in factor_names for part in range(len(layer))):
+        cutoff_prefix = "_" * max(map(len, factor_names)) + default_prefix
     cutoffs = ", ".join(
-        f"'{factor_id}', json_extract(c{owner[factor_id]}.input_cutoffs_json, '$.\"{factor_id}\"')"
-        for factor_id in sorted(factors)
+        f"'{factor_id}', {cutoff_prefix}{part}[{field}]"
+        for factor_id, (part, field) in sorted(owner.items())
     )
+    # Extract each part's cutoff fields in one parse. One json_extract per factor retains
+    # a separate parser allocation for every field in the projection.
+    cutoff_arrays = []
+    for part, (_hash, axis) in enumerate(layer):
+        paths = ", ".join(f"""'$."{factor_id}"'""" for factor_id in axis)
+        cutoff_arrays.append(
+            f"json_extract(c{part}.input_cutoffs_json, [{paths}]) AS {cutoff_prefix}{part}"
+        )
+    cutoff_projection = ", ".join(cutoff_arrays)
     identities = " || '|' || ".join(f"p{index}.row_hash" for index in range(len(layer)))
     updated = ", ".join(f"p{index}.updated_at" for index in range(len(layer)))
     joins = "".join(
@@ -341,14 +361,20 @@ def _runtime_view(
     return f"""{rows}
         WHERE f.catalog_hash <> '{catalog_hash}'
         UNION ALL
-        SELECT p0.listing_id, p0.session_date, '{catalog_hash}',
-               p0.raw_input_hash, p0.action_set_hash,
-               p0.market_reference_revision, CAST(json_object({cutoffs}) AS VARCHAR),
-               system.main.alphalattice_blake3('FeatureLayeredRow|{catalog_hash}|' || {identities}),
-               greatest({updated}), CAST(NULL AS VARCHAR), {values}
-        FROM feature_daily_current AS p0
-        JOIN feature_input_cutoff_set AS c0 ON c0.cutoff_set_hash = p0.cutoff_set_hash{joins}
-        WHERE p0.catalog_hash = '{layer[0][0]}'"""
+        SELECT listing_id, session_date, '{catalog_hash}', raw_input_hash, action_set_hash,
+               market_reference_revision, CAST(json_object({cutoffs}) AS VARCHAR),
+               row_hash, updated_at, CAST(NULL AS VARCHAR), {fields}
+        FROM (
+            SELECT p0.listing_id, p0.session_date, p0.raw_input_hash, p0.action_set_hash,
+                   p0.market_reference_revision,
+                   system.main.alphalattice_blake3(
+                       'FeatureLayeredRow|{catalog_hash}|' || {identities}
+                   ) AS row_hash,
+                   greatest({updated}) AS updated_at, {values}, {cutoff_projection}
+            FROM feature_daily_current AS p0
+            JOIN feature_input_cutoff_set AS c0 ON c0.cutoff_set_hash = p0.cutoff_set_hash{joins}
+            WHERE p0.catalog_hash = '{layer[0][0]}'
+        ) AS parts"""
 
 
 def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:

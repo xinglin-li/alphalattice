@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:49de421c867e99a0a802d588641ed2d4b5905062a1dd0bd062eb89cace1bf015",
+   "successor": "blake3:2befe8209e2eb2afcda2830c2f56cf83117dd67788536dc82dd9fa4df02e106b",
+   "change": "Reduce Feature finalization memory during full-history updates",
+   "reason": "Equal values: the layered view builds each part's cutoff JSON once, so sealing reopened years fits the DuckDB instance limit. Four roles take new implementation identities. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. The only later change renames the view's internal cutoff alias when a factor id would collide with it. For every other name it emits the same query, so no value moves."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:305b942db0db83752e155ec1d91c596001548dca410840b2aeb4e695aa72fcc5",
+   "successor": "blake3:1a0560771ae06431a2e5f475956836f67739c14658c2eee3ea4e8987381c0cb0",
+   "change": "Reduce Feature finalization memory during full-history updates",
+   "reason": "Equal values: the layered view builds each part's cutoff JSON once, so sealing reopened years fits the DuckDB instance limit. Four roles take new implementation identities. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. The only later change renames the view's internal cutoff alias when a factor id would collide with it. For every other name it emits the same query, so no value moves."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f2dae924b3b0e03546d5fe26b7c31d828d5f52671cba8c11e3ea5127595cf8c4",
+   "successor": "blake3:f941db0fd07943142e8d28323f96fdb2a540da684004dec6108a4c6f3ed68c05",
+   "change": "Reduce Feature finalization memory during full-history updates",
+   "reason": "Equal values: the layered view builds each part's cutoff JSON once, so sealing reopened years fits the DuckDB instance limit. Four roles take new implementation identities. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. The only later change renames the view's internal cutoff alias when a factor id would collide with it. For every other name it emits the same query, so no value moves."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2a27c0dadfed9873ca3adc4178abd8808b9d342522a59342eebf5e6c27b625f0",
+   "successor": "blake3:056659522b60dec71a4f8571b794dc46d3164141dc5489449ff1c8f3dda61e8d",
+   "change": "Reduce Feature finalization memory during full-history updates",
+   "reason": "Equal values: the layered view builds each part's cutoff JSON once, so sealing reopened years fits the DuckDB instance limit. Four roles take new implementation identities. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. The only later change renames the view's internal cutoff alias when a factor id would collide with it. For every other name it emits the same query, so no value moves."
+  }
+ ]
+}

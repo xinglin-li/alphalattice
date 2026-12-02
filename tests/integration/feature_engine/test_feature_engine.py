@@ -652,10 +652,26 @@ def test_an_activated_catalog_is_layered_on_the_shipped_one() -> None:
     assert FeatureCatalogLayer.over(narrowed).parts == (narrowed,)
 
 
-def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
+@pytest.mark.parametrize(
+    ("base_factor_count", "closed_rows", "column_factor"),
+    [
+        pytest.param(2, 0, "formula_x", id="ordinary"),
+        pytest.param(53, 4096, "formula_x", id="reopened-year"),
+        pytest.param(2, 0, "_part_cutoffs_0", id="alias-collision"),
+    ],
+)
+def test_a_layered_catalog_reads_its_rows_composed_from_its_parts(
+    base_factor_count: int, closed_rows: int, column_factor: str
+) -> None:
     """A layered catalog reads its rows composed from its parts."""
 
     base, column, layered = ("blake3:" + digit * 64 for digit in "acb")
+    base_factors = (
+        "factor_a",
+        "factor_m",
+        *(f"factor_n{i:02}" for i in range(base_factor_count - 2)),
+    )
+    factors = (*base_factors, column_factor)
     connection = connect_duckdb(":memory:", read_only=False)
     try:
         connection.execute(
@@ -674,20 +690,20 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
         ensure_feature_current_schema(
             connection,
             catalog_hash=base,
-            factor_ids=("factor_a", "factor_m"),
+            factor_ids=base_factors,
             activated_at=datetime(2026, 8, 14, tzinfo=UTC),
         )
         assert connection.execute(
             "SELECT constraint_column_names FROM duckdb_constraints() "
             "WHERE table_name = 'feature_daily_current' AND constraint_type = 'PRIMARY KEY'"
         ).fetchone() == (["listing_id", "session_date", "catalog_hash"],)
-        base_cutoffs = json.dumps(
-            {"factor_a": "2026-08-13", "factor_m": None}, sort_keys=True, separators=(",", ":")
-        )
-        column_cutoffs = json.dumps({"formula_x": "2026-08-12"}, separators=(",", ":"))
+        base_cutoffs = {factor: "2026-08-13" for factor in base_factors}
+        base_cutoffs["factor_m"] = None
+        base_json = json.dumps(base_cutoffs, sort_keys=True, separators=(",", ":"))
+        column_cutoffs = json.dumps({column_factor: "2026-08-12"}, separators=(",", ":"))
         connection.execute(
-            "INSERT INTO feature_input_cutoff_set VALUES ('cb', ?, 2), ('cx', ?, 1)",
-            [base_cutoffs, column_cutoffs],
+            "INSERT INTO feature_input_cutoff_set VALUES ('cb', ?, ?), ('cx', ?, 1)",
+            [base_json, base_factor_count, column_cutoffs],
         )
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
@@ -696,31 +712,35 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
             "'x', 'm', 'cb', 'hb', TIMESTAMP '2026-08-14 00:00:00', 1.0, 2.0)",
             [base],
         )
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash=layered,
-            factor_ids=("factor_a", "factor_m", "formula_x"),
-            activated_at=datetime(2026, 8, 15, tzinfo=UTC),
-            parts=((base, ("factor_a", "factor_m")), (column, ("formula_x",))),
-        )
+        try:
+            ensure_feature_current_schema(
+                connection,
+                catalog_hash=layered,
+                factor_ids=factors,
+                activated_at=datetime(2026, 8, 15, tzinfo=UTC),
+                parts=((base, base_factors), (column, (column_factor,))),
+            )
+        except duckdb.BinderException as error:
+            pytest.fail(f"The layered cutoff projection could not bind. {error}")
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
             "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, formula_x) VALUES ('L', DATE '2026-08-13', ?, 'r2', 'x', "
+            f'row_hash, updated_at, "{column_factor}") '
+            "VALUES ('L', DATE '2026-08-13', ?, 'r2', 'x', "
             "'m', 'cx', 'hx', TIMESTAMP '2026-08-15 00:00:00', 3.0)",
             [column],
         )
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
             "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, factor_a, factor_m, formula_x) VALUES ('L', "
+            f"row_hash, updated_at, factor_a, factor_m, \"{column_factor}\") VALUES ('L', "
             "DATE '2026-08-13', ?, 'r', 'x', 'm', 'cb', 'whole', "
             "TIMESTAMP '2026-08-12 00:00:00', 9.0, 9.0, 9.0)",
             [layered],
         )
         composed = connection.execute(
-            "SELECT session_date, factor_a, factor_m, formula_x, input_cutoffs_json, row_hash, "
-            "updated_at, raw_input_hash, source_verification_receipt_hash "
+            f'SELECT session_date, factor_a, factor_m, "{column_factor}", input_cutoffs_json, '
+            "row_hash, updated_at, raw_input_hash, source_verification_receipt_hash "
             "FROM feature_daily_runtime WHERE catalog_hash = ?",
             [layered],
         ).fetchall()
@@ -731,7 +751,7 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
                 2.0,
                 3.0,
                 json.dumps(
-                    {"factor_a": "2026-08-13", "factor_m": None, "formula_x": "2026-08-12"},
+                    {**base_cutoffs, column_factor: "2026-08-12"},
                     sort_keys=True,
                     separators=(",", ":"),
                 ),
@@ -752,6 +772,36 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
             )
         connection.execute("DELETE FROM feature_daily_current WHERE catalog_hash = ?", [layered])
         assert_rows_carry_installed_catalog(connection, catalog_hash=layered, parts=(base, column))
+        if closed_rows:
+            connection.execute("SET threads = 1")
+            connection.execute("SET memory_limit = '96 MiB'")
+            connection.execute(
+                """
+                INSERT INTO feature_daily_current (
+                    listing_id, session_date, catalog_hash, raw_input_hash, action_set_hash,
+                    market_reference_revision, cutoff_set_hash, row_hash, updated_at
+                )
+                SELECT 'closed-' || n, DATE '2025-12-31', catalog_hash, 'r', 'x', 'm',
+                       cutoff_set_hash, 'h', TIMESTAMP '2026-01-01'
+                FROM range(?) AS generated(n)
+                CROSS JOIN (VALUES (?, 'cb'), (?, 'cx')) AS parts(catalog_hash, cutoff_set_hash)
+                """,
+                [closed_rows, base, column],
+            )
+            try:
+                cutoff_rows = connection.sql(
+                    """
+                    SELECT input_cutoffs_json FROM feature_daily_runtime
+                    WHERE catalog_hash = ?
+                      AND session_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+                    ORDER BY session_date, listing_id
+                    """,
+                    params=[layered],
+                ).to_arrow_table()
+            except duckdb.OutOfMemoryException as error:
+                pytest.fail(f"The reopened-year cutoff projection exceeded its grant. {error}")
+            assert cutoff_rows.num_rows == closed_rows
+            assert cutoff_rows.column(0).unique().to_pylist() == [composed[0][4]]
     finally:
         connection.close()
 
@@ -1626,6 +1676,9 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     assert outcome.status is FeatureBuildStatus.BLOCKED
     assert outcome.failure_code == "feature.materialization_failed"
     failure = outcome.coverage_summary["materialization_failure"]
+    frames = failure.pop("traceback", ())
+    assert frames and frames[-1].endswith(" in fail_materialization")
+    assert all("/" not in frame and "\\" not in frame for frame in frames)
     assert failure == {
         "stage": "base_feature_materialization",
         "exception_type": "ValueError",
