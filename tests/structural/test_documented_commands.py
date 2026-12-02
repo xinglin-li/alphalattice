@@ -53,6 +53,32 @@ def test_the_userspace_ratchet_refuses_silent_interface_changes(change: str) -> 
     )
 
 
+@pytest.mark.proves("architecture.input_schema_unions_preserve_frozen_branches")
+@pytest.mark.parametrize(
+    ("case", "key"),
+    [
+        ("added", "request:Request.state"),
+        ("changed_branch", "request:Request.state"),
+        ("required", "request:Request.state"),
+        ("narrowing_sibling", "request:Request.state"),
+        ("exclusive", "request:Request.state"),
+        ("answer", "answer:STATUS.state"),
+        ("stored", "representation:state.v1"),
+    ],
+)
+def test_the_userspace_ratchet_allows_only_an_additive_request_union(case: str, key: str) -> None:
+    """An unchanged input branch accepts old callers even when more inputs become valid."""
+    original = {"type": "object", "maxProperties": 32}
+    retained = original | {"maxProperties": 16} if case == "changed_branch" else original
+    keyword = "oneOf" if case == "exclusive" else "anyOf"
+    expanded = {keyword: [retained, {"type": "array"}]}
+    if case == "narrowing_sibling":
+        expanded["type"] = "array"
+    frozen = {"release": "0.2.0", "entries": {key: {"required": False, "schema": original}}}
+    live = {key: {"required": case == "required", "schema": expanded}}
+    assert bool(surface_problems(frozen, live)) == (case != "added")
+
+
 @pytest.mark.proves("local_application.request_digest_transition_has_exact_scope")
 @pytest.mark.parametrize(
     ("change", "expected"),

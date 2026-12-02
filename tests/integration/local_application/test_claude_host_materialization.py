@@ -72,7 +72,14 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
             assert "failure code" in body and "lead" in body
         assert (fields["model"], fields["effort"]) == ("haiku", "high")
         assert body.strip().endswith(card["developer_instructions"].strip())
-        assert f"`.alphalattice/user/cards/{name}.md`" in card["developer_instructions"]
+        role_file = f"`.alphalattice/user/cards/{name}.md`"
+        method = body.rpartition("# Local method")[2]
+        if name != "alphalattice_maintainer":
+            preparation = method.partition("For other assignments,")[0]
+            assert role_file in preparation and "project folder" in preparation
+            assert ".alphalattice/user/memory/" not in preparation
+        else:
+            assert role_file in method
         assert "\r" not in text
 
 
@@ -131,7 +138,7 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         assert block == materialize.command_block(card.stem), card.name
         assert "\nGraph (" in block, card.name
         if bundle:
-            assert "ExecCommand only for read-only reads of exact listed paths" in block
+            assert "ExecCommand" in block and "optional role card" in block
             assert "ApplyPatch only on the nominated answer file" in block
             assert "Bash only for the route's submit" in block  # its one command
             continue

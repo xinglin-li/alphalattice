@@ -206,6 +206,26 @@ def _compatible(before: Any, after: Any, key: str = "") -> bool:
     return bool(before == after)
 
 
+def _additive_request_union(key: str, before: dict[str, Any], after: Any) -> bool:
+    """An inclusive input union preserves old clients when a branch is unchanged."""
+    if (
+        not key.startswith("request:")
+        or not isinstance(before, dict)
+        or not isinstance(after, dict)
+    ):
+        return False
+    if before.keys() != {"required", "schema"} or after.keys() != before.keys():
+        return False
+    schema = after["schema"]
+    return (
+        before["required"] == after["required"]
+        and isinstance(schema, dict)
+        and schema.keys() == {"anyOf"}
+        and isinstance(schema["anyOf"], list)
+        and before["schema"] in schema["anyOf"]
+    )
+
+
 def _tag_digest_schema(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -304,7 +324,10 @@ def surface_problems(
         if not valid:
             out.append(f"{prefix} {key}: live schema differs from the digest transition")
     for key, value in frozen.items():
-        if key not in active and key not in retirements and not _compatible(value, live.get(key)):
+        if key in active or key in retirements:
+            continue
+        observed = live.get(key)
+        if not (_compatible(value, observed) or _additive_request_union(key, value, observed)):
             out.append(f"{prefix} {key}: interface changed; restore or declare Deprecated")
     return out
 

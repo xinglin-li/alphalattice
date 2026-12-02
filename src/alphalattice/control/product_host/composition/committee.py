@@ -253,9 +253,12 @@ def member_key(seed: str, thread: str, role: str) -> str:
 
 def addressed(read: Mapping[str, Any]) -> bool:
     """Whether a member's read holds what its wait is for: a refusal, what the floor addresses
-    to it (`for_you`), the settled debate or the close."""
+    to it (`for_you` or its open turn), the settled debate or the close."""
     return read.get("status") != "COMMITTEE_FLOOR" or bool(
-        read.get("for_you") or read.get("settled") or read.get("stage") == "CLOSED"
+        read.get("for_you")
+        or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
+        or read.get("settled")
+        or read.get("stage") == "CLOSED"
     )
 
 
@@ -922,8 +925,8 @@ def submit(
             ("SHAPE", misshapen(message)),
             ("REPLY_TO", answers is not None and (not fits or ruled is not None)),
             ("UNRULED", _holds_verdict(floor, message, now)),
-            # The Host renders every number; the person's own relayed words keep theirs.
-            ("NUMBER", message.kind != "PERSON_ANSWER" and typed),
+            # A stance or reply keeps its author's prose, including figures.
+            ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
             ("FACTS", _unsourced(floor, role, message)),
             ("AGENDA", _outside_agenda(message, named, agenda_points)),
         ):

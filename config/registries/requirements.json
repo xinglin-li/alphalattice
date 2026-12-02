@@ -391,6 +391,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "architecture.input_schema_unions_preserve_frozen_branches": {
+      "description": "The compatibility check accepts inclusive unions with an unchanged frozen branch for request fields only.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.interface_inventory_tracks_owners": {
       "description": "The interface inventory follows its code owners, refuses stale or edited output, and reports breaking changes to the published plugin contract.",
       "owner": "devtools.architecture",
@@ -2440,6 +2446,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.committee_positions_have_one_reading": {
+      "description": "Committee request forms and their public schema accept canonical mappings and unambiguous position lists and explain conflicting positions by field.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.configure_offers_a_workspace": {
       "description": "A sandboxed configure offers the default new workspace when none exists and a coded choice when existing workspaces need selection.",
       "owner": "alphalattice.interface.local_application",
@@ -3422,7 +3434,7 @@
       "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
     },
     "product_host.a_floor_wait_answers_on_its_row_or_next_moment": {
-      "description": "A committee member's floor read with wait_seconds answers on the next row filed under its goal or at the floor's next moment on the clock, never at its bound.",
+      "description": "A committee member's floor read with wait_seconds answers on the next addressed row, an offered turn, or the floor's next moment on the clock.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 5,

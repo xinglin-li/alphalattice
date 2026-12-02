@@ -10,9 +10,8 @@ description: Turn one Host-selected packet of exact official-source excerpts int
 
 What to report
 
-1. Read the bundle's index (`README.md`) first -- the task, the answer's fields
-   and what each file covers -- then the material files. The bundle is
-   complete; there is nothing to fetch.
+1. Read the bundle's `README.md` in full. It holds the task, answer fields
+   and all material. When it gives line ranges, read each range once.
 2. Report what a holder of these positions would act on: an issuer-specific
    fact the excerpts establish at or before the cutoff --
    - an adverse event or condition: doubt about continuing as a going concern;

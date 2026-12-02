@@ -1,19 +1,11 @@
-"""What an agent reads: the Host's Markdown bundles for the Analyst and the CRO.
-
-The packing rule (at most 32 KB or 1,500 lines a file, 1,000 characters a
-line, so each file is one whole read on every agent host; a subject never split
-unless it alone exceeds the bound; one index naming every file with what it
-covers and its counts, and how to read them), the answer's account of what was
-read, near-identical excerpts shown by the words that differ with every alias
-still citable, no hash in any file, the holdings stated once, and the built-in
-agents reading the same views. Controlled material only; no model, no network.
-"""
+"""The Analyst's and CRO's one-file bundles, complete material and bounded reads."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import replace
 from datetime import timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -39,9 +31,9 @@ from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts impo
 )
 from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_FILE_BYTES,
-    BUNDLE_FILE_LINES,
     BUNDLE_LINE_CHARACTERS,
     READING_RULE,
+    AgentBundle,
     BundleBlock,
     BundleSection,
     answer_read,
@@ -49,6 +41,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     pack_sections,
     wrap_text,
 )
+from alphalattice.protocols.actor_execution.projections import estimate_cl100k_proxy_tokens
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
@@ -79,8 +72,9 @@ the middle of the rest cut (measured 2026-09-27)."""
         ("missing_evidence", MAXIMUM_COVERAGE_LINES, "complete gap list"),
         ("unreported", MAXIMUM_UNREPORTED_NAMES, "complete issuer list"),
     ],
+    ids=["unavailable", "gaps", "unreported"],
 )
-@pytest.mark.parametrize("extra", [0, 1, 400], ids=["at-bound", "one-over", "multiple-files"])
+@pytest.mark.parametrize("extra", [0, 1, 400], ids=["at-bound", "one-over", "long-list"])
 def test_every_cro_coverage_preview_retains_its_complete_list(
     kind: str, bound: int, location_words: str, extra: int
 ) -> None:
@@ -101,18 +95,21 @@ def test_every_cro_coverage_preview_retains_its_complete_list(
         )
         dossier = _dossier(**{kind: values})
     bundle = render_review_bundle(dossier, task_procedure="")
-    _within_bounds(bundle.files)
+    _within_bounds(bundle)
     index = bundle.text("README.md")
-    overflow = [(name, text) for name, text in bundle.files if name.startswith("coverage-")]
+    heading = {
+        "unavailable_reasons": "Unavailable units and issuers",
+        "missing_evidence": "Analysis gaps",
+        "unreported": "Issuers with no finding",
+    }[kind]
+    _, overflow, entries = index.partition(f"\n## {heading} (")
     if extra:
         assert overflow
         assert location_words in index
         assert f"{extra} more" in index
-        assert all(f"`{name}`" in index for name, _ in overflow)
-        complete = " ".join(" ".join(text for _, text in overflow).split())
+        assert "the coverage sections below" in index
+        complete = " ".join(entries.split())
         assert all(" ".join(value.split()) in complete for value in values)
-        if extra == 400 and kind != "unreported":
-            assert len(overflow) > 1
     else:
         assert not overflow
         if kind == "unreported":
@@ -137,9 +134,7 @@ def test_an_excerpt_cut_inside_a_sentence_is_marked_where_it_is_cut(tmp_path: Pa
         for n, text in enumerate(texts)
     )
     bundle = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
-    material = " ".join(
-        " ".join(text for name, text in bundle.files if name != "README.md").split()
-    )
+    material = " ".join(bundle.text("README.md").split())
     assert "It holds. [" not in material
     assert "[…] which" in material and "Adjusted Net […]" in material
 
@@ -182,8 +177,8 @@ def test_an_analyst_preview_names_omitted_differences_and_retains_the_full_excer
     groups = excerpt_groups(spans, packet.request.ordered_entity_ids)
     assert len(groups) == 1 and groups[0].members == (spans[1],)
     bundle = render_analyst_bundle(packet, task_procedure="")
-    _within_bounds(bundle.files)
-    material = "\n".join(text for name, text in bundle.files if name != "README.md")
+    _within_bounds(bundle)
+    material = bundle.text("README.md")
     assert title in " ".join(material.split())
     alias = next(
         alias
@@ -203,14 +198,29 @@ def test_an_analyst_preview_names_omitted_differences_and_retains_the_full_excer
         assert "(full excerpt)" not in material
 
 
-def _within_bounds(files: tuple[tuple[str, str], ...]) -> None:
-    for name, text in files:
-        assert len(text.encode("utf-8")) <= BUNDLE_FILE_BYTES, name
-        # One whole read on Codex, with room for the reading command's own lines.
-        assert len(text.encode("utf-8")) + 2048 <= CODEX_TOOL_OUTPUT_BYTES, name
-        assert text.count("\n") <= BUNDLE_FILE_LINES, name
-        assert max(len(line) for line in text.splitlines()) <= BUNDLE_LINE_CHARACTERS, name
-        assert not HEX64.search(text), f"a hash reached {name}"
+def _within_bounds(bundle: AgentBundle) -> list[str]:
+    ((name, text),) = bundle.files
+    assert name == "README.md" and not HEX64.search(text)
+    assert max(map(len, text.splitlines())) <= BUNDLE_LINE_CHARACTERS
+    lines = text.splitlines(keepends=True)
+    if bundle.read_through is None:
+        assert not text.startswith("## Read ranges")
+        reads = [text]
+    else:
+        assert text.startswith("## Read ranges\n")
+        table = text.split("\n\n", 3)[2]
+        bounds = [(int(a), int(b)) for a, b in re.findall(r"^- Lines (\d+)-(\d+)$", table, re.M)]
+        assert len(bounds) > 1
+        assert bounds[0] == (1, bundle.read_through) and bounds[-1][1] == len(lines)
+        assert all(a <= b for a, b in bounds)
+        assert all(left[1] + 1 == right[0] for left, right in pairwise(bounds))
+        reads = ["".join(lines[start - 1 : end]) for start, end in bounds]
+        assert table in reads[0]
+    for read in reads:
+        assert len(read.encode("utf-8")) <= CODEX_TOOL_OUTPUT_BYTES
+        assert estimate_cl100k_proxy_tokens(read) <= 10_000
+        assert read.count("\n") <= 2_000
+    return reads
 
 
 def test_files_are_packed_by_size_and_a_subject_splits_only_when_it_alone_exceeds() -> None:
@@ -246,13 +256,11 @@ def test_files_are_packed_by_size_and_a_subject_splits_only_when_it_alone_exceed
         ("BIG part 6 of 6", "AFTER"),
     ]
     assert files[0].counts == {"filings": 3}
-    _within_bounds(bundle.files)
+    _within_bounds(bundle)
     index = bundle.text("README.md")
-    assert bundle.files[0][0] == "README.md"
     for value in files:
-        assert f"`{value.name}`" in index
-    assert "`material-01.md` -- section_0; section_1; section_2 (3 filings)" in index
-    assert index.rstrip("\n").endswith(READING_RULE)
+        assert value.text in index
+    assert READING_RULE in index
     # A long paragraph wraps at a sentence, never past the line bound.
     wrapped = wrap_text(" ".join(f"Sentence {n} states a fact." for n in range(400)))
     assert max(len(value) for value in wrapped) <= BUNDLE_LINE_CHARACTERS
@@ -324,11 +332,11 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
 
     packet = _packet(tmp_path)
     bundle = render_analyst_bundle(packet, task_procedure="Extract cited facts.")
-    _within_bounds(bundle.files)
+    assert len(_within_bounds(bundle)) == 1
     index = bundle.text("README.md")
     assert '"cite": [' in index and "a subset is an answer" in index
     assert "## Coverage (written by the program)" in index
-    material = "\n".join(text for name, text in bundle.files if name != "README.md")
+    material = index
     aliases = span_aliases(packet.spans, packet.request.ordered_entity_ids)
     for alias in aliases:
         headed = material.count(f"#### {alias}\n")
@@ -346,6 +354,26 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
     )
     merged = sum(len(group.members) for group in groups)
     assert f"{merged} near-identical excerpt(s) shown by their differing words" in index
+
+    base = packet.spans[0]
+    dense = tuple(
+        base.model_copy(
+            update={
+                "span_handle": f"SPAN-DENSE-{label}",
+                "excerpt": f"Excerpt {label}" + symbol * 5_600 + f" ends at {label}.",
+                "table_view": None,
+            }
+        )
+        for label, symbol in (("Orchard", " +"), ("River", " /"))
+    )
+    wide = render_analyst_bundle(
+        replace(packet, spans=dense), task_procedure="Extract cited facts."
+    )
+    reads = _within_bounds(wide)
+    assert len(reads) > 1
+    for alias, span in span_aliases(dense, packet.request.ordered_entity_ids).items():
+        (cited_read,) = [read for read in reads if f"#### {alias}\n" in read]
+        assert span.excerpt.split()[-1] in cited_read
 
 
 def test_the_review_header_keeps_positions_date_apart_from_evidence_clock(host_local_clock):
@@ -392,28 +420,25 @@ def test_the_review_bundle_states_the_holdings_once_and_packs_the_findings() -> 
 
     dossier = _dossier()
     bundle = render_review_bundle(dossier, task_procedure="Review.")
-    names = [name for name, _ in bundle.files]
-    assert names == ["README.md", "holdings-01.md", "findings-01.md"]
-    _within_bounds(bundle.files)
-    assert bundle.text("holdings-01.md").count("| AAPL |") == 1
+    assert len(_within_bounds(bundle)) == 1
+    text = bundle.text("README.md")
+    assert text.count("| AAPL |") == 1
     expected_held = sum(issuer.ending_weight > 0 for issuer in dossier.issuers)
-    count = re.search(r"## Holdings \((\d+) held", bundle.text("holdings-01.md"))
+    count = re.search(r"## Holdings \((\d+) held", text)
     assert count and int(count[1]) == expected_held
     exited = _issuer("EXIT").model_copy(
         update={"ending_weight": POSITION_EPSILON / 2, "transition": "EXITED"}
     )
     scoped = render_review_bundle(_dossier(issuers=(*dossier.issuers, exited)), task_procedure="")
-    assert re.search(r"## Holdings \((\d+) held", scoped.text("holdings-01.md"))[1] == str(
-        expected_held
-    )
-    assert "### F1 · OPERATIONS_SUPPLY · ADVERSE" in bundle.text("findings-01.md")
+    assert re.search(r"## Holdings \((\d+) held", scoped.text("README.md"))[1] == str(expected_held)
+    assert f"### F1 · {dossier.findings[0].topic} · {dossier.findings[0].direction}" in text
     assert '"findings": [' in bundle.text("README.md")
     book = str(dossier.book_authority)  # the kind in words, its code beside them to copy
     assert re.search(rf"^Book: [A-Z][a-z][a-z ]+ \(`{book}`\)\.", bundle.text("README.md"), re.M)
     # Written by the program (S6): when each finding's documents were filed,
     # and the issuers in scope no finding names.
     filed = (_NOW - timedelta(days=1)).date().isoformat()
-    assert f"Filed: {filed}." in bundle.text("findings-01.md")
+    assert f"Filed: {filed}." in text
     assert "No finding was reported" not in bundle.text("README.md")
     quiet = _dossier(issuers=(_issuer(), _issuer("ZZZ", weight_rank=5)))
     assert "- No finding was reported for 1 issuer(s): ZZZ." in (
@@ -428,11 +453,13 @@ def test_the_review_bundle_states_the_holdings_once_and_packs_the_findings() -> 
         _finding(handle=f"FIND-Q{index:03d}-1", entity=f"Q{index:03d}") for index in range(1, 491)
     )
     wide = _dossier(issuers=issuers, findings=findings)
-    measured = render_review_bundle(wide, task_procedure="").measure()
-    names = [row["name"] for row in measured["per_file"]]
-    assert names[0] == "README.md" and names[1] == "holdings-01.md"
-    assert all(name.startswith("findings-") for name in names[2:])
-    material = sum(int(row["bytes"]) for row in measured["per_file"][1:])
-    # Packed, never a file an issuer: every material file but each kind's last is full.
-    assert measured["files"] - 1 <= 2 + material // (BUNDLE_FILE_BYTES - 2048), measured["files"]
-    _within_bounds(render_review_bundle(wide, task_procedure="").files)
+    reads = _within_bounds(render_review_bundle(wide, task_procedure=""))
+    assert len(reads) > 1
+    citations = [
+        alias for read in reads for alias in re.findall(r"^### (F\d+) ·", read, flags=re.M)
+    ]
+    assert citations == [f"F{index}" for index in range(1, 491)]
+    assert all(
+        read.count(f"Filed: {filed}.") == len(re.findall(r"^### F\d+ ·", read, flags=re.M))
+        for read in reads
+    )

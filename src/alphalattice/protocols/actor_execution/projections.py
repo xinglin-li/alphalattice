@@ -63,7 +63,7 @@ def normalize_model_content(content: str) -> str:
 
 def estimate_cl100k_proxy_tokens(content: str) -> int:
     """Return a stable diagnostic estimate, not provider token authority."""
-    return len(_cl100k().encode(content))
+    return len(_cl100k().encode_ordinary(content))
 
 
 def model_projection_semantics_hash(*, projection_id: str, semantics: object) -> str:

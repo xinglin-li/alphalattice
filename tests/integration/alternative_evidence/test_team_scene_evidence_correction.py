@@ -570,10 +570,12 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         }
         return files
 
-    def unrouted(bundle: dict[str, Any]) -> dict[str, str]:
-        """Its files as rendered, the route its README ends with set apart."""
-        cut = "\n\n## Your route"
-        return {k: v.split(cut)[0].rstrip() for k, v in files_of(bundle).items()}
+    def unrouted(files: dict[str, str]) -> tuple[str, str]:
+        """Compare the task and all material apart from the member's keyed route."""
+        (text,) = files.values()
+        task, boundary, material = text.partition("\n## Material\n")
+        assert boundary
+        return task.partition("\n## Your route\n")[0].rstrip(), material.rstrip()
 
     def keyed(bundle: dict[str, Any]) -> list[str]:
         """The member's own submit: the bundle's submit with the key its route names."""
@@ -643,7 +645,7 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     view = render_analyst_bundle(
         packet, task_procedure=skill("alternative-evidence/governed-evidence-analysis")
     )
-    assert unrouted(analyst) == {k: v.rstrip() for k, v in view.files}
+    assert unrouted(files_of(analyst)) == unrouted(dict(view.files))
     readme = files_of(analyst)["README.md"]
     assert "reads three an issuer" in readme and "32 in one answer" in readme
     full = _CitingActor(topics=topics)(packet=packet).answer.model_dump(mode="json")
@@ -747,7 +749,7 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     view = render_review_bundle(
         dossier, task_procedure=skill("chief-risk-officer/review-portfolio-evidence")
     )
-    assert unrouted(cro) == {k: v.rstrip() for k, v in view.files}
+    assert unrouted(files_of(cro)) == unrouted(dict(view.files))
     assert "`risks`: at most 16 in one answer" in files_of(cro)["README.md"]
     risk = {
         "findings": ["F1"],

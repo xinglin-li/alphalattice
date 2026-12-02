@@ -48,7 +48,6 @@ from alphalattice.protocols.actor_execution.answers import (
 from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_INDEX,
     PACKING_RULE,
-    READING_RULE,
     AgentBundle,
     AgentBundleRecord,
     AgentRole,
@@ -56,6 +55,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     BundleSection,
     bundle_directory_key,
     bundle_slot,
+    compose_bundle,
     pack_sections,
 )
 
@@ -70,6 +70,7 @@ TASK_PROCEDURES: dict[str, str] = {
 }
 """What each role's bundle opens with: the role's task procedure, the one text every
 agent that answers the role reads."""
+
 
 ANSWER_FIELDS: dict[str, str] = {"ANALYST": "analysis_answer", "CRO": "review_answer"}
 """Which submission field an answer to each role's bundle completes."""
@@ -361,6 +362,7 @@ class EvidenceReviewBundles:
                 packet,
                 task_procedure=procedure,
                 earlier=self._earlier_findings(packet.request),
+                instructions=route or (),
             )
             submission = self.app._analysis_submission(
                 chosen,
@@ -410,10 +412,9 @@ class EvidenceReviewBundles:
                 task_procedure=procedure,
                 last_review=self._last_review(chosen),
                 strategy_title=installed.title if installed else None,
+                instructions=route or (),
             )
             submission = self.app._review_submission(dossier, read_at=read_at)
-        if route is not None:  # a review member's own submit, ending its README
-            bundle = replace(bundle, files=tuple(_routed(bundle.files, route)))
         return self.store_bundle(
             role=role, directory=directory, bundle=bundle, submission=submission
         )
@@ -494,28 +495,20 @@ class EvidenceReviewBundles:
             ),
             stem="task",
         )
-        index = "\n".join(
+        bundle = compose_bundle(
             (
                 f"# {role} specialist interpretation",
                 "",
-                "Read the listed product Task metadata and exact references. This bundle does "
+                "Read the task metadata and exact references below. This bundle does "
                 "not contain numerical diagnostics unless explicitly shown in its material; "
                 "name absent evidence in your answer.",
-                *(f"- {file.name}" for file in materials),
-                "",
-                READING_RULE,
                 "",
                 *(ANSWER_FILE if route is None else route),
                 "Keep the loaded role card's stage and network permissions: product CLI reads "
                 "in ANALYZE/REVIEW, and only authorized EXECUTE outputs in its assigned out "
                 "directory. This final action does not authorize other writes.",
-                "",
-                PACKING_RULE,
-                "",
-            )
-        )
-        bundle = AgentBundle(
-            ((BUNDLE_INDEX, index), *((file.name, file.text) for file in materials))
+            ),
+            materials,
         )
         return self.store_bundle(
             role=role,
@@ -576,6 +569,7 @@ class EvidenceReviewBundles:
             "bundle_reference": record.record_hash,
             **({"task_id": submission["task_id"]} if "task_id" in submission else {}),
             "index": BUNDLE_INDEX,
+            **({} if bundle.read_through is None else {"read_through": bundle.read_through}),
             "files": [{"name": name, "text": text} for name, text in bundle.files],
             "packing_rule": PACKING_RULE,
             # Its submit, the directory bound and the answer the one thing left.
@@ -646,12 +640,6 @@ class EvidenceReviewBundles:
         if not self.app.artifacts.exists(BUNDLE_CATEGORY, slot):
             return None
         return self.app.artifacts.load(BUNDLE_CATEGORY, slot, AgentBundleRecord)
-
-
-def _routed(files: tuple[tuple[str, str], ...], route: tuple[str, ...]) -> list[tuple[str, str]]:
-    """The bundle's files with its route closing the README, the member's one final action."""
-    end = "\n\n" + "\n\n".join(route) + "\n"
-    return [(n, t.rstrip("\n") + end if n == "README.md" else t) for n, t in files]
 
 
 ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"

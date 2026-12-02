@@ -10,9 +10,8 @@ description: Challenge one sealed Portfolio book against the Analyst's findings 
 
 What to name
 
-1. Read the bundle's index (`README.md`) first, then every file it lists under
-   Files, including holdings, findings and coverage. The bundle is complete;
-   there is nothing to fetch. It names its subject and date, a book or a
+1. Read the bundle's `README.md` in full, including holdings, findings and
+   coverage. When it gives line ranges, read each range once. It names its subject and date, a book or a
    date's published positions; name them in `summary`.
 2. Name a risk only for findings that are a real major negative for a held
    position, and order the risks by the holding's weight, heaviest first. Cite

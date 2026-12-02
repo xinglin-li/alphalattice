@@ -1354,11 +1354,8 @@ def test_an_open_issue_on_a_reading_of_an_earlier_method_is_read_and_stays_open(
             if EARLIER_METHOD_NOTE in value.limitations
         }
         assert set(still.cited_finding_handles) <= earlier, "its basis, marked"
-        findings = "".join(
-            text
-            for name, text in render_review_bundle(dossier, task_procedure="").files
-            if name.startswith("findings-")
-        )
+        document = render_review_bundle(dossier, task_procedure="").text("README.md")
+        findings = document.partition("\n## Material\n")[2]
         assert EARLIER_METHOD_NOTE.split(":")[0] in findings
 
         silent = SubmittedPortfolioReviewActor(

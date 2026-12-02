@@ -76,13 +76,14 @@ def execute(
                 operations.goals.store,
                 operations._file_floor,
             )
+            workspace = operations.workspace_session.workspace
             parts = committee.bundle_parts(
                 request.agent_role,
                 dated,
                 store,
                 now,
                 request.bundle_directory,
-                workspace=operations.workspace_session.workspace,
+                workspace=workspace,
             )
             try:
                 prepared = EvidenceReviewBundles(operations.review).prepare_agent_bundle(

@@ -583,8 +583,9 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
         assert recommendation.route is PortfolioReviewRoute.MATERIAL_OBJECTION
         assert receipt.outcome.issue_evaluations[0].entity_id == ENTITY
         assert all("exposed holding" not in reason for reason in recommendation.reasons)
-        files = dict(render_review_bundle(dossier, task_procedure="").files)
-        assert ("not held" in files["findings-01.md"]) == (weight == 0)
+        document = render_review_bundle(dossier, task_procedure="").text("README.md")
+        findings = document.partition("\n## Material\n")[2]
+        assert ("not held" in findings) == (weight == 0)
         view = evidence_cro_body(
             project_published_review(
                 recommendation=recommendation,

@@ -83,7 +83,8 @@ VERDICT_RULE: Final = (
 ALIAS_RULE: Final = (
     "Name every target and position by its floor alias: a point (T1), a holding (H3), a message "
     "(M4) or a fact (S2); a member's role (ALPHA, RISK, CRO) is never a target, so answer its "
-    "message by M alias. Type no other digit, since the Host renders every number."
+    "message by M alias. Cite floor figures by alias. A STANCE or REPLY may include other "
+    "figures in its prose."
 )
 """How every member and the PM name what they speak of; NUMBER and TARGET refusals hold it."""
 BELOW_FINDING: Final = "Below the agenda line, a HIGH Evidence negative on {holdings}"
@@ -177,8 +178,8 @@ ROUTE_STANCE: Final = (
 ROUTE_END: Final = (
     "This route is the bundle's only final action: there is no answer file and nothing for "
     "the lead to submit. Its steps: send your STANCE, wait, then take the turn the wait "
-    "offers (TAKE_YOUR_DISCUSSION_TURN: a CHALLENGE or REPLY, or its offered pass) and wait "
-    "again until the floor settles or closes."
+    "offers (TAKE_YOUR_DISCUSSION_TURN: a CHALLENGE or REPLY, or its offered pass). Return "
+    "when the floor accepts your turn. The PM follows the floor to its verdict."
 )
 """A member route's last step: the route is its only final action."""
 

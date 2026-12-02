@@ -2683,6 +2683,7 @@ class _Chain:
         keys = ("status", "index", "files", "answer_file", "submit_command", "submit_arguments")
         return {
             **{k: written.get(k) for k in keys},
+            **({"read_through": written["read_through"]} if "read_through" in written else {}),
             "bundle_directory": written.get("bundle_directory", str(target)),
         }
 
@@ -3442,7 +3443,8 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
 
 def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Wait for what the floor addresses to this member (`for_you`): revealed stances, a
-    challenge for the PM, a reply or ruling on its message, the settled debate or the close.
+    challenge for the PM, a reply or ruling on its message, its open turn, the settled debate or
+    the close.
     """
     document = {
         "operation": "COMMITTEE_READ",
@@ -3459,6 +3461,7 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
         return read is not None and bool(
             outcome_of(read) != "OK"
             or read.get("for_you")
+            or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
             or read.get("settled")
             or read.get("stage") == "CLOSED"
         )

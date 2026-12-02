@@ -6,9 +6,11 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from alphalattice.interface.local_application.answers import ExperienceRecallAnswer
+from alphalattice.interface.local_application.cli import schema
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
@@ -91,6 +93,43 @@ def test_a_goal_or_floor_read_takes_its_wait_and_its_mark() -> None:
         PortfolioResearchOperationRequest(
             operation="GOAL_SHOW", goal_id=UUID(int=1), wait_seconds=5
         )
+
+
+@pytest.mark.proves("local_application.committee_positions_have_one_reading")
+@pytest.mark.parametrize("kind", ["STANCE", "REPLY"])
+@pytest.mark.parametrize("form", ["mapping", "pairs", "records", "conflict"])
+def test_committee_positions_match_the_published_form(kind: str, form: str) -> None:
+    """Both public list forms normalize before a floor, and conflicts name their field."""
+    message = {
+        "kind": kind,
+        "text": "Keep the 5% cap.",
+        "positions": {
+            "mapping": {"H1": "OBJECT"},
+            "pairs": [["H1", "OBJECT"], ["H1", "OBJECT"]],
+            "records": [{"target": "H1", "position": "OBJECT"}],
+            "conflict": [["H1", "OBJECT"], ["H1", "SUPPORT"]],
+        }[form],
+        **({"reply_to": "M1"} if kind == "REPLY" else {}),
+    }
+    payload = {
+        "operation": "COMMITTEE_SUBMIT",
+        "update_task_id": str(UUID(int=2)),
+        "committee_role": "RISK",
+        "committee_key": "0" * 32,
+        "committee_message": message,
+    }
+    assert Draft202012Validator(schema("COMMITTEE_SUBMIT")).is_valid(payload)
+    if form == "conflict":
+        with pytest.raises(ValidationError, match="committee_positions_conflict") as refused:
+            validate_request_document(payload)
+        (error,) = refused.value.errors(include_input=False, include_url=False)
+        assert error["loc"] == ("committee_message", "positions")
+        assert error["type"] == "committee_positions_conflict"
+        assert all(word in error["msg"] for word in ("mapping", "list", "one position"))
+        return
+    admitted = validate_request_document(payload).committee_message
+    assert admitted.model_dump()["positions"] == {"H1": "OBJECT"}
+    assert admitted.text == message["text"]
 
 
 @pytest.mark.proves("local_application.strategy_readback_requests_keep_their_scope")

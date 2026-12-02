@@ -1,13 +1,51 @@
 """Goal and committee request fields and their public descriptions."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field
+from pydantic_core import PydanticCustomError
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .contracts import RequestFieldModel
+
+_Position = Literal["SUPPORT", "OBJECT", "RESERVE"]
+_Positions = Annotated[dict[str, _Position], Field(max_length=32)]
+
+
+class _PositionRecord(RequestFieldModel):
+    model_config = ConfigDict(extra="forbid")
+    target: str
+    position: _Position
+
+
+def _positions_by_target(value: object) -> object:
+    """Read each listed position once and keep the floor's mapping on the wire."""
+    if not isinstance(value, list):
+        return value
+    positions: dict[str, str] = {}
+    for item in value:
+        if isinstance(item, dict) and item.keys() == {"target", "position"}:
+            target, position = item["target"], item["position"]
+        elif isinstance(item, list | tuple) and len(item) == 2:
+            target, position = item
+        else:
+            raise PydanticCustomError(
+                "committee_positions_shape",
+                "Use a mapping or a list of target-position pairs",
+            )
+        if not isinstance(target, str) or not isinstance(position, str):
+            raise PydanticCustomError(
+                "committee_positions_shape", "Use a target alias and a position as text"
+            )
+        if target in positions and positions[target] != position:
+            raise PydanticCustomError(
+                "committee_positions_conflict",
+                "Positions conflict. Use one position per target in a mapping or list of pairs",
+            )
+        positions[target] = position
+    return positions
 
 
 class CommitteeMessage(RequestFieldModel):
@@ -18,16 +56,20 @@ class CommitteeMessage(RequestFieldModel):
     """STANCE (blind first round), CHALLENGE, REPLY, PASS (a yielded turn); the PM's RULING,
     VERDICT, the person's answer to what the PM handed them (PERSON_ANSWER)."""
     text: str = Field(min_length=1, max_length=4000)
-    """Its words; a holding or point goes by its alias (H3, T2), never a number."""
+    """Its words; identify holdings and points by their aliases (H3, T2)."""
     targets: tuple[str, ...] = Field(default=(), max_length=16)
     """The tension points (T1), holdings (H3) or messages (M4) it is about."""
     reply_to: str | None = Field(default=None, pattern=r"^M[0-9]{1,4}$")
     """The message it answers, which a REPLY (any message), a RULING (a challenge not yet
     ruled) and a PERSON_ANSWER (an item the PM handed the person) name; no other kind."""
-    positions: dict[str, Literal["SUPPORT", "OBJECT", "RESERVE"]] = Field(
-        default_factory=dict, max_length=32
-    )
-    """A stance's position on each agenda point."""
+    positions: Annotated[
+        _Positions,
+        BeforeValidator(
+            _positions_by_target,
+            json_schema_input_type=_Positions | list[tuple[str, _Position] | _PositionRecord],
+        ),
+    ] = Field(default_factory=dict)
+    """A stance's positions by target, as a mapping or as a list of target-position pairs."""
     outcome: (
         Literal["ADOPT", "REJECT", "FOR_THE_PERSON", "PROCEED", "PROCEED_WITH_NOTES", "DECLINE"]
         | None

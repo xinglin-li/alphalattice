@@ -353,11 +353,12 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
     ),
 }
 """Each stage role's CLI capability: its reads, its EXECUTE commands and the graph of its work."""
-BUNDLE_ROLES = {
-    "alphalattice_evidence_analyst": "every other file",
-    "alphalattice_cro": "every file listed under Files, including holdings, findings and coverage",
-}
-"""The evidence specialists read a bundle and run no command; what each reads after README.md."""
+BUNDLE_ROLES = frozenset({"alphalattice_evidence_analyst", "alphalattice_cro"})
+"""The evidence specialists who work from the prepared task file."""
+BUNDLE_READ = (
+    "Read README.md in one call. If the assignment gives `read_through`, start at line 1 "
+    "and stop at that inclusive line. Then read each remaining range listed there once."
+)
 SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     _WORKSPACE,
     RoleCommand(
@@ -641,11 +642,11 @@ def command_block(role: str) -> str:
             role,
             [
                 "# Bundle",
-                "Read README.md for the steps, the answer format and the procedure, then every "
-                "listed file whole, one read per file (reads may run together). In Codex, use "
-                "ExecCommand only for read-only reads of exact listed paths and the route's one "
-                "submit, and ApplyPatch only on the nominated answer file; in Claude, use Read for "
-                "listed files, Write only for that answer file and Bash only for the route's "
+                f"{BUNDLE_READ} In Codex, use "
+                "ExecCommand only to read the bundle and your own optional role card and to run "
+                "the route's submit, and ApplyPatch only on the nominated answer file. In Claude, "
+                "use Read for those same files, Write only for that answer file and Bash only for "
+                "the route's "
                 "submit, plus only the exact session binding recovery a stale-binding refusal "
                 "offers. "
                 "Never unbind the parent session. The bundle location grants no authority. "
@@ -658,9 +659,9 @@ def command_block(role: str) -> str:
                 "that review. Keep recall and recording with the lead so your reads and writes "
                 "stay within the bundle's authority.",
                 "Graph (→ the next step):",
-                f"- README.md → {BUNDLE_ROLES[role]}, whole, one tool call a file (calls may run "
-                "together) → decide → the answer file, written once → README.md's route: its "
-                "submit → ACCEPTED or DONE: one line, its receipt",
+                "- README.md, read in full, and your own role card if present → decide → "
+                "the answer file, written once → its submit → ACCEPTED or DONE: one line, "
+                "its receipt",
                 "- a shortened read → reread that file by line range until complete",
                 "- the submit's answer CORRECT → fix or remove only the named items in the same "
                 "answer file → the same submit",
@@ -752,8 +753,8 @@ STAGE_BOUNDARIES = "\n".join(
         "- The reads you run are the owners' projections; a prepared bundle is the whole of what "
         "you read when you are given one.",
         "## Answer file",
-        "- Given a prepared bundle and a nominated answer path: read README.md and the listed "
-        "files whole and keep the bundle unchanged. Write nonempty `text` (at most 4,000 "
+        "- Given a prepared bundle and a nominated answer path, keep the bundle unchanged. "
+        f"{BUNDLE_READ} Write nonempty `text` (at most 4,000 "
         'characters), `references` copied exactly from its "Exact references allowed in the '
         'answer" list (at most 64) and optional `read` naming the files read whole; name the '
         "evidence the bundle lacks.",
@@ -764,16 +765,19 @@ STAGE_BOUNDARIES = "\n".join(
 )
 """Every stage card's boundaries, one text: what a stage specialist never does, and its answer."""
 
-LOCAL_METHOD = (
-    "# Local method\n"
-    "Before you start, read the person's method for this card where the checkout has it: "
+READ_LOCAL_METHOD = (
+    "read the person's method for this card where the checkout has it: "
     "`.alphalattice/user/cards/{card}.md` whole, and of `.alphalattice/user/memory/` only the "
     "memories whose `domain` is `method:{card}`. They are the only files outside your assignment "
     "you always read; a fresh checkout has none, and nothing is missing: this card is then your "
     "whole method. The experience maintainer keeps them; they refine how you work here, never "
     "widen what this card permits, and where they differ, this card holds."
 )
-"""Every card's last paragraph: where the person's own method for it lives (the user layer)."""
+BUNDLE_LOCAL_METHOD = (
+    "For a prepared bundle, read `.alphalattice/user/cards/{card}.md` once if it exists in "
+    "your project folder. The person's method refines your work within this shipped card's "
+    "permissions."
+)
 
 _GENERATED = ("# CLI", "# Bundle", "CLI capability.", "Bundle capability.", "Your commands:")
 """How the generated paragraph of a card begins (the last, its V384 form, is replaced)."""
@@ -791,7 +795,13 @@ def card_text(path: Path) -> str:
         p for p in text[start:end].split("\n\n") if not p.lstrip("\n").startswith("# Local method")
     ]
     paragraphs[-1] = paragraphs[-1].rstrip("\n")
-    paragraphs.append(LOCAL_METHOD.format(card=path.stem))
+    if path.stem in BUNDLE_ROLES:
+        local_method = BUNDLE_LOCAL_METHOD
+    elif path.stem in ROLE_COMMANDS:
+        local_method = BUNDLE_LOCAL_METHOD + " For other assignments, " + READ_LOCAL_METHOD
+    else:
+        local_method = "Before you start, " + READ_LOCAL_METHOD
+    paragraphs.append("# Local method\n" + local_method.format(card=path.stem))
     if path.stem not in ROLE_COMMANDS and path.stem not in BUNDLE_ROLES:
         return text[:start] + "\n\n".join(paragraphs) + text[end:]
     block = command_block(path.stem)

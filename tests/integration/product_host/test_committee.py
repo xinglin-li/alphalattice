@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -771,9 +772,15 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     every stance is in; then each member's wait wakes on all the others' stances."""
     store, now = _floor(tmp_path, readback)
     _say(store, now, "PM", "STANCE")
-    _say(store, now, "ALPHA", "STANCE", positions={"T1": "OBJECT"})
+    target = _read(store, now, None, 0)["tension_points"][0]["alias"]
+    prose = "Keep the 5% cap."
+    _say(store, now, "ALPHA", "STANCE", text=prose, positions=[[target, "OBJECT"]])
     alpha = _read(store, now, "ALPHA", 0)
     assert alpha["stage"] == "STANCES" and [m["role"] for m in alpha["messages"]] == ["ALPHA"]
+    assert (alpha["messages"][0]["positions"], alpha["messages"][0]["text"]) == (
+        {target: "OBJECT"},
+        prose,
+    )
     assert (alpha["seen"], alpha["for_you"]) == (0, [])  # its own M2 never passes the PM's M1
     person = _read(store, now, None, 0)
     assert (person["message_count"], person["member_count"], person["stances_in"]) == (0, 4, 2)
@@ -791,7 +798,7 @@ def test_the_stances_stay_blind_until_all_four_are_in(
 
 
 @pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
-@pytest.mark.parametrize("news", ["row", "moment", "crossed"])
+@pytest.mark.parametrize("news", ["row", "moment", "crossed", "turn"])
 def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
     tmp_path: Path, readback: dict[str, Any], news: str
 ) -> None:
@@ -803,7 +810,7 @@ def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
     assert floor is not None
     window = datetime.fromisoformat(floor.opened["stances_close_at"])
     began = time.monotonic()
-    start = {"row": NOW, "moment": window - timedelta(seconds=0.3)}.get(news, window)
+    start = {"row": NOW, "turn": NOW, "moment": window - timedelta(seconds=0.3)}.get(news, window)
     projections: list[datetime] = []
 
     def clock() -> datetime:
@@ -812,7 +819,12 @@ def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
         return start + timedelta(seconds=time.monotonic() - began)
 
     member = {"committee_role": "ALPHA", "committee_key": floor.key("ALPHA")}
-    request = Request(operation="COMMITTEE_READ", update_task_id=UUID(TASK), **member)
+    request = Request(
+        operation="COMMITTEE_READ",
+        update_task_id=UUID(TASK),
+        committee_seen=4 if news == "turn" else 0,
+        **member,
+    )
 
     def read(at: datetime) -> dict[str, object]:
         projections.append(at)
@@ -820,18 +832,25 @@ def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
             store, request, at, provenance=None, dated=lambda: None, file_floor=lambda: None
         )
 
-    for role in ("PM", "ALPHA", "RISK") if news == "row" else ("PM",):
-        _say(store, now, role, "STANCE")
-    assert not committee.addressed(read(window - timedelta(seconds=1)))
+    if news == "turn":
+        _stances(store, now)
+    else:
+        for role in ("PM", "ALPHA", "RISK") if news == "row" else ("PM",):
+            _say(store, now, role, "STANCE")
+        assert not committee.addressed(read(window - timedelta(seconds=1)))
     projections.clear()
     timer = Timer(0.2, _say, (store, now, "CRO", "STANCE")) if news == "row" else None
     if timer:
         timer.start()
-    body = committee.read_addressed(store, TASK, read, 10.0, clock)
+    body = committee.read_addressed(store, TASK, read, 0.1 if news == "turn" else 10.0, clock)
     if timer:
         timer.join(5)
     assert committee.addressed(body) and body["stage"] == "DEBATE", body.get("stage")
-    assert body["for_you"] and time.monotonic() - began < 5
+    if news == "turn":
+        assert body["next_action"] == "TAKE_YOUR_DISCUSSION_TURN"
+        assert not body["for_you"] and len(projections) == 1
+    else:
+        assert body["for_you"] and time.monotonic() - began < 5
 
 
 def test_the_committee_windows_name_the_hosts_local_moments(tmp_path, readback, host_local_clock):
@@ -889,21 +908,19 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     other = ask("COMMITTEE_OPEN", session="s-2")  # whose route it is, and the floor's read
     assert not {"pm_key", "pm_route"} & set(other) and other["detail"] == committee.OPENER_WORDS
     assert other["next_requests"]["read"] == {"operation": "COMMITTEE_READ", "update_task_id": TASK}
-    plain, typed = (CommitteeMessage(kind="STANCE", text=t) for t in ("Hold H1.", "Hold 5%."))
-    sent = [(floor.key("CRO"), plain), (floor.key("PM"), typed)]  # a submit needs its key field
+    plain = CommitteeMessage(kind="STANCE", text="Hold H1.")
     codes = [
-        ask("COMMITTEE_SUBMIT", committee_role="PM", committee_key=k, committee_message=m)
-        for k, m in sent
-    ] + [ask("COMMITTEE_READ", committee_role="ALPHA", committee_key=k) for k in (None, "0" * 32)]
-    assert [c["failure_code"].rsplit(":")[-1] for c in codes] == ["KEY", "NUMBER", "KEY", "KEY"]
+        ask(
+            "COMMITTEE_SUBMIT",
+            committee_role="PM",
+            committee_key=floor.key("CRO"),
+            committee_message=plain,
+        ),
+        *(ask("COMMITTEE_READ", committee_role="ALPHA", committee_key=k) for k in (None, "0" * 32)),
+    ]
+    assert [c["failure_code"].rsplit(":")[-1] for c in codes] == ["KEY", "KEY", "KEY"]
     assert all(c["rule"] in c["failure_code"] and c["next_requests"]["floor"] for c in codes)
     assert "committee_key" not in codes[0]["next_requests"]["floor"]
-    codes[1] = worded_refusal(codes[1])
-    assert {"resubmit", "same", "message", "figure", "reference", "alias"} <= set(
-        codes[1]["detail"].split()
-    )
-    assert codes[1]["next_action"] == "READ_THE_FLOOR"
-    assert {"H1", "T1"} <= set(codes[1]["aliases"])  # NUMBER lists what may be named (#6)
     stance = ask(
         "COMMITTEE_SUBMIT",
         committee_role="PM",
@@ -1223,7 +1240,7 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """requirement (the committee): a specialist sends three challenges or replies after its
-    stance, names numbers only by alias, and only the PM rules."""
+    stance, replies can retain numeric prose, and only the PM rules."""
     store, now = _floor(tmp_path, readback)
     _stances(store, now)
     with pytest.raises(ValueError, match=r"message_refused:ROLE"):
@@ -1234,8 +1251,19 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
     assert challenge in _read(store, now, "PM", 4)["for_you"]
     # Resent as it stands, it answers with its first admission and spends none of the three.
     assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",)) == challenge
-    for said in ("Agreed.", "Still so."):  # distinct replies; a resend spends nothing
-        _say(store, now, "CRO", "REPLY", reply_to=challenge, text=said)
+    reply = "Keep the 5% cap."
+    _say(
+        store,
+        now,
+        "CRO",
+        "REPLY",
+        reply_to=challenge,
+        text=reply,
+        positions=[{"target": "H1", "position": "OBJECT"}],
+    )
+    kept = _read(store, now, "CRO", 0)["messages"][-1]
+    assert (kept["positions"], kept["text"]) == ({"H1": "OBJECT"}, reply)
+    _say(store, now, "CRO", "REPLY", reply_to=challenge, text="Still so.")
     with pytest.raises(ValueError, match=r"message_refused:CAP"):
         _say(store, now, "CRO", "REPLY", reply_to=challenge, text="Once more.")
     with pytest.raises(ValueError, match=r"message_refused:SHAPE"):
@@ -2004,7 +2032,10 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     caller = {"caller": "HUMAN", "read_files": None, "agent_run": None, "accepted_bundle": None}
     rebuilt = {**EVIDENCE, "explanation": "Read the rebuilt generation's Evidence gaps."}
     generations = {"original": EVIDENCE, "rebuilt": rebuilt}
-    generation_reads, standing_reads = [], []
+    generation_reads, standing_reads, binding_reads = [], [], []
+    app._session_binding = lambda *session: binding_reads.append(session)
+    specialist = copy_context()
+    specialist.run(REQUEST_PROVENANCE.set, RequestProvenance(vendor="codex", session="child-risk"))
     readings = {}
     with (
         patch.object(EvidenceReviewDelivery, "review_standing", current_standing),
@@ -2031,7 +2062,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
                 agent_role=role,
                 bundle_directory=str(directory),
             )
-            actual = review_operations.execute(app, request, **caller)
+            actual = specialist.run(review_operations.execute, app, request, **caller)
             assert len(verified) == read_count, label
             assert len(standing_reads) == len(generation_reads) == index, label
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
@@ -2039,6 +2070,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             readings[label] = actual["view"]
     assert any(at in line for line in readings["review re-ask"] or ())
     assert readings["new generation"] != readings["review re-ask"]
+    assert not binding_reads
     from alphalattice.control.product_host.composition.review_updates import bundle_update
 
     held = len(verified)  # the bundle's held book answers a review's name and its store's alike

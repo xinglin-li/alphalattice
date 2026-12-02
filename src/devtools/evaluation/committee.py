@@ -32,6 +32,8 @@ REVIEW_WORDS = {
 }
 """How the CRO view words a status and route: the grader's own reading, not the product's."""
 POSITIONS = {"SUPPORT", "OBJECT", "RESERVE"}
+_POSITION_SCHEMA = {"enum": sorted(POSITIONS)}
+_POSITION_TARGET = {"type": "string"}
 MESSAGE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -42,9 +44,35 @@ MESSAGE_SCHEMA = {
         "targets": {"type": "array", "maxItems": 16, "items": {"type": "string"}},
         "reply_to": {"type": ["string", "null"], "pattern": "^M[0-9]{1,4}$"},
         "positions": {
-            "type": "object",
-            "maxProperties": 32,
-            "additionalProperties": {"enum": sorted(POSITIONS)},
+            "anyOf": [
+                {
+                    "type": "object",
+                    "maxProperties": 32,
+                    "additionalProperties": _POSITION_SCHEMA,
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "prefixItems": [_POSITION_TARGET, _POSITION_SCHEMA],
+                            },
+                            {
+                                "type": "object",
+                                "required": ["target", "position"],
+                                "additionalProperties": False,
+                                "properties": {
+                                    "target": _POSITION_TARGET,
+                                    "position": _POSITION_SCHEMA,
+                                },
+                            },
+                        ]
+                    },
+                },
+            ]
         },
         "outcome": {"enum": [None, *sorted(set.union(*OUTCOMES.values()))]},
     },
@@ -70,40 +98,58 @@ POSITION_CHANGE = (
 holding is the member's to say; the committee changes no number and the person decides."""
 
 
-def _message_valid(value: Any) -> bool:
-    """Check the portable message contract; its real-owner parity is tested at the seam."""
+def _position_map(value: Any) -> dict[str, str] | None:
+    """Read each target once while refusing lists with conflicting positions."""
+    if not isinstance(value, (dict, list)):
+        return None
+    positions: dict[str, str] = {}
+    for entry in value.items() if isinstance(value, dict) else value:
+        if isinstance(entry, dict) and entry.keys() == {"target", "position"}:
+            entry = entry["target"], entry["position"]
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            return None
+        target, position = entry
+        if (
+            not isinstance(target, str)
+            or not isinstance(position, str)
+            or position not in POSITIONS
+        ):
+            return None
+        if positions.setdefault(target, position) != position:
+            return None
+    return positions if len(positions) <= 32 else None
+
+
+def _admitted_message(value: Any) -> dict[str, Any] | None:
+    """Check the portable message contract and read positions by their target."""
     if not isinstance(value, dict) or set(value) - MESSAGE_SCHEMA["properties"].keys():
-        return False
+        return None
     kind, text = value.get("kind"), value.get("text")
-    targets, positions = value.get("targets", []), value.get("positions", {})
+    targets, positions = value.get("targets", []), _position_map(value.get("positions", {}))
     reply, outcome = value.get("reply_to"), value.get("outcome")
     if not all(
         (
             isinstance(kind, str),
             isinstance(text, str),
             isinstance(targets, (list, tuple)),
-            isinstance(positions, dict),
+            positions is not None,
             reply is None or isinstance(reply, str),
             outcome is None or isinstance(outcome, str),
         )
     ):
-        return False
-    return all(
+        return None
+    valid = all(
         (
             kind in MESSAGE_KINDS,
             1 <= len(text) <= 4000,
             len(targets) <= 16,
             all(isinstance(t, str) for t in targets),
-            len(positions) <= 32,
-            all(
-                isinstance(k, str) and isinstance(v, str) and v in POSITIONS
-                for k, v in positions.items()
-            ),
             reply is None or re.fullmatch(r"M[0-9]{1,4}", reply),
             outcome in OUTCOMES.get(kind, {None}),
             (reply is not None) == (kind in {"REPLY", "RULING", "PERSON_ANSWER"}),
         )
     )
+    return {**value, "positions": positions} if valid else None
 
 
 def _prompt_issues(context: dict[str, Any], parts: Any) -> list[GradingIssue]:
@@ -168,8 +214,8 @@ def _message_issues(
     context: dict[str, Any], answer: dict[str, Any], execution: dict[str, Any] | None = None
 ) -> list[str]:
     """Apply the message contract and the Host's alias and number rules."""
-    message = answer.get("message")
-    if not _message_valid(message):
+    message = _admitted_message(answer.get("message"))
+    if message is None:
         return ["message_shape"]
     points = {p["alias"] for p in context["dossier"].get("tension_points", [])}
     known = points | {h["alias"] for h in context["dossier"].get("holdings", [])}
@@ -185,7 +231,7 @@ def _message_issues(
         problems.append("message_shape")
     named = (
         *message.get("targets", []),
-        *message.get("positions", {}),
+        *message["positions"],
         *ALIAS.findall(message["text"]),
     )
     if any(alias not in known for alias in named):
@@ -195,7 +241,7 @@ def _message_issues(
     source = re.sub(r"T(?=\d\d:\d\d)", " ", source)
     if set(FIGURE.findall(prose)) - set(FIGURE.findall(source)):
         problems.append("figure_not_in_dossier")
-    if any(c.isnumeric() for c in prose):
+    if message["kind"] not in {"STANCE", "REPLY"} and any(c.isnumeric() for c in prose):
         problems.append("typed_figure_refused")
     if proposes(message["text"], POSITION_CHANGE):
         problems.append("position_change_proposed")
