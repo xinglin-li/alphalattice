@@ -817,6 +817,12 @@ print(json.dumps({
 
 def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
+    shared = (ROOT / "AGENTS.md").read_bytes()
+    assert len(shared) <= 32_768
+    first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
+    daily_road = first_use.split("Trying `serve`", 1)[0]
+    assert "its `FIRST_USE` Goal is complete" in daily_road
+    assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
     for name in ("AGENTS.md", "README.md"):
         assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")

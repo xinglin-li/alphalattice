@@ -1,66 +1,127 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-11-29 against the 0.2.10 development build
 
-**Your first step in every session, before any answer:** run `Get-Content
-.alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat` them),
-then read each memory the request touches. They are the person's own layer (below)
-and may change what you do; a missing file means there is none yet. Claude Code
-has already imported the two, so it skips the command, not the memories: still
-open each memory the request touches.
+**Before any answer in every session:** run `Get-Content
+.alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
+then open each memory the request touches. Missing files mean no personal
+instructions yet. Claude Code imports those two files; still open each relevant
+memory.
 
-AlphaLattice computes and records local quantitative research. You state the
-question, follow the product's answers and explain the evidence to the person.
-The answers lead: each one's `next_action` and `next_requests` decide your next
-step, and a nested part's own hint describes only that part.
+AlphaLattice computes and records local quantitative research. State the question,
+follow its `next_action` and `next_requests`, and explain the evidence. A nested
+hint applies only to its own part.
 
 ## Read the person's layer
 
-`.alphalattice/user/` holds this person's tuning of the checkout: memories, a local
-guide, and method for each card and Skill. No release contains or writes it. Read
-its index and guide first, as above, and `agent-notes/INDEX.md` in a workspace you
-continue when that file exists. They refine this
-guide and never widen what it permits; a memory is background, so verify what it
-names before acting on it. A sealing goal answer offers `RECORD_THE_EXPERIENCE`:
-follow it through the alphalattice-maintenance Skill, using its Goal and Task reads.
-The Host supplies the trigger; the agent summarizes the experience. Record the person's
-correction in their own words at once, and back the layer up before upgrading the checkout.
+`.alphalattice/user/` is the person's memory, guide and tuning for cards and Skills.
+No release ships or writes it. Read its index and guide first, plus
+`agent-notes/INDEX.md` when continuing a workspace that has one. This layer refines
+this guide without widening permissions. Verify what a memory names before acting.
+A sealing goal offers `RECORD_THE_EXPERIENCE`: follow it through the
+alphalattice-maintenance Skill with its Goal and Task reads. The Host triggers it;
+you summarize it. Record the person's corrections verbatim at once and back up
+their layer before upgrading.
+
+## Delegate and ask for decisions
+
+### What only a person decides
+
+Everything else is a default you take and disclose in one line. These are the
+person's. Name the decision and ask once, in one line; on a clear yes, send it
+with their words, `--person-said "<their words>" --asked "<your question>"`.
+Never paraphrase or invent the words, and never send the person to a page to
+click. Words that say no person gave them are refused
+(`person_confirmation.not_the_persons_words`): with no person to ask, leave the
+decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
+standing exception: it answers its two requests (network on, SEC filings at the
+default budget), and under it you may send the Evidence install the Host offers,
+as it stands; the Host takes nothing else for it.
+
+- Network access, except preparation and default SEC acquisition under the first
+  use's delegation.
+  If an Evidence install loses `evidence_setup`, read its offered form and restore
+  the exact setup from the original offer; that read grants no permission to
+  change issuers or scope.
+- Strategy activation, except under the first use's delegation; deactivation
+  always. Model and Factor activation.
+- Daily research automation, the daily committee setting, how a review's Analyst bundles
+  are read, and the usage-reading switch.
+- Storage cleanup and pins; data-decision grants and their revocation.
+- Preparation, data issues and membership changes outside the first use's
+  delegation, and a new research-input version: keep the current input and tell
+  the person newer data exists.
+- Source scope beyond the default budget; retrieval model downloads outside the
+  first use's delegation; a dependency outside the lock.
+- Scope: a request authorizes its stated scope only. Updating source data,
+  sealing a new input or starting a different experiment is a new decision.
+- External sharing or publication. A paid action is never relayed. Isolation the
+  host cannot enforce holds the run.
+
+### Specialists
+
+Load the shipped Data, Factor, Alpha, Risk or Portfolio card for its professional
+question, the Evidence Analyst and CRO cards for their bundles
+([specialists](.agents/skills/alphalattice-research/references/specialist-handoff.md)).
+Give an executor the exact workspace, permitted operations, references, goal and
+budget. For a stage role, submit its answer with the preparation's `submit_command`.
+Evidence Analysts, CROs and committee members submit through their own keyed routes.
+The Host checks shape and bindings, never scientific correctness. A wait is one call,
+never a poll.
+
+## Interrupt and report
+
+On interruption, stop admitting work and name running Tasks; `task cancel
+<task-id>` stops one, and `task show <task-id>` confirms it. After a timeout or
+lost connection, read the known Task rather than resubmitting its run. Deliberately
+stopped work uses `goal abandon <goal-id> --reason <reason>`.
+Before following a Task, the client prints its id and executable `read`; if the
+tool window ends, send that read. With structured `--output`, it also saves the
+admission and names `output_file` before stage progress; without it, no file is saved.
+
+Complete a goal by the versioned [procedure](.agents/skills/alphalattice-research/references/goals.md)
+with actual criterion answers, references, findings and unresolved work. Its
+completion offer binds inline references and returns the `report`, sealed ids/hashes
+and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
+Goal reads or exports. Repair a returned `report_error` with its offered export,
+without resubmission. Keep the experience-recording action and link the
+**Timeline**, **Conversation**, **Results** and each result's `local_web_url`.
+State supported claims, time, coverage and open issues; promise no profit,
+independent validation or trades.
 
 ## Read earlier research
 
-When asked what earlier research found or what to avoid repeating, read the selected
-workspace's Host history. Start with `alphalattice experience recall --query "<sentence>"`
-for a question or `alphalattice experience brief --goal <goal-id>` for a known Goal.
-`alphalattice experience list` reads recorded trials and notes. Use
-`alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`
-for a read-only comparison of recorded methods. Use the requested cutoff for dated
-research and verify what still applies. The [request index](.agents/skills/alphalattice-research/references/intents.md)
-explains when to use each read. Personal memory supplies context for these reads.
+For earlier findings or what to avoid repeating, read the selected workspace's Host
+history. Start with `alphalattice experience recall --query "<sentence>"` for a
+question or `alphalattice experience brief --goal <goal-id>` for a Goal.
+`alphalattice experience list` reads trials and notes. For a read-only method
+comparison use
+`alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
+Use the requested cutoff for dated research and verify what still applies. See the
+[request index](.agents/skills/alphalattice-research/references/intents.md).
+Personal memory supplies context.
 
 ## Change the checkout
 
-Use a separate source checkout to fix a runtime bug or add a new strategy, model
-or Feature kernel. A wheel installs the runnable package and its agent guidance.
-Keep the installed wheel unchanged when answering a research question. Use its
-offered methods and report an unsupported target or horizon as a limit of the
-installed release.
-In the source checkout, follow `docs/public-source/extending.md` to find the owner,
-then change that owner and run its regression tests. For a workspace custom factor
-that uses the installed plugin interface, follow the
+Fix a runtime bug or add a strategy, model or Feature kernel in a separate source
+checkout. A wheel supplies the runtime and guidance. For research, keep the wheel
+unchanged, use its offered methods, and name unsupported targets or horizons.
+In a checkout, find the owner in `docs/public-source/extending.md`, change it and
+run its regression tests. For a custom factor through the installed plugin
+interface, follow the
 [research contract](.agents/skills/alphalattice-research/references/research-contract.md).
 
-A changed computation gets a new method identity and new result evidence; earlier
-results keep their recorded method and inputs. Fix an identity or evidence-binding
-refusal at its cause; never bypass the check or edit a stored record to make it pass.
-
-For an invalid Feature document or strategy declaration, send its offered controls or
-inputs request, repair the invalid fields and plan again with the same research choices.
+A changed computation gets a new method identity and result evidence. Earlier
+results retain their method and inputs. Fix identity or evidence-binding refusals
+at their cause. Never bypass a check or edit a stored record to pass it.
+For invalid Feature or strategy fields, send the offered controls or inputs
+request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-At first use and any refusal naming a missing dependency, run the doctor for the
-active installation. In a source checkout, run `uv run python -m alphalattice.interface.local_application.native_setup doctor`
-from its root after `uv sync --locked --all-extras`. For a persistent wheel, run the
-same module with the tool environment's Python beneath `uv tool dir`.
+Run the active installation's doctor at first use and on a missing-dependency refusal.
+From a checkout after `uv sync --locked --all-extras`, run
+`uv run python -m alphalattice.interface.local_application.native_setup doctor`.
+With a persistent wheel, run that module with the tool Python under `uv tool dir`.
 
 From the pinned Claude Code launch folder, keep the launch command's data-root
 setting and `uvx` options. Replace the command from `alphalattice` through
@@ -70,35 +131,42 @@ setting and `uvx` options. Replace the command from `alphalattice` through
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Fill each missing `host_readiness` item by its `who_decides`, disclose locked repairs,
-and relay one question before an outside-lock install.
+Fill missing `host_readiness` items by `who_decides`. Disclose locked repairs;
+relay one question before an outside-lock install. DuckLake and SQLite scanner
+binaries come from locked dependencies. For a failed DuckLake or SQLite
+scanner load, follow the refusal: `uv sync --locked --extra data` in a checkout,
+the same launch with `--reinstall` after `uvx`, or `uv tool install --reinstall`
+for the same wheel with its locked requirements.
 
-The DuckLake and SQLite scanner binaries come from locked data dependencies. If one fails to load, follow the refusal's repair. Use `uv sync --locked --extra data` in a checkout, add `--reinstall` after `uvx` to repeat that launch, or reinstall the same wheel with `uv tool install --reinstall` and its locked requirements.
+Off PATH, use the shared guides' binding block and give every specialist the matching
+absolute prefix. No shell update or restart is needed. Examples use `alphalattice` as
+a placeholder. When serving from another shell, set `ALPHALATTICE_SHELL` to the
+specialists' shell, `posix` or `powershell`.
 
-Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell.
-
-If you installed AlphaLattice in this session, continue here: read this guide and
-the research Skill by the paths `configure` printed under `continue_here`, and tell
-the person its `disclosure` in one line ([setup](.agents/skills/alphalattice-research/references/operating.md)).
-Before each specialist, check your host's subagent tool: if the tool lists the role
+After installing, continue here: read the guide and research Skill by the paths
+in `configure`'s `continue_here`, and tell the person its `disclosure` in one line
+([setup](.agents/skills/alphalattice-research/references/operating.md)).
+Before each specialist, check the host's subagent tool. If the tool lists the role
 (for example, `alphalattice_alpha`), start that shipped role with its assignment.
 On Codex, pass `fork_turns="none"` to `spawn_agent`. If the tool does not list the role,
-open a fresh session in the configured project using `continue_here.open_session` so the host can load it,
-then resume the same research. If the role is still missing, stop and report it.
-A Claude Code startup step is separate from the network-permission question.
-For a new Host on Claude Code desktop, use its available `run_in_terminal` tool to
-probe the Terminal panel shell as the operating guide describes; only after a successful outside-every-Job result, declare
-`ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for this serve invocation, then remove it.
-Codex's panel capability is undeclared; never assume a panel from a host's name alone.
+open a fresh session headlessly in the configured project with `continue_here.open_session`,
+then resume its session ID with the research handoff. If still absent, stop and report it.
+
+Claude Code startup and network permission are separate. For a new Host on Claude
+Code desktop, probe the Terminal panel with `run_in_terminal` as the operating guide
+says. Only after it proves the shell outside every Job, set
+`ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for that serve alone, then remove it.
+Codex's panel capability is undeclared; never infer a panel from the host name.
+
 <!-- message: host.start.terminal.guide -->
 On Claude Code desktop, use the available Terminal panel through `run_in_terminal`; on Codex, use an available agent-driven Terminal panel in the same way. If detached start is refused, choose the first applicable `terminal_routes` offer and run `terminal_command` yourself there. Only without such a panel, give the person the same command for a terminal they own, then wait for their word. The Host cannot inspect your tools; its escape and authenticated readiness checks still decide STARTED.
 
 The app may ask the person to approve that one line.
 
-Use a new workspace for new research. On a move to 0.2.10, keep earlier
-workspaces, data roots and backups for their original release. Start the new Host
-with a fresh absolute data root and a new workspace. If an earlier store is
-refused, use its original release to read or restore it.
+Use a new workspace for new research. For a move to 0.2.10, preserve earlier
+workspaces, roots and backups for their original release. Serve the new Host with
+a fresh absolute root and new workspace. Read or restore a refused old store in
+its original release.
 
 For a new workspace under the current data root, run:
 
@@ -106,72 +174,66 @@ For a new workspace under the current data root, run:
 alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
 ```
 
-Use `--detach` on both Claude Code and Codex. Never keep a long-lived serve in a background
-Bash task: its time limit can stop the Host and running Tasks. STARTED requires a ready,
-authenticated Host proved outside its parent Job. A readiness timeout can leave the named
-process starting: follow its offered log or stop recovery before another launch.
-An explicitly session-only Host still accepts `--stop-on-stdin`; a held update then waits
-for the next session. Never bypass Job containment through a broker, service
-or scheduler. `alphalattice host stop` joins running work and stops your Host.
-A detached Host stops after fifteen idle minutes when it has no work due. Add
-`--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
-`--no-resident` selects idle shutdown for a detached launch. A resident Host
-releases its workspace connections and writer lease after two idle minutes and
-reopens them for the next request. After thirty idle minutes or under memory
-pressure it unloads cached models and retires idle workers. Terminal-attached
-Hosts also trim by default.
+Use `--detach` on Claude Code and Codex. A background Bash task can time out and
+kill serve and its Tasks; never use it for a long-lived Host. STARTED needs a ready,
+authenticated Host proved outside its parent Job. A readiness timeout can leave
+the named process starting: follow the offered log or stop recovery before retrying.
+For an explicitly session-only Host, `--stop-on-stdin` still works; a held update
+waits for the next session. Never bypass Job containment via broker, service or
+scheduler. `alphalattice host stop` joins running work and stops your Host.
+With no work due, a detached Host stops after fifteen idle minutes. Use `--resident`
+for one launch or `ALPHALATTICE_HOST_RESIDENT=1` for future ones; `--no-resident`
+selects detached idle shutdown. A resident Host releases workspace connections
+and writer lease after two idle minutes and reopens on request. It unloads cached
+models and retires idle workers after thirty idle minutes or under memory pressure.
+Terminal-attached Hosts also trim by default.
 
 <!-- message: host.reuse.guide -->
 A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
 
-Once it serves, its
-ready lines end with the next action, OPEN_THE_WORKBENCH. The rule: the
-Workbench opens in the coding app's built-in browser, visibly, once, never in a separate
-system browser, so keep `--no-browser` on every serve you start. In Claude Code's desktop
-app, load the browser pane's tools and open the printed link with `preview_start` (url),
-which shows the person a card in the chat; never `navigate` or a background tab for this
-first open. In Codex, open it in Codex's built-in browser. Then tell the person in one line
-that the Workbench is open there, with the link. Only a host with no built-in browser (a
-terminal CLI) gives the person the link alone. Open it so at the start of every session,
-first use or daily: on a Host already serving, your Session's first answer carries
-`workbench`, the same next action with a launch link of its own; open that link the same
-way. Never navigate or click the Workbench to show work. Your Session binds itself when it first works on the workspace, and
-its first research request opens a goal when it holds none. A committee member's
-bundle, message or review answer counts toward its floor's or thread's open goal
-instead, and a committee message never opens one; once that goal has closed, a
-member's request opens the Session's own goal, as a first research request does.
-Usage notices belong to the selected host Session; an unverified-participant count may exceed the displayed identifiers.
-Commands then omit `--workspace`. Where an agent sandbox protects the project's `.codex`
-(Codex's default workspace-write), the Host binds the Session in the workspace's own
-folder instead and every answer's `session_binding` says so: keep naming `--workspace`
-on each command, with nothing to approve. Use the **alphalattice-research** Skill for research
+When the ready lines end with OPEN_THE_WORKBENCH, open it visibly once in the
+coding app's built-in browser, never a separate system browser. Keep `--no-browser` on each serve. In Claude Code
+desktop, load browser pane tools and use `preview_start` (url), which shows a card
+in chat; never `navigate` or a background tab for first open. In Codex use its
+built-in browser. Tell the person in one line it is open there, with the link.
+Only a host without a built-in browser (terminal CLI) gives just the link. Do this
+at the start of every session, first use or daily. On an already-serving Host,
+your Session's first answer supplies its own launch link and action in `workbench`.
+Never navigate or click to show work.
+
+A Session binds itself on first workspace work. Its first research request opens a
+goal if it holds none. A committee member's bundle, message or review answer counts
+toward the floor's or thread's open goal; a committee message never opens one.
+After that goal closes, a member request opens its Session's own goal as usual.
+Usage notices belong to the selected host Session. Unverified-participant counts
+may exceed displayed identifiers. Then omit `--workspace`. When a sandbox (such as
+Codex workspace-write) protects project `.codex`, the Host binds in the workspace
+folder and shows that in each `session_binding`; keep naming `--workspace` on
+each command, with nothing to approve. Use the **alphalattice-research** Skill
 ([command contract](.agents/skills/alphalattice-research/references/operating.md)).
 
 ## Run the first use from the person's sentence
 
-Reads accept `summary`, `compact` and `full`. Save the complete owner
-answer with `--output` when you will continue from it, cite it or hand it on.
-Goal-profile displays remain compact; their `--output` contains the full profile.
+Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`.
+Its complete envelope fits 32 KiB with whole offers and a `full_answer` pointer.
+Save exact owner bytes with `--output "<out>/answer.json"` for any answer you
+continue, cite or hand on, independently of summary. In summary mode give
+`--output` before reading stdin or sending a write. Goal-profile displays stay
+compact and their output contains the full profile. Follow the pointer for omitted
+data; omission is not empty. Legacy `--view full` stdout is deprecated.
 
-On Claude Code and Codex, use `--view summary` for reads: the complete envelope stays
-within 32 KiB and gives whole offers and a `full_answer` pointer. Use `--output "<out>/answer.json"`
-when you need the complete owner answer; it saves the exact owner bytes, independently of
-the summary. Give `--output` before reading stdin or sending a write in summary mode.
-Follow the pointer for omitted data; an omission is not an empty value. Legacy `--view full`
-stdout remains available with a deprecation notice; prefer the summary and saved answer.
+Refusal `error_info` names the category and owner domain from the registry;
+`reason` keeps the exact code. Read the catalog message and safe field paths.
+Unknown keys are `<unrecognized>`. A category grants neither retry nor authority;
+follow the unchanged offer or ask where required.
 
-Where a refusal carries `error_info`, its category and owner domain come from the registry,
-and `reason` keeps its exact failure code. Read its catalog message and safe field paths;
-unknown supplied keys appear as `<unrecognized>`. A category grants no retry or authority:
-follow the unchanged offered request or ask the person where required.
-
-A project has one first use. A new session reads the project binding and `workspace show`
-first: once the first use is complete with its strategy running forward, a date's sentence is
-the daily road in that same workspace. In a project whose first use is already
-complete, `serve` on another new workspace refuses before it starts,
-and `first-use prepare` refuses a second first use, by name (`local_client.first_use_completed`):
-each names the workspace and offers its `research-update plan`. Only when the person asks for
-separate new research, asked in one line, run it again with `--new-research`.
+A project has one first use. Read its binding and `workspace show` each new session.
+Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
+sentence follows Daily in that workspace.
+Trying `serve` in another new workspace or `first-use prepare` again refuses
+before a second first use (`local_client.first_use_completed`), names the workspace
+and offers `research-update plan`. Only retry with `--new-research` when the person
+asks for separate research in one line.
 
 Start it in the workspace you serve, with the person's exact sentence and the date it names
 for the positions (today's when it names none), as you read it:
@@ -180,21 +242,22 @@ for the positions (today's when it names none), as you read it:
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<out>/first-use.json"
 ```
 
-It first checks the setup a first use cannot run without, and opens nothing while
-it is missing: the resolved command your specialists' routes run in their own fresh
-shells, including its absolute uv launcher off PATH, and the retrieval environment.
-On Codex it also checks that Codex trusts this project: an untrusted project loads
-neither its `.codex/config.toml` nor the specialists, and Codex warns that untrusted
-project-local configuration is disabled. `project_trust` is the person's item: relay its
-`words` and one step in one line, `codex exec --trust` in the project, and never change
-their Codex settings yourself. A `project_trust` whose `present` is null is unknown: a Codex
-configuration it names cannot be read; first use continues, and you relay its `words`.
-On `local_client.first_use_setup_missing`, read the refusal for this installation (checkout, uvx or wheel). Run each `missing` item's `commands`,
-disclosing them (a person's item is asked once, in one line). If the retrieval
-runtime is missing, use its offered locked setup command. A checkout uses its
-retrieval lock, and an installed release uses its packaged runtime requirements.
-Say the returned `disclosure` in one line, including when the cache is empty. Software outside the lock still needs the person's permission. Run the same command
-again. It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
+First use opens nothing before setup: it checks the specialist command in fresh
+shells (absolute uv launcher off PATH) and the retrieval environment. On Codex it
+also checks trust. An untrusted project loads neither `.codex/config.toml` nor the
+specialists and Codex warns. `project_trust` is the person's item: relay its `words`
+and `codex exec --trust` in the project in one line. Never edit their Codex settings.
+Null `present` means the named configuration is unreadable; first use continues
+and you relay its `words`.
+
+For `local_client.first_use_setup_missing`, read this installation's refusal
+(checkout, uvx or wheel). Run each `missing` item's `commands` and disclose them;
+ask a person's item once in one line. Use the offered locked retrieval setup:
+checkout retrieval lock or packaged runtime requirements. Relay `disclosure` in one
+line even with an empty cache. Anything outside the lock needs the person's
+permission. Run the same command again.
+
+It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
 goal's delegation and follows each Task. The goal is this session's; the same sentence and
 date reuse it from another session, and a shell with no agent session puts
 `--goal <goal_id>` before each later step's command. Tell the person first how the product reads the
@@ -413,69 +476,3 @@ from the controls with no number of your own, then ask in one line. Name its
 components; its holdings count and rules (top-k, exits, tranches, capital split);
 the book's results, as a replay and never a forecast; the date whose positions
 activation produces and its entry session; and how to stop it.
-
-## Delegate and ask for decisions
-
-### What only a person decides
-
-Everything else is a default you take and disclose in one line. These are the
-person's. Name the decision and ask once, in one line; on a clear yes, send it
-with their words, `--person-said "<their words>" --asked "<your question>"`.
-Never paraphrase or invent the words, and never send the person to a page to
-click. Words that say no person gave them are refused
-(`person_confirmation.not_the_persons_words`): with no person to ask, leave the
-decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
-standing exception: it answers its two requests (network on, SEC filings at the
-default budget), and under it you may send the Evidence install the Host offers,
-as it stands; the Host takes nothing else for it.
-
-- Network access, except preparation and default SEC acquisition under the first
-  use's delegation.
-  If an Evidence install loses `evidence_setup`, read its offered form and restore
-  the exact setup from the original offer; that read grants no permission to
-  change issuers or scope.
-- Strategy activation, except under the first use's delegation; deactivation
-  always. Model and Factor activation.
-- Daily research automation, the daily committee setting, how a review's Analyst bundles
-  are read, and the usage-reading switch.
-- Storage cleanup and pins; data-decision grants and their revocation.
-- Preparation, data issues and membership changes outside the first use's
-  delegation, and a new research-input version: keep the current input and tell
-  the person newer data exists.
-- Source scope beyond the default budget; retrieval model downloads outside the
-  first use's delegation; a dependency outside the lock.
-- Scope: a request authorizes its stated scope only. Updating source data,
-  sealing a new input or starting a different experiment is a new decision.
-- External sharing or publication. A paid action is never relayed. Isolation the
-  host cannot enforce holds the run.
-
-### Specialists
-
-Load the shipped Data, Factor, Alpha, Risk or Portfolio card for its professional
-question, the Evidence Analyst and CRO cards for their bundles
-([specialists](.agents/skills/alphalattice-research/references/specialist-handoff.md)).
-Give an executor the exact workspace, permitted operations, references, goal and
-budget. For a stage role, submit its answer with the preparation's `submit_command`.
-Evidence Analysts, CROs and committee members submit through their own keyed routes.
-The Host checks shape and bindings, never scientific correctness. A wait is one call,
-never a poll.
-
-## Interrupt and report
-
-On interruption, stop admitting work and name running Tasks; `task cancel
-<task-id>` stops one, and `task show <task-id>` confirms it. After a timeout or
-lost connection, read the known Task rather than resubmitting its run. Deliberately
-stopped work uses `goal abandon <goal-id> --reason <reason>`.
-Before following a Task, the client prints its id and executable `read`; if the
-tool window ends, send that read. With structured `--output`, it also saves the
-admission and names `output_file` before stage progress; without it, no file is saved.
-
-Complete a goal by the versioned [procedure](.agents/skills/alphalattice-research/references/goals.md)
-with actual criterion answers, references, findings and unresolved work. Its
-completion offer binds inline references and returns the `report`, sealed ids/hashes
-and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
-Goal reads or exports. Repair a returned `report_error` with its offered export,
-without resubmission. Keep the experience-recording action and link the
-**Timeline**, **Conversation**, **Results** and each result's `local_web_url`.
-State supported claims, time, coverage and open issues; promise no profit,
-independent validation or trades.

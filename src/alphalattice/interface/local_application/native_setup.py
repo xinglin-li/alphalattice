@@ -1240,7 +1240,27 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
     """
     folder = project.resolve()
     claude = host == "claude-code"
-    command = f'cd "{folder}"; claude' if claude else f'codex -C "{folder}"'
+    quoting = shell()
+    directory = folder.as_posix() if quoting == "posix" else str(folder)
+    prompt = (
+        "Report which shipped AlphaLattice specialist roles this session can start, "
+        "then return without starting work."
+    )
+    if claude:
+        launch = join(["claude", "--print", "--output-format", "json", "--", prompt], quoting)
+        if quoting == "powershell":
+            enter = join(
+                ["Set-Location", "-LiteralPath", directory, "-ErrorAction", "Stop"], quoting
+            )
+            command = f"{enter}; {launch}"
+        else:
+            enter = join(["cd", "--", directory], quoting)
+            command = f"({enter} && {launch})"
+    else:
+        command = join(
+            ["codex", "exec", "--json", "--skip-git-repo-check", "-C", directory, "--", prompt],
+            quoting,
+        )
     skill = folder / (".claude" if claude else ".agents") / "skills/alphalattice-research"
     return {
         "read": [str(folder / "AGENTS.md"), str(skill / "SKILL.md")],

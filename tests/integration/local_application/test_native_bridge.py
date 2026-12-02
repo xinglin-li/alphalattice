@@ -597,7 +597,11 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
                 str(project.resolve() / ".agents/skills/alphalattice-research/SKILL.md"),
             ]
             assert here["specialists"] == str(project.resolve() / ".codex/agents")
-            assert here["open_session"] == f'codex -C "{project.resolve()}"'
+            assert here["open_session"].startswith("codex exec --json --skip-git-repo-check -C ")
+            directory = (
+                project.resolve().as_posix() if setup.shell() == "posix" else str(project.resolve())
+            )
+            assert directory in here["open_session"]
             assert here["open_session"] in here["disclosure"]
             assert here["disclosure"] == str(setup.worded("native_setup.specialist_route")).replace(
                 "{command}", here["open_session"]
@@ -661,7 +665,9 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     assert configured["status"] == "LOCAL_DECLARATIONS_VALIDATED"
     here = configured["continue_here"]
     assert configured["next"] == setup.worded("native_setup.specialist_next")
-    assert here["open_session"] == f'cd "{project.resolve()}"; claude'
+    assert "claude --print --output-format json" in here["open_session"]
+    directory = project.resolve().as_posix() if setup.shell() == "posix" else str(project.resolve())
+    assert directory in here["open_session"]
     assert here["open_session"] in here["disclosure"]
     assert here["disclosure"] == str(setup.worded("native_setup.specialist_route")).replace(
         "{command}", here["open_session"]
