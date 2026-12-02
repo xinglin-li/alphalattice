@@ -26,6 +26,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
 )
+from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.control.product_host.research_authoring.factor_inputs import read_factor_bundle
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
@@ -38,6 +39,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel.execution import Events
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
@@ -46,6 +48,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     FACTOR_SCALE,
     OBSERVED_AT,
     _source_loader_for,
+    build_real_risk_workspace,
 )
 from tests.workspace_task_runner.task_control_support import task_execution
 
@@ -940,8 +943,21 @@ def test_listing_activity_is_bound_bounded_and_optional(
         if sidecar_path and path == sidecar_path[0] and len(refused) == 1:
             # Read at the first delivery, while the stage still runs.
             seen.setdefault(("delivered",), app.readback())
+            seen.setdefault(("preview",), app.preview())
 
     monkeypatch.setattr(TaskTelemetry, "record_json", staticmethod(refuse_second_sidecar_write))
+    rates: list[dict[str, Any]] = []
+    progress_writes: list[tuple[int, int | None]] = []
+    real_replace = TaskTelemetry.replace_json
+
+    def keep_rates(path, data, **kwargs):
+        rates.extend([data["hydration"]] if "hydration" in data else [])
+        kept = real_replace(path, data, **kwargs)
+        if "raw_ready" in data:  # the data stage's listing counts, and as a follow reads them
+            progress_writes.append((data["raw_ready"], app.listings_loaded(task.task_id)))
+        return kept
+
+    monkeypatch.setattr(TaskTelemetry, "replace_json", staticmethod(keep_rates))
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         app = WorkspacePreparationApplication(
             session,
@@ -963,7 +979,19 @@ def test_listing_activity_is_bound_bounded_and_optional(
             return fetch(symbols_requested, **kwargs)
 
         provider.fetch_daily = observe_from_the_network_edge  # type: ignore[method-assign]
-        app.execute(task.task_id)
+        from alphalattice.control.product_host.data_preparation import (
+            application as preparation_owner,
+        )
+
+        events = Events()  # the preparation's own events, apart from the Task Control rows'
+        monkeypatch.setattr(preparation_owner, "EVENTS", events)
+        with events.subscribed(("task", str(task.task_id))) as chunks:
+            app.execute(task.task_id)
+        # Each listing count the data stage keeps (its "0 of N", then each chunk's) is an
+        # event a STATUS follow hears, and the follow reads that count back.
+        assert chunks.heard == len(progress_writes) >= 2
+        assert progress_writes[0] == (0, 0) and progress_writes[-1] == (3, 3)
+        assert all(kept == read for kept, read in progress_writes)
 
         # The initial denominator precedes the first hydration and activity delivery.
         first = seen[("AAA",)]
@@ -1028,8 +1056,69 @@ def test_listing_activity_is_bound_bounded_and_optional(
         assert seen[("delivered",)]["progress"]["raw_ready"] == 0, "the chunk record waits"
         assert all(r["noted_at"] and r["observed_at"] for r in during["rows"])
 
+        # The preview while the stage ran: the universe its sources froze and the listings the
+        # store recorded as audited by then (all three of the chunk), said as preliminary.
+        during_preview = seen[("preview",)]
+        assert (during_preview["status"], during_preview["preliminary"]) == ("PREVIEW", True)
+        assert during_preview["universe"]["listings"] == 4
+        assert (during_preview["market"]["candidates"], during_preview["market"]["loaded"]) == (
+            4,
+            3,
+        )
+        assert during_preview["state"].startswith("3 of 4 listings loaded; preliminary")
+
         # Completed stage activity remains history, with each transition's origin and cause.
         after = app.readback()
+        # The stage's per-chunk progress record carries its measured hydration rate.
+        assert rates and rates[-1]["listings"] == 3 and rates[-1]["seconds"] >= 0
+        # The preview after the stage: every loaded listing's recent moves; reading it writes
+        # nothing of the Task's.
+        records = app._path(task.task_id, "progress").parent
+        kept = {p: p.read_bytes() for p in records.rglob("*") if p.is_file()}
+        preview = app.preview(task.task_id)
+        assert {p: p.read_bytes() for p in records.rglob("*") if p.is_file()} == kept
+        market = preview["market"]
+        assert (market["candidates"], market["loaded"]) == (4, 3)
+        assert sorted(row["symbol"] for row in market["listings"]) == ["AAA", "BBB", "CCC"]
+        assert all(row["last_close"] > 0 and row["last_session"] for row in market["listings"])
+        assert market["breadth"]["listings_with_a_month"] == 3
+        # Bound to the onboarding this Task ran: a later maintenance retry of its failed
+        # candidate shares its candidate manifest, and the preview still reads its own.
+        from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+            CurrentUniverseOnboarding,
+        )
+        from alphalattice.foundation.market_data_ops.sources.universe import (
+            bootstrap_from_candidate_manifest_document,
+        )
+        from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+        from tests.researcher_methodology_surface.real_workspace import PROFILE_PATH
+
+        store = MarketDataRepository(session.workspace)
+        owned = json.loads(app._path(task.task_id, "onboarding").read_text("utf-8"))
+        run = store.current_universe_onboarding_run(owned["onboarding_id"])
+        frozen = json.loads(app._path(task.task_id, "freeze_sources").read_text("utf-8"))
+        (failed,) = (
+            item.listing_id
+            for item in store.current_universe_onboarding_listings(run.onboarding_id)
+            if item.symbol == "FAIL"
+        )
+        retry = CurrentUniverseOnboarding(
+            store=store,
+            bootstrap=bootstrap_from_candidate_manifest_document(frozen["candidate"]),
+            profile_path=PROFILE_PATH,
+            provider=provider,
+            as_of_session=run.as_of_session,
+            history_start=run.history_start,
+            requested_listing_ids=(failed,),
+            retry_of=run.onboarding_id,
+        )
+        retry.admit(observed_at=observed[0] + timedelta(hours=1))
+        later = store.current_universe_onboarding_run(retry.onboarding_id)
+        assert later.candidate_manifest_hash == run.candidate_manifest_hash
+        assert later.onboarding_id != run.onboarding_id and later.created_at > run.created_at
+        market = app.preview(task.task_id)["market"]
+        assert (market["candidates"], market["loaded"]) == (4, 3), "the retry's, not its own"
+        assert (store.onboarding_preview(retry.onboarding_id) or {}).get("candidates") == 1
         activity = after["listing_activity"]
         assert after["activity_timing"]["last_work_at"] is None
         assert activity["availability"] == "NOT_CURRENT"
@@ -1385,6 +1474,36 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
         "verified_source_checkpoint_retained": False,
         "network_requests": "UNKNOWN_UNTIL_EXECUTION",
     }
+
+
+@pytest.mark.proves("product_host.a_preparation_reusing_local_data_shows_no_preliminary_view")
+def test_a_preparation_reusing_qualified_local_data_has_no_preliminary_view(tmp_path: Path):
+    """A preparation over the workspace's qualified local data loads no listings, so its preview
+    answers that none exists, naming the source mode, never a universe it did not freeze."""
+    root = build_real_risk_workspace(tmp_path).workspace
+    publish_research_workspace_manifest(root, ResearchWorkspaceManifest.research_only("reused"))
+    bind_existing_data_workspace(root)
+    with WorkspaceApplicationSession.acquire(root) as session:
+        app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
+        task = app.confirm(app.plan()["plan_hash"], caller="HUMAN")
+        verify = app.verify_stage
+
+        def stop_after_the_sources(**kwargs):
+            # The view is the sources' to decide; the later stages are not this test's.
+            value = verify(**kwargs)
+            if kwargs["work_item"].stage_id == "freeze_sources":
+                raise ConnectionError("simulated interruption after the sources froze")
+            return value
+
+        app.verify_stage = stop_after_the_sources
+        with pytest.raises(ConnectionError, match="after the sources froze"):
+            app.execute(task.task_id)
+        preview = app.preview(task.task_id)
+    assert (preview["status"], preview["source_mode"]) == (
+        "PREVIEW_UNAVAILABLE",
+        "REUSED_QUALIFIED_LOCAL_DATA",
+    ), preview
+    assert "universe" not in preview and "market" not in preview
 
 
 def test_missing_source_authority_refuses_before_task_or_market_database(tmp_path: Path):

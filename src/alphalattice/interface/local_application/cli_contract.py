@@ -1853,6 +1853,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "ANALYST_READS",
         "PENDING_DECISIONS",
         "WORKSPACE_PREPARE_READBACK",
+        "PREPARATION_PREVIEW",
         "ACTIVITY_REFUSALS",
         "ACTIVITY_LIST",
         "ACTIVITY_RECENT",

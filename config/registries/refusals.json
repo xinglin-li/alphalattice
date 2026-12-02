@@ -643,6 +643,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The Task is already RECOVERY_REQUIRED and must use its in-place recovery route rather than creating a competing plan."
 },
+"workspace_preparation.task_not_found": {
+"owner": "workspace_preparation",
+"category": "NOT_FOUND",
+"classification_note": "The named Task is not a preparation this workspace holds, or the workspace has none yet; read STATUS for the Task that runs."
+},
 "feature_research.custom_factor_failed": {
 "owner": "feature_research",
 "category": "FAILED_PRECONDITION"

@@ -1801,6 +1801,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/research-inputs/readback", "RESEARCH_INPUT_READBACK"),
     ("POST", "/api/experiments/draft", "EXPERIMENT_DRAFT"),
     ("GET", "/api/workspace/preparation", "WORKSPACE_PREPARE_READBACK"),
+    ("GET", "/api/workspace/preparation/preview", "PREPARATION_PREVIEW"),
     ("GET", "/api/workspace/data-issues", "DATA_ISSUES"),
     ("POST", "/api/workspace/data-issues/preview", "DATA_ISSUE_PREVIEW"),
     ("POST", "/api/workspace/data-issues/confirm", "DATA_ISSUE_CONFIRM"),

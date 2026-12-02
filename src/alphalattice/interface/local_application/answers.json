@@ -3243,7 +3243,7 @@
     "name": "progress",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last progress the Task recorded: phase, status, unit counts and retry time; none before it records any."
+    "meaning": "The last progress the Task recorded: phase, status, unit counts and retry time, and in the data stage its measured `hydration` rate; none before it records any."
    },
    {
     "name": "work_progress",
@@ -3268,6 +3268,76 @@
     "kind": "string|null",
     "required": false,
     "meaning": "When a deferred Task may be confirmed again, in ISO 8601; none without a retry time; carried only when deferred."
+   }
+  ]
+ },
+ "PREPARATION_PREVIEW": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`PREVIEW` once the preparation has frozen its sources, `PREVIEW_WAITING` before, `PREVIEW_UNAVAILABLE` when it reuses the workspace's qualified data and loads nothing, or `REFUSED` when no preparation Task is found."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The preparation Task previewed: the one named, else the latest."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": false,
+    "meaning": "That Task's lifecycle as Task Control holds it."
+   },
+   {
+    "name": "current_stage",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "The stage the Task is in, as STATUS names it."
+   },
+   {
+    "name": "source_mode",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `PREVIEW_UNAVAILABLE`, how the preparation sources its data: `REUSED_QUALIFIED_LOCAL_DATA`."
+   },
+   {
+    "name": "preliminary",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "True until the preparation succeeds: the view is not research inputs, and no stage, study or review reads it."
+   },
+   {
+    "name": "state",
+    "kind": "string",
+    "required": false,
+    "meaning": "One sentence for the person: how many of the universe's listings are loaded and that the view is preliminary, or that the research inputs are ready."
+   },
+   {
+    "name": "universe",
+    "kind": "object",
+    "required": false,
+    "meaning": "The universe the preparation prepares, from its frozen sources: `listings`, the count by source index (`by_index`) and the sources' `as_of`."
+   },
+   {
+    "name": "market",
+    "kind": "object|null",
+    "required": false,
+    "meaning": "Over the listings loaded so far: `candidates`, `loaded`, `as_of_session`, `listings` (each one's `symbol`, `name`, `last_session`, `last_close`, `return_1m`, `return_12m`, `volatility_12m` and `from_12m_high`, on adjusted closes where given) and the loaded set's `breadth`; none before the data stage has started."
+   },
+   {
+    "name": "hydration",
+    "kind": "object|null",
+    "required": false,
+    "meaning": "The data stage's measured rate in this execution, from its progress record: `seconds`, `listings` loaded and `listings_per_second`; none before its first chunk or once a later stage records its own progress."
+   },
+   {
+    "name": "failure_code",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `REFUSED`, why."
    }
   ]
  },

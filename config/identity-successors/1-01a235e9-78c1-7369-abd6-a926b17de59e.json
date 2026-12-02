@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ac35228647dc939e84546096001f37cf15aa0df069f1d59eeaae309307e9d092",
+   "successor": "blake3:30eb381700469cc3b86fe233295d32c5102e7e0b33bb23fbb0531e4e6d963129",
+   "change": "While preparing, first use shows the data loaded so far",
+   "reason": "Lawful change, the person's records otherwise equal: first use carries on in one call, and its preview reads the preparation's own data load. Each preparation now keeps one small record naming that load, read only by the preview; it is the one added record in the equality replay (47,371 against 47,370), and every first-use, next-day and market family is equal. Five roles take new implementation identities because the preview, the follow and the event are in their closures."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:c12c7c959ccf870b52da7d41dbf7bf8e62884ea1f37472a9a6b79d55eb0962b5",
+   "successor": "blake3:3c509ff0968fe1416b0c5f238fe526409b597ef7134e6ae604f28fae2956afa9",
+   "change": "While preparing, first use shows the data loaded so far",
+   "reason": "Lawful change, the person's records otherwise equal: first use carries on in one call, and its preview reads the preparation's own data load. Each preparation now keeps one small record naming that load, read only by the preview; it is the one added record in the equality replay (47,371 against 47,370), and every first-use, next-day and market family is equal. Five roles take new implementation identities because the preview, the follow and the event are in their closures."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:73a170ee2fb17045e9fd9202445016668750ac7f1beab43cbf3716d8e9de67cb",
+   "successor": "blake3:1c7f1f712943b0b6965e905d6a16425206b7310e08bd086d6bb645f22181aed0",
+   "change": "While preparing, first use shows the data loaded so far",
+   "reason": "Lawful change, the person's records otherwise equal: first use carries on in one call, and its preview reads the preparation's own data load. Each preparation now keeps one small record naming that load, read only by the preview; it is the one added record in the equality replay (47,371 against 47,370), and every first-use, next-day and market family is equal. Five roles take new implementation identities because the preview, the follow and the event are in their closures."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:bd95f82886ec2d7fb53ab86845eba9af07383e85e14c6566bfa0b8d96610f4f1",
+   "successor": "blake3:6faefe9b12c4619ae0c5338ee8e3e79cbd11771c641b76a32a8c092e97fb48d6",
+   "change": "While preparing, first use shows the data loaded so far",
+   "reason": "Lawful change, the person's records otherwise equal: first use carries on in one call, and its preview reads the preparation's own data load. Each preparation now keeps one small record naming that load, read only by the preview; it is the one added record in the equality replay (47,371 against 47,370), and every first-use, next-day and market family is equal. Five roles take new implementation identities because the preview, the follow and the event are in their closures."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:056659522b60dec71a4f8571b794dc46d3164141dc5489449ff1c8f3dda61e8d",
+   "successor": "blake3:4445e4c9c1f164770f501a5bc2509f375205a2f98851fcfcc5a1d95c35dec1c3",
+   "change": "While preparing, first use shows the data loaded so far",
+   "reason": "Lawful change, the person's records otherwise equal: first use carries on in one call, and its preview reads the preparation's own data load. Each preparation now keeps one small record naming that load, read only by the preview; it is the one added record in the equality replay (47,371 against 47,370), and every first-use, next-day and market family is equal. Five roles take new implementation identities because the preview, the follow and the event are in their closures."
+  }
+ ]
+}

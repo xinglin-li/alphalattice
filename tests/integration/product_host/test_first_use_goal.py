@@ -1096,7 +1096,7 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
         assert code == 0 and prepared["status"] == "AGENT_BUNDLE_READY", prepared
         material = "\n".join(
             (tmp_path / "data-bundle" / file["name"]).read_text("utf-8")
-            for file in prepared["files"][1:]
+            for file in prepared["files"]  # the bundle is one Markdown file
         )
         payload = material.split("Current data issue readback for this Task\n", 1)[1]
         view = json.loads(

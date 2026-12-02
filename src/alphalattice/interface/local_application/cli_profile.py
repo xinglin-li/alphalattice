@@ -63,12 +63,22 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("first-use", "prepare"),
-        "Open the first use from the person's sentence and named date "
-        "and prepare its data under its delegation, following each Task to its end; the answer "
-        "echoes the date's sessions and lays out the whole first use. "
+        "Open the first use from the person's sentence and named date and, under its "
+        "delegation, prepare its data and, given --dir, build the strategy, run and activate its "
+        "book, follow the date's update and prepare the review into it, following each Task to "
+        "its end; the "
+        "answer echoes the date's sessions and lays out the whole first use. "
         "The first stop is the answer.",
         agent="first-use",
-        fields=(("--sentence", "objective"), ("--date", "target_date")),
+        fields=(
+            ("--sentence", "objective"),
+            ("--date", "target_date"),
+            ("--dir", "bundle_root"),
+            ("--package", "strategy_package_id"),
+            ("--update", "update_task_id"),
+            ("--as-of", "evidence_as_of"),
+            ("--preparation", "preparation_binding_hash"),
+        ),
     ),
     LocalCommand(
         ("strategy", "build"),

@@ -149,6 +149,14 @@ const LiveWorkspace = (() => {
           spec.absorb(body,state,area);
           W.noteTransition(view,area);
         }
+        // While a preparation runs, what the person can already see (PREPARATION_PREVIEW): a
+        // read beside the Task's, never an input; a failed read shows nothing.
+        if(page==='welcome' && body.task_id && stateMoving(view?.lifecycle)) {
+          let shown=null;
+          try { shown=await Data.readShared('/api/workspace/preparation/preview?'+new URLSearchParams({task_id:body.task_id}),true); } catch { /* the preview is optional; the Task's own facts stand */ }
+          if(states.get(page)!==state) return;
+          state.preview=shown;
+        } else if(page==='welcome') state.preview=null;
         // The verified input's recorded cutoff and file presence come from the input owner.
         if(page==='welcome' && body.inputs?.length && !get('inputs')) await refresh('inputs','',true);
       }
@@ -683,6 +691,20 @@ const LiveWorkspace = (() => {
   const PREPARATION={key:'preparation',page:'overview',title:'Preparation work',railLabel:'Preparation stages; select to inspect, not execute',factsLabel:'Preparation facts',steps:PREPARATION_STEPS,lines:stageLines(PREPARATION_STEPS.map(([id])=>id)),fallbackLine:'Continuing the reported preparation stage.',
     oneUnit:{freeze_sources:'The sources are captured as one unit: the exact candidate list and its evidence.',publish_inputs:'The input is published as one unit from the panel.',verify_inputs:'The published input is verified as one unit by the input owner.'},
     view:()=>states.get('welcome')?.view,work,aside:stageAside,absorb:absorbListings,completedNow:(b)=>Boolean(b.inputs?.length)};
+  /* What the person can already see while the preparation runs (PREPARATION_PREVIEW): the
+   * universe its sources froze, then a view over the listings loaded so far, said as
+   * preliminary and not research inputs. Never an input, a rate or a time. */
+  function previewPanel(p) {
+    if(p?.status==='PREVIEW_UNAVAILABLE') return html`<section class="panel panel-body prep-preview" data-box="preview"><h3>${t('workbench.preparation_preview.title')}</h3><p class="caption">${t('workbench.preparation_preview.reused')}</p></section>`;
+    if(!p || p.status!=='PREVIEW') return '';
+    const u=p.universe || {}, m=p.market, b=m?.breadth, n=(x)=>Number(x || 0).toLocaleString('en-US');
+    const pct=(x)=>x==null ? '' : (Number(x)*100).toFixed(1)+'%';
+    const said=p.preliminary ? t('workbench.preparation_preview.preliminary',{k:n(m?.loaded),n:n(m ? m.candidates : u.listings)}) : t('workbench.preparation_preview.ready');
+    const facts=kv([[t('Universe'),t('{n} listings',{n:n(u.listings)})],...Object.entries(u.by_index || {}).map(([k,c])=>[k,n(c)]),...(b?.listings_with_a_month ? [[t('workbench.preparation_preview.up_month'),pct(b.share_up_1m)],[t('workbench.preparation_preview.median_month'),pct(b.median_return_1m)]] : [])]);
+    const rows=(m?.listings || []).filter(r=>r.return_12m!=null).sort((x,y)=>y.return_12m-x.return_12m).slice(0,10);
+    const moves=rows.length ? table([t('workbench.preparation_preview.symbol'),t('Name'),{label:t('workbench.preparation_preview.last_close'),type:'num'},{label:t('workbench.preparation_preview.one_month'),type:'num'},{label:t('workbench.preparation_preview.twelve_months'),type:'num'}],rows.map(r=>tr([html`<span class="mono">${r.symbol || ''}</span>`,r.name || '',Number(r.last_close).toFixed(2),pct(r.return_1m),pct(r.return_12m)])),t('workbench.preparation_preview.note')) : '';
+    return html`<section class="panel panel-body prep-preview" data-box="preview"><h3>${t('workbench.preparation_preview.title')}</h3><p class="caption">${said}</p>${facts}${moves}</section>`;
+  }
   /* The preparation while it runs or waits: the attention block, the work area, the
    * liveness line with the cancel beside it; the Home's head and the pinned run say the state. */
   function scene(b, v, state) {
@@ -695,7 +717,7 @@ const LiveWorkspace = (() => {
     const live=v.liveness, observedNow=life==='RUNNING' && live.status==='OBSERVED' && !stale;
     const cancelControl=stateMoving(life) ? typedBtn(t('Request cancel'),'task-cancel',id,'button compact',S.busy || !cancel?.available ? (cancel?.reason || '') : '') : '';
     const liveness=html`<p class="prep-liveness"${stale ? ' data-retained="true"' : ''}>${icon(observedNow ? 'activity' : 'info')}<span>${stale ? html`${t('Last observation at {time}, not re-read since:',{time:readWhen(state)})} ` : ''}${LiveTasks.liveness(v) || t('The Task is not executing; its lifecycle, not a heartbeat, says where it stands.')}${v.operation_running ? html` · ${t('the operation has not returned')}` : ''}</span>${cancelControl}</p>`;
-    return html`${history}${disconnected(state)}${attention(b,v,state)}${W.workArea(PREPARATION,b,v,state)}${liveness}<section class="panel prep-kept">${kept(v)}<p class="caption">${t('Closing or minimizing this page does not stop the preparation: it continues while the local service runs. Stopping the service or the computer interrupts it; the recorded stages stay, and a restarted service takes the Task up from its recorded evidence.')}</p><p class="caption">${t('Stage counts are not time estimates; no rate or remaining time is inferred. Missing telemetry is named, not invented.')}</p></section>${detail({readback:b,recovery:v})}`;
+    return html`${history}${disconnected(state)}${attention(b,v,state)}${W.workArea(PREPARATION,b,v,state)}${previewPanel(state.preview)}${liveness}<section class="panel prep-kept">${kept(v)}<p class="caption">${t('Closing or minimizing this page does not stop the preparation: it continues while the local service runs. Stopping the service or the computer interrupts it; the recorded stages stay, and a restarted service takes the Task up from its recorded evidence.')}</p><p class="caption">${t('Stage counts are not time estimates; no rate or remaining time is inferred. Missing telemetry is named, not invented.')}</p></section>${detail({readback:b,recovery:v})}`;
   }
   // The reader's own outage is the page's fact, kept apart from the Task's: what is shown is
   // the last owner observation, nothing is signalled as fresh, and a successful read recovers.

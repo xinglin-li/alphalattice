@@ -2052,6 +2052,10 @@ const CODE_WORDS = {
   WORKSPACE_BACKUP: "Back up workspace",
   WORKSPACE_BACKUPS: "Workspace backups",
   WORKSPACE_PREPARE_READBACK: "Read workspace preparation",
+  PREPARATION_PREVIEW: "workbench.preparation_preview.operation",
+  PREVIEW: "workbench.preparation_preview.status_preview",
+  PREVIEW_WAITING: "workbench.preparation_preview.status_waiting",
+  PREVIEW_UNAVAILABLE: "workbench.preparation_preview.status_reused",
   WORKSPACE_SHOW: "Workspace overview",
   // declared owner states, relations and kinds; never inferred from spelling.
   "VERIFIED_READBACK": "Owner readback checked",

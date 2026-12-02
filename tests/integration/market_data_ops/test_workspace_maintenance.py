@@ -51,6 +51,9 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
     PortfolioResearchOperations,
 )
 from alphalattice.control.product_host.composition.task_supervision import TaskSupervisor
+from alphalattice.control.product_host.data_preparation.application import (
+    TASK_KIND as PREPARATION_TASK_KIND,
+)
 from alphalattice.control.product_host.maintenance import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
@@ -3014,15 +3017,20 @@ def _daily_update(asleep: timedelta) -> None:
     assert ran == [now[0]]  # once, never once for each day it slept through
 
 
-def _follow(published: bool) -> None:
-    """A STATUS follow on a running Task whose Task Control row arrives, or never does."""
+def _follow(published: bool, chunk: bool = False) -> None:
+    """A STATUS follow on a running Task whose Task Control row arrives, or never does; on a
+    preparation, a hydration chunk's listings landing in the same stage move it on too."""
     task, reads, follow = uuid4(), [], cast(Any, PortfolioResearchOperations._moved_on)
-    running = SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=0)
-    staged = SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=1)
-    answers = [running]
+    kind = PREPARATION_TASK_KIND if chunk else "research"
+    running, staged = (
+        SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=count, task_kind=kind)
+        for count in (0, int(not chunk))
+    )
+    answers, loaded = [running], [25]
 
     def stage() -> None:  # the Task's own writer: its row lands, its subject is published
         answers.append(staged)
+        loaded.append(50)
         EVENTS.publish(("task", str(task)))
 
     def status(_task_id: object) -> SimpleNamespace:
@@ -3031,9 +3039,16 @@ def _follow(published: bool) -> None:
             Thread(target=stage).start()
         return reads[-1]
 
-    host = SimpleNamespace(dispatcher=SimpleNamespace(status=status))
+    host = SimpleNamespace(
+        dispatcher=SimpleNamespace(status=status),
+        preparation=SimpleNamespace(listings_loaded=lambda _task_id: loaded[-1]),
+    )
     if published:
-        assert follow(host, task, running, 5.0) is staged
+        begun = monotonic()
+        moved = follow(host, task, running, 5.0)
+        # A chunk moves the count the status body reads, not the projection returned.
+        assert moved is staged or (chunk and moved is running)
+        assert monotonic() - begun < 3.0 and loaded == [25, 50]
         assert len(reads) <= 2  # once subscribed, once on the event
         return
     begun = monotonic()
@@ -3162,6 +3177,10 @@ def _signal_after_timeout() -> None:
             id="the Host asleep past a due time runs once at wake",
         ),
         pytest.param(lambda: _follow(True), id="a wait whose event arrives returns at once"),
+        pytest.param(
+            lambda: _follow(True, chunk=True),
+            id="a wait on a preparation returns as a chunk's listings land",
+        ),
         pytest.param(
             lambda: _follow(False),
             id="a wait whose event never arrives is refused by name at its deadline",

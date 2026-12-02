@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -126,12 +127,15 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
-from alphalattice.kernel.execution import ExecutionStopped
+from alphalattice.kernel.execution import EVENTS, ExecutionStopped
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 TASK_KIND = "workspace_preparation"
 STAGES = ("freeze_sources", "prepare_data", "prepare_features", "publish_inputs", "verify_inputs")
 PUBLISHING = "publishing"
+ONBOARDING = "onboarding"
+"""The onboarding a preparation's data stage runs, recorded once as it starts; its preview reads
+that onboarding alone."""
 """Each manifest a preparation is about to publish, recorded under the mutation gate before the
 write, so a request in between finds the Host's own manifest owned (the stage record follows)."""
 
@@ -775,6 +779,94 @@ class WorkspacePreparationApplication:
                 "NO_FOUNDATION_OR_STRATEGY_ACTIVATION",
             ],
             **self.activity_readback(latest),
+        }
+
+    def preview(self, task_id: UUID | None = None) -> dict[str, Any]:
+        """PREPARATION_PREVIEW: what a person can see while a preparation runs, read-only.
+
+        Once its sources are frozen, the universe it prepares; once its data stage has loaded
+        listings, a preliminary market view over them (`onboarding_preview`, bound to the
+        onboarding this Task's data stage ran, its ONBOARDING record): each loaded listing's recent
+        moves, and the loaded set's breadth. A preparation that reused the workspace's qualified
+        data loads nothing and says so (PREVIEW_UNAVAILABLE). `state` says in one sentence what
+        the view is. Nothing is written or sealed, and no stage, study or review reads it.
+        """
+        tasks = self.tasks()
+        task = (
+            next((t for t in tasks if t.task_id == task_id), None)
+            if task_id is not None
+            else (tasks[-1] if tasks else None)
+        )
+        if task is None:
+            return {"status": "REFUSED", "failure_code": "workspace_preparation.task_not_found"}
+        body: dict[str, Any] = {
+            "task_id": str(task.task_id),
+            "lifecycle": task.lifecycle.value,
+            "current_stage": task.active_work_item_id,
+        }
+        sources = self._load(task.task_id, STAGES[0], optional=True)
+        if sources is None:
+            return {
+                "status": "PREVIEW_WAITING",
+                **body,
+                "state": "The universe is shown once the preparation has frozen its sources.",
+            }
+        candidate = sources.get("candidate")
+        if candidate is None:  # stage 1 reused the workspace's qualified data: nothing loads
+            return {
+                "status": "PREVIEW_UNAVAILABLE",
+                **body,
+                "source_mode": sources.get("source_mode"),
+                "state": "This preparation reuses the workspace's qualified local data, so no "
+                "listings load and there is no preliminary view; its inputs are read when it ends.",
+            }
+        names = {
+            str(item["symbol"]): str(item["source_memberships"][0]["company_name"])
+            for item in candidate["candidates"]
+            if item["source_memberships"]
+        }
+        indexes: dict[str, int] = {}
+        for item in candidate["candidates"]:
+            for index in {str(m["index"]) for m in item["source_memberships"]}:
+                indexes[index] = indexes.get(index, 0) + 1
+        universe = {
+            "listings": len(candidate["candidates"]),
+            "by_index": dict(sorted(indexes.items())),
+            "as_of": candidate["as_of_timestamp"],
+        }
+        owned = self._load(task.task_id, ONBOARDING, optional=True)
+        market = (
+            MarketDataRepository(self.session.workspace).onboarding_preview(
+                str(owned["onboarding_id"])
+            )
+            if owned is not None and (self.session.workspace / "market-data.duckdb").is_file()
+            else None
+        )
+        ready = task.lifecycle is TaskLifecycle.SUCCEEDED
+        loaded, total = (market["loaded"], market["candidates"]) if market else (0, len(names))
+        if market:
+            rows = market["listings"]
+            for row in rows:
+                row["name"] = names.get(str(row.get("symbol")))
+            moves = sorted(r["return_1m"] for r in rows if r.get("return_1m") is not None)
+            market["breadth"] = {
+                "listings_with_a_month": len(moves),
+                "share_up_1m": round(sum(m > 0 for m in moves) / len(moves), 4) if moves else None,
+                "median_return_1m": moves[len(moves) // 2] if moves else None,
+            }
+        return {
+            "status": "PREVIEW",
+            **body,
+            "preliminary": not ready,
+            "state": "Research inputs ready; this view is over the listings the preparation loaded."
+            if ready
+            else f"{loaded} of {total} listings loaded; preliminary, not research inputs, "
+            "and it changes as listings load.",
+            "universe": universe,
+            "market": market,
+            "hydration": (self._load(task.task_id, "progress", optional=True) or {}).get(
+                "hydration"
+            ),
         }
 
     def activity_readback(self, task: TaskRecord | None) -> dict[str, Any]:
@@ -1536,6 +1628,18 @@ class WorkspacePreparationApplication:
         self.telemetry.replace_json(self._path(task.task_id, name), data)
         return data
 
+    def _listings_progress(self, task: TaskRecord, values: dict[str, Any]) -> None:
+        """Keep the data stage's listing counts, the "0 of N" and then each chunk's, and tell a
+        STATUS follow on this Task, which reads them back (`listings_loaded`)."""
+        self._save(task, "progress", values, progress=True)
+        EVENTS.publish(("task", str(task.task_id)))
+
+    def listings_loaded(self, task_id: UUID) -> int | None:
+        """The listings this preparation's data stage has loaded so far, from its progress
+        record; None outside that stage's counts. A STATUS follow wakes on its change."""
+        loaded = (self._load(task_id, "progress", optional=True) or {}).get("raw_ready")
+        return None if loaded is None else int(loaded)
+
     def _bound_progress_sink(
         self,
         task: TaskRecord,
@@ -1903,6 +2007,9 @@ class WorkspacePreparationApplication:
             # The runner announces each listing unit it records; kept beside this
             # Task bound to this execution and stage, bounded and coalesced, with the
             # counts seeded from the units the store already holds.
+            # The onboarding this preparation runs, which its preview reads, never a later one
+            # sharing its candidate manifest (a maintenance retry of its failed candidates).
+            self._save(task, ONBOARDING, {"onboarding_id": onboarding.runner.onboarding_id})
             retained = onboarding.runner.retained_progress()
             activity = self._bound_listing_observer(task, execution, stage, retained)
             onboarding.runner.listing_observer = activity.observe
@@ -1910,10 +2017,14 @@ class WorkspacePreparationApplication:
                 # The denominator is known once the sources are captured and the
                 # units admitted: say "0 of N" (or a continuation's retained counts)
                 # before the first chunk returns, not after it.
-                self._save(task, "progress", self._progress_values(stage, retained), progress=True)
+                self._listings_progress(task, self._progress_values(stage, retained))
             minimum_target_listings = FeatureInputPolicy().minimum_sector_size
             deferred: StageExecutionResult | None = None
             outcome = None
+            # This execution's hydration rate, in the stage's per-chunk progress record: the
+            # listings it loaded over the seconds it has run, measured on the monotonic clock.
+            # Telemetry, never authority.
+            began, loaded_before = time.monotonic(), retained.raw_ready
             while outcome is None or outcome.status is CurrentUniverseOnboardingStatus.RUNNING:
                 if cancelled():
                     return StageExecutionResult(StageDisposition.CANCELLED)
@@ -1938,7 +2049,12 @@ class WorkspacePreparationApplication:
                         failure_cause=StageFailureCause.from_facts(error.cause),
                     )
                 activity.flush(outcome)
-                self._save(task, "progress", self._progress_values(stage, outcome), progress=True)
+                seconds = round(time.monotonic() - began, 3)
+                loaded = outcome.raw_ready - loaded_before
+                rate = round(loaded / seconds, 3) if seconds > 0 else None
+                hydration = {"seconds": seconds, "listings": loaded, "listings_per_second": rate}
+                values = {**self._progress_values(stage, outcome), "hydration": hydration}
+                self._listings_progress(task, values)
                 if deferred is not None:
                     return deferred
             if outcome.status is not CurrentUniverseOnboardingStatus.COMPLETED:

@@ -216,6 +216,7 @@ requirements = {
         ),
     ),
     "WORKSPACE_PREPARE_READBACK": (frozenset(), frozenset({"task_id"})),
+    "PREPARATION_PREVIEW": (frozenset(), frozenset({"task_id"})),
     "WORKSPACE_PREPARE_CONFIRM": (
         frozenset({"preparation_plan_hash"}),
         frozenset({"preparation_plan_hash", "data_issue_grant_hash"}),

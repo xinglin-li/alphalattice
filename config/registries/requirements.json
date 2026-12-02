@@ -2484,6 +2484,13 @@
       "seconds": 15,
       "lower_layer": "The span crosses the real CLI, a live Host and its history's SQLite log."
     },
+    "local_application.first_use_carries_the_road": {
+      "description": "One first-use call goes on from its preparation to the review's preparation, building, running, activating and following the date's update as an agent would, and says the person's questions once as its goal opens.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The chain is the client's requests against a scripted Host answering as each owner does, through the real goal store; no unit owns a request sequence."
+    },
     "local_application.first_use_offers_delegated_network": {
       "description": "A first-use plan offers its delegated network action immediately without waiting for the separate coded daily-consent answer.",
       "owner": "alphalattice.interface.local_application",
@@ -3453,6 +3460,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
+    },
+    "product_host.a_preparation_reusing_local_data_shows_no_preliminary_view": {
+      "description": "A preparation over the workspace's qualified local data loads no listings, so its preview answers that no preliminary view exists, naming its source mode, never a universe or market view it did not freeze.",
+      "lower_layer": "The view reads the stage record a real preparation over a real workspace's bound local data writes, which no unit can compose.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10
     },
     "product_host.a_reopened_goal_is_found_by_its_declaration": {
       "description": "Reopening a goal answers it, a new one under a UUIDv7 and one opened under its old uuid5 once the upgrade step indexes it.",

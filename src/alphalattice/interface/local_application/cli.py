@@ -440,6 +440,27 @@ def _first_use_options(child: argparse.ArgumentParser) -> None:
         "they are entered on the first session on or after it, decided at the close before.",
     )
     child.add_argument("--new-research", action="store_true", help=NEW_RESEARCH_HELP)
+    child.add_argument(
+        "--dir",
+        dest="bundle_root",
+        type=Path,
+        help="A new/empty folder, or this review's own output: the review of the date's positions "
+        "is prepared into it, one Analyst bundle per subfolder, after the whole road runs. Without "
+        "it the first use ends at its prepared data.",
+    )
+    child.add_argument(
+        "--package",
+        dest="strategy_package_id",
+        help="The installed package the road books and activates, as its wake's rerun names it; "
+        "with several installed and none named, the road takes the first the build lists.",
+    )
+    child.add_argument(
+        "--update",
+        dest="update_task_id",
+        help="The date's update Task the activation admitted: go on from its end.",
+    )
+    for field in ("evidence_as_of", "preparation_binding_hash"):
+        child.add_argument(flag(field), dest=field, help=command_table()["descriptions"][field])
 
 
 def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:

@@ -84,6 +84,8 @@ def execute(
         case "RESEARCH_INPUT_READBACK":
             assert request.task_id is not None
             return operations.input_capture.readback(request.task_id)
+        case "PREPARATION_PREVIEW":
+            return operations.preparation.preview(request.task_id)
         case "WORKSPACE_PREPARE_READBACK":
             return operations._preparation_readback(request.task_id)
         case "WORKSPACE_PREPARE_PLAN":

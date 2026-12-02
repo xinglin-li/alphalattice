@@ -144,6 +144,10 @@ class TaskStatusAnswer(_Answer):
     its owner's readback."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
+    preview: dict[str, Any] | None = None
+    """A preparation's preview, a request to send when the person asks what they can see yet
+    (`preparation preview`): its universe, then a preliminary market view over the listings
+    loaded so far. Never an input."""
 
     storage: TaskStorageStatus | None = None
     """The allocated data-root bytes by category, workspace reclaim estimate and startup cleanup."""

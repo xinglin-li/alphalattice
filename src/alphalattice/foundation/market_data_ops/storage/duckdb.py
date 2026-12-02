@@ -3170,6 +3170,92 @@ class MarketDataRepository(WorkspaceRepository):
             raise ValueError("persisted candidate manifest JSON is not an object")
         return str(row[0]), document, row[2], row[3]
 
+    def onboarding_preview(self, onboarding_id: str) -> dict[str, Any] | None:
+        """One preparation's onboarding as a preview reads it (PREPARATION_PREVIEW): the
+        onboarding the preparation ran (`onboarding_id`), never a later one sharing its candidate
+        manifest, such as a maintenance retry of its failed candidates; its candidates, the
+        listings it has loaded (audited, so their bars are market facts) and, for each, its last
+        session and close, 1-month and 12-month return, 12-month volatility and distance from its
+        12-month high, on adjusted closes where the provider gave them. Counts and bars come from
+        one read-only snapshot of the workspace's own tables, the stage's buffer, never world's
+        publish of another request. None with no such onboarding. Read-only; a preview is never
+        an input."""
+        tables = world_reads.WORKSPACE
+        connection = self._connect(read_only=True)
+        try:
+            with cast(WorkspaceConnection, connection).snapshot():
+                found = storage.first(
+                    connection.execute(
+                        "SELECT count(*), coalesce(map(list(listing_id) FILTER (WHERE loaded),"
+                        " list(symbol) FILTER (WHERE loaded)), map()), max(o.as_of_session)"
+                        " FROM (SELECT *, state IN ('QUALITY_ELIGIBLE', 'QUALITY_INELIGIBLE',"
+                        " 'FEATURE_READY') AS loaded FROM current_universe_onboarding_listing)"
+                        " JOIN current_universe_onboarding AS o USING (onboarding_id)"
+                        " WHERE onboarding_id = ?",
+                        [onboarding_id],
+                    )
+                )
+                if found is None or not found[0]:
+                    return None
+                candidates, symbols, as_of = int(found[0]), dict(found[1]), found[2]
+                loaded = sorted(symbols)
+                row = (
+                    storage.first(
+                        connection.execute(
+                            f"""
+                            WITH px AS (
+                                SELECT b.listing_id, b.session_date,
+                                       max(coalesce(a.adjusted_close, b.close)) AS close
+                                FROM {tables["bars"]} AS b
+                                LEFT JOIN {tables["adjusted"]} AS a
+                                    USING (listing_id, provider, session_date)
+                                WHERE b.listing_id IN (SELECT unnest(?::VARCHAR[]))
+                                GROUP BY ALL
+                            ), ranked AS (
+                                SELECT *, row_number() OVER (
+                                    PARTITION BY listing_id ORDER BY session_date DESC) AS back
+                                FROM px QUALIFY back <= 253
+                            ), moves AS (
+                                SELECT *, ln(close / lead(close) OVER (
+                                    PARTITION BY listing_id ORDER BY back)) AS r
+                                FROM ranked
+                            ), per AS (
+                                SELECT listing_id,
+                                       max(session_date) FILTER (WHERE back = 1) AS last_session,
+                                       max(close) FILTER (WHERE back = 1) AS last_close,
+                                       max(close) FILTER (WHERE back = 22) AS month_ago,
+                                       max(close) FILTER (WHERE back = 253) AS year_ago,
+                                       stddev_samp(r) * sqrt(252) AS volatility, max(close) AS high
+                                FROM moves GROUP BY listing_id
+                            )
+                            SELECT to_json(coalesce(list({{
+                                'listing_id': listing_id, 'last_session': last_session,
+                                'last_close': last_close,
+                                'return_1m': last_close / month_ago - 1,
+                                'return_12m': last_close / year_ago - 1,
+                                'volatility_12m': volatility,
+                                'from_12m_high': last_close / high - 1}} ORDER BY listing_id), []))
+                            FROM per
+                            """,
+                            [loaded],
+                        )
+                    )
+                    if loaded
+                    else None
+                )
+        finally:
+            connection.close()
+        listings = [
+            {"symbol": symbols.get(item["listing_id"]), **item}
+            for item in (json.loads(str(row[0])) if row is not None else [])
+        ]
+        return {
+            "candidates": candidates,
+            "loaded": len(loaded),
+            "as_of_session": None if as_of is None else str(as_of),
+            "listings": listings,
+        }
+
     def current_universe_onboarding_listings(
         self, onboarding_id: str
     ) -> tuple[CurrentUniverseOnboardingListing, ...]:

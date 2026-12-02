@@ -298,6 +298,10 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "workspace_preparation.task_not_found": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No preparation Task has this id in this workspace, or the workspace has none yet; name a preparation Task `alphalattice task list` shows, or name none to read the latest.", "zh-CN": "此工作区中没有这个 id 的准备任务，或者工作区还没有准备任务；请指定 `alphalattice task list` 列出的某个准备任务，或者不指定任务以读取最新的准备任务。"}
+    },
     "research_update.stage_missing": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
@@ -559,6 +563,144 @@
       "words": {
         "en": "The workspace is busy with another change. Read recent activity and Task status before deciding what to do next.",
         "zh-CN": "工作区正忙于另一项更改。请先查看最近活动和任务状态，再决定下一步。"
+      }
+    },
+    "workbench.preparation_preview.operation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Preview a running preparation",
+        "zh-CN": "预览进行中的数据准备"
+      }
+    },
+    "workbench.preparation_preview.title": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "What you can see now",
+        "zh-CN": "现在可以看到的内容"
+      }
+    },
+    "workbench.preparation_preview.preliminary": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "k",
+        "n"
+      ],
+      "words": {
+        "en": "{k} of {n} listings loaded; preliminary, not research inputs, and it changes as listings load.",
+        "zh-CN": "已载入 {k}/{n} 只证券；这是初步结果，不是研究输入，会随载入继续变化。"
+      }
+    },
+    "workbench.preparation_preview.ready": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Research inputs ready; this view is over the listings the preparation loaded.",
+        "zh-CN": "研究输入已就绪；此视图覆盖本次准备载入的证券。"
+      }
+    },
+    "workbench.preparation_preview.up_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Up over a month",
+        "zh-CN": "近一个月上涨的比例"
+      }
+    },
+    "workbench.preparation_preview.median_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Median 1-month move",
+        "zh-CN": "一个月涨跌幅中位数"
+      }
+    },
+    "workbench.preparation_preview.symbol": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Symbol",
+        "zh-CN": "代码"
+      }
+    },
+    "workbench.preparation_preview.last_close": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Last close",
+        "zh-CN": "最近收盘价"
+      }
+    },
+    "workbench.preparation_preview.one_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "1 month",
+        "zh-CN": "一个月"
+      }
+    },
+    "workbench.preparation_preview.twelve_months": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "12 months",
+        "zh-CN": "十二个月"
+      }
+    },
+    "workbench.preparation_preview.note": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The ten loaded listings with the largest 12-month move, on adjusted closes where given.",
+        "zh-CN": "已载入证券中十二个月涨幅最大的十只，有复权收盘价时按复权价计算。"
+      }
+    },
+    "workbench.preparation_preview.status_preview": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Preliminary view",
+        "zh-CN": "初步视图"
+      }
+    },
+    "workbench.preparation_preview.status_waiting": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Waiting for the frozen sources",
+        "zh-CN": "等待来源冻结"
+      }
+    },
+    "workbench.preparation_preview.status_reused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Reuses the qualified local data",
+        "zh-CN": "复用已合格的本地数据"
+      }
+    },
+    "workbench.preparation_preview.reused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This preparation reuses the workspace's qualified local data, so no listings load and there is no preliminary view; its inputs are read when it ends.",
+        "zh-CN": "本次准备复用工作区已合格的本地数据，不会载入证券，因此没有初步视图；准备结束后读取其输入。"
       }
     },
     "workbench.session_unknown": {

@@ -4134,6 +4134,29 @@
       },
       "stability": "userspace"
     },
+    "operation:PREPARATION_PREVIEW": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:preparation preview"
+      ],
+      "description": "Shows what a running preparation has so far: its universe, then a preliminary market view over the listings loaded; never an input.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.research_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.PreparationPreviewAnswer",
+        "request": {
+          "allowed": [
+            "task_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:RECOVER": {
       "conformance_suite": [],
       "consumers": [

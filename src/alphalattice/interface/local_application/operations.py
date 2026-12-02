@@ -1057,6 +1057,12 @@ GRAMMAR: Final[dict[str, Command]] = {
         "plan",
         "Plans first-use workspace preparation, or recovery of a stopped one; acquires nothing.",
     ),
+    "PREPARATION_PREVIEW": Command(
+        "preparation",
+        "preview",
+        "Shows what a running preparation has so far: its universe, then a preliminary market "
+        "view over the listings loaded; never an input.",
+    ),
     "WORKSPACE_PREPARE_READBACK": Command(
         "preparation",
         "show",

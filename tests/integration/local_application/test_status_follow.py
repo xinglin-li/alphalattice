@@ -471,13 +471,38 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypat
     assert len(stub.sent) == 2
 
 
-def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> None:
-    """A wait on each stage returns as a stage is verified."""
+def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:
+    """A wait on each stage returns as a stage is verified; a preparation's listings are said
+    as each chunk lands, each with its preview as read then, and never end the wait. A Host
+    lost at that read leaves the preview's request, and the next status read rides it out."""
 
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    preview = {"operation": "PREPARATION_PREVIEW", "task_id": task_id}
+    loading = {**running, "current_stage": "prepare_data", "preview": preview}
+    seen = {
+        "status": "PREVIEW",
+        "task_id": task_id,
+        "preliminary": True,
+        "state": "25 of 100 listings loaded; preliminary",
+        "universe": {"listings": 100, "by_index": {"SP500": 100}},
+        "market": {"candidates": 100, "loaded": 25, "listings": [{"symbol": "AAA"}]},
+    }
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
     stub = _Stub(
         [
+            {
+                **loading,
+                "verified_stage_count": 1,
+                "progress": {"candidates": 100, "raw_ready": 25},
+            },
+            seen,
+            {
+                **loading,
+                "verified_stage_count": 1,
+                "progress": {"candidates": 100, "raw_ready": 50},
+            },
+            lost,
             {**running, "verified_stage_count": 2, "total_stage_count": 5},
             {**running, "verified_stage_count": 3, "total_stage_count": 5},
         ]
@@ -487,7 +512,24 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> Non
     final = client_module._follow(stub, held, None, each_stage=True)  # type: ignore[arg-type]
     event = final["wait_event"]
     assert (event["event"], event["verified_stage_count"]) == ("STAGE_VERIFIED", 3), event
-    assert outcome_of(final) == "PENDING" and len(stub.sent) == 2
+    assert outcome_of(final) == "PENDING"
+    assert [sent["operation"] for sent in stub.sent] == [
+        "STATUS",
+        "PREPARATION_PREVIEW",
+        "STATUS",
+        "PREPARATION_PREVIEW",
+        "STATUS",
+        "STATUS",
+    ]
+    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    chunks = [line for line in said if "listings_loaded" in line]
+    assert [line["listings_loaded"] for line in chunks] == [
+        "25 of 100 listings loaded; preliminary",
+        "50 of 100 listings loaded; preliminary",
+    ]
+    assert all(line["current_stage"] == "prepare_data" for line in chunks)
+    assert [line["preview"] for line in chunks] == [client_module.compact_display(seen), preview]
+    assert all("preview" not in line for line in said if line not in chunks)
     ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
     stub = _Stub([{**ended, "verified_stage_count": 5, "total_stage_count": 5}])
     final = client_module._follow(stub, held, None, each_stage=True)  # type: ignore[arg-type]
@@ -788,6 +830,8 @@ def test_a_deferred_tasks_status_names_its_retry_time_and_resume() -> None:
         "read": {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(task_id)},
     }
     assert "provider" in str(body["detail"])
+    # A preparation's read names its preview, a read to send when the person asks.
+    assert body["preview"] == {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
     recovery = {"operation": "TASK_RECOVERY", "task_id": str(task_id)}
     assert host._deferred_way("research_experiment", task_id) == {
         "next_requests": {"recovery": recovery}
@@ -1857,6 +1901,7 @@ class _FirstUseHost:
         self.stopped, self.resumes = list(stopped), 1
         self.sent: list[dict[str, Any]] = []
         self.forward: dict[str, Any] = {"status": "NO_RESEARCH_STRATEGY_INSTALLED"}
+        self.forwards: list[dict[str, Any]] = []  # one per installed package, when set
         self.goals = GoalApplication(
             GoalStore(workspace / "artifacts", "client-goal"),
             lambda: datetime(2026, 10, 10, tzinfo=UTC),
@@ -1890,7 +1935,10 @@ class _FirstUseHost:
                     "next_requests": {**offers, **confirm},
                 }
             case "WORKSPACE_SHOW":
-                return {"intents": [{"flow": "RUN_FORWARD", **self.forward}]}
+                # An input's flows follow the RUN_FORWARD intents, without a `flow` of their own.
+                inputs = {"research_input_id": "in-1", "flows": []}
+                forwards = self.forwards or [{"flow": "RUN_FORWARD", **self.forward}]
+                return {"intents": [*forwards, inputs]}
             case "WORKSPACE_PREPARE_PLAN" if self.prepared:
                 return {"status": "ALREADY_PREPARED", "inputs": [{"input_id": "in-1"}]}
             case "WORKSPACE_PREPARE_PLAN":
@@ -1910,7 +1958,7 @@ class _FirstUseHost:
 
 
 def _first_use(
-    host: _FirstUseHost, named: str = "2026-10-12", *, setup_ready: bool = True
+    host: _FirstUseHost, named: str = "2026-10-12", *, setup_ready: bool = True, **fields: Any
 ) -> dict[str, Any]:
     """Run the first use; its agent setup counts as filled unless the test reads the real gate
     (a fresh checkout, as on GitHub's runners, has no installed command or retrieval runtime)."""
@@ -1920,6 +1968,7 @@ def _first_use(
         max_wait=None,
         notify=None,
         output=None,
+        **fields,
     )
     reading = native_bridge.setup_reading
 
@@ -1974,29 +2023,6 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     assert sent == [offer]
 
 
-def test_a_first_use_opens_its_goal_from_the_sentence_and_stops_at_its_data_issues(
-    tmp_path: Path,
-    setup_done: dict[str, str],
-) -> None:
-    """One first use opens its dated goal, codes the person question and stops at data issues."""
-    host = _FirstUseHost(tmp_path / "workspace")
-    stopped = _first_use(host)
-
-    questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates"]
-    assert questions[0]["words"] in stopped["first_use"]["ask_now"]
-    assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
-
-    declaration = host.sent[0]["goal_declaration"]
-    assert declaration["objective"] == "Positions for Monday."
-    assert declaration["target_date"] == "2026-10-12"
-    assert "2026-10-12" in declaration["criteria"][0]["text"]
-    assert host.goals.first_use() is not None
-    assert host.goal == str(host.goals.first_use().goal_id)
-    assert stopped["first_use"]["stopped_at"] == "issues"
-    assert "confirm:c1:retain" in stopped["next_requests"]
-
-
 @pytest.mark.parametrize(
     ("stopped", "resumes", "resumed"),
     [
@@ -2005,6 +2031,7 @@ def test_a_first_use_opens_its_goal_from_the_sentence_and_stops_at_its_data_issu
         (("WAITING_FOR_RETRY",), 1, False),
         (("CONFIRMED_PENDING_REVALIDATION",), 2, False),
     ],
+    ids=["all-confirmed", "one-refused", "one-waiting", "two-stopped"],
 )
 def test_a_first_use_resumes_its_stopped_preparation_only_once_every_decision_is_confirmed(
     tmp_path: Path,
@@ -2013,17 +2040,136 @@ def test_a_first_use_resumes_its_stopped_preparation_only_once_every_decision_is
     resumes: int,
     resumed: bool,
 ) -> None:
-    """requirement (fewer agent steps): the same call again resumes the stopped preparation
-    through its recovery link once every decision is confirmed; a refused or waiting decision,
-    or two stopped preparations, stop with the issues for the agent."""
+    """requirement (fewer agent steps): the same call resumes one stopped preparation once every
+    decision is confirmed, and otherwise stops at the issues."""
     host = _FirstUseHost(tmp_path / "workspace", stopped=stopped)
     host.resumes = resumes
     answer = _first_use(host)
 
     confirms = [d for d in host.sent if d["operation"] == "WORKSPACE_PREPARE_CONFIRM"]
     assert [d.get("recovery_task_id") for d in confirms] == (["t-1"] if resumed else [])
-    assert (answer.get("status") == "ALREADY_PREPARED") is resumed
     assert (answer["first_use"].get("stopped_at") == "issues") is not resumed
+
+
+class _RoadHost(_FirstUseHost):
+    """A first use's Host that also answers the road past preparation as its owners do: the
+    strategy's controls, plan, preparation and installation, the book, its activation and the
+    date's update; the review's own operations are a `_ScriptedHost`'s."""
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__(workspace, stopped=("CONFIRMED_PENDING_REVALIDATION",))
+        self.review = _ScriptedHost(workspace)
+        self.held = False
+        self.packages = ["pkg"]
+
+    def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        task = {"status": "ADMITTED", "lifecycle": "QUEUED"}
+        match document["operation"]:
+            case "RESEARCH_STRATEGY_CONTROLS":
+                plan = {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": {}}
+                answer = {"status": "CONTROLS", "next_requests": {"plan": plan}}
+            case "RESEARCH_STRATEGY_PLAN":
+                prepare = {"operation": "RESEARCH_STRATEGY_PREPARE", "experiment_plan_hash": "e"}
+                answer = {"next_requests": {"prepare": prepare}}
+            case "RESEARCH_STRATEGY_PREPARE":
+                install = {"operation": "RESEARCH_STRATEGY_INSTALL", "task_id": "t-strategy"}
+                answer = {**task, "task_id": "t-strategy"}
+                answer["next_requests"] = {"install_non_default": install}
+            case "RESEARCH_STRATEGY_INSTALL":
+                answer = {"status": "INSTALLED", "strategy_package_ids": self.packages}
+            case "RUN":
+                assert document["spec"] == {"strategy_package_id": "pkg"}
+                answer = {**task, "task_id": "t-book"}
+            case "CONTROLS":
+                activate = {"operation": "STRATEGY_ACTIVATE", "task_id": "t-book"}
+                answer = {
+                    "activation": {"status": "INACTIVE", "next_requests": {"activate": activate}}
+                }
+            case "STRATEGY_ACTIVATE":
+                plan = {"status": "HELD" if self.held else "PLANNED"}
+                update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
+                answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
+            case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
+                answer = self.review.request(document, timeout)
+            case operation if operation.startswith("EVIDENCE_"):
+                answer = self.review.request(document, timeout)
+            case _:
+                return super().request(document, timeout)
+        self.sent.append(document)
+        return answer
+
+
+@pytest.mark.proves("local_application.first_use_carries_the_road")
+def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
+    tmp_path: Path, setup_done: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
+    questions once as it opens, and carries the road to the review's preparation."""
+    host = _RoadHost(tmp_path / "workspace")
+    host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
+    answer = _first_use(host, bundle_root=tmp_path / "analysts")
+
+    sent = [d["operation"] for d in host.sent]
+    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "RESEARCH_UPDATE_READBACK")
+    assert [sent.index(operation) for operation in road] == sorted(
+        sent.index(operation) for operation in road
+    )
+    assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
+    statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
+    assert {"t-resumed", "t-strategy", "t-book", "u", "t-evidence"} <= statuses
+    assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
+    assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
+    assert answer["first_use"]["road"] and answer["first_use"]["date"]
+    book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
+    assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
+    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    asks = [line for line in said if line.get("step") == "ask_now"]
+    assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
+    assert said.index(asks[0]) < next(
+        i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
+    )
+
+    # A wake's rerun names the road's package and update: with both packages forward, it resumes
+    # that package's update to the review, building, booking and activating nothing again.
+    host.prepared, sent_before = True, len(host.sent)
+    host.forwards = [
+        {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "activation": {"status": "ACTIVE"}},
+        {"flow": "RUN_FORWARD", "strategy_package_id": "pkg-2", "status": "NO_BOOK_YET"},
+    ]
+    woken = _first_use(
+        host, bundle_root=tmp_path / "analysts", strategy_package_id="pkg", update_task_id="u"
+    )
+    assert woken["status"] == "BOOK_REVIEW_READY", woken
+    again = {d["operation"] for d in host.sent[sent_before:]}
+    assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
+    assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
+
+    # Without --dir the first use ends at its prepared data, as it always has; a held update
+    # stops at the activation, which stands.
+    host = _RoadHost(tmp_path / "workspace-2")
+    stopped = _first_use(host)
+    assert stopped["next_action"] == "BUILD_THE_STRATEGY"
+    assert not any(d["operation"] == "RESEARCH_STRATEGY_CONTROLS" for d in host.sent)
+    declaration = host.sent[0]["goal_declaration"]
+    assert declaration["objective"] == "Positions for Monday."
+    assert declaration["target_date"] == "2026-10-12"
+    assert "2026-10-12" in declaration["criteria"][0]["text"]
+    assert host.goal == str(host.goals.first_use().goal_id)
+    host = _RoadHost(tmp_path / "workspace-3")
+    host.held = True
+    held = _first_use(host, bundle_root=tmp_path / "analysts-3")
+    assert (
+        held["first_use"]["stopped_at"] == "activate" and held["update"]["plan"]["status"] == "HELD"
+    )
+    assert not any(d["operation"] == "RESEARCH_UPDATE_READBACK" for d in host.sent)
+    # An unconfirmed data issue stops the call there, with the coded question in both languages.
+    stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
+    questions = stopped["first_use"].get("person_questions", [])
+    assert [q["code"] for q in questions] == ["network.daily_updates"]
+    assert questions[0]["words"] in stopped["first_use"]["ask_now"]
+    assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
+    assert stopped["first_use"]["stopped_at"] == "issues"
+    assert "confirm:c1:retain" in stopped["next_requests"]
 
 
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(

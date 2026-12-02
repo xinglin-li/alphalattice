@@ -3443,6 +3443,13 @@ class PortfolioResearchOperations:
         if wait_seconds is not None:
             projection = self._moved_on(task_id, projection, wait_seconds)
         body = task_status_body(projection)
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
+
+        if projection.task_kind == PREPARATION_TASK_KIND:
+            # What the person can already see, a read to send when they ask; never an input.
+            body["preview"] = {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
         body.update(self._evidence_completion(projection))
         body["worker_failure"] = self.dispatcher.failure(task_id)
         body["task_record_hash"] = projection.task_record_hash
@@ -3470,10 +3477,6 @@ class PortfolioResearchOperations:
         stage_timing = cast(dict[str, object] | None, timing["selected_stage"])
         body["stage_timing"] = stage_timing
         body["stage_updated_at"] = stage_timing["updated_at"] if stage_timing else None
-        from ..data_preparation.application import (  # lazy: preparation Task status
-            TASK_KIND as PREPARATION_TASK_KIND,
-        )
-
         if record.task_kind == PREPARATION_TASK_KIND:
             body.update(self.preparation.activity_readback(record))
         fact = self.supervisor.attention((record,))[task_id]
@@ -3759,23 +3762,32 @@ class PortfolioResearchOperations:
     def _moved_on(
         self, task_id: UUID, seen: TaskSafeProjection, wait_seconds: float
     ) -> TaskSafeProjection:
-        """The Task's status once it moves on from ``seen`` (its lifecycle or a verified
-        stage), or after ``wait_seconds``: a follow learns of a change when it happens.
-        It reads again only on its Task's events (a Task Control row, or its command
-        returning), and nothing is held between reads, so the Task's own writes never wait
-        on a follower."""
+        """The Task's status once it moves on from ``seen`` (its lifecycle, a verified stage
+        or, for a preparation, a hydration chunk's listings), or after ``wait_seconds``: a
+        follow learns of a change when it happens. It reads again only on its Task's events
+        (a Task Control row, a chunk's progress record, or its command returning), and nothing
+        is held between reads, so the Task's own writes never wait on a follower."""
 
         if seen.lifecycle not in _LIVE_LIFECYCLES:
             return seen
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
+
+        def mark(projection: TaskSafeProjection) -> tuple[object, ...]:
+            loaded = (
+                self.preparation.listings_loaded(task_id)
+                if projection.task_kind == PREPARATION_TASK_KIND
+                else None
+            )
+            return projection.lifecycle, projection.verified_stage_count, loaded
+
         deadline = monotonic() + wait_seconds
-        mark = (seen.lifecycle, seen.verified_stage_count)
+        held = mark(seen)
         with EVENTS.subscribed(("task", str(task_id))) as moved:
             heard = 0
             current = self.dispatcher.status(task_id)  # what moved before the subscription
-            while (
-                current.lifecycle in _LIVE_LIFECYCLES
-                and (current.lifecycle, current.verified_stage_count) == mark
-            ):
+            while current.lifecycle in _LIVE_LIFECYCLES and mark(current) == held:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     break

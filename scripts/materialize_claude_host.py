@@ -372,7 +372,15 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "the requested date's "
         "positions once that information is available, or holds until then; follow a calendar "
         "or source refusal's exact offered recovery. The declared current universe and Sector stay "
-        "retrospective, with observation times recorded; historical membership is not claimed.",
+        "retrospective, with observation times recorded; historical membership is not claimed. "
+        "With `--dir`, the same call goes on to the review's preparation, so it is waited for "
+        "once.",
+    ),
+    RoleCommand(
+        "preparation preview",
+        "While a preparation runs, what the person can already see: its universe, then a "
+        "preliminary market view over the listings loaded so far; say it is preliminary, never "
+        "an input.",
     ),
     RoleCommand(
         "strategy build",

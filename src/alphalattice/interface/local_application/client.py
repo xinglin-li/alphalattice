@@ -2401,7 +2401,20 @@ def _follow(
             )
         )
         stage = current.get("current_stage")
-        moved, last = _said(document, state, stage, last), (state, stage)
+        progress = current.get("progress") or {}
+        if progress.get("candidates"):  # a preparation's listings, said as each chunk lands
+            stage = (stage, f"{progress.get('raw_ready') or 0} of {progress['candidates']}")
+        shown = current.get("preview")
+        if isinstance(shown, dict) and (state, stage) != last:
+            # A preparation's observation shows what the person can already see, its universe
+            # and then its preliminary market view, as the CLI draws an answer; STATUS keeps
+            # only the request.
+            try:
+                shown = compact_display(client.request(shown))
+            except LocalResearchClientError as error:
+                if str(error) not in RECONNECT:
+                    raise  # a lost Host is the next status read's to ride out
+        moved, last = _said(document, state, stage, last, shown), (state, stage)
         # A review to decide, a Task to recover or a deferral waits on a request, not on this
         # waiter.
         if (exit_event := WAIT_EXITS.get(task_state(current) or "")) is not None:
@@ -2426,15 +2439,25 @@ def _follow(
     return final(current, "MAX_WAIT_REACHED", wait_status="MAX_WAIT_TASK_CONTINUES")
 
 
-def _said(document: dict[str, Any], state: object, stage: object, last: object) -> bool:
-    """Say on stderr that a followed Task moved; whether it did."""
+def _said(
+    document: dict[str, Any],
+    state: object,
+    stage: object,
+    last: object,
+    preview: dict[str, Any] | None = None,
+) -> bool:
+    """Say on stderr that a followed Task moved; whether it did. A preparation's stage comes
+    with its listings loaded so far (`(stage, "k of N")`), said as listings loaded, preliminary,
+    and each of its observations with its preview as read then."""
     if (state, stage) == last:
         return False
-    print(
-        json.dumps({"follow": document, "state": state, "current_stage": stage}),
-        file=sys.stderr,  # noqa: TID251
-        flush=True,
-    )
+    said: dict[str, Any] = {"follow": document, "state": state, "current_stage": stage}
+    if isinstance(stage, tuple):
+        said["current_stage"], loaded = stage
+        said["listings_loaded"] = f"{loaded} listings loaded; preliminary"
+    if preview:
+        said["preview"] = preview
+    print(json.dumps(said), file=sys.stderr, flush=True)  # noqa: TID251
     return True
 
 
@@ -2775,9 +2798,13 @@ def _next_output(output: str | Path) -> Path:
 
 def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Follow a book or date's Evidence offers to Analyst bundles, ending at the first stop."""
-    package = str(args.strategy_package_id)
-    root = Path(args.bundle_root).resolve()
     chain = _chain(client, args, "book_review")
+    return _reviewed(chain, args, str(args.strategy_package_id), Path(args.bundle_root).resolve())
+
+
+def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
+    """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles."""
+    client = chain.client
     update = getattr(args, "update_task_id", None)
     if update:
         # The date's published positions, bound by their publication's hash.
@@ -3133,16 +3160,39 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     setup, refused = first_use_setup(client.workspace)  # setup first
     if refused:
         return {**refused, chain.name: {"steps": chain.steps}}
-    answer, note = _prepared(chain, str(args.objective), named, args)
+    asks: dict[str, Any] = {}
+
+    def ask(opened: dict[str, Any]) -> None:
+        """The person's questions for the whole road, said once as the goal opens, before
+        anything runs: one yes covers it, and the agent waits once."""
+        asks.update(
+            first_use_asks(
+                client.selected_url({"operation": "GOAL_SHOW"}, opened),
+                _entry_of(client),
+                _FIRST_USE_ROAD,
+                chain.person_questions,
+            )
+        )
+        _write_progress(
+            {
+                "flow": chain.name,
+                "step": "ask_now",
+                "ask_now": asks["ask_now"],
+                "person_questions": asks["person_questions"],
+            }
+        )
+
+    answer, note = _prepared(chain, str(args.objective), named, args, ask)
     if answer.get("failure_code") == "local_client.first_use_completed":
         return answer
     prefix = _entry_of(client)
-    asks = first_use_asks(
-        client.selected_url({"operation": "GOAL_SHOW"}, answer),
-        prefix,
-        _FIRST_USE_ROAD,
-        chain.person_questions,
-    )
+    if not asks:
+        asks = first_use_asks(
+            client.selected_url({"operation": "GOAL_SHOW"}, answer),
+            prefix,
+            _FIRST_USE_ROAD,
+            chain.person_questions,
+        )
     road = asks["road"]
     answer[chain.name] = {
         **answer.get(chain.name, {"steps": chain.steps}),
@@ -3154,7 +3204,22 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     answer.update(delegated_network(answer, client.goal, prefix))
     if answer.get("status") == "ALREADY_PREPARED":
         intents = chain.send("workspace", {"operation": "WORKSPACE_SHOW"}).get("intents") or ()
-        forward: dict[str, Any] = next((i for i in intents if i["flow"] == "RUN_FORWARD"), {})
+        forwards = [i for i in intents if i.get("flow") == "RUN_FORWARD"]
+        root = getattr(args, "bundle_root", None)
+        package = getattr(args, "strategy_package_id", None)  # the road's own, across a wake
+        chosen = [i for i in forwards if package in (None, i.get("strategy_package_id"))]
+        if root is not None and note is None and client.goal and len(chosen) == 1:
+            # Named the review's folder, the goal delegates the road: it goes on to the review's
+            # preparation. Without it, a first use ends at its prepared data, as it always has.
+            others = [
+                str(i["strategy_package_id"])
+                for i in forwards
+                if i is not chosen[0] and i.get("strategy_package_id")
+            ]
+            ended = _forward(chain, args, chosen[0], Path(root).resolve(), others)
+            if ended is not None:
+                return {**ended, chain.name: {**answer[chain.name], **ended.get(chain.name, {})}}
+        forward: dict[str, Any] = forwards[0] if forwards else {}
         package = forward.get("strategy_package_id")
         if package and forward.get("status") != "NO_BOOK_YET":
             controls = join([*prefix, "strategy-book", "controls", "--package", package], shell())
@@ -3168,10 +3233,14 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
 
 
 def _prepared(
-    chain: _Chain, sentence: str, named: dict[str, object], args: argparse.Namespace
+    chain: _Chain,
+    sentence: str,
+    named: dict[str, object],
+    args: argparse.Namespace,
+    opened_goal: Callable[[dict[str, Any]], None],
 ) -> tuple[dict[str, Any], str | None]:
     """The first use's goal and data: the ALREADY_PREPARED plan or the first stop, beside the
-    sentence's note when it was not recorded."""
+    sentence's note when it was not recorded. `opened_goal` hears the goal once it opens."""
     from alphalattice.interface.local_application.goals import NEW_RESEARCH_SCOPE  # lazy: first use
 
     criterion = (
@@ -3189,6 +3258,7 @@ def _prepared(
     note = None
     if opened.get("goal_id"):
         chain.client.goal = str(opened["goal_id"])
+        opened_goal(opened)
     elif opened.get("failure_code") == "goal.first_use_after_preparation":
         note = _NOT_RECORDED
     else:
@@ -3231,6 +3301,84 @@ def _prepared(
     if prepared.get("status") != "ALREADY_PREPARED":
         return chain.stop("prepared", prepared), note
     return prepared, note
+
+
+def _forward(
+    chain: _Chain,
+    args: argparse.Namespace,
+    forward: dict[str, Any],
+    root: Path,
+    others: list[str],
+) -> dict[str, Any] | None:
+    """The first use's road past its preparation, under its goal's delegation, from where the
+    workspace stands (`forward`, its one RUN_FORWARD intent): the strategy built on its
+    defaults, its book run, activated as the goal carries the person's yes, the date's first
+    update followed to its end, then the review's preparation into `root` (`--dir`).
+
+    Each step is the request the agent sends by hand, under the same caller; the first stop or
+    the review's person question is the answer. An installation serving several packages goes
+    on with the first it lists, its books' shipped order, and names it from then on (`--package`
+    in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package; the answer
+    names the others (`others`, or the build's) with their book requests, to offer the person
+    once the first use is done. None where the road holds nothing this call takes: a strategy
+    already running forward with no update named.
+    """
+    package = forward.get("strategy_package_id")
+    status = forward.get("status") or (forward.get("activation") or {}).get("status")
+    if package is None:
+        built = _built(chain, [])
+        packages = [str(p) for p in built.get("strategy_package_ids") or []]
+        if built.get("status") != "STRATEGY_INSTALLED" or not packages:
+            return built  # the build's own stop
+        (package, *others), status = packages, "NO_BOOK_YET"
+    if getattr(args, "strategy_package_id", None) != package:
+        args = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
+        if chain.wake is not None:  # a Codex wake's rerun goes on with this package
+            chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
+    later = [
+        {"strategy_package_id": p, "book": {"operation": "RUN", "spec": {"strategy_package_id": p}}}
+        for p in others
+    ]
+    ended = _booked(chain, args, package, status, root)
+    if ended is None or not later:
+        return ended
+    return {**ended, chain.name: {**(ended.get(chain.name) or {}), "other_packages": later}}
+
+
+def _booked(
+    chain: _Chain, args: argparse.Namespace, package: str, status: object, root: Path
+) -> dict[str, Any] | None:
+    """The road from `package`'s book: run when it has none yet, activated under the goal's
+    delegation, the date's update followed to its end, then the review's preparation."""
+    update = getattr(args, "update_task_id", None)
+    if update is None:
+        if status == "NO_BOOK_YET":
+            book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
+            if (ended := chain.followed("book", chain.send("book", book))) is not None:
+                return ended
+        controls = chain.send(
+            "activation", {"operation": "CONTROLS", "strategy_package_id": package}
+        )
+        activation = controls.get("activation") or {}
+        if activation.get("status") == "ACTIVE":
+            return None
+        activate = chain.offered(activation, "activate")
+        if activate is None:
+            return chain.stop("activation", controls)
+        activated = chain.send("activate", activate)
+        run = (activated.get("update") or {}).get("run") or {}
+        if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
+            return chain.stop("activate", activated)  # refused, or its date's update held
+        update = str(run["task_id"])
+        args = argparse.Namespace(**{**vars(args), "update_task_id": update})
+        if chain.wake is not None:  # a Codex wake's rerun goes on from this update
+            chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
+    else:
+        run = chain.send("update", {"operation": "STATUS", "task_id": update})
+    chain.followed_answer = None
+    if (ended := chain.followed("update", run)) is not None:
+        return ended
+    return _reviewed(chain, args, package, root)
 
 
 _ROUNDS: Final = 4

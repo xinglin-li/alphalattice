@@ -997,6 +997,12 @@ Plans first-use workspace preparation, or recovery of a stopped one; acquires no
 
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
+### preparation preview
+
+Shows what a running preparation has so far: its universe, then a preliminary market view over the listings loaded; never an input.
+
+- Optional `--task`.
+
 ### preparation show
 
 Shows the latest preparation Task, or the one named, and the inputs it published.

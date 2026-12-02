@@ -61,7 +61,7 @@ STRICT_READERS = {
     ),
     PREPARATION + "application.py": (
         "WorkspacePreparationApplication",
-        "tasks readback plan delegated_resume_allowed require_confirmation_caller "
+        "tasks readback preview plan delegated_resume_allowed require_confirmation_caller "
         "_require_requested_date confirm confirm confirm owns_published_manifest",
     ),
     PREPARATION + "feature_research.py": (
