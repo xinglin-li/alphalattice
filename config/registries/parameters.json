@@ -10807,9 +10807,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/risk_research/surfaces/producer.py::standardized::1e-12": {
+"src/alphalattice/investment/risk_research/surfaces/producer.py::produce::1e-12": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Floor the conditional-volatility divisor before standardizing returns."
 },
 "src/alphalattice/investment/risk_research/surfaces/producer.py::state::1e-08": {
 "class": "METHOD",

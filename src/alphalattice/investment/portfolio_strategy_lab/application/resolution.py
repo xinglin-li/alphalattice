@@ -1063,6 +1063,8 @@ class SharedPortfolioInputResolver:
         columns: IntArray = np.asarray(
             [listing_positions[value] for value in listings], dtype=np.int64
         )
+        # Every formation uses the same listing order over overlapping session windows.
+        risk_returns = np.take(all_risk_returns, columns, axis=1)
         producer = RiskSurfaceProducer()
         factor_store = GroupedFactorSurfaces(catalog_factor_surfaces())  # admitted in groups
         allocations = {}
@@ -1078,13 +1080,12 @@ class SharedPortfolioInputResolver:
                 raise PortfolioResearchCompositionError(
                     "portfolio_application.risk_history_insufficient"
                 )
-            rows = np.arange(stop - required, stop, dtype=np.int64)
             produced = producer.produce(
                 RiskDecompositionInputs.at(
                     session,
                     risk_sessions[stop - required : stop],
                     listings,
-                    all_risk_returns[np.ix_(rows, columns)],
+                    risk_returns[stop - required : stop],
                     classification,
                     risk_surface.surface_hash,
                     history,

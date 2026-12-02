@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:793f946765172869901e422df7929c8d796bfd05b756196c526bef13b44fdfcc",
+   "successor": "blake3:6effd0b8f0195db788d414ce7398f5eb8c87ae1575fe04581c795d2360a334c5",
+   "change": "Speed up strategy books by reusing aligned Risk history",
+   "reason": "Equal values: the Risk surface calculation now reuses aligned windows across book formations and computes its residual bounds in place, so the public strategy path takes a new implementation identity. A clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal, and all 525 formations' surface seals match. (carried across composition on a0553f3e5d11ce0dbb58036252c012533c540561)"
+  }
+ ]
+}

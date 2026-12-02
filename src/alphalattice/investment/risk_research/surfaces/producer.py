@@ -36,7 +36,8 @@ RISK_PRODUCER_ID: Final = "SECTOR_DEGARCH_504_EXACT_CLOSURE"
 
 
 def _array_hash(values: npt.NDArray[np.generic], *, dtype: npt.DTypeLike) -> str:
-    return tagged_blake3(identity_blake3(np.ascontiguousarray(values, dtype=dtype).tobytes()))
+    contiguous = np.ascontiguousarray(values, dtype=dtype)
+    return tagged_blake3(identity_blake3(memoryview(contiguous).cast("B")))
 
 
 def _require_hash(value: str, *, code: str) -> None:
@@ -150,12 +151,12 @@ def _ewma_clock(
             axis=0,
             ddof=1,
         )
+        steps = np.square(returns[initialization_sessions:])
     state = np.where(np.isfinite(state), state, 1e-8)
-    history = np.full(returns.shape, np.nan, dtype=np.float64)
+    history = np.empty(returns.shape, dtype=np.float64)
+    history[:initialization_sessions] = np.nan
     tail = history[initialization_sessions:]
     active = seen[initialization_sessions:]
-    steps = np.zeros_like(tail)
-    np.square(returns[initialization_sessions:], out=steps, where=active)
     steps *= 1.0 - decay
     advance = np.empty_like(state)
     for past, step, valid in zip(tail, steps, active, strict=True):
@@ -173,7 +174,7 @@ def _classification_design(
     ordered_listing_ids: tuple[str, ...],
     classification: SectorRevisionMap,
     formation_sectors: Mapping[str, str] | None = None,
-) -> tuple[tuple[str, ...], FloatArray]:
+) -> tuple[tuple[str, ...], FloatArray, list[int]]:
     entries = {entry.listing_id: entry for entry in classification.entries}
     # A reclassified listing's earlier Sector, by its key where the map names one.
     keys = {entry.sector_name: entry.sector_key or entry.sector_name for entry in entries.values()}
@@ -189,7 +190,7 @@ def _classification_design(
     design: FloatArray = np.zeros((len(ordered_listing_ids), len(factor_ids)), dtype=np.float64)
     factor_positions = [positions[value] for value in factor_by_listing]
     design[np.arange(len(ordered_listing_ids)), factor_positions] = 1.0
-    return factor_ids, design
+    return factor_ids, design, factor_positions
 
 
 class FactorSurfaceStore(Protocol):
@@ -284,17 +285,15 @@ class RiskSurfaceProducer:
             volatility = history_volatility[-fit_rows:]
             if not np.isfinite(volatility).all():
                 raise RiskDecompositionError("risk_research.producer_volatility_history_incomplete")
-            standardized = np.nan_to_num(
-                block / np.maximum(volatility, 1e-12),
-                nan=0.0,
-            )
-            standardized = np.minimum(
-                np.maximum(standardized, -self.recipe.residual_clip_bound),
-                self.recipe.residual_clip_bound,
-            )
-            standardized = standardized - standardized.mean(axis=0)
+            np.maximum(volatility, 1e-12, out=volatility)
+            standardized = block / volatility
+            bound = self.recipe.residual_clip_bound
+            np.maximum(standardized, -bound, out=standardized)
+            np.minimum(standardized, bound, out=standardized)
+            np.copyto(standardized, 0.0, where=np.isnan(standardized))
+            standardized -= standardized.mean(axis=0)
 
-            factor_ids, exposures = _classification_design(
+            factor_ids, exposures, factor_positions = _classification_design(
                 ordered_listing_ids=inputs.ordered_listing_ids,
                 classification=inputs.classification,
                 formation_sectors=inputs.formation_sectors,
@@ -303,13 +302,15 @@ class RiskSurfaceProducer:
             if np.any(counts <= 0.0):
                 raise RiskDecompositionError("risk_research.producer_factor_empty")
             factor_returns = (standardized @ exposures) / counts
-            specific_returns = standardized - factor_returns @ exposures.T
+            # Each listing has exactly one sector exposure of 1.0.
+            standardized -= np.take(factor_returns, factor_positions, axis=1)
+            np.square(standardized, out=standardized)
             factor_covariance = np.atleast_2d(np.cov(factor_returns, rowvar=False, ddof=1)).astype(
                 np.float64, copy=False
             )
             denominator = max(fit_rows - len(factor_ids), 1)
             idiosyncratic_variance = np.maximum(
-                np.square(specific_returns).sum(axis=0) / denominator,
+                standardized.sum(axis=0) / denominator,
                 self.recipe.variance_floor,
             )
             surface = FactorIdiosyncraticRiskSurface.create(
