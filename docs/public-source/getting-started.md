@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-11-29 against the 0.2.10 development build
+Last checked: 2026-11-29 against 0.2.10
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -77,9 +77,12 @@ holds the installation and launch procedure.
    before its Host starts; the optional user layer and its backup are not research
    prerequisites.
 
-5. Start one Host on an explicit workspace and keep its printed launch link:
+5. Choose a fresh data root, then start one Host on a new workspace and keep
+   its printed launch link. Run in a folder whose `alphalattice-data` is new for
+   0.2.10.
 
    ```powershell
+   $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
    alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
    ```
 
@@ -97,7 +100,15 @@ holds the installation and launch procedure.
    The [agent guide](../../AGENTS.md) says how the agent opens that link visibly
    in its coding app's Workbench pane. Reuse a Host already serving this workspace.
 
-6. Start the first use with your exact sentence and the date you named:
+6. If the doctor says the configured project has no native Session binding,
+   run the offered bind command from that project, in the intended agent session,
+   once the workspace Host is ready. Keep the same data root.
+
+   ```powershell
+   alphalattice --workspace "workspaces/my-research" session bind
+   ```
+
+7. Start the first use with your exact sentence and the date you named:
 
    ```powershell
    alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-19, reviewed." --date 2026-10-19
@@ -120,9 +131,25 @@ $toolDir = uv tool dir
 & "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> configure --host claude-code
 ```
 
-On macOS and Linux that interpreter is `bin/python`. Then run the doctor again,
-start the Host with an explicit workspace and follow the same first-use and goal
-rules above.
+On macOS and Linux that interpreter is `bin/python`. Run the doctor again.
+Start the Host with a fresh data root and a new workspace from the configured
+agent project. In PowerShell:
+
+```powershell
+$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser
+```
+
+In bash:
+
+```bash
+export ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data"
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser
+```
+
+Keep this data root for subsequent commands. If the doctor asks you to bind
+the Session, use its `session bind` command from the intended agent session,
+naming this workspace. Follow the same first-use and goal rules above.
 
 ## First preparation
 

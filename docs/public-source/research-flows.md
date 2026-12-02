@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 

@@ -1,5 +1,5 @@
 # Privacy and native usage reading
-Last checked: 2026-11-29 against the 0.2.10 development build
+Last checked: 2026-11-29 against 0.2.10
 
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and

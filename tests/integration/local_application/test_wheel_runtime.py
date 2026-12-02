@@ -849,9 +849,12 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
-    # No install text pairs the published release's wheel with the Python this tree requires.
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
-    released = f"alphalattice-{version}-py3-none-any.whl"
+    # Every install text naming this version's wheel installs it on the Python series it declares.
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    released = f"alphalattice-{project['version']}-py3-none-any.whl"
+    series = re.match(r">=(\d+\.\d+),", project["requires-python"])
+    assert series is not None
+    python = re.compile(r"--python (\S+)")
     for name in (
         owner,
         ".claude/skills/alphalattice-research/references/operating.md",
@@ -861,7 +864,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
         "docs/public-source/upgrading.md",
     ):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
-        assert not [line for line in lines if released in line and "--python 3.14" in line], name
+        named = [python.findall(line) for line in lines if released in line]
+        assert all(found == [series.group(1)] for found in named if found), name
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide

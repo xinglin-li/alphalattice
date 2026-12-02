@@ -1,11 +1,11 @@
 r"""Prepare release-wheel sidecars and prove the public install commands without an agent turn.
 
-For the 0.2.9 release, extract the sidecars from the cut wheel with this command.
+For the 0.2.10 release, extract the sidecars from the cut wheel with this command.
 
     uv run --locked python -m scripts.release.install_smoke \
         --wheel <release-wheel> --assets-only --out <asset-directory>
 
-Attach `alphalattice-0.2.9-py3-none-any.whl`, `alphalattice-runtime-requirements.txt`
+Attach `alphalattice-0.2.10-py3-none-any.whl`, `alphalattice-runtime-requirements.txt`
 and `alphalattice-runtime-overrides.txt` to the GitHub release. Take all three
 files from the same cut wheel.
 """
@@ -75,30 +75,30 @@ def run(
     )
 
 
-def documented_launcher() -> tuple[list[str], dict[str, str]]:
-    """Use the public command itself and check that both READMEs agree with it."""
+def documented_launcher(
+    *, doctor: bool = False, wheel: Path | None = None
+) -> tuple[list[str], dict[str, str]]:
+    """Read the exact pinned launcher for each public shell. Given the wheel, each shell's
+    `--python` is checked against it first, so one stale shell line is refused by name."""
     guide = (ROOT / "docs/public-source/install.md").read_text(encoding="utf-8")
-    blocks = dict(re.findall(r"^\x60\x60\x60(powershell|bash)\n([^\n]+)\n", guide, re.MULTILINE))
+    ending = "--host claude-code" if doctor else "--no-browser"
     commands = [
-        match.group()
-        for block in blocks.values()
-        if (match := re.search(r"uvx --isolated .*? --no-browser", block))
+        (shell, block, match.group())
+        for shell, block in re.findall(
+            r"^\x60\x60\x60(powershell|bash)\n([^\n]+)\n", guide, re.MULTILINE
+        )
+        if (match := re.search(rf"uvx --isolated [^\n]+? {ending}", block))
     ]
-    assert len(commands) == 2 and commands[0] == commands[1]
-    command = commands[0]
-    for name in ("README.md", "README.zh-CN.md"):
-        assert blocks["powershell"] in (ROOT / name).read_text(encoding="utf-8"), name
-    return shlex.split(command), blocks
-
-
-def documented_doctor() -> list[str]:
-    """Use the doctor command the plugin and shared guide give to a fresh project."""
-    guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    match = re.search(
-        r"^python -m \S+ --project \. doctor --host claude-code$", guide, re.MULTILINE
-    )
-    assert match is not None
-    return shlex.split(match.group())
+    blocks = {shell: block for shell, block, _ in commands}
+    assert len(commands) == 2 and blocks.keys() == {"powershell", "bash"}
+    if wheel is not None:
+        for _, _, command in commands:
+            checked_python(shlex.split(command), wheel)
+    assert commands[0][2] == commands[1][2]
+    if not doctor:
+        for name in ("README.md", "README.zh-CN.md"):
+            assert blocks["powershell"] in (ROOT / name).read_text(encoding="utf-8"), name
+    return shlex.split(commands[0][2]), blocks
 
 
 def declared_python(wheel: Path) -> str:
@@ -112,26 +112,37 @@ def declared_python(wheel: Path) -> str:
     return next(f"3.{minor}" for minor in range(8, 40) if admitted.contains(f"3.{minor}.0"))
 
 
+def checked_python(command: list[str], wheel: Path) -> None:
+    """Refuse by name a launcher naming no `--python`, or one the wheel does not declare."""
+    if "--python" not in command:
+        raise SystemExit("install_smoke.launcher_python_missing: add --python to the launcher")
+    python, *_ = command[command.index("--python") + 1 :] or [""]
+    if not python or python.startswith("-"):
+        raise SystemExit("install_smoke.launcher_python_missing: give --python a version")
+    expected = declared_python(wheel)
+    if python != expected:
+        raise SystemExit(
+            "install_smoke.launcher_python_mismatch: "
+            f"documented {python}, wheel declares {expected}"
+        )
+
+
 def wheel_launcher(
     command: list[str], wheel: Path, location: str, requirements: str, overrides: str
 ) -> list[str]:
-    """Use the documented launcher flags with this build's wheel at `location`, its sidecars and
-    the interpreter it declares: the documented command installs the published release, whose
-    interpreter may differ from this build's."""
-    prefix = command[:-4]
-    for flag, asset in zip(
-        ("--from", "--with-requirements", "--overrides", "--python"),
-        (location, requirements, overrides, declared_python(wheel)),
-        strict=True,
-    ):
-        prefix[prefix.index(flag) + 1] = asset
-    return prefix
+    """Check the documented interpreter and point only the three assets to this build."""
+    checked_python(command, wheel)
+    argv = command.copy()
+    argv[argv.index("--from") + 1] = location
+    argv[argv.index("--with-requirements") + 1] = requirements
+    argv[argv.index("--overrides") + 1] = overrides
+    return argv
 
 
 def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
     """Warm the pinned wheel's test requirements or time its offline labelled trial."""
     bound = FIRST_USE_WALL_SECONDS
-    command, _ = documented_launcher()
+    command, _ = documented_launcher(wheel=wheel)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix="alphalattice-first-use-") as tmp:
         folder = Path(tmp)
         write_sidecars(wheel, folder)
@@ -165,7 +176,7 @@ def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
         )
         argv = wheel_launcher(
             command, wheel, wheel.as_uri(), requirements.as_uri(), overrides.as_uri()
-        )
+        )[:-4]
         argv[1:1] = [
             "--constraints",
             test_requirements.as_uri(),
@@ -344,10 +355,12 @@ def absent_uv(block: str, shell: str, folder: Path) -> None:
 
 def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
     """Exercise both install paths against fresh workspaces, with no paid agent run."""
-    command, blocks = documented_launcher()
+    command, blocks = documented_launcher(wheel=wheel)
     shell = "powershell" if os.name == "nt" else "bash"
+    doctor, doctor_blocks = documented_launcher(doctor=True, wheel=wheel)
     launcher = blocks[shell].replace(shlex.join(command), "{launcher}")
-    assert "{launcher}" in launcher
+    doctor_launcher = doctor_blocks[shell].replace(shlex.join(doctor), "{launcher}")
+    assert "{launcher}" in launcher and "{launcher}" in doctor_launcher
     with tempfile.TemporaryDirectory(dir=output.parent, prefix="AlphaLattice install ") as tmp:
         folder = Path(tmp)
         assets = folder / "release"
@@ -360,12 +373,12 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
             thread.start()
             try:
                 base = f"http://127.0.0.1:{server.server_port}"
-                prefix = wheel_launcher(
-                    command,
-                    wheel,
+                locations = (
                     f"{base}/{wheel.name}",
-                    *(f"{base}/alphalattice-{name}" for name in SIDECARS),
+                    *(f"{base}/alphalattice-{n}" for n in SIDECARS),
                 )
+                prefix = wheel_launcher(command, wheel, *locations)[:-4]
+                doctor_command = wheel_launcher(doctor, wheel, *locations)
 
                 def read_doctor(project: Path, install: dict[str, str]) -> dict[str, object]:
                     doctor_env = (
@@ -384,9 +397,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                     ):
                         doctor_env.pop(variable, None)
                     doctor = run(
-                        wheel_smoke.shell_command(
-                            [*prefix[:-1], *documented_doctor()], shell, launcher=launcher
-                        ),
+                        wheel_smoke.shell_command(doctor_command, shell, launcher=doctor_launcher),
                         project,
                         env=doctor_env,
                         check=False,

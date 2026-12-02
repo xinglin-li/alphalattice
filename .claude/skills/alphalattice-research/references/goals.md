@@ -1,5 +1,5 @@
 # Goals
-Last checked: 2026-11-29 against the 0.2.10 development build
+Last checked: 2026-11-29 against 0.2.10
 
 A goal is the Host's record of a multi-step objective: it records the bound session's requests and Tasks and checks a submission against the declaration and evidence. One exact read needs no goal. The first use's `FIRST_USE` goal and its delegation are in the [guide](../../../../AGENTS.md).
 

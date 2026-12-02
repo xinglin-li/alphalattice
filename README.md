@@ -24,19 +24,11 @@ and limits in older sector and price records. Verification runs check for
 look-ahead. The committee can decline to endorse a result. AlphaLattice runs
 locally and is open source.
 
-## 0.2.9, now
+## 0.2.10, now
 
-**AlphaLattice 0.2.9 starts faster, runs Tasks more reliably, frees unused storage, and makes research results easier to check.**
+<!-- Release notes will be inserted here. -->
 
-- **Faster.** Supported commands reuse the resident Host. Daily scoring, review preparation and Chinese Evidence search take less time.
-- **Steadier.** Interactive Tasks get priority, cancellation interrupts active queries and cleans up child processes, Windows Daily updates can use an open market database, and restored workspaces can start again.
-- **Lighter on disk.** See storage by category, confirm a cleanup, and have the Host clear owned Task scratch and expired backups.
-- **Results you can trust.** Each Daily reports five market-data checks, and files are checked again when they change or during idle verification.
-- **For integrators.** Operations share a registered interface, caches and outbound requests have bounds, and seven packages have new import paths.
-
-In 0.2.10, request fields for internal digests require the `blake3:` prefix. Earlier digests are refused.
-
-See the [0.2.9 release notes](docs/public-source/release-notes.md#029) for each change. The versioned notes keep each measured workload and its limits.
+[0.2.10 release notes](docs/public-source/release-notes.md#0210)
 
 ## Two ways to use AlphaLattice
 
@@ -91,11 +83,11 @@ See the [0.2.9 release notes](docs/public-source/release-notes.md#029) for each 
 
 ## Install and start
 
-When [0.2.9](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.9)
+When [0.2.10](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)
 is available, run this PowerShell command in the folder you want to use.
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.12 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-0.2.9-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [Install and start](docs/public-source/install.md) has the macOS and Linux
@@ -104,9 +96,8 @@ research intent.
 
 ## Before you start
 
-- **Environment:** Windows is the supported platform. The 0.2.10 checkout uses
-  Python 3.14, uv and locked dependencies, with Claude Code or Codex. The published
-  0.2.9 wheel requires Python 3.12. On Linux and macOS, CI checks
+- **Environment:** Windows is the supported platform. The 0.2.10 checkout and wheel use
+  Python 3.14, uv and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
   installation and an offline first use; other use there is not guaranteed. On
   macOS, install the OpenMP runtime:
 
@@ -142,14 +133,12 @@ A detached 0.2.10 Host stops after 15 idle minutes when it has no work due.
 Choose a resident Host with `--resident` for one launch or
 `ALPHALATTICE_HOST_RESIDENT=1` for future launches. See [Host residency](docs/public-source/cli.md#background-host-residency).
 
-Upgrading to 0.2.9? Follow [Upgrading](docs/public-source/upgrading.md)
-when moving from 0.2.0 to a later 0.2.x patch in your existing workspace.
-Back up the agent project's `.alphalattice/user/`, note the workspace's absolute
-path, and stop its Host with `alphalattice host stop`, waiting for it to release
-the workspace before replacing the installation. For a source checkout, update the code, sync the locked dependencies
-and follow the doctor's repairs. A wheel uses its own runtime requirements and
-constraints and includes a built Workbench. Continue in the same project and workspace, keeping earlier sealed
-goals and reports.
+Moving to 0.2.10? It opens only data created in its BLAKE3 format, so start with a fresh
+data root and a new workspace, as [Upgrading](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)
+describes. Back up the agent project's `.alphalattice/user/`, note the earlier workspace
+and data-root paths, and stop the earlier Host with `alphalattice host stop`, waiting for
+it to release the workspace. Keep the earlier data root, workspace and backups with the
+original release, which still reads them.
 If a refusal remains unresolved, generate `alphalattice problem report --output "<out>/report.json"`
 and review it before sharing in a GitHub issue; your agent asks before sending it.
 
@@ -282,7 +271,7 @@ explains recorded usage and its switch.
 
 ## This release and where it is going
 
-**0.2.9 is the current release.** It gives each job in the program's core one owner: the clock, settings, network access, hashing and database connections. One resident Host per data root serves a thin command line, resources are granted by lease within the four-core budget, a check already done is trusted until its input changes, and each Daily checks its data's health. The [release notes](docs/public-source/release-notes.md#029) describe the delivered behaviour; earlier notes keep their observed workloads and remaining limits.
+**0.2.10 is the current release.** [0.2.10 release notes](docs/public-source/release-notes.md#0210)
 
 Each minor version's scope is planned in advance. Its release notes state the
 checks run, measured workloads and unproved limits; patches in between make the
@@ -293,7 +282,6 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.10: the daily fits the machine, and you can try it.** One command to install, a Claude Code plugin, and replay of events such as corporate actions, late reports and provider outages through the real data client and cache. The performance targets are first use and daily updates within 10 GB of memory, and a first trial result within ten minutes from an empty folder.
 - **0.2.11: a plugin platform.** The product's parts register through one interface registry, with profiles and plugin trust. Model families are among the first plugins.
 - **0.2.12: the product in plugins, and the agent protocol as an API.** The product's parts move onto the plugin platform one at a time. The agent API keeps working for existing callers.
 - **0.2.13: less waiting on the program.** The program prepares likely next steps while the agent is thinking.
@@ -348,9 +336,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-11-29 against 0.2.9
-
-Development guidance checked on 2026-11-29 against the 0.2.10 checkout.
+Last checked: 2026-11-29 against 0.2.10
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.

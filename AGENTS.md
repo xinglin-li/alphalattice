@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-29 against the 0.2.10 development build
+Last checked: 2026-11-29 against 0.2.10
 
 **Before any answer in every session:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),

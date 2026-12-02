@@ -1,5 +1,5 @@
 # Upgrading AlphaLattice
-Last checked: 2026-11-29 against the 0.2.10 development build
+Last checked: 2026-11-29 against 0.2.10
 
 ## Start with fresh data on 0.2.10
 

@@ -17,19 +17,11 @@
 
 研究计算遵循每项结果声明的信息截止时间。市场名单使用当前上市公司，报告会说明由此带来的幸存者偏差，以及历史行业和价格记录的局限。验证运行会检查前视偏差。委员会可以不认可某项结果。AlphaLattice 在本地运行，并且开源。
 
-## 0.2.9：现已提供
+## 0.2.10：现已提供
 
-**AlphaLattice 0.2.9 启动更快、任务运行更稳，能回收闲置存储，也让研究结果更容易核查。**
+<!-- Release notes will be inserted here. -->
 
-- **更快。** 受支持的命令复用常驻 Host。每日更新中的打分、审阅准备和中文证据搜索耗时更短。
-- **更稳。** 交互任务优先，取消任务可中断正在执行的工作。Windows 上市场数据库已打开时仍可运行每日更新，从备份恢复的工作区也能重新启动。
-- **节省磁盘空间。** 按类别查看存储用量，确认后再清理。Host 会清理能够确认归属的已结束任务临时文件，以及过期备份。
-- **结果更容易核查。** 每日更新会报告五项市场数据检查。文件发生变化后会重新校验，Host 空闲时也会复核。
-- **供集成开发者参考。** 操作统一通过已注册的接口，缓存和外部请求均设有上限，七个包的导入路径已变更。
-
-从 0.2.10 开始，请求中的内部摘要须带 `blake3:` 前缀，旧格式会被拒绝。
-
-[0.2.9 发行说明（英文）](docs/public-source/release-notes.md#029)逐项说明这些改动。各项测量及其适用范围保留在对应版本的说明中。
+[0.2.10 发行说明（英文）](docs/public-source/release-notes.md#0210)
 
 <a id="two-ways-to-use-alphalattice"></a>
 
@@ -66,23 +58,23 @@
 
 </details>
 
-<a id="before-you-start"></a>
-
 ## 安装并启动
 
-[0.2.9](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.9)
+[0.2.10](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)
 发布后，在选定的目录中执行这条 PowerShell 命令。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.12 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-0.2.9-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [安装并启动](docs/public-source/install.md)提供 macOS 和 Linux 命令及 Claude Code 插件的用法。
 你也可以把本仓库链接和研究意图交给智能体。
 
+<a id="before-you-start"></a>
+
 ## 开始之前
 
-- **环境：** Windows 是受支持的平台。0.2.10 源码检出使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。已发布的 0.2.9 wheel 需要 Python 3.12。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
+- **环境：** Windows 是受支持的平台。0.2.10 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
 
   ```bash
   brew install libomp
@@ -100,10 +92,8 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 0.2.10 的后台 Host 在没有待处理工作时，空闲 15 分钟后会停止。单次启动可加 `--resident` 使其常驻，也可设置 `ALPHALATTICE_HOST_RESIDENT=1`，让以后启动的 Host 常驻。详见 [Host 常驻设置（英文）](docs/public-source/cli.md#background-host-residency)。
 
-从 0.2.0 升级到 0.2.9，请按[升级指南（英文）](docs/public-source/upgrading.md)操作。
-先备份代理项目中的 `.alphalattice/user/`，记下研究工作区的绝对路径，再用 `alphalattice host stop` 停止该工作区的 Host，等它释放工作区。
-源代码安装先更新代码，再同步锁定依赖、运行 doctor，并按其回答修复设置或重新配置代理项目；wheel 安装使用新包自带的运行依赖和约束，工作台也随包提供。
-升级后仍在原代理项目和工作区中继续每日更新，保留此前封存的目标和报告。
+升级到 0.2.10？它只打开以 BLAKE3 格式创建的数据，请按[升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)使用新的数据根目录和新的工作区。
+先备份代理项目中的 `.alphalattice/user/`，记下原工作区和数据根目录的路径，再用 `alphalattice host stop` 停止原 Host，等它释放工作区。原数据根目录、工作区和备份请与原版本一起保留，原版本仍可读取它们。
 如果命令拒绝且按提示仍无法解决，先用 `alphalattice problem report --output "<out>/report.json"` 生成报告，检查后再提交 GitHub issue。代理发送前会先征得你的同意。
 
 <a id="why-alphalattice"></a>
@@ -198,13 +188,12 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 本次发布与后续方向
 
-**当前版本为 0.2.9。** 程序核心里的每件事都只有一个负责方：时钟、配置、网络访问、哈希和数据库连接。每个数据根目录由一个常驻 Host 为精简的命令行服务，资源在四核预算内按租约分配，已经做过的检查在输入未变时直接信任，每次 Daily 都检查数据健康。[发行说明](docs/public-source/release-notes.md#029)说明已交付的行为；早期说明保留各自的实测工作负载和仍存在的限制。
+**当前版本为 0.2.10。** [0.2.10 发行说明（英文）](docs/public-source/release-notes.md#0210)
 
 每个次版本提前规划范围；发行说明列出已运行的检查、已测工作负载和仍未证明的限制，期间的补丁让当前版本更顺畅。各版本借鉴已在其他地方得到验证的方法，并按 AlphaLattice 自身的规则调整：按日期限定的输入、封存的结果，以及你的决定权。
 
 后续 0.2.x 补丁按顺序如下。每个补丁只有一个主题，并按既定预算公布实测的时间、磁盘和内存：
 
-- **0.2.10：每日更新适配本机，并且可以直接试用。** 一条命令完成安装，提供 Claude Code 插件，并通过实际使用的数据客户端及其缓存回放公司行动、延迟发布和数据源中断等事件。性能目标是首次使用和每日更新控制在 10 GB 内存以内，并在空目录中开始后的十分钟内看到第一个试用结果。
 - **0.2.11：插件平台。** 产品的各个部分通过同一个接口登记表注册，支持配置档和插件信任。各模型族是首批插件的一部分。
 - **0.2.12：产品迁入插件，代理协议成为 API。** 产品的各个部分逐个迁入插件平台。代理 API 继续兼容现有调用方。
 - **0.2.13：少等程序。** 代理思考的同时，程序预先准备可能的下一步。
@@ -246,9 +235,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 关于
 
-Last checked: 2026-11-29 against 0.2.9
-
-开发版指南于 2026-11-29 对照 0.2.10 源码检出核查。
+Last checked: 2026-11-29 against 0.2.10
 
 [设计原则](docs/public-source/design-principles.md)解释了代理、软件和用户如何分工。
 

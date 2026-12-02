@@ -1,9 +1,11 @@
 # AlphaLattice release notes
-Last checked: 2026-11-24 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
-Latest released version: [0.2.9](#029). Earlier measurements describe their own versions.
+Latest released version: [0.2.10](#0210). Earlier measurements describe their own versions.
 
-## 0.2.10 (unreleased)
+## 0.2.10
+
+<!-- Release notes will be inserted here. -->
 
 **Start with a fresh data root and research workspace.** AlphaLattice now uses
 BLAKE3 for internal identities and verification. It opens only data created in

@@ -1,8 +1,8 @@
 # Install and start / 安装并启动
 
-## Start AlphaLattice 0.2.9
+## Start AlphaLattice 0.2.10
 
-After the [0.2.9 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.9)
+After the [0.2.10 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)
 is available, open a terminal in the folder where you want your workspace. Run the
 command for your shell. It starts the local Host with the versioned release wheel
 and its locked runtime packages. It uses the `alphalattice-workspace` and
@@ -23,9 +23,9 @@ folder is missing, create it again or pass `--data-root` with the absolute path
 to the new data root. See [Getting started](getting-started.md) for system
 prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 
-## 启动 AlphaLattice 0.2.9
+## 启动 AlphaLattice 0.2.10
 
-[0.2.9 发布](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.9)后，
+[0.2.10 发布](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)后，
 在你选定的工作区目录中打开终端，执行适合当前终端的命令。它使用固定版本的发布 wheel
 及其锁定的运行依赖来启动本地 Host，并使用 `alphalattice-workspace` 和
 `alphalattice-data` 子目录。旧版 Host 可继续使用自己的机器数据根目录。打开 Host
@@ -42,19 +42,20 @@ prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 ### Windows PowerShell
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.12 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-0.2.9-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ### macOS and Linux / macOS 和 Linux
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.12 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-0.2.9-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.9/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
 ```
 
 ## First-use doctor
 
-Run the [pinned wheel doctor](../../AGENTS.md#open-the-workspace) from the
-launch folder. Use its `host_readiness` report to decide any repairs before
+Run the full command for your shell below from the launch folder. It checks readiness for
+Claude Code (`--host claude-code`); for Codex, change it to `--host codex`.
+Use its `host_readiness` report to decide any repairs before
 research. Run the same doctor again when a required dependency is missing.
 The wheel includes a built Workbench. Its doctor reports readiness for the
 packaged assets. The CPU entry also shows the effective open-file limit on
@@ -66,7 +67,7 @@ For workspace commands, keep the explicit `--workspace` from the launch guide.
 
 ### 首次使用检查
 
-请在启动目录运行[固定版本的 doctor 命令](../../AGENTS.md#open-the-workspace)。
+请在启动目录运行下方适合当前终端的完整检查命令。该命令检查 Claude Code 的就绪情况（`--host claude-code`）；使用 Codex 时，请改为 `--host codex`。
 研究前请根据 `host_readiness` 的报告处理缺失项，后续遇到缺少依赖时也可运行同一条检查命令。
 wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪。
 在 POSIX 上，CPU 条目也会显示实际生效的打开文件数限制。Session 绑定后，该值来自工作区 Host。
@@ -74,6 +75,14 @@ wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪�
 首次使用插件时，在为会话绑定配置项目之前，doctor 会报告
 `native_bridge.project_declaration_missing`，同时提供环境就绪报告。执行工作区命令时，
 请沿用启动命令中的显式 `--workspace` 参数。
+
+```powershell
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+```
+
+```bash
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+```
 
 ## Claude Code
 
