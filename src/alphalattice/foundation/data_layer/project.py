@@ -1228,6 +1228,44 @@ def _collected(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         con.execute("DELETE FROM live_ref WHERE artifact_id = ?", (e["subject_id"],))
 
 
+@on("artifact.restored")
+def _restored(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """A collected array's own profile names its reproduced body."""
+    if (
+        con.execute(
+            "SELECT 1 FROM event WHERE type = 'artifact.restored' AND seq < ? LIMIT 1",
+            (e["seq"],),
+        ).fetchone()
+        is None
+    ):
+        # Install the new move when its first event is projected, live or on replay.
+        # Roots that never restore a body keep the original schema and event history.
+        con.execute("DROP TRIGGER artifact_body_state_moves")
+        con.execute(
+            """CREATE TRIGGER artifact_body_state_moves BEFORE UPDATE OF body_state ON artifact
+            WHEN NEW.body_state <> OLD.body_state
+              AND NOT (OLD.body_state = 'present' AND NEW.body_state = 'collected')
+              AND NOT (
+                OLD.body_state = 'collected' AND NEW.body_state = 'present'
+                AND OLD.storage = 'blob' AND EXISTS (
+                  SELECT 1 FROM chain_head h JOIN event e ON e.seq = h.seq WHERE h.id = 1
+                    AND e.type = 'artifact.restored' AND e.subject_kind = 'artifact'
+                    AND e.subject_id = OLD.artifact_id
+                )
+              )
+            BEGIN SELECT RAISE(ABORT, 'status move refused: artifact.body_state'); END"""
+        )
+    restored = con.execute(
+        "UPDATE artifact SET body_state = 'present', collected_seq = NULL"
+        " WHERE artifact_id = ? AND type_id = ? AND storage = 'blob' AND body_state = 'collected'",
+        (e["subject_id"], require_lineage(con, "artifact_type", "array")),
+    )
+    if restored.rowcount != 1:
+        raise _refuse("artifact_restore_state", "a restored body belongs to a collected array")
+    if e["workspace_id"] is not None:
+        _hold(con, e)
+
+
 @on("prediction.registered")
 def _prediction(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """A prediction's one parent: its trial, of the event's workspace, else that workspace."""
@@ -1366,7 +1404,7 @@ def _unpinned(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 
 def _holdable(con: Con, e: Row) -> None:
-    """A hold names an artifact whose body is present: a collected one is gone for good."""
+    """A hold names an artifact whose body is present."""
     known = con.execute(
         "SELECT body_state FROM artifact WHERE artifact_id = ?", (e["subject_id"],)
     ).fetchone()

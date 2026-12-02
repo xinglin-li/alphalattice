@@ -33,6 +33,7 @@ from alphalattice.foundation.data_layer import sql_read
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.root import (
+    attach_catalog,
     catalog_matches,
     configure_read_cache,
     duckdb_session,
@@ -88,10 +89,7 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
         connection.execute(f"ATTACH '{path}' AS log (TYPE SQLITE, READ_ONLY)").complete()
     lake = (machine / "catalog.sqlite").exists()
     if lake:
-        data, catalog = sql_path(root / "data"), sql_path(machine / "catalog.sqlite")
-        connection.execute(
-            f"ATTACH 'ducklake:sqlite:{catalog}' AS {alias} (DATA_PATH '{data}/', READ_ONLY)"
-        ).complete()
+        attach_catalog(connection, root, name=alias, read_only=True)
         catalog_matches(connection, name=alias)
     table_ids = {}
     if lake and log:

@@ -28,6 +28,7 @@ in deletion_queue and is retried at each start, and nothing a live_ref holds is 
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import sqlite3
 import threading
@@ -183,6 +184,8 @@ DERIVED_REWRITE: Final = 0.5
 collected partition is the derived schema's normal churn, so its dead bytes never outgrow the live
 ones. World and results keep DuckLake's own 0.95, since their rows are rarely deleted."""
 MERGE_BELOW: Final = 8_388_608  # 8 MiB
+REWRITE_BYTES_PER_PASS: Final = 33_554_432  # 32 MiB
+"""Compressed input and delete-file bytes one idle pass admits for DuckLake rewriting."""
 """The size from which maintenance leaves a data file unmerged (merge_adjacent_files'
 max_file_size). A merge decodes every file of its group, about ten times its Parquet bytes held
 at the instance's width, while a file this size already has the few megabytes DuckLake asks of
@@ -1266,7 +1269,12 @@ class StorePort:
                     and now - checked < IDLE_MAINTENANCE_AGE
                 ):
                     return
-                self.maintain(now)
+                receipt = self.maintain(now)
+                if skipped := receipt.get("oversized_rewrites"):
+                    logging.getLogger(__name__).warning(
+                        "Idle catalog maintenance skipped oversized rewrites %s",
+                        json.dumps(skipped),
+                    )
                 ((latest,),) = run("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()
                 self._maintained = latest, now
             finally:
@@ -1274,7 +1282,7 @@ class StorePort:
         finally:
             governance.COPYING.release()
 
-    def maintain(self, now: datetime | None = None) -> dict[str, int]:
+    def maintain(self, now: datetime | None = None) -> dict[str, int | list[dict[str, str | int]]]:
         """Keep the catalog compact and its bytes bounded, in one writer hold: flush inlined
         rows, rewrite files past their delete threshold (DERIVED_REWRITE in the derived schema),
         merge adjacent files below MERGE_BELOW, expire the snapshots older than KEEP_SNAPSHOTS,
@@ -1283,15 +1291,13 @@ class StorePort:
         repair reads; when the log cannot be read, nothing expires. A retained backup holds its
         own copy of every file (backup.py, its files pool); a running one that finds a listed file
         deleted is refused by name (backup_unreadable) and is run again. The snapshots expired and
-        the files deleted."""
+        the files deleted, plus the paths and input sizes of individual rewrites over the cap."""
         now = now or utc_now()
         run = self.lake.execute
+        receipt: dict[str, int | list[dict[str, str | int]]] = {"expired": 0, "deleted": 0}
         with self._writer:
-            run(
-                "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
-                (DERIVED_REWRITE,),
-            ).complete()
-            self._compact()
+            if oversized := self._compact():
+                receipt["oversized_rewrites"] = oversized
             snapshots = [
                 (snapshot, at, event["event_id"] if event else None)
                 for snapshot, at, message, info in run(
@@ -1310,7 +1316,7 @@ class StorePort:
                     )
                 }
             except sqlite3.Error:  # an unreadable log keeps every snapshot
-                return {"expired": 0, "deleted": 0}
+                return receipt
             expiring = expirable(snapshots, held, now)
             if expiring:
                 run("CALL ducklake_expire_snapshots('lake', versions => ?)", (expiring,)).fetchall()
@@ -1326,9 +1332,10 @@ class StorePort:
             deleted = run(
                 "CALL ducklake_cleanup_old_files('lake', older_than => ?)", (now - SETTLE_FILES,)
             ).fetchall()
-        return {"expired": len(expiring), "deleted": len(deleted)}
+        receipt.update(expired=len(expiring), deleted=len(deleted))
+        return receipt
 
-    def _compact(self) -> None:
+    def _compact(self) -> list[dict[str, str | int]]:
         """Compact one table at a time under the instance's memory limit, which its opener set
         (`reader_threads.MEMORY_LIMIT`) and no compaction moves: the limit is the instance's,
         shared by every connection to it."""
@@ -1338,18 +1345,47 @@ class StorePort:
 
         run = self.lake.execute
         tables = run(
-            "SELECT schema_name, table_name, file_count, delete_file_count,"
+            "SELECT t.table_id, schema_name, table_name, file_count, delete_file_count,"
             f" EXISTS (SELECT 1 FROM {METADATA}.ducklake_inlined_data_tables i"
             f"         JOIN {METADATA}.ducklake_table_stats stats USING (table_id)"
-            "         WHERE i.table_id = t.table_id AND stats.record_count > 0) AS inlined"
+            "         WHERE i.table_id = t.table_id AND stats.record_count > 0) AS inlined,"
+            " t.file_size_bytes + t.delete_file_size_bytes AS table_bytes"
             " FROM ducklake_table_info('lake') t"
             f" JOIN {METADATA}.ducklake_schema s USING (schema_id)"
             " WHERE s.end_snapshot IS NULL AND (file_count > 1 OR delete_file_count > 0"
             "                                    OR inlined)"
             " ORDER BY t.table_id"
         ).fetchall()
+        oversized: list[dict[str, str | int]] = []
         if not tables:
-            return
+            return oversized
+        costs = {table_id: size or 0 for table_id, _, _, _, deletes, _, size in tables if deletes}
+        if any(not size for size in costs.values()) or sum(costs.values()) > REWRITE_BYTES_PER_PASS:
+            # Whole-table sizes already bound small passes. Larger tables can still rewrite
+            # when their subset with live delete files fits, using one columnar catalog read.
+            candidates = run(
+                "WITH deleted AS ("
+                " SELECT data_file_id, sum(file_size_bytes) AS size_bytes"
+                f" FROM {METADATA}.ducklake_delete_file WHERE end_snapshot IS NULL"
+                " GROUP BY data_file_id"
+                ") SELECT f.table_id, f.path,"
+                " (f.file_size_bytes + d.size_bytes)::BIGINT AS size_bytes"
+                f" FROM {METADATA}.ducklake_data_file f JOIN deleted d USING (data_file_id)"
+                " WHERE f.end_snapshot IS NULL ORDER BY f.table_id, f.data_file_id"
+            ).fetchnumpy()
+            costs = {}
+            for table_id, path, size in zip(
+                candidates["table_id"], candidates["path"], candidates["size_bytes"], strict=True
+            ):
+                size = int(size)
+                costs[table_id] = costs.get(table_id, 0) + size
+                if size > REWRITE_BYTES_PER_PASS:
+                    oversized.append({"path": path, "size_bytes": size})
+        if any(0 < size <= REWRITE_BYTES_PER_PASS for size in costs.values()):
+            run(
+                "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
+                (DERIVED_REWRITE,),
+            ).complete()
         (previous_target,) = storage.first(
             run("SELECT value FROM duckdb_settings() WHERE name = 'ducklake_target_file_size'")
         )
@@ -1357,16 +1393,20 @@ class StorePort:
             # During compaction the merge target is measured in Parquet bytes. Decoding
             # and encoding need room for several times that amount in the working set.
             run("SET ducklake_target_file_size = ?", (f"{MEMORY_LIMIT_BYTES // 8}B",)).complete()
-            for schema, table, files, deletes, inlined in tables:
+            remaining = REWRITE_BYTES_PER_PASS
+            for table_id, schema, table, files, _, inlined, _ in tables:
+                # A rewrite runs per table. Charge every live file with pending deletes
+                # before the engine applies its own delete threshold, and before flushing.
+                if 0 < (rewrite_bytes := costs.get(table_id, 0)) <= remaining:
+                    run(
+                        "CALL ducklake_rewrite_data_files('lake', ?, schema => ?)", (table, schema)
+                    ).complete()
+                    remaining -= rewrite_bytes
                 if inlined:
                     run(
                         "CALL ducklake_flush_inlined_data("
                         "'lake', schema_name => ?, table_name => ?)",
                         (schema, table),
-                    ).complete()
-                if deletes:
-                    run(
-                        "CALL ducklake_rewrite_data_files('lake', ?, schema => ?)", (table, schema)
                     ).complete()
                 if files > 1 or inlined:
                     run(
@@ -1379,6 +1419,7 @@ class StorePort:
                 run("RESET ducklake_target_file_size").complete()
             else:
                 run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
+        return oversized
 
     def close(self) -> None:
         """Close the Host's DuckDB session once no call holds it; the log is the caller's. A call
@@ -2433,12 +2474,13 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
     under the writer, or at the start before any; the handles removed, and those still held."""
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    queued = log.read(
-        "SELECT handle, kind FROM deletion_queue WHERE kind IN ('blob', 'rows') ORDER BY handle"
-    )
     report: dict[str, list[str]] = {"collected": [], "waiting": []}
-    for handle in (str(row[0]) for row in queued if row[1] == "blob"):
-        report["collected" if delete(root, log, handle) else "waiting"].append(handle)
+    with log.reading():  # an array can cancel a queued deletion before its body is replaced
+        queued = log.read(
+            "SELECT handle, kind FROM deletion_queue WHERE kind IN ('blob', 'rows') ORDER BY handle"
+        )
+        for handle in (str(row[0]) for row in queued if row[1] == "blob"):
+            report["collected" if delete(root, log, handle) else "waiting"].append(handle)
     rows = [str(row[0]) for row in queued if row[1] == "rows"]
     if not rows:
         return report

@@ -111,8 +111,10 @@ def unheld(read: Read, before_us: int) -> list[tuple[str, str]]:
         "SELECT a.artifact_id, a.storage FROM artifact a JOIN event e ON e.seq = a.produced_seq"
         " WHERE a.body_state = 'present' AND a.storage <> 'none' AND e.recorded_us < ?"
         " AND NOT EXISTS (SELECT 1 FROM live_ref r WHERE r.artifact_id = a.artifact_id)"
+        " AND NOT EXISTS (SELECT 1 FROM event r WHERE r.type = 'artifact.restored'"
+        " AND r.subject_id = a.artifact_id AND r.recorded_us >= ?)"
         " ORDER BY a.produced_seq",
-        (before_us,),
+        (before_us, before_us),
     )
     return [(str(row[0]), str(row[1])) for row in rows]
 

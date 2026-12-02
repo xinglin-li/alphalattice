@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -24,6 +23,7 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import recipe_key
 from alphalattice.foundation.data_layer.store import SETTLE_FILES, StorePort, as_columns, stage
+from alphalattice.kernel.identity import blake3_filename
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/backup.py"
 
@@ -155,8 +155,14 @@ def sample(tmp_path_factory):
 
 
 @pytest.mark.proves("data_layer.machine_backup_restores_all_retained_results")
-def test_a_machine_backup_restores_every_retained_result_all_equal(sample, tmp_path):
+@pytest.mark.parametrize("case", ["restore-results", "stream-new-and-pooled-arrays"])
+def test_a_machine_backup_restores_every_retained_result_all_equal(
+    sample, tmp_path, monkeypatch, case
+):
     """Integration: real SQLite/vec and DuckLake readback cannot be proved by an in-memory unit."""
+    if case == "stream-new-and-pooled-arrays":
+        _check_machine_backup_streams_array_proof(tmp_path, monkeypatch)
+        return
     generation, repository, expected, catalog, first = sample
     restored = backup.restore_data_root(generation, tmp_path / "unused/../restored")
     assert {p.name for p in (generation / "machine").glob("catalog.sqlite*")} == {"catalog.sqlite"}
@@ -220,6 +226,43 @@ def _cleaned(root):
         port.maintain(datetime.now(UTC) + 2 * SETTLE_FILES)
         port.close()
     return _left(root)
+
+
+def _check_machine_backup_streams_array_proof(tmp_path, monkeypatch):
+    root, repository = tmp_path / "machine-root", tmp_path / "backups"
+    create_data_root(root)
+    random = np.random.default_rng(7)
+    values = random.integers(0, 2**32, size=(2, 180_000), dtype=np.uint32)
+    lane = {"first": values[0], "second": values[1]}
+    described = arrays.describe(lane)
+    handle = f"blobs/{described.artifact_id}"
+    packed = b"legacy-packed:" + values[0].tobytes()
+    whole_reads = []
+    read_table = pq.ParquetFile.read
+
+    def record_whole_read(reader, *args, **kwargs):
+        whole_reads.append(reader.metadata.num_rows)
+        return read_table(reader, *args, **kwargs)
+
+    with HostLog.open(root) as log:
+        assert arrays.keep(root, log, lane, workspace=None) == described.content_digest
+        assert (root / handle).stat().st_size > 1024 * 1024
+        log.record(
+            "workspace.created", ("workspace", "legacy"), {"name": "legacy", "folder": str(root)}
+        )
+        packed_digest = arrays.keep_packed(root, log, packed, workspace="legacy")
+        with monkeypatch.context() as bounded:
+            bounded.setattr(pq.ParquetFile, "read", record_whole_read)
+            first = backup.backup_data_root(root, repository)
+            second = backup.backup_data_root(root, repository)
+            assert arrays.carry(log.read, root, "legacy", tmp_path / "copy") == 1
+        assert whole_reads == [], "the backup decoded a whole Parquet table"
+        carried = tmp_path / "copy" / arrays.CARRIED / f"{blake3_filename(packed_digest)}.bin"
+        assert carried.read_bytes() == packed
+        one = json.loads((first / "manifest.json").read_bytes())
+        two = json.loads((second / "manifest.json").read_bytes())
+        assert one["files"] == two["files"]
+        assert handle in one["copied_files"] and handle not in two["copied_files"]
 
 
 def _as_restored_earlier(original, root):
@@ -341,8 +384,12 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
     generation = backup.backup_data_root(root, tmp_path / "backups")
     assert original not in others or _left(original)  # each folder holds its file before cleanup
     if RELOCATIONS[case] == "refused":
-        with HostLog.open(root) as log, pytest.raises(duckdb.Error, match="data path"):
+        with (
+            HostLog.open(root) as log,
+            pytest.raises(DataError, match="restore a machine backup") as refused,
+        ):
             StorePort.open(root, log)
+        assert refused.value.failure.code == "data_layer.root_moved"
     else:
         assert _left(root)
         assert bool(_cleaned(root)) == (RELOCATIONS[case] == "drops")

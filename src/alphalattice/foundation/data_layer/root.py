@@ -26,7 +26,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -449,14 +449,37 @@ def hold_catalog(root: Path) -> sqlite3.Connection | None:
     return held
 
 
-def attach_catalog(connection: Any, root: Path) -> None:
-    """Attach the writable catalog to an instance whose extensions are already loaded."""
+def attach_catalog(
+    connection: Any,
+    root: Path,
+    *,
+    name: Literal["lake", "read_lake"] = "lake",
+    read_only: bool = False,
+) -> None:
+    """Attach the catalog at its own root with the extensions already loaded."""
     catalog_path = sql_path(root / "machine" / "catalog.sqlite")
     data = sql_path(root / "data")
-    connection.execute(
-        f"ATTACH 'ducklake:sqlite:{catalog_path}' AS lake"
-        f" (DATA_PATH '{data}/', DATA_INLINING_ROW_LIMIT 1000)"
-    ).complete()
+    mode = "READ_ONLY" if read_only else "DATA_INLINING_ROW_LIMIT 1000"
+    try:
+        connection.execute(
+            f"ATTACH 'ducklake:sqlite:{catalog_path}' AS {name} (DATA_PATH '{data}/', {mode})"
+        ).complete()
+    except Exception as error:
+        from duckdb import Error  # lazy: only a DuckLake error can name the stored path
+
+        if not isinstance(error, Error):
+            raise
+        _, mismatch, recorded = str(error).partition(
+            'does not match existing data path in the catalog "'
+        )
+        if not mismatch:
+            raise
+        original_data, _, _ = recorded.rpartition('".')
+        raise DataError(
+            f"The data root at {root} has a catalog bound to {original_data}. "
+            f"Point {DATA_ROOT_ENV} at the original root or restore a machine backup here.",
+            code="data_layer.root_moved",
+        ) from error
 
 
 def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bool | None:

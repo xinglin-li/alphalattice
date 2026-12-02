@@ -7,7 +7,7 @@ import json
 import re
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -285,6 +285,9 @@ class _Log:
     @contextmanager
     def unit(self):
         yield None
+
+    def reading(self):
+        return nullcontext()
 
     def read(self, sql, args=()):
         if "FROM workspace w" in sql:

@@ -1696,8 +1696,11 @@ def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
 
 
 @pytest.mark.proves("data_layer.maintenance_bounds_the_catalog")
-@pytest.mark.parametrize("case", ["owed", "inlined", "parquet", "settled", "over-budget"])
-def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch):
+@pytest.mark.parametrize(
+    "case",
+    ["owed", "inlined", "parquet", "settled", "over-budget", "rewrite-budget", "oversized-rewrite"],
+)
+def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch, caplog):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
     with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
         if case == "owed":
@@ -1706,9 +1709,80 @@ def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkey
             _check_a_settled_file_is_left_unmerged(log, port, monkeypatch)
         elif case == "over-budget":
             _check_maintenance_table_larger_than_budget(root, port, monkeypatch)
+        elif case in {"rewrite-budget", "oversized-rewrite"}:
+            _check_rewrite_fits_one_pass(
+                port, monkeypatch, caplog, oversized=case == "oversized-rewrite"
+            )
         else:
             listings = {"inlined": 108, "parquet": 1080}[case]
             _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch)
+
+
+def _check_rewrite_fits_one_pass(port, monkeypatch, caplog, *, oversized):
+    """The cap defers work, names a file too large for any pass, and preserves rows."""
+    run = port.lake.execute
+    tables = ("rewrite_budget_first", "rewrite_budget_second")
+    for table in tables:
+        rows = 5000 if oversized and table == tables[0] else 2500
+        run(f"CREATE TABLE lake.derived.{table} (id BIGINT, payload VARCHAR)").complete()
+        run(
+            f"INSERT INTO lake.derived.{table} SELECT i, sha256(i::VARCHAR) FROM range(?) r(i)",
+            (rows,),
+        ).complete()
+        run(f"DELETE FROM lake.derived.{table} WHERE id < ?", (rows - 50,)).complete()
+
+    def files():
+        return run(
+            "SELECT t.table_name, f.path, f.data_file_id, f.file_size_bytes,"
+            " coalesce(sum(d.file_size_bytes), 0)"
+            " FROM __ducklake_metadata_lake.main.ducklake_data_file f"
+            " JOIN __ducklake_metadata_lake.main.ducklake_table t USING (table_id)"
+            " LEFT JOIN __ducklake_metadata_lake.main.ducklake_delete_file d"
+            " ON d.data_file_id = f.data_file_id AND d.end_snapshot IS NULL"
+            " WHERE t.table_name IN (?, ?) AND f.end_snapshot IS NULL"
+            " GROUP BY ALL ORDER BY t.table_name",
+            tables,
+        ).fetchall()
+
+    def rows():
+        return [
+            run(f"SELECT * FROM lake.derived.{table} ORDER BY id").fetchall() for table in tables
+        ]
+
+    before, expected = files(), rows()
+    costs = [size + deleted for _, _, _, size, deleted in before]
+    assert len(costs) == 2 and all(deleted > 0 for _, _, _, _, deleted in before)
+    if oversized:
+        assert before[0][3] > costs[1]
+        monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", costs[1])
+        monkeypatch.setattr(storeport, "IDLE_MAINTENANCE_WRITES", 1)
+        skipped = [{"path": before[0][1], "size_bytes": costs[0]}]
+        message = f"Idle catalog maintenance skipped oversized rewrites {json.dumps(skipped)}"
+
+        def reports():
+            return [row.getMessage() for row in caplog.records if row.name == storeport.__name__]
+
+        now = datetime.now(UTC)
+        with caplog.at_level("WARNING", logger=storeport.__name__):
+            port.maintain_idle(now)
+            assert reports() == [message]
+            after = files()
+            assert after[0] == before[0] and after[1][-1] == 0
+            port.maintain_idle(now)
+            assert reports() == [message]
+            port.maintain_idle(now + storeport.IDLE_MAINTENANCE_AGE)
+            assert reports() == [message, message]
+        assert files() == after and rows() == expected
+        return
+    monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", min(costs) - 1, raising=False)
+    port.maintain()
+    assert files() == before
+    monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", max(costs), raising=False)
+    port.maintain()
+    assert [deleted > 0 for _, _, _, _, deleted in files()] == [False, True]
+    port.maintain()
+    assert [deleted for _, _, _, _, deleted in files()] == [0, 0]
+    assert rows() == expected
 
 
 def _check_a_settled_file_is_left_unmerged(log, port, monkeypatch):
@@ -2540,6 +2614,7 @@ _REMOVAL = {
     "missing within grace": "missing",
     "missing after grace": "deleted",
     "unreadable after grace": "missing",
+    "file returned in place of folder": "missing",
     "returned within grace": "active",
     "returned after deletion": "deleted",
     "collection twice": "deleted",
@@ -2576,6 +2651,8 @@ def _removed_workspace(root, monkeypatch, case, kept):
         assert history_runtime.mark_missing() == (["w1", "w3"] if unreadable else ["w1"])
         if case == "returned within grace":
             folder.mkdir()
+        elif case == "file returned in place of folder":
+            folder.write_bytes(b"a regular file")
         wall = host.wall_time_ns()
         days = -1 if kept and not unreadable else 1
         elapsed = (REMOVED_GRACE + timedelta(days=days)) // timedelta(microseconds=1)

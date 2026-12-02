@@ -332,8 +332,8 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
     opened, rewrites = pq.ParquetFile, [True]
 
     class Rewritten:
-        def __init__(self, source: Any) -> None:
-            self.reader = opened(source)
+        def __init__(self, source: Any, **options: Any) -> None:
+            self.reader = opened(source, **options)
 
         def read(self) -> Any:
             table = self.reader.read()

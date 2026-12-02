@@ -875,6 +875,12 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
         try:
             session.start()
         except DataError as error:
+            if error.failure.code == "data_layer.root_moved":
+                return _refusal(
+                    error.failure.code,
+                    str(error),
+                    "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP",
+                )
             if error.failure.code != "data_layer.host_running":
                 raise
             if handed:

@@ -164,6 +164,7 @@ watcher.join()
         pytest.param("ignored\nstop\n", True, id="after-noise-during-start"),
         pytest.param("", True, id="eof-during-start"),
         pytest.param("ctrl-c", False, id="ctrl-c-spends-one-allowance"),
+        pytest.param("moved-root", False, id="moved-root-refusal"),
     ],
 )
 def test_attached_launcher_stops_on_explicit_stdin_or_eof(
@@ -171,6 +172,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
 ):
     if lines == "ctrl-c":
         _check_attached_stop_deadline(tmp_path, monkeypatch)
+        return
+    if lines == "moved-root":
+        _check_attached_moved_root(tmp_path, monkeypatch, capsys)
         return
 
     from scripts import run_local_portfolio_web
@@ -239,6 +243,38 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
+
+
+def _check_attached_moved_root(tmp_path, monkeypatch, capsys):
+    from alphalattice.capabilities.data.errors import DataError
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+
+    detail = (
+        "The catalog is bound to /saved/data/. Use the original root or restore a machine backup."
+    )
+    stopped = []
+
+    def start():
+        raise DataError(detail, code="data_layer.root_moved")
+
+    session = SimpleNamespace(start=start, stop=lambda **_: stopped.append(True))
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
+    )
+    assert (
+        web_launcher.main(
+            ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
+        )
+        == 2
+    )
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "REFUSED",
+        "failure_code": "data_layer.root_moved",
+        "detail": detail,
+        "next_action": "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP",
+    }
+    assert stopped == [True]
 
 
 def _check_attached_stop_deadline(tmp_path, monkeypatch):

@@ -12631,6 +12631,11 @@
 "count": 1,
 "description": "The bit shift that sets the 128 KiB size from which the integrity hash runs threaded."
 },
+"src/alphalattice/foundation/data_layer/arrays.py::VERIFY_BATCH_BYTES::262144": {
+"class": "LIMIT",
+"count": 1,
+"description": "The decoded bytes of one typed array column requested in each backup verification batch."
+},
 "src/alphalattice/foundation/data_layer/backup.py::_file_digest::1024": {
 "class": "EXECUTION",
 "count": 2,
@@ -13340,6 +13345,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
+"src/alphalattice/foundation/data_layer/store.py::REWRITE_BYTES_PER_PASS::33554432": {
+"class": "LIMIT",
+"count": 1,
+"description": "The compressed input and delete file bytes one idle rewrite pass admits across all catalog tables."
 },
 "src/alphalattice/foundation/data_layer/store.py::_compact::8": {
 "class": "EXECUTION",
