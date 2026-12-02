@@ -24,7 +24,9 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     publish_research_workspace_manifest,
+    read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.maintenance.data_update import installed_data_update_binding
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     FactorInputBundle,
     _copy_input,
@@ -581,6 +583,8 @@ def _inputs(root: Path, *, count: int = 3):
 
 def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypatch):
     """Tiny byte fixtures prove control/retention, not numerical materialization."""
+    from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
+    from alphalattice.control.product_host.composition.plain_refusals import explain
     from alphalattice.control.product_host.data_preparation import input_capture
     from alphalattice.control.product_host.research_authoring.input_revisions import (
         ResearchInputRevision,
@@ -590,6 +594,16 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
     from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 
     a, b, c, default = _inputs(tmp_path, count=4)
+    archived_binding = installed_data_update_binding()
+    active_binding = WorkspaceDataUpdateBinding.seal(
+        profile_file_hash=archived_binding.profile_file_hash,
+        data_policy_hash=archived_binding.data_policy_hash,
+        feature_catalog_hash=fixture_digest("newly installed Feature catalog"),
+    )
+    manifest = read_research_workspace_manifest(tmp_path)
+    publish_research_workspace_manifest(
+        tmp_path, manifest.with_bindings(data_update=active_binding)
+    )
     manifest_bytes = (tmp_path / "research-workspace.json").read_bytes()
     source = ResearchInputSource(
         binding_hash=fixture_digest("captured input binding"),
@@ -607,8 +621,33 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
         app = input_capture.ResearchInputCaptureApplication(
             session, clock=lambda: datetime.now(UTC)
         )
+        active = source.model_copy(update={"binding_hash": active_binding.content_hash})
+
+        def describe(root, binding):
+            assert root == tmp_path and binding == active_binding
+            return active
+
+        def describe_archive(workspace, bundle):
+            assert workspace == tmp_path and bundle == default
+            return source
+
+        monkeypatch.setattr(input_capture, "describe_archived_input_source", describe_archive)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(input_capture, "describe_input_source", describe)
+            assert app.plan("factor")["status"] == "CONFIRMATION_REQUIRED"
+            assert app.last_plan.source == active
+        live_db = tmp_path / "market-data.duckdb"
+        live_db.touch()  # The real mismatch check runs before the database is opened.
+        with pytest.raises(
+            ValueError, match=r"^workspace_data_update\.installed_binding_mismatch$"
+        ):
+            app.plan("factor")
+        live_db.unlink()
+        assert explain("workspace_data_update.installed_binding_mismatch")["next_requests"] == {
+            "show": {"operation": "DATA_UPDATE_READBACK"}
+        }
         current = source
-        monkeypatch.setattr(app, "_source", lambda root=None: source if root else current)
+        monkeypatch.setattr(app, "_source", lambda: current)
         assert app.plan("factor")["status"] == "REUSED_EXACT"
         for index, bundle in enumerate((a, b, c), start=1):
             # Same through-date; corrected source journals must still rotate capture identity.
@@ -780,7 +819,8 @@ def test_a_bundle_damaged_before_its_publication_leaves_no_receipt(tmp_path: Pat
         current = source.model_copy(
             update={"data_revision_hash": fixture_digest("changed data revision")}
         )
-        monkeypatch.setattr(app, "_source", lambda root=None: source if root else current)
+        monkeypatch.setattr(app, "_source", lambda: current)
+        monkeypatch.setattr(input_capture, "describe_archived_input_source", lambda *_: source)
         preview = app.plan("factor")
         assert preview["status"] == "CONFIRMATION_REQUIRED"
         assert preview["summary"]["database_snapshot_bytes"] == 0

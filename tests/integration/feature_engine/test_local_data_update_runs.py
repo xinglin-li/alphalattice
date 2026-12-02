@@ -537,6 +537,7 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
     request_a = SimpleNamespace(
         membership_revision=revision_a,
         target_market_session=session_date,
+        request_clock=datetime(2026, 8, 3, 23, tzinfo=UTC),
         full_history_listing_ids=(),
     )
     cycle_a = SimpleNamespace(
@@ -558,6 +559,7 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
                 ),
                 ListingMarketDataChange(listing_id="l2", new_sessions=(session_date,)),
             ),
+            membership_additions=("discarded-candidate",),
         ),
     )
     manifests = {revision_a: SimpleNamespace(revision_sha256=revision_a)}
@@ -653,7 +655,10 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
     monkeypatch.setattr(
         application,
         "_registry",
-        lambda: SimpleNamespace(market_data_scope=lambda cycle_id: scopes.get(cycle_id)),
+        lambda: SimpleNamespace(
+            market_data_scope=lambda cycle_id: scopes.get(cycle_id),
+            working_binds=lambda cycle_id: (),
+        ),
     )
 
     # A cycle recorded before the scope record existed: its own request, verified against
@@ -701,11 +706,21 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
         "corrected": 1,
         "reverified": 1,
     }
-    cycle = application._cycle_readback(plan)
+    cycle = application._cycle_readback(plan, ())
     assert cycle["change_set"]["listings_with_corrections"] == 1
     assert cycle["change_set"]["restated_sessions"] == 1
     assert cycle["change_set"]["new_sessions"] == 2
     assert cycle["change_set"]["listings_with_new_sessions"] == 2
+    assert cycle["change_set"]["membership_additions"] == 0
+    plan.change = SimpleNamespace(action="UNIVERSE")
+    plan.before = SimpleNamespace(manifest_revision=revision_b)
+    departure = SimpleNamespace(
+        observed_at=request_a.request_clock,
+        manifest_revision=revision_a,
+        kind="EXIT",
+    )
+    settled = application._cycle_readback(plan, (departure,))["change_set"]
+    assert (settled["membership_additions"], settled["membership_removals"]) == (0, 1)
     # A membership revision the store no longer resolves is unavailable by name.
     request_a.membership_revision = "missing"
     unavailable = application._maintenance_readback(plan)

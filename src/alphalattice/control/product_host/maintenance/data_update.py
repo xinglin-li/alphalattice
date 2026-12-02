@@ -117,6 +117,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
 )
 from alphalattice.foundation.market_data_ops.sources.local_file import LocalFileMarketDataProvider
 from alphalattice.foundation.market_data_ops.sources.manifest import read_market_profile
+from alphalattice.foundation.market_data_ops.sources.membership import MembershipEvent
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
     YFinanceMarketDataProvider,
@@ -172,10 +173,14 @@ def installed_data_update_binding(workspace: Path | None = None) -> WorkspaceDat
         workspace_feature_catalog,
     )
 
+    return _data_update_binding(workspace_feature_catalog(workspace).binding.catalog_hash)
+
+
+def _data_update_binding(catalog_hash: str) -> WorkspaceDataUpdateBinding:
     return WorkspaceDataUpdateBinding.seal(
         profile_file_hash=verified_file_digest(PROFILE),
         data_policy_hash=workspace_maintenance_data_policy_hash(),
-        feature_catalog_hash=workspace_feature_catalog(workspace).binding.catalog_hash,
+        feature_catalog_hash=catalog_hash,
     )
 
 
@@ -243,12 +248,35 @@ def read_workspace_inputs(
         return state
 
 
+def read_archived_workspace_inputs(
+    root: Path, *, workspace: Path, panel_hash: str
+) -> tuple[WorkspaceDataUpdateBinding, WorkspaceInputStatus]:
+    """Read the exact Panel in a verified archive using its owner's kept Feature catalog."""
+    from ..research_authoring.feature_activations import feature_catalog_for  # lazy: on read
+
+    root = _confined_workspace(root)
+    resolver = ArtifactResolver(root / "artifacts")
+    panel = resolver.load_feature_panel_manifest(resolver.feature_panel_manifest_uri(panel_hash))
+    recorded = str(panel.get("safe_summary", {}).get("lineage", {}).get("catalog_hash", ""))
+    catalog = feature_catalog_for(workspace, recorded)
+    if catalog is None:
+        raise ValueError("workspace_data_update.panel_binding_mismatch")
+    binding = _data_update_binding(catalog.binding.catalog_hash)
+    market = MarketDataRepository(root)
+    with market.database.retain(read_only=True, proves_bytes=False):
+        state = _read_workspace_inputs(
+            root, binding, market, allow_transition=False, archived_panel_hash=panel_hash
+        )
+    return binding, state
+
+
 def _read_workspace_inputs(
     root: Path,
     binding: WorkspaceDataUpdateBinding,
     market: MarketDataRepository,
     *,
     allow_transition: bool,
+    archived_panel_hash: str | None = None,
 ) -> WorkspaceInputStatus:
 
     from ..research_authoring.feature_activations import feature_catalog_for  # lazy: not at start
@@ -276,6 +304,11 @@ def _read_workspace_inputs(
     snapshot = panels.feature_panel_snapshot_for_active(binding.market_profile_id)
     if snapshot is None:
         raise ValueError("workspace_data_update.active_panel_required")
+    if archived_panel_hash is not None and (
+        snapshot["snapshot_hash"] != archived_panel_hash
+        or snapshot["catalog_hash"] != binding.feature_catalog_hash
+    ):
+        raise ValueError("workspace_data_update.panel_binding_mismatch")
     resolver = ArtifactResolver(root / "artifacts")
     panel = resolver.load_feature_panel_manifest(str(snapshot["manifest_uri"]))
     for chunk in panel.get("chunks", []):
@@ -1195,12 +1228,13 @@ class WorkspaceDataUpdateApplication:
             state, failure = None, "workspace_data_update.artifact_missing"
         except ValueError as error:
             state, failure = None, str(error)
+        membership, membership_events = self._membership_readback(binding.market_profile_id)
         result = {
             "status": "PUBLISHED" if receipt else "NO_UPDATE_PUBLICATION",
             "inputs": state,
             "current_input_failure": failure,
             "receipt": receipt.model_dump(mode="json") if receipt else None,
-            "membership": self._membership_readback(binding.market_profile_id),
+            "membership": membership,
             "foundation_action": "UNCHANGED_NO_RESEARCH_OR_REVIEW",
             "task_id": str(task.task_id) if task is not None else None,
             "task_lifecycle": task.lifecycle.value if task is not None else None,
@@ -1224,7 +1258,7 @@ class WorkspaceDataUpdateApplication:
         if task is not None and plan is not None:
             # The selected Task's own work as its owners' read-only facts, no verdict: its cycle,
             # the runner's listing units and its Feature and market-data steps' progress.
-            result["cycle"] = self._cycle_readback(plan)
+            result["cycle"] = self._cycle_readback(plan, membership_events)
             result["maintenance"] = self._maintenance_readback(plan)
             # This selected update's saved formation disposition, not a later
             # Panel or today's membership. Keep it visible if Feature's coverage
@@ -1302,18 +1336,44 @@ class WorkspaceDataUpdateApplication:
             restated |= set(adjusted)
         return len(restated - added)
 
-    def _cycle_readback(self, plan: WorkspaceDataUpdatePlan) -> dict[str, object] | None:
+    def _cycle_readback(
+        self, plan: WorkspaceDataUpdatePlan, events: tuple[MembershipEvent, ...] | None
+    ) -> dict[str, object] | None:
         """The maintenance cycle admitted for this plan's request, or None before it exists."""
         try:
             cycle = self._cycle(plan)
         except ValueError:
             return None
         changes = cycle.market_data_change_set
+        updated_at = self.telemetry.instant(cycle.updated_at)
+        additions = removals = None if events is None else 0
+        if changes is not None and events:
+            # Feature qualification can journal a revision already bound for candidate
+            # preparation. The journal is the acceptance authority and its revision
+            # must belong to this cycle.
+            revisions = {
+                item.manifest_revision for item in self._registry().working_binds(cycle.cycle_id)
+            }
+            revision = cycle.request.membership_revision
+            if (
+                plan.change is not None
+                and plan.change.action == "UNIVERSE"
+                and revision != plan.before.manifest_revision
+            ):
+                revisions.add(revision)
+            accepted = [
+                event
+                for event in events
+                if event.manifest_revision in revisions
+                and cycle.request.request_clock <= event.observed_at <= updated_at
+            ]
+            additions = sum(event.kind == "ENTRY" for event in accepted)
+            removals = len(accepted) - additions
         return {
             "cycle_id": cycle.cycle_id,
             "phase": cycle.phase.value,
             "status": cycle.status.value,
-            "updated_at": self.telemetry.instant(cycle.updated_at).isoformat(),
+            "updated_at": updated_at.isoformat(),
             # The record's age by the product clock, for a page on another clock.
             "age_seconds": self.telemetry.age(cycle.updated_at),
             "retry_after_at": (
@@ -1339,8 +1399,8 @@ class WorkspaceDataUpdateApplication:
                 "restated_sessions": sum(
                     len(_restated_dates(item)) for item in changes.listing_changes
                 ),
-                "membership_additions": len(changes.membership_additions),
-                "membership_removals": len(changes.membership_removals),
+                "membership_additions": additions,
+                "membership_removals": removals,
                 "sector_revision_changed": changes.sector_revision_changed,
                 "receipts": len(changes.receipt_hashes),
             },
@@ -1477,7 +1537,9 @@ class WorkspaceDataUpdateApplication:
             "moved": len(moved),
         }
 
-    def _membership_readback(self, market_profile_id: str) -> dict[str, object] | None:
+    def _membership_readback(
+        self, market_profile_id: str
+    ) -> tuple[dict[str, object] | None, tuple[MembershipEvent, ...] | None]:
         """The Universe journal as the page reads it: the boundary, then the changes.
 
         References the journal rather than copying the membership: the
@@ -1490,11 +1552,11 @@ class WorkspaceDataUpdateApplication:
             market = MarketDataRepository(self.session.workspace)
             bootstrap = market.universe_bootstrap(market_profile_id)
             if bootstrap is None:
-                return None
+                return None, ()
             events = market.membership_events(market_profile_id)
             observations = market.universe_source_observations(market_profile_id)
         except (ValueError, OSError, duckdb.Error):
-            return None
+            return None, None
         return {
             "bootstrap": {
                 "t0_session": bootstrap.t0_session.isoformat(),
@@ -1539,7 +1601,7 @@ class WorkspaceDataUpdateApplication:
                 }
                 for item in observations
             ],
-        }
+        }, events
 
     def reusable(self, plan: WorkspaceDataUpdatePlan) -> WorkspaceDataUpdateReceipt | None:
         """Require succeeded exact receipt, current inputs and all due/valuation obligations.

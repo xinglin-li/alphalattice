@@ -10,6 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import pytest
+
+from alphalattice.control.product_host.maintenance import data_update
 from alphalattice.control.product_host.maintenance.data_update import (
     installed_data_update_binding,
 )
@@ -20,6 +23,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     feature_catalog_for,
     workspace_feature_catalog,
 )
+from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.producers.factors.formula import (
     formula_specification,
@@ -52,29 +56,80 @@ def _activation(factor_id: str) -> FeatureActivation:
     )
 
 
-def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(tmp_path: Path) -> None:
+def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """requirement (EX): with nothing activated the workspace computes the shipped catalog; an
     activation joins its sorted axis and moves its hash, the data update binds it, and every
     catalog the workspace made resolves by its hash after a deactivation."""
 
+    workspace = tmp_path / "workspace"
     shipped = FeatureCatalog.load()
-    assert workspace_feature_catalog(tmp_path).binding == shipped.binding
-    assert installed_data_update_binding(tmp_path) == installed_data_update_binding()
+    assert workspace_feature_catalog(workspace).binding == shipped.binding
+    assert installed_data_update_binding(workspace) == installed_data_update_binding()
 
-    FeatureExtensionRegistry(active=(_activation("formula_reversal_5"),)).write(tmp_path)
-    activated = workspace_feature_catalog(tmp_path)
+    FeatureExtensionRegistry(active=(_activation("formula_reversal_5"),)).write(workspace)
+    activated = workspace_feature_catalog(workspace)
     assert activated.factor_ids == tuple(sorted((*shipped.factor_ids, "formula_reversal_5")))
     made = activated.binding.catalog_hash
     assert made != shipped.binding.catalog_hash
-    assert installed_data_update_binding(tmp_path).feature_catalog_hash == made
-    assert (tmp_path / CATALOG_REVISIONS / f"{blake3_filename(made)}.json").is_file()
+    prior = installed_data_update_binding(workspace)
+    assert prior.feature_catalog_hash == made
+    catalog_file = workspace / CATALOG_REVISIONS / f"{blake3_filename(made)}.json"
+    assert catalog_file.is_file()
 
-    FeatureExtensionRegistry().write(tmp_path)
-    assert workspace_feature_catalog(tmp_path).binding == shipped.binding
-    kept = feature_catalog_for(tmp_path, made)
+    FeatureExtensionRegistry().write(workspace)
+    assert workspace_feature_catalog(workspace).binding == shipped.binding
+    kept = feature_catalog_for(workspace, made)
     assert kept is not None and kept.factor_ids == activated.factor_ids
-    assert feature_catalog_for(tmp_path, shipped.binding.catalog_hash) is not None
-    assert feature_catalog_for(tmp_path, "e" * 64) is None
+    assert feature_catalog_for(workspace, shipped.binding.catalog_hash) is not None
+    assert feature_catalog_for(workspace, "e" * 64) is None
+
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "market-data.duckdb").touch()
+    panel = "blake3:" + "d" * 64
+    ref = ArtifactResolver.feature_panel_manifest_uri(panel)
+    profile = SimpleNamespace(
+        market_profile_id=prior.market_profile_id,
+        market="US",
+        currency="USD",
+        provider="yfinance",
+        calendar_id="XNYS_XNAS",
+        daily_price_basis="split_adjusted",
+    )
+    ready = SimpleNamespace(active_manifest_id="manifest", active_manifest_revision="revision")
+    manifest = SimpleNamespace(profile=profile, revision_sha256=ready.active_manifest_revision)
+    market = SimpleNamespace(
+        database=SimpleNamespace(retain=lambda **_: nullcontext()),
+        readiness=SimpleNamespace(load=lambda _: ready),
+        load_universe_manifest=lambda _: manifest,
+    )
+    snapshot = {"snapshot_hash": panel, "catalog_hash": made, "manifest_uri": ref}
+    panels = SimpleNamespace(feature_panel_snapshot_for_active=lambda _: snapshot)
+    loads = []
+
+    def archived_manifest(_resolver, handle):
+        assert handle == ref
+        loads.append(handle)
+        if len(loads) == 2:
+            raise LookupError("fixture archived Panel read")
+        return {"safe_summary": {"lineage": {"catalog_hash": made}}}
+
+    monkeypatch.setattr(ArtifactResolver, "load_feature_panel_manifest", archived_manifest)
+    monkeypatch.setattr(data_update, "MarketDataRepository", lambda _: market)
+    monkeypatch.setattr(data_update, "PanelStateRepository", lambda *_, **__: panels)
+    with pytest.raises(LookupError, match="fixture archived Panel read"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
+    loads.clear()
+    snapshot["snapshot_hash"] = "blake3:" + "e" * 64
+    with pytest.raises(ValueError, match=r"^workspace_data_update\.panel_binding_mismatch$"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
+    loads.clear()
+    snapshot["snapshot_hash"] = panel
+    catalog_file.unlink()
+    with pytest.raises(ValueError, match=r"^workspace_data_update\.panel_binding_mismatch$"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
 
 
 def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(

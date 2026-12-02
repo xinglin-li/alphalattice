@@ -24,7 +24,6 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
-    factor_input_paths,
     publish_prepared_factor_inputs,
     read_factor_bundle,
 )
@@ -33,6 +32,7 @@ from alphalattice.control.product_host.research_authoring.input_revisions import
     ResearchInputRevision,
     ResearchInputRevisions,
     ResearchInputSource,
+    describe_archived_input_source,
     describe_input_source,
 )
 from alphalattice.control.product_host.storage.plan_previews import (
@@ -186,11 +186,11 @@ class ResearchInputCaptureApplication:
             root=self.session.workspace / "runtime" / PLAN_PREVIEWS_DIRECTORY / "research-input",
         )
 
-    def _source(self, root: Path | None = None) -> ResearchInputSource:
+    def _source(self) -> ResearchInputSource:
         manifest = read_research_workspace_manifest(self.session.workspace)
         if manifest.data_update is None:
             raise ValueError("research_input.data_binding_required")
-        return describe_input_source(root or self.session.workspace, manifest.data_update)
+        return describe_input_source(self.session.workspace, manifest.data_update)
 
     def _write_summary(self, *, reused: bool = False) -> dict[str, object]:
         """Preview snapshot size; a new capture may need two copies, plus other files."""
@@ -255,8 +255,8 @@ class ResearchInputCaptureApplication:
         # A legacy base has no capture-key record. Derive the same source
         # projection from its verified sealed DB, rather than guessing by date.
         if parent is None:
-            read_factor_bundle(self.session.workspace, prior)
-            old_source = self._source(factor_input_paths(self.session.workspace, prior)[0])
+            bundle = read_factor_bundle(self.session.workspace, prior)
+            old_source = describe_archived_input_source(self.session.workspace, bundle)
         else:
             old_source = parent.source
         if old_source == source:

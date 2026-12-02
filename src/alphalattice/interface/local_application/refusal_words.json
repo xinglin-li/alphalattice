@@ -1276,6 +1276,11 @@
   "detail": "The workspace's data update has no available binding. A fresh workspace gets that binding through its first preparation. Read `preparation show` and follow its next request; if no preparation has started, use `preparation plan`, which acquires nothing. Complete the preparation through its required confirmation before planning a data update.",
   "next_action": "WORKSPACE_PREPARE_READBACK"
  },
+ "workspace_data_update.installed_binding_mismatch": {
+  "message_id": "workspace_data_update.installed_binding_mismatch",
+  "detail": "workspace_data_update.installed_binding_mismatch",
+  "next_action": "DATA_UPDATE_READBACK"
+ },
  "workspace_data_update.panel_binding_mismatch": {
   "detail": "The current Panel does not match the data binding required for this update. Read the data update's current record and the input state it reports; resolve that condition before planning the update again.",
   "next_action": "DATA_UPDATE_READBACK"

@@ -874,6 +874,7 @@ def _bind_factor_inputs(
     from ....foundation.feature_engine.panels.observation_clock_authority import (  # lazy: on use
         FeaturePanelObservationClockVerifier,
     )
+    from .feature_activations import panel_feature_catalog  # lazy: on Panel binding
 
     manifest = read_research_workspace_manifest(workspace)
     if not confined(source, "market-data.duckdb").is_file():
@@ -905,7 +906,9 @@ def _bind_factor_inputs(
             source,
             str(resolver._feature_panel_chunk_path(chunk["chunk_hash"]).relative_to(source)),
         )
-    verified = FeaturePanelObservationClockVerifier(resolver=resolver).verify(panel_snapshot_hash)
+    verified = FeaturePanelObservationClockVerifier(
+        resolver=resolver, catalog=panel_feature_catalog(source, panel_snapshot_hash)
+    ).verify(panel_snapshot_hash)
     if not verified.verified:
         raise AuthoringError(str(verified.failure_code))
     found = resolver.find_feature_panel_semantic_index(panel_snapshot_hash=panel_snapshot_hash)

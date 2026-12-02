@@ -531,6 +531,7 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         live.operations.data_update._readiness(market).refresh_sources_if_due(observed_at=NOW)
         plan = _json(live, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED" and plan["change"]["additions"] == ["NEW"]
+        assert not market.membership_events("us-current-index-research")
         queued = _json(
             live,
             "/api/data-update/confirm",
@@ -546,6 +547,10 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         )
         assert {item.listing_id for item in current.listings} == incumbents
         assert not market.membership_events("us-current-index-research")
+        deferred = _json(live, f"/api/data-update?task_id={queued['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert (deferred["membership_additions"], deferred["membership_removals"]) == (0, 0)
         own_calls = [item for item in calls if item[0] == entrant.listing_id]
         if candidate_features_available == "recoverable_history":
             assert own_calls == []
@@ -587,6 +592,10 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
             (entrant.listing_id, "ENTRY")
         ]
         assert events[0].effective_session > tomorrow.date()
+        accepted = _json(live, f"/api/data-update?task_id={result['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert (accepted["membership_additions"], accepted["membership_removals"]) == (1, 0)
         daily_calls = [
             (symbol, start)
             for kind, symbol, start, _ in provider.calls[prices_before:]
@@ -627,6 +636,12 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         assert next_status["lifecycle"] == "SUCCEEDED", next_status.get(
             "latest_failure_code", next_status
         )
+        current_changes = _json(live, "/api/data-update")["cycle"]["change_set"]
+        assert current_changes["membership_additions"] == 0
+        historical = _json(live, f"/api/data-update?task_id={result['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert historical == accepted
         next_snapshot = PanelStateRepository(
             market.database, market_data=market
         ).feature_panel_snapshot_for_active("us-current-index-research")

@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_capture",
+   "predecessor": "blake3:1bf376e4e4d8893647c08b21a081e0ce1c0c52cfc0a92b1d2863c9dfae1a6146",
+   "successor": "blake3:3cfd41ae0612251d1a48080c611d028145d525ddce7bd545670f852f1e4e21a0",
+   "change": "Bind new research inputs after upgrades and show settled member changes",
+   "reason": "Equal values: an upgraded workspace's next research input binds its active Data and Feature revision and settled universe, an archived Panel resolves through the Feature catalog it was sealed with, and the data update readback reports only settled member changes. Three roles take new implementation identities only because the input capture is in their closures. A clean replay at the product-equivalent commit matched 47,371 records across 11 listing families; the head differs from it only in two test holders."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:51b6a8dd290f97c5ecf0c15fc0973e504d9c4256b5f71fe0f8c983760caa1109",
+   "successor": "blake3:46a7d1b9c49a5e769e1b5346e852d1e609d7a5a30465bab070a7f3a625fb2828",
+   "change": "Bind new research inputs after upgrades and show settled member changes",
+   "reason": "Equal values: an upgraded workspace's next research input binds its active Data and Feature revision and settled universe, an archived Panel resolves through the Feature catalog it was sealed with, and the data update readback reports only settled member changes. Three roles take new implementation identities only because the input capture is in their closures. A clean replay at the product-equivalent commit matched 47,371 records across 11 listing families; the head differs from it only in two test holders."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f9982a553f1ab6dd38b9f59422a1e5069a9786d82f6db78bdf3ab2a86c13f74c",
+   "successor": "blake3:36985f8da4e2cff913a36df59668ecf52c4ddf4a2af579edec2034c40569bc7c",
+   "change": "Bind new research inputs after upgrades and show settled member changes",
+   "reason": "Equal values: an upgraded workspace's next research input binds its active Data and Feature revision and settled universe, an archived Panel resolves through the Feature catalog it was sealed with, and the data update readback reports only settled member changes. Three roles take new implementation identities only because the input capture is in their closures. A clean replay at the product-equivalent commit matched 47,371 records across 11 listing families; the head differs from it only in two test holders."
+  }
+ ]
+}

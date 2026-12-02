@@ -805,7 +805,7 @@ const LiveWorkspace = (() => {
     if(w?.availability==='BOUND' && w.stage_id!=='market_data_increment' && c.phase!=='completed') { const step=featureStep(w,state,wait); return {...step,detail:html`${step.detail} · ${cycleAt}`}; }
     if(c.phase==='completed' || c.status==='noop') {
       const cs=c.change_set;
-      return {count:html`<span class="tp-denom">${cs ? t('{n} with new sessions · {c} with corrected history · membership {a} in, {o} out',{n:countText(cs.listings_with_new_sessions,'{n} listing','{n} listings'),c:countText(cs.listings_with_corrections,'{n} listing','{n} listings'),a:cs.membership_additions,o:cs.membership_removals}) : t('The cycle recorded no market-data change: the workspace was already current')}</span>`,bar:null,detail:cycleAt,wait};
+      return {count:html`<span class="tp-denom">${cs ? t('{n} with new sessions · {c} with corrected history · membership {a} in, {o} out',{n:countText(cs.listings_with_new_sessions,'{n} listing','{n} listings'),c:countText(cs.listings_with_corrections,'{n} listing','{n} listings'),a:cs.membership_additions??'—',o:cs.membership_removals??'—'}) : t('The cycle recorded no market-data change: the workspace was already current')}</span>`,bar:null,detail:cycleAt,wait};
     }
     if(m && m.availability && m.availability!=='AVAILABLE') return {count:html`<span class="tp-denom">${t(m.availability==='UNREADABLE' ? 'The maintenance units of this update could not be read' : 'The maintenance units of this update are not available')}</span>`,bar:null,detail:html`${said(m.failure_code)} · ${cycleAt}`,wait};
     if(m && m.counts) {

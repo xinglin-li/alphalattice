@@ -18,7 +18,10 @@ from alphalattice.capabilities.domain_contracts.identity_successors import recor
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
-from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
+from alphalattice.control.data_platform.maintenance.contracts import (
+    WorkspaceDataUpdateBinding,
+    WorkspaceInputStatus,
+)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -26,8 +29,12 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     read_research_workspace_manifest,
 )
-from alphalattice.control.product_host.maintenance.data_update import read_workspace_inputs
+from alphalattice.control.product_host.maintenance.data_update import (
+    read_archived_workspace_inputs,
+    read_workspace_inputs,
+)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    FactorInputBundle,
     confined,
     factor_input_paths,
     input_absent,
@@ -121,7 +128,23 @@ class ResearchInputSource(BaseModel):  # type: ignore[misc]
 
 def describe_input_source(root: Path, binding: WorkspaceDataUpdateBinding) -> ResearchInputSource:
     """Use governed source journals, not task timestamps or physical DB layout."""
-    value = read_workspace_inputs(root, binding)
+    return _describe_input_source(root, binding, read_workspace_inputs(root, binding))
+
+
+def describe_archived_input_source(
+    workspace: Path, bundle: FactorInputBundle
+) -> ResearchInputSource:
+    """Read a verified legacy anchor with the Feature catalog its Panel was built under."""
+    root, _ = factor_input_paths(workspace, bundle.binding_hash)
+    binding, value = read_archived_workspace_inputs(
+        root, workspace=workspace, panel_hash=bundle.panel_snapshot_hash
+    )
+    return _describe_input_source(root, binding, value)
+
+
+def _describe_input_source(
+    root: Path, binding: WorkspaceDataUpdateBinding, value: WorkspaceInputStatus
+) -> ResearchInputSource:
     if value.readiness_status != "RESEARCH_READY":
         raise ValueError("research_input.qualified_data_update_required")
     market = MarketDataRepository(root)

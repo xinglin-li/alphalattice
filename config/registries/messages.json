@@ -1305,6 +1305,15 @@
         "zh-CN": "这份数据更新计划需要由本人确认。请先查看计划中的确认请求，待本人确认这份计划后再运行。"
       }
     },
+    "workspace_data_update.installed_binding_mismatch": {
+      "owner": "alphalattice.control.data_platform",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's Data binding differs from the installed market profile, Data policy or Feature catalog. Read the current Data update and resolve the binding it reports before planning again.",
+        "zh-CN": "工作区的数据绑定与当前安装的市场配置、数据政策或特征目录不一致。请查看当前的数据更新记录，解决其中指出的绑定问题，再重新规划。"
+      }
+    },
     "workspace_maintenance.membership_owner_unproved": {
       "owner": "alphalattice.control.data_platform",
       "kind": "MESSAGE",

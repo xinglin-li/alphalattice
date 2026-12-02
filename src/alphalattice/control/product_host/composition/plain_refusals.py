@@ -423,6 +423,7 @@ def forward_availability_words(
 
 _READBACK_WAY = frozenset(
     {
+        "workspace_data_update.installed_binding_mismatch",
         "workspace_data_update.panel_binding_mismatch",
         "workspace_maintenance.membership_owner_unproved",
     }
