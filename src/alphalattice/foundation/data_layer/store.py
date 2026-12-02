@@ -2369,7 +2369,8 @@ def delete(root: Path, log: HostLog, handle: str) -> bool:
     """Delete the file or folder at `handle` (a path under the data root); True once it is gone.
 
     A body a live_ref holds is refused by name. One another process holds open goes to
-    deletion_queue with its error, to be retried; False then.
+    deletion_queue with its error, to be retried; False then. A research input's body a
+    workspace's door holds (`inputs.housed_body`) is removed there, as the log names its place.
     """
     path, kind = _resolve(root, handle)
     if kind == "blob" and log.read("SELECT 1 FROM live_ref WHERE artifact_id = ?", (path.name,)):
@@ -2377,6 +2378,10 @@ def delete(root: Path, log: HostLog, handle: str) -> bool:
             f"{handle} is held by a live reference and is never collected",
             code="data_layer.live_ref_held",
         )
+    if kind == "blob":
+        import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
+
+        path = inputs.housed_body(log.read, path.name) or path
     try:
         if path.is_dir():
             shutil.rmtree(path)

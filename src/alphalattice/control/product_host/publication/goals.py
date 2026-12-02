@@ -24,6 +24,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.foundation.data_layer.project import uuid7
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import (
@@ -179,6 +180,11 @@ def _goal_item_refusal(goal_id: str, error: BaseException, *, item: str) -> dict
     }
 
 
+BODIES = "bodies"
+"""Each small record body once, by its digest: every event receipt and session binding that
+holds those bytes names it (`ContentAddressedStore.publish_named`)."""
+
+
 class GoalStore:
     """Goal revisions by content, each goal's head, its sessions and its record."""
 
@@ -187,6 +193,7 @@ class GoalStore:
         self.content = ContentAddressedStore(
             artifact_root / "product-host" / "goals",
             uri_prefix="playpen://product-host/goals",
+            link=link_body,
         )
         self.workspace_id = workspace_id
         self.decisions = Decisions(artifact_root.parent / DECISIONS_DATABASE, lambda: UUID(uuid7()))
@@ -258,9 +265,10 @@ class GoalStore:
     def bind(self, session: GoalSession, goal_id: UUID) -> None:
         """Bind an agent session to one goal, replacing any earlier binding."""
         with self.lock:
-            self.content.atomic_write(
+            self.content.publish_named(
                 self._session_path(session),
                 json.dumps({"goal_id": str(goal_id)}, sort_keys=True).encode(),
+                category=BODIES,
             )
 
     def bound(self, session: GoalSession) -> Goal | None:
@@ -362,7 +370,8 @@ class GoalStore:
         with self.lock:
             if not path.is_file():
                 value = None if decided is None else str(decided)
-                self.content.atomic_write(path, json.dumps({"goal_id": value}).encode())
+                body = json.dumps({"goal_id": value}).encode()
+                self.content.publish_named(path, body, category=BODIES)
                 return decided
             try:
                 recorded = json.loads(path.read_bytes())["goal_id"]
@@ -446,9 +455,8 @@ class GoalStore:
         with self.lock:
             if not path.is_file():
                 context = decide()
-                self.content.atomic_write(
-                    path, json.dumps(context.model_dump(mode="json"), sort_keys=True).encode()
-                )
+                body = json.dumps(context.model_dump(mode="json"), sort_keys=True).encode()
+                self.content.publish_named(path, body, category=BODIES)
                 return context
             try:
                 validated = GoalAcceptedAnswerContext.model_validate_json(path.read_bytes())

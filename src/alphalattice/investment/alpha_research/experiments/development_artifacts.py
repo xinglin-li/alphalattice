@@ -38,6 +38,9 @@ from alphalattice.capabilities.causal_inputs.contracts import (
 )
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+)
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
@@ -395,6 +398,28 @@ class AlphaDevelopmentArtifactStore:
             and source.root.is_relative_to(workspace)
             else None
         )
+        self._peers: tuple[Path, ...] | None = None
+
+    def _held_identity(self, category: str, name: str) -> Path | None:
+        """An identity document another Alpha store of this workspace holds, to be named again
+        rather than written twice: the source first, then the workspace's current store and each
+        experiment's (`research-experiments/<id>/<kind>/alpha-research`)."""
+        if self._peers is None:
+            workspace = self._sharing_workspace or next(
+                (p for p in self.root.parents if (p / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()),
+                None,
+            )
+            found = [] if workspace is None else [workspace / "artifacts" / "alpha-research"]
+            if workspace is not None:
+                experiments = workspace / "research-experiments"
+                for experiment in sorted(experiments.iterdir()) if experiments.is_dir() else []:
+                    kinds = sorted(experiment.iterdir()) if experiment.is_dir() else []
+                    found += [kind / "alpha-research" for kind in kinds]
+            self._peers = tuple(p for p in found if p != self.root)
+        roots = [self._source.root] if self._source else []
+        return next(
+            (h for r in (*roots, *self._peers) if (h := r / category / name).is_file()), None
+        )
 
     @staticmethod
     def _require_hash(value: str) -> None:
@@ -502,11 +527,8 @@ class AlphaDevelopmentArtifactStore:
         with span("serialize", "alpha_json"):
             serialized = self._json_bytes(payload)
         target = self._path(category, content_hash, "json")
-        source = (
-            self._source.root / category / f"{blake3_filename(content_hash)}.json"
-            if self._source
-            else None
-        )
+        name = f"{blake3_filename(content_hash)}.json"
+        source = None if target.exists() else self._held_identity(category, name)
         self._write_document(target, serialized, source)
         return self.uri(category, content_hash)
 

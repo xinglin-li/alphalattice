@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
@@ -1110,7 +1110,7 @@ def _seal_factor_inputs(
                 bundle = candidate
     binding = ResearchWorkspaceExperimentInput(input_id=input_id, binding_hash=bundle.binding_hash)
     parent = confined(workspace, "research-inputs")  # the binding's staging place only
-    kept = history.research_input_kept(bundle.binding_hash)
+    kept = history.research_input_kept(bundle.binding_hash, workspace)
     needs_logical = include_alpha_handoff and not _logical_files(
         factor_input_paths(workspace, bundle.binding_hash)[0] if kept else source,
         panel_snapshot_hash,
@@ -1233,7 +1233,7 @@ def _seal_factor_inputs(
             (staged / "manifest.json").write_text(
                 bundle.model_dump_json(indent=2), encoding="utf-8"
             )
-            if not history.research_input_kept(bundle.binding_hash):
+            if not history.research_input_kept(bundle.binding_hash, workspace):
                 history.keep_research_input(
                     bundle.binding_hash, _kept_files(staged, bundle.binding_hash, bundle)
                 )
@@ -1299,10 +1299,19 @@ def legacy_bindings(workspace: Path) -> list[tuple[str, list[tuple[str, Path]]]]
     return found
 
 
-def _reads_equal(root: Path, read: Any, binding_hash: str, files: list[tuple[str, Path]]) -> bool:
-    """Whether the binding kept on `root` (as `read` records it) is the copy's files, byte for
-    byte: the same paths, each body's BLAKE3 the copy's own."""
-    kept = inputs.members(root, read, binding_hash)
+def _reads_equal(
+    root: Path,
+    read: Any,
+    binding_hash: str,
+    files: list[tuple[str, Path]],
+    holder: str | None = None,
+    *,
+    generation: Collection[str] | None = None,
+) -> bool:
+    """Whether the binding kept on `root` (as `read` records it) where `holder` reads it, or in
+    the pool of a verified generation whose file set `generation` names, is the copy's files,
+    byte for byte: the same paths, each body's BLAKE3 the copy's own."""
+    kept = inputs.members(root, read, binding_hash, holder, generation=generation)
     copy = dict(files)
     return [relative for relative, _ in kept] == sorted(copy) and all(
         inputs.file_digest(body) == inputs.file_digest(copy[relative]) for relative, body in kept
@@ -1333,13 +1342,15 @@ def research_input_upgrade_family(holder: Callable[[Path], str | None]) -> Famil
 
     def verify(runner: Any) -> bool:
         return all(
-            _reads_equal(runner.root, runner.log.read, binding_hash, files)
+            _reads_equal(runner.root, runner.log.read, binding_hash, files, holder(workspace))
             for workspace in runner.workspaces
             for binding_hash, files in legacy_bindings(workspace)
         )
 
     def holds(workspace: Path) -> bool:
-        return any(not history.research_input_kept(b) for b, _ in legacy_bindings(workspace))
+        return any(
+            not history.research_input_kept(b, workspace) for b, _ in legacy_bindings(workspace)
+        )
 
     return Family("research-inputs", step, verify, holds)
 
@@ -1389,11 +1400,12 @@ def research_input_copies_family(repository: Path) -> Family:
             return
         runner.log.flush()  # the generation holds every kept body and its pin
         generation = backup_data_root(runner.root, repository)
-        verify_data_root(generation, source=runner.root)
+        verified = verify_data_root(generation, source=runner.root)
+        listed = frozenset(entry["path"] for entry in verified["files"])  # what it alone holds
         with generation_reads(generation) as (pool, read):
             for _workspace, bindings in held:
                 for binding_hash, files in bindings:
-                    if not _reads_equal(pool, read, binding_hash, files):
+                    if not _reads_equal(pool, read, binding_hash, files, generation=listed):
                         raise DataError(
                             f"the backup of research input {binding_hash} does not read back as "
                             "its copy; every copy is kept",

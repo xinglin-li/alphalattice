@@ -747,6 +747,12 @@ def test_team_events_and_product_facts_are_filed_under_the_goal_their_session_ho
         None,
     )
     assert nothing is None and "goal_id" not in alone.subject
+    # Each receipt body is stored once: every event key filed with it names the same file.
+    events = sorted((app.store.content.root / "events").glob("*.json"))
+    records: dict[bytes, set[tuple[int, int]]] = {}
+    for path in events:
+        records.setdefault(path.read_bytes(), set()).add((path.stat().st_dev, path.stat().st_ino))
+    assert len(events) > len(records) and all(len(held) == 1 for held in records.values())
 
 
 def _reading(sequence: int, kind: str = "NATIVE_AGENT_USAGE", **subject: str) -> Any:

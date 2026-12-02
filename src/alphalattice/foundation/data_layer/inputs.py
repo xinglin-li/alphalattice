@@ -27,7 +27,7 @@ import json
 import mmap
 import os
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
@@ -69,6 +69,11 @@ INPUT: Final = "research_input"
 BINDING: Final = "research_input_binding"
 VIEWS: Final = Path("views") / "research-inputs"
 """Under the data root: views/<workspace_id>/research-inputs/, each workspace's kept bindings."""
+DOOR: Final = Path("research-inputs") / ".door"
+"""In a workspace whose folder is on another volume than the data root, where no link reaches: the
+door's own folder, `blobs/<artifact_id>` holding the bodies of the bindings that workspace keeps
+(its own files under a second name, or an equal body on that volume linked again) and `views/`
+the folder they are read as. The log names each such body's place, its shape's `place`."""
 CARRIED: Final = Path("research-inputs") / "carried"
 """In a workspace copy: the bindings its workspace holds, each manifest as <binding_hash>.json and
 each body by its digest, which the copy's Host keeps on its own root at its open."""
@@ -116,11 +121,11 @@ def _confined(relative: str) -> str:
     return relative
 
 
-def kept(root: Path, read: Any, binding_hash: str) -> bool:
-    """Whether this data root keeps the binding: its relation, its manifest and every member's
-    body present (none collected)."""
+def kept(root: Path, read: Any, binding_hash: str, holder: str | None = None) -> bool:
+    """Whether this data root keeps the binding where `holder` (a workspace id) reads it: its
+    relation, its manifest and every member's body present (none collected)."""
     try:
-        _listed(root, read, binding_hash)
+        _listed(root, read, binding_hash, _reading_place(read, binding_hash, holder))
     except DataError:
         return False
     return True
@@ -142,17 +147,24 @@ def keep_binding(
 
     A binding kept again keeps what it kept and records nothing twice, so a repeated call (a
     resumed upgrade step) finishes its own incomplete writes and changes nothing it finished."""
+    laid_out = sorted((_confined(relative), path) for relative, path in files)
+    place = _keeping_place(root, log.read, workspace)
+    door = _door(log.read, place) if place is not None else None
+    if door is not None:
+        _settle_door(log.read, door / "blobs")
     listed = []
-    for relative, path in sorted((_confined(relative), path) for relative, path in files):
-        digest = _keep(root, log, INPUT, path.stat().st_size, file_digest(path), path)
+    for relative, path in laid_out:
+        digest = _keep(root, log, INPUT, path.stat().st_size, file_digest(path), path, place)
         listed.append([relative, digest])
     manifest = canonical(listed)
-    # Written beside the views, never under blobs/, whose every file a backup copies.
-    staged = root / VIEWS.parent / f".{blake3_filename(binding_hash)}.{os.getpid()}.manifest"
+    # Written beside the views (on the door's volume for a door), never under blobs/, whose
+    # every file a backup copies.
+    name = f".{blake3_filename(binding_hash)}.{os.getpid()}.manifest"
+    staged = (door or root) / VIEWS.parent / name
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(manifest)
     try:
-        sealed = _keep(root, log, INPUT, len(manifest), file_digest(staged), staged)
+        sealed = _keep(root, log, INPUT, len(manifest), file_digest(staged), staged, place)
     finally:
         staged.unlink(missing_ok=True)
     _relate(log, binding_hash, sealed)
@@ -175,7 +187,7 @@ def carry(read: Any, root: Path, workspace: str, copy: Path) -> int:
     )
     folder = copy / CARRIED
     for (binding_hash,) in rows:
-        listed = _listed(root, read, binding_hash)
+        listed = _listed(root, read, binding_hash, _reading_place(read, binding_hash, workspace))
         make_body_directory(folder)
         for _relative, digest, body in listed:
             _place(body, folder / digest.partition(":")[2], digest)
@@ -382,15 +394,30 @@ def _adopt_selection(log: HostLog, workspace: str, window: dict[str, Any]) -> No
     )
 
 
-def members(root: Path, read: Any, binding_hash: str) -> list[tuple[str, Path]]:
-    """A kept binding's files: each relative path and the blob holding its bytes, in path order."""
-    return [(relative, body) for relative, _digest, body in _listed(root, read, binding_hash)]
+def members(
+    root: Path,
+    read: Any,
+    binding_hash: str,
+    holder: str | None = None,
+    *,
+    generation: Collection[str] | None = None,
+) -> list[tuple[str, Path]]:
+    """A kept binding's files where `holder` (a workspace id) reads it (`_reading_place`), or in
+    the pool `root` of a verified backup generation, whose file set `generation` names: each
+    digest resolves only to a body that file set lists. Each relative path and the body holding
+    its bytes, in path order."""
+    place = None if generation is not None else _reading_place(read, binding_hash, holder)
+    listed = _listed(root, read, binding_hash, place, generation=generation)
+    return [(relative, body) for relative, _digest, body in listed]
 
 
 def manifest_held(root: Path, read: Any, binding_hash: str, payload: bytes) -> bool:
     """Prove a binding document against the immutable member seal in the log's relation."""
     digest = _manifest_digest(read, binding_hash)
-    body = _body(root, read, INPUT, digest) if digest else None
+    present = [
+        place for _a, state, place in _bodies(read, INPUT, digest or "") if state == "present"
+    ]
+    body = next((b for p in present if (b := _body(root, read, INPUT, str(digest), p))), None)
     if body is None:
         return False
     listed = body.read_bytes()
@@ -412,17 +439,25 @@ def _manifest_digest(read: Any, binding_hash: str) -> str | None:
     return str(relation[0][0]) if relation else None
 
 
-def _listed(root: Path, read: Any, binding_hash: str) -> list[tuple[str, str, Path]]:
-    """A kept binding's manifest: each relative path, its digest and its body, in path order."""
+def _listed(
+    root: Path,
+    read: Any,
+    binding_hash: str,
+    place: str | None = None,
+    *,
+    generation: Collection[str] | None = None,
+) -> list[tuple[str, str, Path]]:
+    """A kept binding's manifest at `place` (None: the data root), or in a verified generation's
+    pool: each relative path, its digest and its body, in path order."""
     digest = _manifest_digest(read, binding_hash)
-    manifest = _body(root, read, INPUT, digest) if digest else None
+    manifest = _body(root, read, INPUT, digest, place, generation=generation) if digest else None
     if manifest is None:
         raise DataError(
             f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
         )
     found = []
     for relative, digest in json.loads(manifest.read_bytes()):
-        body = _body(root, read, INPUT, digest)
+        body = _body(root, read, INPUT, digest, place, generation=generation)
         if body is None:
             raise DataError(
                 f"a file of the research input {binding_hash} is gone",
@@ -437,11 +472,13 @@ def view(root: Path, read: Any, binding_hash: str, holder: str) -> Path:
     the binding reads as it was bound: each member linked at its relative path, its binding's
     folder made whole beside its place and renamed in, so a reader never sees a part of one. A
     copy's identities (its binding, its workspace) are read from this place, as from the old."""
-    folder = root / VIEWS.parent / holder / VIEWS.name
+    place = _reading_place(read, binding_hash, holder)
+    door = _door(read, place) if place is not None else None
+    folder = (door or root) / VIEWS.parent / holder / VIEWS.name  # a door mirrors the root
     binding_name = blake3_filename(binding_hash)
     if (folder / binding_name).is_dir():
         return folder
-    found = members(root, read, binding_hash)
+    found = members(root, read, binding_hash, place)
     staged = folder / f".{binding_name}.{os.getpid()}{STAGED}"
     shutil.rmtree(staged, ignore_errors=True)
     for relative, body in found:
@@ -522,34 +559,150 @@ def _type_version(log: HostLog, name: str, storage: str) -> int:
     return 1
 
 
-def _known(read: Any, kind: str, digest: str) -> tuple[str, str] | None:
+def _bodies(read: Any, kind: str, digest: str) -> list[tuple[str, str, str | None]]:
+    """Each artifact of `kind` a digest names, newest first: its id, its body's state and its
+    place (the workspace whose door holds it, or None for the data root's blobs/)."""
     rows = read(
-        "SELECT artifact_id, body_state FROM artifact WHERE content_digest = ?"
-        " AND type_id = (SELECT definition_id FROM definition_name"
-        " WHERE family = 'artifact_type' AND name = ?) ORDER BY produced_seq DESC LIMIT 1",
+        "SELECT artifact_id, body_state, json_extract(shape, '$.place') FROM artifact"
+        " WHERE content_digest = ? AND type_id = (SELECT definition_id FROM definition_name"
+        " WHERE family = 'artifact_type' AND name = ?) ORDER BY produced_seq DESC",
         (digest, kind),
     )
-    return (str(rows[0][0]), str(rows[0][1])) if rows else None
+    return [(str(row[0]), str(row[1]), None if row[2] is None else str(row[2])) for row in rows]
 
 
-def _body(root: Path, read: Any, kind: str, digest: str) -> Path | None:
-    known = _known(read, kind, digest)
-    if known is None or known[1] != "present":
+def _known(read: Any, kind: str, digest: str, place: str | None = None) -> tuple[str, str] | None:
+    """The newest artifact of `kind` a digest names at `place` (None: the data root)."""
+    found = [(a, state) for a, state, held in _bodies(read, kind, digest) if held == place]
+    return found[0] if found else None
+
+
+def _door(read: Any, place: str) -> Path | None:
+    """The door's folder in the workspace `place` names, as the log records its folder."""
+    rows = read("SELECT folder FROM workspace WHERE workspace_id = ?", (place,))
+    return Path(rows[0][0]) / DOOR if rows and rows[0][0] else None
+
+
+def _path(root: Path, read: Any, artifact: str, place: str | None) -> Path | None:
+    """Where an artifact's body lies: under the data root's blobs/, or its workspace's door."""
+    if place is None:
+        return root / "blobs" / artifact
+    door = _door(read, place)
+    return None if door is None else door / "blobs" / artifact
+
+
+def housed_body(read: Any, artifact: str) -> Path | None:
+    """The body a workspace's door holds for an artifact (`DOOR`), or None for any other: what
+    the collector removes in place of blobs/<artifact_id>."""
+    rows = read(
+        "SELECT json_extract(shape, '$.place') FROM artifact WHERE artifact_id = ?", (artifact,)
+    )
+    return _path(Path(), read, artifact, str(rows[0][0])) if rows and rows[0][0] else None
+
+
+def _body(
+    root: Path,
+    read: Any,
+    kind: str,
+    digest: str,
+    place: str | None = None,
+    *,
+    generation: Collection[str] | None = None,
+) -> Path | None:
+    if generation is not None:  # only a body the verified generation lists, wherever it lay
+        held = [a for a, _s, _p in _bodies(read, kind, digest) if f"blobs/{a}" in generation]
+        return root / "blobs" / held[0] if held else None
+    known = _known(read, kind, digest, place)
+    target = None if known is None or known[1] != "present" else _path(root, read, known[0], place)
+    if target is None:
         return None
-    target = root / "blobs" / known[0]
     staged = _unplaced.get(target)
-    return staged if staged is not None and staged.is_file() else target
+    if staged is not None and staged.is_file():
+        return staged
+    # A door lies in the person's folder: a body gone from it is not kept, never read past.
+    return target if place is None or target.is_file() else None
 
 
-def _keep(root: Path, log: HostLog, kind: str, size: int, digest: str, source: Path) -> str:
-    """One body under blobs/: the artifact its bytes already are, or a new one placed on commit."""
+def _reading_place(read: Any, binding_hash: str, holder: str | None) -> str | None:
+    """Where `holder` reads a binding: its own door when that keeps the binding's manifest (a
+    workspace on another volume than the data root), else the data root."""
+    digest = _manifest_digest(read, binding_hash) if holder is not None else None
+    known = _known(read, INPUT, digest, holder) if digest else None
+    return holder if known is not None and known[1] == "present" else None
+
+
+def _keeping_place(root: Path, read: Any, workspace: str | None) -> str | None:
+    """Where a bind for `workspace` keeps its bodies: that workspace's door when its folder is on
+    another volume than the data root, where no link reaches, so the bodies are its own files
+    under a second name; else, and with no workspace or no folder of it, the data root."""
+    door = _door(read, workspace) if workspace is not None else None
+    return workspace if door is not None and on_another_volume(door.parent.parent, root) else None
+
+
+def on_another_volume(folder: Path, root: Path) -> bool:
+    """Whether a workspace's folder is on another volume than the data root `root`, where no
+    link reaches."""
+    try:
+        return folder.stat().st_dev != root.stat().st_dev
+    except FileNotFoundError:  # a workspace recorded with no folder now
+        return False
+
+
+def _settle_door(read: Any, blobs: Path) -> None:
+    """Each body a crash left staged in a door's blobs/: moved into place when its profile was
+    committed, else removed, as `arrays.settle` does under the data root's blobs/. A body this
+    process staged for a profile not yet committed (`_unplaced`) is no crash's: it stays."""
+    names = sorted(os.listdir(blobs)) if blobs.is_dir() else []
+    for staged in (blobs / n for n in names if n.startswith(".") and n.endswith(STAGED)):
+        artifact = staged.name[1:].split(".", 1)[0]
+        target = blobs / artifact
+        if _unplaced.get(target) == staged:
+            continue
+        recorded = read(
+            "SELECT 1 FROM artifact WHERE artifact_id = ? AND body_state = 'present'", (artifact,)
+        )
+        if recorded and not target.exists():
+            publish_body(staged, target, synced=True)
+        else:
+            staged.unlink(missing_ok=True)
+
+
+def _near(read: Any, kind: str, digest: str, source: Path, root: Path) -> Path:
+    """An equal body already kept on `source`'s volume, to link from, so a volume holds one file
+    record of it; else `source` itself."""
+    volume = source.stat().st_dev
+    for artifact, state, place in _bodies(read, kind, digest):
+        body = _path(root, read, artifact, place) if state == "present" else None
+        # A door whose workspace folder is gone holds no body to link from.
+        if body is not None and body.is_file() and body.stat().st_dev == volume:
+            return body
+    return source
+
+
+def _keep(
+    root: Path,
+    log: HostLog,
+    kind: str,
+    size: int,
+    digest: str,
+    source: Path,
+    place: str | None = None,
+) -> str:
+    """One body at `place`: the artifact its bytes already are there, or a new one placed on
+    commit, under the data root's blobs/ or, at a workspace's door, linked from an equal body
+    on that volume where one is kept."""
     with _writing:
-        known = _known(log.read, kind, digest)
+        known = _known(log.read, kind, digest, place)
         if known is not None and known[1] == "present":
             return digest
         version = _type_version(log, kind, "blob")
         artifact = uuid7()
-        target = root / "blobs" / artifact
+        target = _path(root, log.read, artifact, place)
+        if target is None:
+            raise DataError(f"the workspace {place} has no folder", code="data_layer.input_missing")
+        if place is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = _near(log.read, kind, digest, source, root)
         staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
         try:
             try:
@@ -573,6 +726,7 @@ def _keep(root: Path, log: HostLog, kind: str, size: int, digest: str, source: P
             "size_bytes": size,
             "content_digest": digest,
             "held": False,
+            **({"shape": {"place": place}} if place is not None else {}),
         }
         try:
             log.record(
@@ -592,7 +746,7 @@ def _relate(log: HostLog, binding_hash: str, manifest: str) -> None:
     """The binding's relation, once: its 0.2.7 identity and its manifest's digest, with no body."""
     if _known(log.read, BINDING, binding_hash) is not None:
         return
-    used = _known(log.read, INPUT, manifest)
+    used = next(iter(_bodies(log.read, INPUT, manifest)), None)
     log.record(
         "artifact.produced",
         ("artifact", uuid7()),
@@ -627,10 +781,11 @@ def hold(root: Path, log: HostLog, binding_hash: str, workspace: str) -> None:
     relation = _known(log.read, BINDING, binding_hash)
     if relation is None:
         raise DataError("a kept binding has no relation", code="data_layer.input_missing")
-    listed = _listed(root, log.read, binding_hash)
+    place = _reading_place(log.read, binding_hash, workspace)
+    listed = _listed(root, log.read, binding_hash, place)
     digests = [_manifest_digest(log.read, binding_hash), *(digest for _r, digest, _b in listed)]
     artifacts = [relation[0]]
-    artifacts += [found[0] for d in digests if d and (found := _known(log.read, INPUT, d))]
+    artifacts += [found[0] for d in digests if d and (found := _known(log.read, INPUT, d, place))]
     for artifact in dict.fromkeys(artifacts):
         held = log.read(
             "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"
@@ -644,18 +799,26 @@ def hold(root: Path, log: HostLog, binding_hash: str, workspace: str) -> None:
 def drop_views(root: Path, read: Any) -> int:
     """Remove each view of a binding this root no longer keeps (its bodies collected), and each
     pooled database no binding left in that view lists: a view's links would keep the collected
-    bytes. A view of a kept binding stays. Returns the folders removed."""
-    removed, views = 0, root / VIEWS.parent
-    holders = sorted(views.iterdir()) if views.is_dir() else []
-    for holder in (p / VIEWS.name for p in holders if (p / VIEWS.name).is_dir()):
+    bytes. A view of a kept binding stays: on the data root, and in each workspace's door, where
+    the binding is kept at that door. Returns the folders removed."""
+    removed, bases = 0, [(root, None)]
+    rows = read("SELECT workspace_id, folder FROM workspace WHERE folder IS NOT NULL")
+    bases += [(Path(folder) / DOOR, str(workspace)) for workspace, folder in rows]
+    places: list[tuple[Path, str | None]] = []
+    for base, place in bases:
+        views = base / VIEWS.parent
+        for found in sorted(views.iterdir()) if views.is_dir() else []:
+            if (found / VIEWS.name).is_dir():
+                places.append((found / VIEWS.name, place))
+    for holder, place in places:
         listed: set[str] = set()
         for folder in sorted(holder.iterdir()):
             binding_hash = blake3_from_filename(folder.name)
             if binding_hash is None:
                 continue
-            if kept(root, read, binding_hash):
-                listed |= {rel for rel, _digest, _body in _listed(root, read, binding_hash)}
-            else:
+            try:
+                listed |= {rel for rel, _digest, _body in _listed(root, read, binding_hash, place)}
+            except DataError:  # not kept there: its bodies collected
                 shutil.rmtree(folder)
                 removed += 1
         pooled = holder / "databases"

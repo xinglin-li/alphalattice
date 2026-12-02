@@ -33,6 +33,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
     FactorInventoryEntry,
@@ -341,8 +342,16 @@ def factor_development_evidence_handle(uri: str) -> str:
     return handle
 
 
-def _publish_json(root: Path, payload: Mapping[str, Any], identity: str, *, conflict: str) -> None:
-    """The shared byte codec and write-once mechanic; callers own admission."""
+def _publish_json(
+    root: Path,
+    payload: Mapping[str, Any],
+    identity: str,
+    *,
+    conflict: str,
+    held: Path | None = None,
+) -> None:
+    """The shared byte codec and write-once mechanic; callers own admission. An equal record
+    `held` elsewhere is named again (`link_body`), never written twice."""
     root.mkdir(parents=True, exist_ok=True)
     content = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     target = root / f"{blake3_filename(identity)}.json"
@@ -350,6 +359,8 @@ def _publish_json(root: Path, payload: Mapping[str, Any], identity: str, *, conf
         if target.read_bytes() != content:
             raise AuthoringError(conflict)
         return
+    if held is not None and held.is_file() and link_body(held, target, equal_to=content):
+        return  # a held record with other bytes is never named: the bytes are written below
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     staged.write_bytes(content)
     os.replace(staged, target)
@@ -358,12 +369,17 @@ def _publish_json(root: Path, payload: Mapping[str, Any], identity: str, *, conf
 def publish_factor_development_evidence(
     output_workspace: Path, payload: Mapping[str, Any], identity: str
 ) -> str:
-    """Write one sealed evidence record, content-addressed, exactly once."""
+    """Write one sealed evidence record, content-addressed, exactly once: a record another
+    experiment of the same workspace holds (`research-experiments/<id>/...`) is named again."""
+    name, experiments = f"{blake3_filename(identity)}.json", Path(output_workspace).parent
+    siblings = sorted(os.listdir(experiments)) if experiments.is_dir() else []
+    held = (experiments / s / FACTOR_DEVELOPMENT_EVIDENCE_CATEGORY / name for s in siblings)
     _publish_json(
         Path(output_workspace) / FACTOR_DEVELOPMENT_EVIDENCE_CATEGORY,
         payload,
         identity,
         conflict="factor_research.development_evidence_identity_conflict",
+        held=next((path for path in held if path.is_file()), None),
     )
     return factor_development_evidence_uri(identity)
 

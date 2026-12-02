@@ -52,16 +52,20 @@ def test_the_ledger_names_an_equal_file_again_instead_of_writing_it(tmp_path, mo
     public = PortfolioLedgerStore(tmp_path)
     if form.startswith("lane"):
         values = np.linspace(-0.02, 0.03, 12) + (0.0 if form == "lane kept" else 7.0)
-        if form == "lane kept":
-            history.keep_array({"value": values})
-        digest = public.publish_lane(category="realized-returns", values=values)
-        lane = public.content.artifact_path(
-            category="lanes/realized-returns", content_hash=digest, extension="parquet"
-        )
-        read = public.load_lane(category="realized-returns", content_hash=digest)
-        assert np.array_equal(np.frombuffer(read), values)
-        assert (history.array_profile(digest) is not None) is (form == "lane kept")
-        assert form != "lane kept" or os.path.samefile(lane, history.array_body_path(digest))
+        # The data root on the ledger's volume, where a link reaches (a runner's temp folders
+        # may be on two volumes).
+        with history.own_root(tmp_path / "data-root"):
+            if form == "lane kept":
+                history.keep_array({"value": values})
+            digest = public.publish_lane(category="realized-returns", values=values)
+            lane = public.content.artifact_path(
+                category="lanes/realized-returns", content_hash=digest, extension="parquet"
+            )
+            read = public.load_lane(category="realized-returns", content_hash=digest)
+            assert np.array_equal(np.frombuffer(read), values)
+            assert (history.array_profile(digest) is not None) is (form == "lane kept")
+            kept = form == "lane kept"
+            assert not kept or os.path.samefile(lane, history.array_body_path(digest))
         return
     advancement = AdvancementLedgerStore(tmp_path)
     if form == "no links":

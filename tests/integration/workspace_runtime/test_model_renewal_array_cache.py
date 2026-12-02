@@ -417,12 +417,26 @@ _Sealed = create_model("_Sealed", note=(str, ...), content_hash=(str, ...))
 
 
 @pytest.mark.proves("alpha_research.lifecycle_documents_named_once")
-@pytest.mark.parametrize("form", ["source", "no source", "other bytes", "no links"])
+@pytest.mark.parametrize(
+    "form", ["source", "no source", "other bytes", "no links", "current after experiment"]
+)
 def test_a_lifecycle_store_names_its_source_document_instead_of_writing_it_again(
     tmp_path, monkeypatch, form
 ):
     assert "source" in inspect.signature(AlphaDevelopmentArtifactStore).parameters  # its owner
     record = _Sealed(note="observations", content_hash=canonical_hash({"note": "observations"}))
+    if form == "current after experiment":  # a renewal publishes what an experiment holds
+        (tmp_path / "research-workspace.json").write_text("{}", encoding="utf-8")
+        stores = [
+            AlphaDevelopmentArtifactStore(tmp_path / "research-experiments/x/alpha-lifecycle"),
+            AlphaDevelopmentArtifactStore(tmp_path / "artifacts"),  # the current store
+        ]
+        paths = []
+        for store in stores:
+            store._publish("lifecycle-model-sets", record, "content_hash")
+            paths.append(store._path("current/lifecycle-model-sets", record.content_hash, "json"))
+        assert os.path.samefile(*paths)
+        return
     first = AlphaDevelopmentArtifactStore(tmp_path / "one", sharing_workspace=tmp_path)
     first._publish("lifecycle-training-observations", record, "content_hash")
     held = first._path("current/lifecycle-training-observations", record.content_hash, "json")

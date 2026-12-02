@@ -7,6 +7,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
@@ -97,25 +98,62 @@ def test_a_binding_is_kept_once_held_by_its_workspace_and_read_back_as_its_folde
 
 
 @pytest.mark.proves("data_layer.research_input_held_by_each_workspace_binding_it")
-def test_a_second_workspace_binding_a_kept_input_holds_it_too(tmp_path: Path) -> None:
-    """A binding kept for one workspace is held again by the next workspace that binds it, so
-    either one's copy carries it and neither one's removal releases it from the other."""
-    folder = _binding(tmp_path / "a", {"market-data.duckdb": b"db", "binding.json": b"{}"})
-    binding = fixture_digest("a")
-    history.open_history("w1", "first", tmp_path / "w1")
+@pytest.mark.parametrize("volume", ["the data root's", "another"])
+def test_a_second_workspace_binding_a_kept_input_holds_it_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, volume: str
+) -> None:
+    """A binding is held by each workspace that binds it, kept on another volume at each one's
+    door as one file record per body that outlives the first folder and refuses a gone body."""
+    apart = volume == "another"
+    monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: apart, raising=False)
+    files = {"market-data.duckdb": b"db", "binding.json": b"{}"}
+    binding, views = fixture_digest("a"), {}
     try:
-        history.keep_research_input(binding, _laid_out(binding, folder))
-        history.hold_research_input(binding)  # already held: nothing more
-        history.open_history("w2", "second", tmp_path / "w2")
-        history.hold_research_input(binding)
-        holders = history.held().read(
+        for name in ("w1", "w2"):
+            workspace = tmp_path / name
+            folder = _binding(workspace / "bound", files)  # the workspace's own files
+            history.open_history(name, name, workspace)
+            if not history.research_input_kept(binding, workspace):  # as a bind keeps it
+                history.keep_research_input(binding, _laid_out(binding, folder))
+            history.hold_research_input(binding)  # the second holder, where its place keeps it
+            # A bind names the workspace in Windows' extended spelling for its file I/O.
+            spelled = Path("\\\\?\\" + str(workspace.resolve())) if os.name == "nt" else workspace
+            views[name] = history.research_input_root(binding, spelled)
+        log, root = history.held(), history.data_root()
+        holders = log.read(
             "SELECT r.root_id FROM live_ref r JOIN artifact a ON a.artifact_id = r.artifact_id"
             " WHERE a.content_digest = ? AND r.root_kind = 'workspace' ORDER BY r.root_id",
             (binding,),
         )
+        assert [row[0] for row in holders] == ["w1", "w2"]
+        name = blake3_filename(binding)
+        if not apart:
+            assert views["w2"] == root / "views" / "w2" / "research-inputs"
+            return
+        door = tmp_path / "w2" / "research-inputs" / ".door"
+        assert views["w2"] == door / "views" / "w2" / "research-inputs"
+        assert not [p for p in (root / "blobs").iterdir() if not p.name.startswith(".")]
+        own = tmp_path / "w1" / "bound" / "market-data.duckdb"
+        assert (views["w2"] / name / "market-data.duckdb").samefile(own)
+        from alphalattice.control.product_host.composition.saved_object_readback import (
+            copy_workspace,
+        )
+
+        copy = tmp_path / "copy"
+        copy_workspace(tmp_path / "w2", copy)  # the readback's and the model sandbox's copy
+        assert not (copy / "research-inputs" / ".door").exists()  # the source log's door stays
+        assert history.carry_research_inputs(tmp_path / "w2", copy) == 1  # the carry brings it
+        carried = copy / inputs.CARRIED / blake3_hex(inputs.file_digest(own))
+        assert carried.samefile(own)  # one file record still
+        shutil.rmtree(tmp_path / "w1")  # the person deletes the first workspace's folder
+        assert _tree(views["w2"] / name) == files
+        assert inputs.kept(root, log.read, binding, "w2")
+        next(p for p in (door / "blobs").iterdir() if p.read_bytes() == b"db").unlink()
+        with pytest.raises(DataError) as refused:
+            inputs.members(root, log.read, binding, "w2")
+        assert refused.value.failure.code == "data_layer.input_missing"
     finally:
         history.close_history()
-    assert [row[0] for row in holders] == ["w1", "w2"]
 
 
 @pytest.mark.proves("data_layer.research_input_released_with_its_last_workspace")

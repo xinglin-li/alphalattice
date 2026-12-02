@@ -1046,6 +1046,16 @@ class ContentAddressedStore:
                 return  # other bytes there are never named: they are written below
         self.atomic_write(target, content)
 
+    def publish_named(self, target: Path, content: bytes, *, category: str) -> None:
+        """Write a file named by its key (an event's) whose bytes other keys may share: the bytes
+        once, a JSON document under `category` named by their digest, and the key's name linked to
+        it. With no link owner, only the key's file is written."""
+        if self.link is None:
+            self.atomic_write(target, content)
+            return
+        digest = self.publish_document(category=category, payload=content, extension="json")
+        self._place(target, content, self.artifact_path(category=category, content_hash=digest))
+
     def uri(self, category: str, content_hash: str, *, extension: str = "json") -> str:
         """Construct an artifact URI after validating its content hash.
 

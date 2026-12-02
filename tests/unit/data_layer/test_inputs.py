@@ -108,10 +108,12 @@ def _store(root: Path, bindings: dict[str, dict[str, bytes]]) -> Any:
         listed = [[relative, body(payload)] for relative, payload in sorted(files.items())]
         relations[binding_hash] = body(chain.canonical(listed))
 
-    def read(sql: str, args: tuple[str, ...]) -> list[tuple[str, ...]]:
-        if "json_extract" in sql:
+    def read(sql: str, args: tuple[str, ...] = ()) -> list[tuple[str | None, ...]]:
+        if "FROM workspace" in sql:  # no workspace's door holds a body here
+            return []
+        if "$.manifest" in sql:
             return [(relations[args[0]],)] if args[0] in relations else []
-        return [(known[args[0]], "present")] if args[0] in known else []
+        return [(known[args[0]], "present", None)] if args[0] in known else []
 
     return read
 
@@ -224,8 +226,8 @@ def test_a_collected_bindings_view_and_its_unlisted_database_are_dropped(tmp_pat
     folder = inputs.view(tmp_path, read, kept, "w")
     inputs.view(tmp_path, read, collected, "w")
 
-    def after_collection(sql: str, args: tuple[str, ...]) -> list[tuple[str, ...]]:
-        return [] if "json_extract" in sql and args[0] == collected else read(sql, args)
+    def after_collection(sql: str, args: tuple[str, ...] = ()) -> list[tuple[str | None, ...]]:
+        return [] if "$.manifest" in sql and args[0] == collected else read(sql, args)
 
     assert inputs.drop_views(tmp_path, after_collection) == 2
     assert sorted(p.name for p in folder.iterdir()) == sorted([kept_name, "databases"])

@@ -45,6 +45,7 @@ from alphalattice.foundation.factor_research.experiments.development_evidence im
     FactorDevelopmentReceiptReader,
     factor_development_evidence_handle,
     factor_development_receipt_handle,
+    publish_factor_development_evidence,
     verify_factor_development_receipt,
 )
 from alphalattice.foundation.factor_research.programs.program import (
@@ -200,6 +201,14 @@ def test_replay_walks_the_graph_and_reports_exact_reuse(
     receipt, child = reader.load(handle)
     assert receipt.receipt_hash == handle
     assert receipt.checkpoint_hash == child.checkpoint_hash
+
+    # Another experiment of the workspace sealing the same evidence names its record again.
+    first = tmp_path / _output_workspace(document) / FACTOR_DEVELOPMENT_EVIDENCE_CATEGORY
+    second = first.parent.parent.parent / "another-experiment"
+    payload = child.model_dump(mode="json")
+    publish_factor_development_evidence(second, payload, child.checkpoint_hash)
+    name = f"{blake3_filename(child.checkpoint_hash)}.json"
+    assert (second / FACTOR_DEVELOPMENT_EVIDENCE_CATEGORY / name).samefile(first / name)
 
     with pytest.raises(AuthoringError, match="development_receipt_unavailable"):
         reader.load(fixture_digest("unavailable Factor receipt"))

@@ -22,7 +22,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     research_input_upgrade_family,
 )
 from alphalattice.foundation.data_layer import history, inputs
-from alphalattice.foundation.data_layer.backup import restore_data_root
+from alphalattice.foundation.data_layer.backup import backup_data_root, restore_data_root
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
@@ -87,21 +87,24 @@ def _assert_factor_manifest_digest(monkeypatch):
 
 
 @pytest.mark.proves("product_host.research_input_copies_removed_after_backup_replay")
+@pytest.mark.parametrize("volume", ["the data root's", "another"])
 def test_copies_are_kept_read_back_and_removed_only_after_the_backup_replays_them(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, volume: str
 ) -> None:
-    """A workspace's current copies upgrade ALL EQUAL, read the same bundles through a rollback and
-    forward, and are removed only once their backup restored reads every binding equal to the
-    copies, byte for byte."""
+    """Current copies upgrade ALL EQUAL and are removed only once their backup restored reads each
+    binding equal, byte for byte, kept on another volume at the workspace's door, which the backup
+    holds and a restore leaves there."""
     with monkeypatch.context() as probe:
         _assert_factor_manifest_digest(probe)
+    apart = volume == "another"
+    monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: apart, raising=False)
     original = tmp_path / "held"
     _copy(original, b"panel one", b"db")
     _copy(original, b"panel two", b"db")
-    _kept_read_back_and_removed(tmp_path, original)
+    _kept_read_back_and_removed(tmp_path, original, apart=apart)
 
 
-def _kept_read_back_and_removed(tmp_path: Path, original: Path) -> None:
+def _kept_read_back_and_removed(tmp_path: Path, original: Path, *, apart: bool) -> None:
     """Upgrade a copy of `original`'s research inputs, remove the copies
     after a replayed backup, and read every binding back equal."""
     workspace = tmp_path / "workspace"
@@ -110,7 +113,8 @@ def _kept_read_back_and_removed(tmp_path: Path, original: Path) -> None:
     expected = dict(legacy_bindings(original))
     assert expected
     runner = SimpleNamespace(root=history.data_root(), log=history.held(), workspaces=(workspace,))
-    family = research_input_upgrade_family(lambda _workspace: "w")
+    held = history.workspace_on_log(workspace, "w") if apart else "w"
+    family = research_input_upgrade_family(lambda _workspace: held)
     copies = research_input_copies_family(tmp_path / "machine-backups")
     assert family.holds(workspace) and copies.holds(workspace)
     family.step(runner)
@@ -127,25 +131,35 @@ def _kept_read_back_and_removed(tmp_path: Path, original: Path) -> None:
     copies.step(runner)
     assert copies.verify(runner) is True
     assert not copies.holds(workspace)
-    assert sorted(p.name for p in (workspace / "research-inputs").iterdir()) == ["publications"]
+    left = sorted(p.name for p in (workspace / "research-inputs").iterdir())
+    assert left == [".door", "publications"] if apart else ["publications"]
     for binding_hash in expected:
         assert read_factor_bundle(workspace, binding_hash) == reads[binding_hash]
     (generation,) = (tmp_path / "machine-backups" / "generations").iterdir()
     restored = restore_data_root(generation, tmp_path / "restored")
+    if apart:  # the door's bodies stay at the door
+        assert not [p for p in (restored / "blobs").iterdir() if not p.name.startswith(".")]
     with history.own_root(restored):
         log = history.held()
         for binding_hash, files in expected.items():
-            kept = dict(inputs.members(restored, log.read, binding_hash))
+            kept = dict(
+                inputs.members(restored, log.read, binding_hash, *([held] if apart else []))
+            )
             assert sorted(kept) == sorted(relative for relative, _path in files)
             for relative, path in files:
                 assert inputs.file_digest(kept[relative]) == inputs.file_digest(path)
 
 
 @pytest.mark.proves("product_host.research_input_copy_replay_unequal_keeps_every_copy")
-def test_a_copy_that_differs_from_its_kept_bytes_keeps_every_copy(tmp_path: Path) -> None:
+@pytest.mark.parametrize("change", ["a copy changed", "a body only an older generation holds"])
+def test_a_copy_that_differs_from_its_kept_bytes_keeps_every_copy(
+    tmp_path: Path, monkeypatch, change: str
+) -> None:
     """Copies of a workspace with no id on the log are refused before anything is kept, so none
-    is kept unheld; a copy changed after it was kept replays unequal: the upgrade stops by name
-    and no copy or pool is removed."""
+    is kept unheld; a copy changed after it was kept, or a kept body only an older generation
+    holds, stops the upgrade by name and no copy or pool is removed."""
+    older = change != "a copy changed"
+    monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: older, raising=False)
     workspace = tmp_path / "workspace"
     binding_hash = _copy(workspace, b"panel", b"db")
     runner = SimpleNamespace(root=history.data_root(), log=history.held(), workspaces=(workspace,))
@@ -153,19 +167,32 @@ def test_a_copy_that_differs_from_its_kept_bytes_keeps_every_copy(tmp_path: Path
         research_input_upgrade_family(lambda _workspace: None).step(runner)
     assert unheld.value.failure.code == "upgrade.refused"
     assert not history.research_input_kept(binding_hash)
-    research_input_upgrade_family(lambda _workspace: "w").step(runner)
+    held = history.workspace_on_log(workspace, "w") if older else "w"
+    research_input_upgrade_family(lambda _workspace: held).step(runner)
     panel = (
         workspace
         / "research-inputs"
         / blake3_filename(binding_hash)
         / "source/artifacts/panel.parquet"
     )
-    panel.unlink()  # a new file, not the kept body a link may share
-    panel.write_bytes(b"other")
+    if older:  # each door's name of the panel is in the older generation alone
+        deleted = tmp_path / "deleted"
+        deleted.mkdir()
+        files = dict(legacy_bindings(workspace))[binding_hash]
+        gone = history.workspace_on_log(deleted, "deleted")
+        inputs.keep_binding(runner.root, runner.log, binding_hash, files, workspace=gone)
+        backup_data_root(runner.root, tmp_path / "machine-backups")
+        shutil.rmtree(deleted)  # the person deletes that workspace's folder; its row stays
+        door = workspace / "research-inputs" / ".door" / "blobs"
+        next(p for p in door.iterdir() if p.samefile(panel)).unlink()
+    else:
+        panel.unlink()  # a new file, not the kept body a link may share
+        panel.write_bytes(b"other")
     before = sorted(p.name for p in (workspace / "research-inputs").iterdir())
     with pytest.raises(DataError) as refused:
         research_input_copies_family(tmp_path / "machine-backups").step(runner)
-    assert refused.value.failure.code == "upgrade.refused"
+    code = "data_layer.input_missing" if older else "upgrade.refused"
+    assert refused.value.failure.code == code
     assert sorted(p.name for p in (workspace / "research-inputs").iterdir()) == before
 
 

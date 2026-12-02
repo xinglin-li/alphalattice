@@ -162,11 +162,18 @@ def _verify_file(path: Path, entry: dict[str, Any], read: Any = None) -> None:
 
 
 def copy_files(
-    root: Path, pool: Path, files: list[dict[str, Any]], *, read: Any = None, link: bool = False
+    root: Path,
+    pool: Path,
+    files: list[dict[str, Any]],
+    *,
+    read: Any = None,
+    link: bool = False,
+    sources: dict[str, Path] | None = None,
 ) -> tuple[str, ...]:
     """Hold only new immutable files and verify every reused or new body against its owner. A
     backup's pool `link`s each where it can (`link_body`); a restore writes independent copies, so
-    nothing done to a restored root reaches the generation that recovers it."""
+    nothing done to a restored root reaches the generation that recovers it. A handle `sources`
+    names is read there (a body a workspace's door holds, `_owners`), every other under `root`."""
     copied = []
     for entry in files:
         handle, kind = entry["path"], entry.get("kind")
@@ -179,7 +186,7 @@ def copy_files(
             raise _refuse(
                 "backup_manifest_invalid", f"machine backup manifest handle {handle!r} is invalid"
             )
-        source, target = _real(root / handle), _real(pool / handle)
+        source, target = _real((sources or {}).get(handle) or root / handle), _real(pool / handle)
         if target.exists():
             _verify_file(target, entry, read)
             continue
@@ -364,8 +371,12 @@ def catalog_files(
     return None
 
 
-def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dict[str, str] | None]:
-    """The copied catalog's file/body references and copied log's retained blob proofs."""
+def _owners(
+    machine: Path, data: Path, owner: Any = None, doors: dict[str, tuple[str, str]] | None = None
+) -> dict[str, str | dict[str, str] | None]:
+    """The copied catalog's file/body references and copied log's retained blob proofs. Each
+    present body a workspace's door holds (data_layer.inputs.DOOR) is no root's own: it goes to
+    `doors`, by its handle, with its workspace's folder and its digest."""
     import duckdb  # lazy: the optional data extra reads catalog Evidence body references
 
     found: dict[str, str | dict[str, str] | None] = dict.fromkeys(
@@ -375,16 +386,21 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
         sqlite3.connect(sqlite_read_only_uri(_real(machine / "log.sqlite")), uri=True)
     ) as con:
         profiles = con.execute(
-            "SELECT a.artifact_id,a.content_digest,a.body_state,d.name FROM artifact a "
+            "SELECT a.artifact_id,a.content_digest,a.body_state,d.name,w.folder,"
+            "json_extract(a.shape,'$.place') FROM artifact a "
             "LEFT JOIN definition_name d ON d.definition_id=a.type_id AND d.family='artifact_type' "
+            "LEFT JOIN workspace w ON w.workspace_id=json_extract(a.shape,'$.place') "
             "WHERE a.storage='blob'"
         ).fetchall()
-    for name, digest, state, kind in profiles:
-        if state == "present":
+    for name, digest, state, kind, folder, place in profiles:
+        if place is not None:
+            if doors is not None and state == "present" and folder:
+                doors["blobs/" + name] = (folder, digest)
+        elif state == "present":
             found["blobs/" + name] = (
                 {"kind": "array", "digest": digest} if kind == "array" else digest
             )
-    collected = {name for name, _, state, _ in profiles if state == "collected"}
+    collected = {name for name, _, state, *_ in profiles if state == "collected"}
     catalog = sql_path(_real(machine / "catalog.sqlite"))
     location = sql_path(_real(data)) + "/"
     alias = f"backup_{uuid.uuid4().hex}"
@@ -437,18 +453,23 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
     return found
 
 
-def _files(root: Path, machine: Path, owner: Any) -> list[dict[str, Any]]:
-    """Seal the owners' required files and the admitted blob store without changing identities."""
-    owners = _owners(machine, root / "data", owner)
+def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]], dict[str, Path]]:
+    """Seal the owners' required files, the admitted blob store and each body a workspace's door
+    holds while its folder does, without changing identities; with where each door body lies."""
+    from alphalattice.foundation.data_layer.inputs import DOOR  # lazy: BLAKE3
+
+    doors: dict[str, tuple[str, str]] = {}
+    owners: dict[str, Any] = _owners(machine, root / "data", owner, doors)
+    housed = {h: Path(folder) / DOOR / h for h, (folder, _digest) in doors.items()}
+    housed = {handle: path for handle, path in housed.items() if path.is_file()}
+    owners |= {handle: doors[handle][1] for handle in housed}
     handles = set(owners) | {path.relative_to(root).as_posix() for path in _walk(root / "blobs")}
     files = []
     for handle in sorted(handles):
-        owner = owners.get(handle)
-        proof = (
-            owner if isinstance(owner, dict) else {"digest": owner or _file_digest(root / handle)}
-        )
-        files.append({"path": handle, "size": _real(root / handle).stat().st_size, **proof})
-    return files
+        owner, path = owners.get(handle), housed.get(handle) or root / handle
+        proof = owner if isinstance(owner, dict) else {"digest": owner or _file_digest(path)}
+        files.append({"path": handle, "size": _real(path).stat().st_size, **proof})
+    return files, housed
 
 
 def backup_data_root(root: Path, repository: Path) -> Path:
@@ -485,7 +506,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     sync_body(saved)
             head = _head(partial / "machine/log.sqlite")
             _consistent(partial / "machine")
-            files = _files(root, partial / "machine", owner)
+            files, sources = _files(root, partial / "machine", owner)
             with closing(
                 sqlite3.connect(sqlite_read_only_uri(partial / "machine/log.sqlite"), uri=True)
             ) as saved_log:
@@ -495,6 +516,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     files,
                     read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
                     link=True,
+                    sources=sources,
                 )
             manifest = dict(
                 version=MANIFEST_VERSION,
@@ -609,8 +631,11 @@ def _relocate_catalog(catalog: Path, data: Path) -> None:
         con.commit()
 
 
-def _verified_manifest(generation: Path, owner: Any = None) -> dict[str, Any]:
-    """The saved chain and owner-derived file set, shared by verification and restoration."""
+def _verified_manifest(
+    generation: Path, owner: Any = None, doors: dict[str, tuple[str, str]] | None = None
+) -> dict[str, Any]:
+    """The saved chain and owner-derived file set, shared by verification and restoration; the
+    bodies workspaces' doors hold go to `doors` (`_owners`)."""
     generation = generation.resolve()
     manifest = read_manifest(generation)
     try:
@@ -621,7 +646,7 @@ def _verified_manifest(generation: Path, owner: Any = None) -> dict[str, Any]:
             )
         _consistent(generation / "machine")
         pool = generation.parent.parent / "files"
-        owners = _owners(generation / "machine", pool / "data", owner)
+        owners = _owners(generation / "machine", pool / "data", owner, doors)
         listed = {entry["path"]: entry for entry in manifest["files"]}
         if missing := owners.keys() - listed.keys():
             raise _refuse(
@@ -750,7 +775,8 @@ def restore_data_root(generation: Path, target: Path) -> Path:
     generation, target = generation.resolve(), Path(os.path.abspath(target))
     if os.path.lexists(target):
         raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-    manifest = _verified_manifest(generation)
+    doors: dict[str, tuple[str, str]] = {}  # each stays at its door
+    manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
     partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
     try:
@@ -768,7 +794,7 @@ def restore_data_root(generation: Path, target: Path) -> Path:
             copy_files(
                 pool,
                 partial,
-                manifest["files"],
+                [entry for entry in manifest["files"] if entry["path"] not in doors],
                 read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
             )
         _relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")

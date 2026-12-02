@@ -46,7 +46,9 @@ if str(ROOT / "src") not in sys.path:
 
 
 from alphalattice.control.product_host.composition.saved_object_readback import (  # noqa: E402
-    _copy,
+    copy_workspace as _copy,
+)
+from alphalattice.control.product_host.composition.saved_object_readback import (  # noqa: E402
     numbers,
     verdict,
 )

@@ -3714,10 +3714,9 @@
       "location": "workspace-runtime",
       "bytes": null,
       "writers": [
-        "product_host.composition.model_sandbox:_copy",
         "product_host.composition.model_sandbox:_probe",
-        "product_host.composition.saved_object_readback:_copy",
-        "product_host.composition.saved_object_readback:_write_receipt"
+        "product_host.composition.saved_object_readback:_write_receipt",
+        "product_host.composition.saved_object_readback:copy_workspace"
       ],
       "readers": [
         "product_host.composition.entry"
