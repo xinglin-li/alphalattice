@@ -230,7 +230,7 @@ MOVES = {"move", "edited-move", "duplicate-move", "duplicate-source", "copy"}
 def _binding_history(root: Path, dup: bool, op: str) -> dict[str, str]:
     """The source and target commits of one binding history: built once, copied per case."""
     old_path, new_path = "tests/test_old.py", "tests/test_new.py"
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     (root / "tests").mkdir()
     (root / old_path).write_text("def test_a(): pass\n", encoding="utf-8")
     if dup:
@@ -1175,7 +1175,7 @@ def test_the_health_report_counts_the_tree_and_the_stages(
 def _flake_history(root: Path, body: str, move: bool, edited: bool) -> list[str]:
     """Two observations of one test holder, committed; the registries stay working-tree files,
     which the function reads from disk, so only the test's own history is committed."""
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     (root / "tests/a").mkdir(parents=True)
     (root / "tests/a/test_x.py").write_text(body, encoding="utf-8")
     _git(root, "add", "."), _git(root, "commit", "-qm", "first holder")
@@ -2005,6 +2005,13 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def _init_fixture_repo(root: Path) -> None:
+    """Keep a fixture history free of background writers before any commit."""
+    _git(root, "init", "-q", "-b", "develop")
+    _git(root, "config", "--local", "maintenance.auto", "false")
+    _git(root, "config", "--local", "gc.auto", "0")
+
+
 def _code_tree(root: Path) -> str:
     """Three registered packages in two areas, high importing low and gone holding no source,
     committed; returns the day's start."""
@@ -2032,7 +2039,7 @@ def _code_tree(root: Path) -> str:
     (root / "src/alphalattice/control/high/view.py").write_text(
         "from alphalattice.kernel.low import core\n"
     )
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "start")
     return _git(root, "rev-parse", "HEAD")

@@ -188,7 +188,11 @@ def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
             run([*argv[:-1], "python", "-I", "-c", "pass"], folder, env=env)
             return
         argv.insert(1, "--offline")
-        env.update(ALPHALATTICE_NETWORK_DISABLED="1", ALPHALATTICE_TEST_FIRST_USE_WHEEL="1")
+        env.update(
+            ALPHALATTICE_NETWORK_DISABLED="1",
+            ALPHALATTICE_TEST_FIRST_USE_WHEEL="1",
+            ALPHALATTICE_TEST_LANE="nightly",
+        )
         junit = folder / "first-use.xml"
         # Load the installed package before exposing the checkout's test and devtools modules.
         pytest_entry = """

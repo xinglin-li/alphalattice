@@ -244,31 +244,28 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
         )
         bundle = json.loads(capsys.readouterr().out)["data"]
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
-        files = {
-            entry["name"]: (directory / entry["name"]).read_text(encoding="utf-8")
-            for entry in bundle["files"]
-        }
-        assert set(files) | {"workspace.json"} == {path.name for path in directory.iterdir()}
+        assert [entry["name"] for entry in bundle["files"]] == ["README.md"]
+        assert {path.name for path in directory.iterdir()} == {"README.md", "workspace.json"}
         assert json.loads((directory / "workspace.json").read_text("utf-8")) == {
             "workspace": str(workspace.resolve())
         }
-        all_text = " ".join(" ".join(files.values()).split())
+        readme = (directory / "README.md").read_text(encoding="utf-8")
+        all_text = " ".join(readme.split())
         assert {entity for entity in unreviewed if entity in all_text} == unreviewed
         for reason in reasons:
             assert " ".join(reason.split()) in all_text
-        index = files["README.md"]
-        overflow = [name for name in files if name.startswith("coverage-")]
+        overview, heading, complete = readme.partition("\n## Unavailable units and issuers (")
         if unit_count > 13:
-            assert overflow
-            assert "6 more unavailable reason(s)" in index
-            assert "complete list, with each unit's issuers and reason" in index
-            assert all(f"`{name}`" in index for name in overflow)
-            complete = " ".join(" ".join(files[name] for name in overflow).split())
+            assert heading
+            assert "6 more unavailable reason(s)" in overview
+            assert "complete list, with each unit's issuers and reason" in overview
+            assert "the coverage sections below" in overview
+            complete = " ".join(complete.split())
             assert all(" ".join(reason.split()) in complete for reason in reasons)
         else:
-            assert "more unavailable" not in index
-            assert "\n".join(f"- {reason}" for reason in reasons) in index
-            assert all("## Unavailable units and issuers" not in files[name] for name in overflow)
+            assert not heading
+            assert "more unavailable" not in readme
+            assert "\n".join(f"- {reason}" for reason in reasons) in readme
     finally:
         service.session.stop()
 
