@@ -969,8 +969,8 @@ def _bind_factor_inputs(
             store._json_path("method-seal-markers", seal.seal_marker.seal_marker_hash),
         )
     )
-    if include_alpha_handoff:
-        paths.extend(_logical_files(source, panel_snapshot_hash))
+    logical_files = _logical_files(source, panel_snapshot_hash) if include_alpha_handoff else ()
+    paths.extend(logical_files)
     sources = {p.resolve().relative_to(source).as_posix(): p for p in paths}
     universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     parent = confined(workspace, "research-inputs")
@@ -1008,6 +1008,7 @@ def _bind_factor_inputs(
             snapshot=snapshot,
             index_hash=index_hash if snapshot else None,
             include_alpha_handoff=include_alpha_handoff,
+            has_logical_files=bool(logical_files),
             gate=gate,
             bind_configuration=bind_configuration,
             claim=claim,
@@ -1030,12 +1031,21 @@ def _seal_factor_inputs(
     snapshot: tuple[int, int] | None,
     index_hash: str | None,
     include_alpha_handoff: bool,
+    has_logical_files: bool,
     gate: WorkspaceMutationGate,
     bind_configuration: bool,
     claim: Callable[[ResearchWorkspaceManifest], None] | None,
 ) -> ResearchWorkspaceExperimentInput:
     """Verify and keep the selected input files, then publish one binding."""
 
+    # The named prior binding may create hard links to the same immutable files.
+    # Resolve and verify its view before observing the source versions.
+    candidate = prior_source = None
+    if include_alpha_handoff:
+        prior = next((v for v in manifest.experiment_inputs or () if v.input_id == input_id), None)
+        if prior is not None:
+            candidate = read_factor_bundle(workspace, prior.binding_hash)
+            prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]
     index_stat = index.stat() if index_hash is not None else None
     source_proofs = None
@@ -1086,41 +1096,33 @@ def _seal_factor_inputs(
         market_index_hash=index_hash if selection_id is not None else None,
         outcomes=outcome_refs,
     )
-    # The explicitly named installed input is the idempotency anchor, not a
-    # search for a latest compatible directory. Verify it before reuse.
-    if include_alpha_handoff:
-        prior = next((v for v in manifest.experiment_inputs or () if v.input_id == input_id), None)
-        if prior is not None:
-            candidate = read_factor_bundle(workspace, prior.binding_hash)
-            prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
+    if candidate is not None and prior_source is not None:
 
-            def legacy_rows(name: str) -> Any:
-                return pq.read_table(confined(prior_source, name))
+        def legacy_rows(name: str) -> Any:
+            return pq.read_table(confined(prior_source, name))
 
-            def catalog_rows(artifact: str) -> Any:
-                digests = dict(bundle.outcomes or candidate.outcomes or ())
-                return history.read_execution_outcome(digests[artifact])
+        def catalog_rows(artifact: str) -> Any:
+            digests = dict(bundle.outcomes or candidate.outcomes or ())
+            return history.read_execution_outcome(digests[artifact])
 
-            if compatible_factor_inputs(
-                bundle,
-                candidate,
-                read_legacy=legacy_rows,
-                read_catalog=catalog_rows,
-            ) and _logical_files(prior_source, panel_snapshot_hash):
-                bundle = candidate
+        if compatible_factor_inputs(
+            bundle,
+            candidate,
+            read_legacy=legacy_rows,
+            read_catalog=catalog_rows,
+        ) and _logical_files(prior_source, panel_snapshot_hash):
+            bundle = candidate
+            has_logical_files = True
     binding = ResearchWorkspaceExperimentInput(input_id=input_id, binding_hash=bundle.binding_hash)
     parent = confined(workspace, "research-inputs")  # the binding's staging place only
     kept = history.research_input_kept(bundle.binding_hash, workspace)
-    needs_logical = include_alpha_handoff and not _logical_files(
-        factor_input_paths(workspace, bundle.binding_hash)[0] if kept else source,
-        panel_snapshot_hash,
-    )
+    needs_logical = include_alpha_handoff and not has_logical_files
     if kept and not needs_logical:
-        read_factor_bundle(workspace, bundle.binding_hash)
         if source_proofs is not None:
             with storage.outside(*source_proofs):
                 if not _file_proofs_match_paths(source_proofs):
                     raise AuthoringError("research_experiment.source_changed_during_binding")
+        read_factor_bundle(workspace, bundle.binding_hash)
     else:
         MarketDataRepository(source).load_universe_manifest_revision(universe)
         links_available = False

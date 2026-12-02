@@ -8,6 +8,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
+from alphalattice.investment.alpha_research.experiments.authoring import AlphaExperimentCompiler
 from alphalattice.investment.alpha_research.experiments.bindings import (
     AlphaExperimentAdmissionError,
     build_alpha_experiment_request,
@@ -139,9 +140,6 @@ def test_arbitrary_ridge_parameter_is_rejected_before_request_hashing() -> None:
 
 @pytest.mark.proves("alpha_research.foundation_feature_axis_is_frozen")
 def test_foundation_axis_cannot_be_narrowed_or_reordered_by_a_direct_compiler():
-
-    from alphalattice.investment.alpha_research.experiments.authoring import AlphaExperimentCompiler
-
     # Catalogs are irrelevant to this pure axis check; no Program or authority is fabricated.
     compiler = AlphaExperimentCompiler(
         target_recipes=Mock(),
