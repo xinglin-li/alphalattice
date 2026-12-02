@@ -189,7 +189,7 @@ For the one daily-network question, the agent relays the person's yes through `n
 
 ## The daily committee
 
-The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off: a daily update's published review then answers `GIVE_THE_PM_VIEW`, so the agent gives the portfolio manager's view of the reviewed positions, and the committee for that date stays offered. `alphalattice workspace show` reads the setting as `committee_daily`.
+The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. The committee for that date stays optional. `alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities
 
@@ -199,7 +199,7 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 
 ## How a review's Analysts are read
 
-A review that hands out more than one Evidence Analyst bundle asks the person once (`ask_now`, code `review.analyst_reads`) whether each bundle is read by its own subagent or by the lead session itself, one after another. The agent relays their answer with `alphalattice analyst-reads set --mode SUBAGENTS` or `--mode IN_SESSION`, with `--bundles` as the review names it, `--person-said` and `--question-code review.analyst_reads`. The answer stands for later reviews with no more bundles than it covers; a review with more asks again. Nothing is chosen until the person answers. `alphalattice analyst-reads show` reads the setting.
+When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
 
 ## Waits, document limits and units
 

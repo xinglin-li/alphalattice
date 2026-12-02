@@ -1335,6 +1335,10 @@ class PortfolioResearchOperations:
             self._execute_request, request, caller=caller, agent_execution=agent_execution
         )
         with self.dispatcher.serving_request():
+            if request.operation in {"ANALYST_READS", "ANALYST_READS_SET"}:
+                # A new offer can replace the pending question only after its relay settles.
+                with self.goals.store.lock:
+                    return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
                 from .host_answer_submission import answer_deadline  # lazy: a keyed agent answer
 
@@ -1493,6 +1497,7 @@ class PortfolioResearchOperations:
                 ),
                 request.operation,
                 confirmation.words,
+                asked=confirmation.question if request.operation == "ANALYST_READS_SET" else None,
             )
         self._observe(
             lambda: self.goals.attribute(
@@ -5620,7 +5625,9 @@ class PortfolioResearchOperations:
 
             if operation == "ANALYST_READS":
                 return evidence_review_bundles.analyst_reads_answer(
-                    self.workspace_session.workspace, request.analyst_reads_bundles
+                    self.workspace_session.workspace,
+                    request.analyst_reads_bundles,
+                    bundle_bytes=request.analyst_reads_bytes,
                 )
             # The person's answer, relayed: an Agent sets it only with their words.
             if caller != "HUMAN":

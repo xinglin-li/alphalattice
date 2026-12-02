@@ -7308,7 +7308,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `GIVE_THE_PM_VIEW`, the same request offered), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -10280,7 +10280,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `GIVE_THE_PM_VIEW`, the same request offered), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -11078,7 +11078,7 @@
     "name": "person_questions",
     "kind": "array",
     "required": false,
-    "meaning": "With `ask_now`: the registered question `review.analyst_reads`, its words and its two choices."
+    "meaning": "With `ask_now`: the registered question `review.analyst_reads`, the bundle set size, estimated minutes and the offered choices."
    }
   ]
  },

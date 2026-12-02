@@ -30543,7 +30543,8 @@
     },
     "operation:ANALYST_READS": {
       "allowed": [
-        "analyst_reads_bundles"
+        "analyst_reads_bundles",
+        "analyst_reads_bytes"
       ],
       "required": []
     },
@@ -61637,6 +61638,7 @@
     "refusal:operations.schema_reference_not_local": {},
     "refusal:performance.serial_run_required": {},
     "refusal:person_confirmation.already_used": {},
+    "refusal:person_confirmation.analyst_offer_changed": {},
     "refusal:person_confirmation.beyond_its_question": {},
     "refusal:person_confirmation.decision_mismatch": {},
     "refusal:person_confirmation.not_the_persons_words": {},
@@ -64183,6 +64185,21 @@
           {
             "maximum": 10000,
             "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.analyst_reads_bytes": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "minimum": 0,
             "type": "integer"
           },
           {

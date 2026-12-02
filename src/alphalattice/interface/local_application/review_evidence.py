@@ -119,7 +119,14 @@ def analyst_bundle_actions(chain: Any, bundles: list[dict[str, Any]]) -> dict[st
     reads: dict[str, Any] = {}
     if bundles:
         kept = chain.send(
-            "analyst_reads", {"operation": "ANALYST_READS", "analyst_reads_bundles": len(bundles)}
+            "analyst_reads",
+            {
+                "operation": "ANALYST_READS",
+                "analyst_reads_bundles": len(bundles),
+                "analyst_reads_bytes": sum(
+                    file["bytes"] for bundle in bundles for file in bundle["files"]
+                ),
+            },
         )
         if outcome_of(kept) != "OK":
             return cast(dict[str, Any], chain.stop("analyst_reads", kept))

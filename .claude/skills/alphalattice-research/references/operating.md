@@ -34,18 +34,18 @@ uv tool install --python 3.14 --editable . --with-requirements .venv/alphalattic
 
 `uv sync` installs the checkout command editable, and the tool install pins its runtime to the exported lock. From a checkout you may also run `python scripts/run_alphalattice.py` or `uv run alphalattice`.
 
-### Both installation types
-
-Run each missing item's returned `facts.commands` (the Workbench's `facts.command`). If retrieval setup is missing, run its offered locked command. The checkout reads its retrieval lock, and a wheel's runtime requirements include those dependencies. Say the setup's `disclosure` in one line, even on an empty cache. Explicit `--offline` reads only the local cache. Software outside the lock still needs the person's permission. Run the doctor again after repairs and configuration; optional user-layer readings and Host-dependent measurements do not prevent research by themselves.
-
-Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell. Each host command starts a fresh shell, so variables do not carry over. The first use goal belongs to the session that ran `first-use prepare`; the same sentence and date reuse it from another session. With no agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching installation legs.
-
 To build a wheel from a checkout, run these commands in its root:
 
 ```powershell
 uv run python scripts/build_local_web_ui.py --product
 uv build --wheel
 ```
+
+### Both installation types
+
+Run each missing item's returned `facts.commands` (the Workbench's `facts.command`). If retrieval setup is missing, run its offered locked command. The checkout reads its retrieval lock, and a wheel's runtime requirements include those dependencies. Say the setup's `disclosure` in one line, even on an empty cache. Explicit `--offline` reads only the local cache. Software outside the lock still needs the person's permission. Run the doctor again after repairs and configuration; optional user-layer readings and Host-dependent measurements do not prevent research by themselves.
+
+Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell. Each host command starts a fresh shell, so variables do not carry over. The first use goal belongs to the session that ran `first-use prepare`; the same sentence and date reuse it from another session. With no agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching installation legs.
 
 Install a wheel in a separate directory with no checkout. The commands below apply to that wheel or a release that declares Python 3.14. Replace `<version>` with the wheel's version in both commands. Use the Python series declared by the wheel when installing an earlier release. The published 0.2.9 wheel requires `--python 3.12`. Extract the wheel's locked requirements and resolver overrides, then pass both files to the installer:
 

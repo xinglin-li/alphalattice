@@ -31,7 +31,10 @@ from alphalattice.evidence.alternative_evidence.publication.contracts import (
 )
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
-from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    person_question,
+)
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -646,6 +649,8 @@ ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"
 """The person's standing answer how the lead reads a review's Analyst bundles, and the count of
 bundles it was answered for; none means never answered, and nothing stands in for it."""
 ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
+ANALYST_SESSION_BYTES: Final = 300_000
+"""Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
     "SUBAGENTS": "Each Analyst bundle is read by its own subagent, started from its shipped role.",
     "IN_SESSION": "The lead session reads each Analyst bundle itself, one after another.",
@@ -680,7 +685,56 @@ def analyst_reads(workspace: Path) -> tuple[str, int] | None:
     return mode, count
 
 
-def analyst_reads_answer(workspace: Path, bundles: int | None = None) -> dict[str, object]:
+def _analyst_question(
+    bundles: int, bundle_bytes: int | None, modes: tuple[str, ...]
+) -> dict[str, Any]:
+    question = person_question(ANALYST_READS_QUESTION)
+    choices = {mode: question["choices"][mode] for mode in modes}
+    bound = f"{ANALYST_SESSION_BYTES:,}"
+    if bundle_bytes is None:
+        size, size_zh = "size unmeasured", "大小未测量"
+        estimates = ""
+        estimates_zh = ""
+    else:
+        size, size_zh = f"{bundle_bytes:,} bytes", f"{bundle_bytes:,} 字节"
+        # At the observed scale, about 12 minutes serial and 4 with parallel Analysts.
+        parallel = max(1, (bundle_bytes + 349_999) // 350_000)
+        serial = max(2, (bundle_bytes + 109_999) // 110_000)
+        estimates = (
+            f"Subagents take about {parallel} minutes. "
+            f"In-session reads take about {serial} minutes."
+        )
+        estimates_zh = f"子代理约需 {parallel} 分钟。本会话逐份阅读约需 {serial} 分钟。"
+        for mode, minutes in (("SUBAGENTS", parallel), ("IN_SESSION", serial)):
+            if mode in choices:
+                choices[mode]["en"] += f" About {minutes} minutes."
+                choices[mode]["zh-CN"] += f" 约 {minutes} 分钟。"
+    offer = (
+        "Which offered reading method should I use?"
+        if "IN_SESSION" in modes
+        else "May I start the Analyst subagents?"
+    )
+    offer_zh = "你希望用哪种方式阅读?" if "IN_SESSION" in modes else "可以启动分析师子代理吗?"
+    return question | {
+        "analyst_reads_bundles": bundles,
+        "words": (
+            f"This review has {bundles} Analyst bundles ({size}). "
+            f"In-session reading is offered when the total fits {bound} bytes. "
+            f"Your answer also applies to later reviews in this workspace with at most "
+            f"{bundles} bundles, when that method is offered. "
+            f"{estimates} {offer}"
+        ),
+        "words_zh": f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
+        f"总大小在 {bound} 字节以内才提供本会话阅读。"
+        f"你的答复也适用于本工作区之后不超过 {bundles} 份材料且仍提供所选方式的审核。"
+        f"{estimates_zh}{offer_zh}",
+        "choices": choices,
+    }
+
+
+def analyst_reads_answer(
+    workspace: Path, bundles: int | None = None, *, bundle_bytes: int | None = None
+) -> dict[str, object]:
     """The setting as `analyst-reads show` and its set read it, asking when a review needs it.
 
     Args:
@@ -708,12 +762,20 @@ def analyst_reads_answer(workspace: Path, bundles: int | None = None) -> dict[st
         if kept
         else {},
     }
-    if bundles is None or bundles < 2 or (count or 0) >= bundles:
+    if bundles is None:
         return answer
-    question = person_question("review.analyst_reads")
+    fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
+    modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
+    if (mode in modes and (count or 0) >= bundles) or (
+        bundles == 1 and (fits or bundle_bytes is None)
+    ):
+        return answer
+    question = _analyst_question(bundles, bundle_bytes, modes)
+    offered = "<SUBAGENTS or IN_SESSION>" if fits else "SUBAGENTS"
     relay = (
-        f"{_COMMAND} analyst-reads set --mode <SUBAGENTS or IN_SESSION> --bundles {bundles} "
-        '--person-said "<their words>" --question-code review.analyst_reads'
+        f"{_COMMAND} analyst-reads set --mode {offered} --bundles {bundles} "
+        f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
+        f"--question-code {ANALYST_READS_QUESTION}"
     )
     return answer | {
         "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],

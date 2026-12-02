@@ -90,8 +90,8 @@ class Decisions:
                 "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
                 "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
                 "ELSE decision.operation END, "
-                "request = CASE WHEN decision.consumed = 1 THEN excluded.request "
-                "ELSE decision.request END, "
+                "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
+                "THEN excluded.request ELSE decision.request END, "
                 "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
                 "consumed = 0 RETURNING id, operation",
                 (
@@ -327,15 +327,39 @@ class Decisions:
                 (str(self._mint()), kind, operation, json.dumps({"decision_hash": binding})),
             )
 
-    def settle_question(self, key: str, operation: str, answer: str) -> None:
+    def pending_question(self, key: str, operation: str) -> dict[str, Any] | None:
+        """Read the unanswered offer under the existing goal and session key."""
+        from sqlite3 import Error, connect  # lazy: a pending question read
+
+        if not self._has_database(operation):
+            return None
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                row = connection.execute(
+                    "SELECT request FROM decision WHERE kind = 'question' AND external_key = ? "
+                    "AND answer IS NULL AND consumed = 0",
+                    (key,),
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        request: dict[str, Any] | None = None if row is None else json.loads(row[0])
+        return request
+
+    def settle_question(
+        self, key: str, operation: str, answer: str, *, asked: str | None = None
+    ) -> None:
         """Complete the question a checked confirmation answered in its own session."""
         if not self.path.is_file():
             return
         with self._writing(operation) as connection:
             connection.execute(
                 "UPDATE decision SET answer = ?, consumed = 1 "
-                "WHERE kind = 'question' AND external_key = ? AND answer IS NULL",
-                (answer, key),
+                "WHERE kind = 'question' AND external_key = ? AND answer IS NULL "
+                "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
+                "json_extract(request, '$.words_zh')))",
+                (answer, key, asked, asked),
             )
 
 

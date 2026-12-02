@@ -373,7 +373,15 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
             "update_task_id": task,
         }
         if not convenes:  # the PM's view ends the date's road
-            return _complete(_date_goal(host.goals), review, "GIVE_THE_PM_VIEW", COMPLETE_DATE)
+            optional = "The committee is optional."
+            review["detail"] = f"{review.get('detail', '')} {optional}".strip()
+            return _complete(
+                _date_goal(host.goals),
+                review,
+                "COMPLETE_THE_GOAL",
+                "Give the PM's view in your final message and complete the Session's open goal "
+                "before ending the turn.",
+            )
     return review
 
 

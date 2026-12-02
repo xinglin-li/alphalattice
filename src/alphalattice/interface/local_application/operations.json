@@ -620,6 +620,7 @@
   "analysis_context_hash": "The Evidence packet's context an analysis answers, by its hash.",
   "analysis_publication_hash": "A published Evidence analysis, by its hash.",
   "analyst_reads_bundles": "The Analyst bundles a review hands out, or the count the person's answer covers.",
+  "analyst_reads_bytes": "The total UTF-8 bytes of the prepared Analyst files being offered for reading.",
   "analyst_reads_mode": "How the lead reads a review's Analyst bundles: each by its own subagent, or itself.",
   "automation_enabled": "true lets the daily research update run by itself; false stops it.",
   "automation_package_ids": "The strategy packages the automatic research update covers.",
@@ -835,7 +836,8 @@
   },
   "ANALYST_READS": {
    "allowed": [
-    "analyst_reads_bundles"
+    "analyst_reads_bundles",
+    "analyst_reads_bytes"
    ],
    "required": []
   },
@@ -2537,6 +2539,7 @@
   "analysis_context_hash": "context",
   "analysis_publication_hash": "analysis",
   "analyst_reads_bundles": "bundles",
+  "analyst_reads_bytes": "analyst-reads-bytes",
   "analyst_reads_mode": "mode",
   "automation_enabled": "enabled",
   "automation_package_ids": "packages",
@@ -2986,6 +2989,7 @@
  "limits": {
   "agent_role": "one of ALPHA, ANALYST, CRO, DATA, FACTOR, PORTFOLIO, RISK",
   "analyst_reads_bundles": "from 1 to 10000",
+  "analyst_reads_bytes": "from 0",
   "analyst_reads_mode": "one of SUBAGENTS, IN_SESSION",
   "backup_generations_kept": "from 1 to 100",
   "citation_page": "from 1 to 100000",
@@ -3460,6 +3464,9 @@
    "string"
   ],
   "analyst_reads_bundles": [
+   "integer"
+  ],
+  "analyst_reads_bytes": [
    "integer"
   ],
   "analyst_reads_mode": [

@@ -99,6 +99,8 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.questions import ANALYST_READS_QUESTION
+from alphalattice.kernel.door import question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution import ActorKind
@@ -1046,11 +1048,23 @@ class GoalApplication:
         decision = relayed_decision(
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
+        assert session is not None
+        if confirmation.question_code == ANALYST_READS_QUESTION:
+            question = self.store.decisions.pending_question(
+                question_key(ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id),
+                request.operation,
+            )
+            if (
+                question is None
+                or confirmation.question not in (question["words"], question["words_zh"])
+                or request.analyst_reads_bundles != question.get("analyst_reads_bundles")
+                or request.analyst_reads_mode not in question["choices"]
+            ):
+                raise ValueError("person_confirmation.analyst_offer_changed")
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
-        assert session is not None
         key = canonical_hash(
             [decision, confirmation.words, confirmation.question, confirmation.nonce]
         )

@@ -721,7 +721,8 @@
         "answer": "alphalattice.interface.local_application.answers.AnalystReadsAnswer",
         "request": {
           "allowed": [
-            "analyst_reads_bundles"
+            "analyst_reads_bundles",
+            "analyst_reads_bytes"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []

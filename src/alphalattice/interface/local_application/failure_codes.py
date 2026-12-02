@@ -26,7 +26,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import command_pr
 from alphalattice.interface.local_application.cli_contract import schema_request
 from alphalattice.kernel.identity import identity_blake3
 
-from .cli_contract import error_projection, refusal_words
+from .cli_contract import command_table, error_projection, refusal_words, schema_error_path
 
 FAILURE_DETAIL_WITHHELD = "activity.failure_detail_withheld"
 """Served or persisted in place of any failure text that is not a typed product code."""
@@ -271,6 +271,15 @@ def located_failure(
         failure = {"failure_code": public_failure(error, fallback)}
         return {**failure, **error_projection(failure)}
 
+    if fallback == "local_client.request_invalid" and schema is None and request is not None:
+        from .portfolio_research import request_document_schema  # lazy: invalid requests only
+
+        operation = request.get("operation")
+        contract = (
+            command_table()["fields"].get(operation, {}) if isinstance(operation, str) else {}
+        )
+        schema = request_document_schema(frozenset(contract.get("allowed", ())))
+
     fields: list[list[str]] = []
     paths: list[tuple[Any, ...]] = []
     reasons: dict[str, str] = {}
@@ -286,7 +295,11 @@ def located_failure(
             len(other) > len(place) and other[: len(place)] == place for other in located
         ):
             continue
-        location = list(place)
+        location = (
+            [str(part) for part in schema_error_path(item["loc"], schema)[0]]
+            if fallback == "local_client.request_invalid" and schema is not None
+            else list(place)
+        )
         cause = (item.get("ctx") or {}).get("error")
         code = (
             owner_failure_code(cause)

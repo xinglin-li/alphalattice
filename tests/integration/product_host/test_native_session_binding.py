@@ -772,6 +772,8 @@ def test_a_fresh_clone_binds_a_workspace_kept_outside_it_after_the_documented_co
 
 def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     live: LocalPortfolioWebSession,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """requirement (privacy): reading is on by default; a person's Settings switch
     turns it off for every Session of the workspace, an agent can read the switch but never
@@ -808,6 +810,128 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     }
     assert person(True)["usage_reading"] == "READ"
     assert client.request({"operation": "SESSION_USAGE_READ"})["status"] == "NOT_BOUND"
+
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from sqlite3 import connect
+    from threading import Event
+
+    monkeypatch.chdir(_project(live, "claude-code"))
+    _session(monkeypatch, "claude-code", "analyst-lead")
+    opened = client.request(
+        {
+            "operation": "GOAL_OPEN",
+            "goal_declaration": {
+                "title": "Review the book",
+                "objective": "Read its Evidence.",
+                "kind": "REVIEW",
+                "criteria": [{"criterion_id": "read", "text": "The Evidence is read."}],
+            },
+        }
+    )
+    assert opened["status"] == "GOAL_SAVED", opened
+    offered = {"operation": "ANALYST_READS", "analyst_reads_bundles": 3}
+    fitting = client.request({**offered, "analyst_reads_bytes": 300_000})["person_questions"][0]
+    large = client.request({**offered, "analyst_reads_bytes": 300_001})
+    question = large["person_questions"][0]
+    assert set(fitting["choices"]) == {"IN_SESSION", "SUBAGENTS"}
+    assert set(question["choices"]) == {"SUBAGENTS"}
+
+    def decisions(kind: str) -> list[tuple[dict, str | None]]:
+        with closing(connect(live.operations.goals.store.decisions.path)) as connection:
+            rows = connection.execute(
+                "SELECT request, answer FROM decision WHERE kind = ? AND operation = ?",
+                (kind, "ANALYST_READS" if kind == "question" else "ANALYST_READS_SET"),
+            )
+            return [(json.loads(payload), answer) for payload, answer in rows]
+
+    pending = [
+        (stored, answer)
+        for stored, answer in decisions("question")
+        if stored["words"] == question["words"]
+    ]
+    assert pending == [(question, None)], decisions("question")
+    assert question["words"] in large["ask_now"] and "later reviews" in question["words"]
+    run = _session_cli(monkeypatch, capsys)
+    command = shlex.split(large["ask_now"][-1])
+    command = command[command.index("analyst-reads") :]
+    assert command[command.index("--asked") + 1] == question["words"]
+
+    def relay(
+        mode: str, words: str, *, bundles: str = "3", said: str = "Yes, use subagents."
+    ) -> tuple[int, dict]:
+        arguments = command.copy()
+        for flag, value in (
+            ("--mode", mode),
+            ("--bundles", bundles),
+            ("--asked", words),
+            ("--person-said", said),
+        ):
+            arguments[arguments.index(flag) + 1] = value
+        return run("--workspace", str(live.workspace), *arguments, session="analyst-lead")
+
+    for rejected in (
+        relay("IN_SESSION", question["words"]),
+        relay("SUBAGENTS", question["words"], bundles="4"),
+        relay("IN_SESSION", fitting["words"]),
+    ):
+        assert rejected[0] != 0, rejected
+        assert rejected[1]["failure_code"] == "person_confirmation.analyst_offer_changed"
+    assert decisions("confirmation") == []
+    assert client.request({"operation": "ANALYST_READS"})["analyst_reads"] == "UNANSWERED"
+
+    code, accepted = relay("SUBAGENTS", question["words"])
+    assert code == 0, accepted
+    ((record, words),) = decisions("confirmation")
+    assert (record["question"], words) == (question["words"], "Yes, use subagents.")
+    assert (question, words) in decisions("question")
+    reading = client.request({"operation": "ANALYST_READS"})
+    assert (reading["analyst_reads"], reading["answered_for"]) == ("SUBAGENTS", 3)
+
+    # Put the larger offer at the reservation boundary of a fitting relay.
+    offered["analyst_reads_bundles"] = 4
+    fitting = client.request({**offered, "analyst_reads_bytes": 300_000})["person_questions"][0]
+    store = live.operations.goals.store
+    reserving, overlapping = Event(), Event()
+    reserve, ask = store.reserve_relay, store.decisions.ask
+    before_replacement = []
+
+    def reserve_during_read(key, record, *, operation):
+        reserving.set()
+        assert overlapping.wait(15), "the second Analyst request did not reach the reservation"
+        return reserve(key, record, operation=operation)
+
+    def capture_question(kind, operation, request, **options):
+        if operation == "ANALYST_READS":
+            before_replacement.extend(decisions("question"))
+        return ask(kind, operation, request, **options)
+
+    def read_larger_offer():
+        assert reserving.wait(15), "the fitting relay did not reach reservation"
+        if store.lock.acquire(blocking=False):
+            store.lock.release()
+            # On the old path the second offer can be queued before the reservation.
+        else:
+            # The answer holds the lock. Let it settle before the new request can replace it.
+            overlapping.set()
+        try:
+            return LocalResearchClient(live.workspace).request(
+                {**offered, "analyst_reads_bytes": 300_001}
+            )
+        finally:
+            overlapping.set()
+
+    monkeypatch.setattr(store, "reserve_relay", reserve_during_read)
+    monkeypatch.setattr(store.decisions, "ask", capture_question)
+    said = "Yes, read these in this session."
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        newer = executor.submit(read_larger_offer)
+        code, accepted = relay("IN_SESSION", fitting["words"], bundles="4", said=said)
+        large = newer.result(timeout=15)
+    assert code == 0, accepted
+    assert (fitting, said) in before_replacement, before_replacement
+    assert set(large["person_questions"][0]["choices"]) == {"SUBAGENTS"}
+    assert (large["analyst_reads"], large["answered_for"]) == ("IN_SESSION", 4)
 
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))

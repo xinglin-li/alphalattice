@@ -450,14 +450,14 @@ Before activating, read `strategy_dates.information_cutoff` and the conditional
 the same act, for the first use's date while its goal is open: follow it at once,
 then review its published positions on their own publication. A reviewed date runs
 through Evidence and the CRO; with the person's daily committee setting on, its
-published review convenes the committee and its report, as the first use does. Off,
-its next action is `GIVE_THE_PM_VIEW`: as PM, give the person your view of the
-reviewed positions from the Host's materials (the positions, the date's Risk, the
-CRO's review), with suggestions on holdings from the review's findings, the positions
-unchanged and the person deciding, then offer the committee for that date in one
-line (`committee open --update <task>`). The date's road ends with its report or your
-view given to the person: that answer offers the Session's goal's read (`goal`);
-complete the goal as the first use's. For a date the
+published review convenes the committee and its report, as the first use does. With
+the setting off, follow `COMPLETE_THE_GOAL` and its offered goal read when the
+Session has an open goal. Include your PM view in the final message. With no open
+goal, `GIVE_THE_PM_VIEW` delivers that view directly. Draw on the reviewed positions,
+the date's Risk and the CRO's review. Use the findings to suggest changes for the
+person to decide. Offer the optional committee for that date in one line
+(`committee open --update <task>`). Complete a goal that the committee's report
+offers as you would the first use's. For a date the
 person names, plan `research-update plan --package <package> --date <date>`: as
 in the first use, the date is the trade date its positions are entered on, decided
 at the close before it, and the plan's `positions_for` names that date. With no

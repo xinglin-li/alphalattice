@@ -253,7 +253,7 @@ const I18N = (() => {
     for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
-      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel']) {
+      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       const slot = id === 'research_workspace.data_root_conflict.detail' ? '{root}' : '{subject}';

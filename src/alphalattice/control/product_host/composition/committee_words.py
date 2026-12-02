@@ -11,6 +11,7 @@ from typing import Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.message_catalog import catalog_words
 
 COMMAND: Final = join(list(tool_command()), shell())
 RULE_WORDS: Final = {
@@ -61,11 +62,7 @@ RULE_WORDS: Final = {
     "turn after the discussion window, is not recorded, and a silent turn counts as passed. "
     "Nothing more is taken from this member; return to your lead what you would have said, so "
     "the lead can carry it to the person.",
-    "AGENDA": "This message's positions do not fit the agenda of {subject} points: key positions "
-    "by agenda point or holding aliases, never by fact aliases, which are cited in "
-    "the text. The PM may raise one below-line point through a REPLY's positions; other messages "
-    "name only agenda or raised points, which `agenda_points` lists. Send the offered correction, "
-    "or revise the named text field.",
+    "AGENDA": catalog_words()["committee.agenda.detail"]["en"],
 }
 """Each floor rule's own words, as its refusal says them."""
 

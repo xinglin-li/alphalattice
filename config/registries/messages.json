@@ -382,6 +382,15 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "Authenticated Hosts in this project's workspaces: {subject}.", "zh-CN": "此项目工作区中已验证的 Host：{subject}。"}
     },
+    "committee.agenda.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "This message's positions do not fit the agenda of {subject} points. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
+        "zh-CN": "此消息的立场不符合包含 {subject} 个议题的议程。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
+      }
+    },
     "committee.daily": {
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
@@ -405,7 +414,7 @@
     },
     "evidence_review.analyst_reads_human_only": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "How a review's Analyst bundles are read is the person's decision: ask them the review's question and relay their answer with --person-said and --question-code review.analyst_reads. Nothing was changed.", "zh-CN": "审核中分析师材料如何阅读由本人决定：请向本人提出该审核的问题，并用 --person-said 和 --question-code review.analyst_reads 转达其答复。没有做任何更改。"}
+      "words": {"en": "How a review's Analyst bundles are read is the person's decision. Ask with the review's exact question and relay their answer using the offered command.", "zh-CN": "审核中分析师材料如何阅读由本人决定。请按审核给出的原文提问，并用它提供的命令转达本人的答复。"}
     },
     "review.analyst_reads": {
       "owner": "alphalattice.interface.local_application",
@@ -1328,8 +1337,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This question is asked in your own words, so the relay needs the line you asked the person. Give it with --asked beside --question-code.",
-        "zh-CN": "此问题由你用自己的话提问，因此转达时需要附上你向本人提出的那句话。请用 --asked 与 --question-code 一同给出。"
+        "en": "Relay the exact question you asked the person with --asked. Include --question-code when the offer gives one.",
+        "zh-CN": "请用 --asked 逐字转达你向本人提出的问题。若提示提供了问题代码，请一并用 --question-code 给出。"
       }
     },
     "person_confirmation.question_words_differ": {
@@ -1339,6 +1348,15 @@
       "words": {
         "en": "The question you relayed differs from its registered words. Relay the registered question exactly as written, in English or Chinese, or give only --question-code.",
         "zh-CN": "你转达的问题与其登记的措辞不同。请按原文（英文或中文）一字不差地转达登记的问题，或只给出 --question-code。"
+      }
+    },
+    "person_confirmation.analyst_offer_changed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This answer does not match the pending Analyst reading question, its bundle count, or its offered choices. Read the current review's question and relay the person's answer using the command it offers.",
+        "zh-CN": "此答复与待回答的分析师阅读问题、材料数量或可选方式不符。请查看当前审核的问题，并用其中提供的命令转达本人的答复。"
       }
     },
     "person_confirmation.question_code_required": {

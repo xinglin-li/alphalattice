@@ -1239,6 +1239,7 @@ class _ScriptedHost:
         self.prepared_request: dict[str, Any] | None = None
         self.failure: dict[str, Any] | None = None
         self.empty = False
+        self.bundle_text = "Read the packet.\n"
 
     def activity(self) -> dict[str, Any]:
         return {"observer": {"codex_queue": {"present": True}}}
@@ -1385,6 +1386,12 @@ class _ScriptedHost:
             case "WAKE_REGISTER":
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "ANALYST_READS":
+                if "analyst_reads_bytes" in document:
+                    return analyst_reads_answer(
+                        self.workspace,
+                        document["analyst_reads_bundles"],
+                        bundle_bytes=document["analyst_reads_bytes"],
+                    )
                 return analyst_reads_answer(self.workspace, document["analyst_reads_bundles"])
             case "AGENT_BUNDLE_PREPARE":
                 return {
@@ -1392,7 +1399,7 @@ class _ScriptedHost:
                     "agent_role": "ANALYST",
                     "bundle_directory": document["bundle_directory"],
                     "index": "README.md",
-                    "files": [{"name": "README.md", "text": "Read the packet.\n"}],
+                    "files": [{"name": "README.md", "text": self.bundle_text}],
                     "next_requests": {"submit": {"operation": "AGENT_ANSWER_SUBMIT"}},
                 }
         raise AssertionError(document)
@@ -1409,7 +1416,8 @@ def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize(
-    "preparation", ["ready", "pending-again", "pending-at-cap", "closed-output"]
+    "preparation",
+    ["ready", "pending-again", "pending-at-cap", "closed-output", "oversized", "no-bundles"],
 )
 def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preparation: str
@@ -1428,6 +1436,10 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     marker.unlink()
     host = _ScriptedHost(tmp_path / "workspace")
     host.second_pending = preparation.startswith("pending-")
+    if preparation == "oversized":
+        host.bundle_text = "x" * 196_608
+        set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
+    host.empty = preparation == "no-bundles"
     if preparation == "pending-at-cap":
         tick = 0.0
         request = host.request
@@ -1447,6 +1459,9 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "detail": "AAPL filing rejected heading_path",
         "next_action": "REPORT_THE_CAUSE_AND_READ_COVERAGE",
     }
+
+    if host.empty:
+        host.failure = None
 
     class ClosingPipe:
         def write(self, value: str) -> int:
@@ -1478,6 +1493,21 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert answer["book_review"]["stopped_at"] == "evidence_prepared"
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
+    if preparation == "no-bundles":
+        assert (answer["status"], answer["next_action"]) == ("EVIDENCE_PREPARED", "READ_EVIDENCE")
+        assert answer["analyst_bundles"] == []
+        assert "ask_now" not in answer
+        assert not any(doc["operation"] == "ANALYST_READS" for doc in host.sent)
+        return
+    if preparation == "oversized":
+        assert answer["next_action"] == "ASK_THE_PERSON_ONCE"
+        question = answer["person_questions"][0]
+        assert set(question["choices"]) == {"SUBAGENTS"}
+        assert "393,216 bytes" in question["words"]
+        assert "300,000 bytes" in question["words"]
+        assert "minutes" in question["words"]
+        assert "--mode SUBAGENTS " in answer["ask_now"][-1]
+        return
     assert answer["evidence"].get("failed_units") == [host.failure]
     if preparation == "pending-again":
         assert answer["evidence"]["evidence_as_of"] == "2026-10-12T12:01:00+00:00"
@@ -1485,7 +1515,12 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
 
     # regression (a daily asked in its own words): two bundles ask the coded question first.
     assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
-    assert answer["person_questions"][0]["code"] == "review.analyst_reads"
+    question = answer["person_questions"][0]
+    assert question["code"] == "review.analyst_reads"
+    assert set(question["choices"]) == {"SUBAGENTS", "IN_SESSION"}
+    assert "34 bytes" in question["words"] and "300,000 bytes" in question["words"]
+    assert "minutes" in question["choices"]["SUBAGENTS"]["en"]
+    assert "minutes" in question["choices"]["IN_SESSION"]["en"]
     assert "--bundles 2 " in answer["ask_now"][-1]
     assert answer["detail"] == REVIEW_DETAIL["ASK_THE_PERSON_ONCE"]  # no Analyst starts yet
     assert [step["step"] for step in answer["steps"]] == [
@@ -1773,7 +1808,11 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
         def pending(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
             if document["operation"] == "ANALYST_READS":
                 assert document["analyst_reads_bundles"] == 1
-                return analyst_reads_answer(host.workspace, document["analyst_reads_bundles"])
+                return analyst_reads_answer(
+                    host.workspace,
+                    document["analyst_reads_bundles"],
+                    bundle_bytes=document.get("analyst_reads_bytes"),
+                )
             if document["operation"] != "EVIDENCE_CRO":
                 return request(document, timeout)
             return {

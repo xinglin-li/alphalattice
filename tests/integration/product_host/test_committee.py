@@ -603,6 +603,11 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
         )
         refused = send(given)
         assert refused["failure_code"] == "committee.message_refused:AGENDA"
+        if "positions" in fields:
+            assert "committee_message.positions" in refused["detail"]
+            assert all(
+                example in refused["detail"] for example in ("T<number>", "H<number>", "S<number>")
+            )
         if "text" in fields:  # nothing the Host can correct, so it names the points (0.2.1)
             assert refused["author_revision_fields"] == ["committee_message.text"]
             assert set(refused["next_requests"]) == {"floor", "schema"}, refused
@@ -1627,10 +1632,12 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     from alphalattice.interface.local_application.questions import person_question
 
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 1)  # one: nothing to choose
-    asked = reads.analyst_reads_answer(tmp_path, 14)
+    asked = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
     question = person_question("review.analyst_reads")
     assert (asked["analyst_reads"], asked["next_requests"]) == ("UNANSWERED", {})  # no default
-    assert asked["person_questions"] == [question] and question["words"] in asked["ask_now"]
+    displayed = asked["person_questions"][0]
+    assert displayed["catalog_hash"] == question["catalog_hash"]
+    assert displayed["words"] in asked["ask_now"]
     assert set(question["choices"]) == {"SUBAGENTS", "IN_SESSION"}
     assert "--bundles 14 " in asked["ask_now"][-1]
     assert asked["ask_now"][-1].endswith("--question-code review.analyst_reads")
@@ -1638,15 +1645,15 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     choice["analyst_reads_bundles"] = 14
     code, decided = "review.analyst_reads", decision_hash(choice)
     coded = confirmation.model_copy(
-        update={"question": question["words"], "question_code": code, "decision_hash": decided}
+        update={"question": displayed["words"], "question_code": code, "decision_hash": decided}
     )
     assert relayed_decision(choice, coded) == coded.decision_hash
     with pytest.raises(ValueError, match=r"question_code_required:review\.analyst_reads"):
         relayed_decision(choice, coded.model_copy(update={"question_code": None}))
     kept = reads.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=14, relayed_by="c:s-1")
     assert (kept["analyst_reads"], kept["answered_for"]) == ("IN_SESSION", 14)
-    assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14)  # kept within its count
-    again = reads.analyst_reads_answer(tmp_path, 15)  # a larger cost never rides on an old answer
+    assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
+    again = reads.analyst_reads_answer(tmp_path, 15, bundle_bytes=150_000)
     assert again["analyst_reads"] == "IN_SESSION" and "--bundles 15 " in again["ask_now"][-1]
     (tmp_path / reads.ANALYST_READS_PATH).write_text('{"mode": "SUBAGENTS"}', "utf-8")
     assert reads.analyst_reads_answer(tmp_path, 2)["analyst_reads"] == "UNANSWERED"  # not its own
@@ -1668,6 +1675,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     selector = dict(floor.opened["selector"])
 
     first: list[Any] = [None]  # the workspace's first-use goal, once one is opened
+    has_open_goal = True
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
@@ -1677,7 +1685,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
                 store=store,
                 clock=lambda: now[0],
                 first_use=lambda: first[0],
-                attributed_goal=lambda _: store.head(UUID(int=7)),  # the Session's own goal
+                attributed_goal=lambda _: store.head(UUID(int=7)) if has_open_goal else None,
             ),
             workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
         )
@@ -1699,7 +1707,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert [opened["next_action"], ended["next_action"], earlier["next_action"]] == [
         "CONVENE_THE_COMMITTEE",
         "REPORT_THE_COMMITTEE",
-        "GIVE_THE_PM_VIEW",  # no floor on this publication, a daily date, the setting unanswered
+        "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
     ]
     # requirement (COMMITTEE-DAILY-SETTING): off, the PM's view with the committee offered; the
     # person's yes, or the first use's own date, convenes it.
@@ -1709,11 +1717,19 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     viewed = offered(other)
-    assert viewed["next_action"] == "GIVE_THE_PM_VIEW"
+    assert viewed["next_action"] == "COMPLETE_THE_GOAL"
+    assert "PM's view" in viewed["detail"] and "final message" in viewed["detail"]
+    assert "committee is optional" in viewed["detail"]
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
     assert viewed["next_requests"]["goal"] == read
+    has_open_goal = False
+    without_goal = offered(other)
+    assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
+    assert "goal" not in without_goal["next_requests"]
+    assert "committee is optional" in without_goal["detail"]
+    has_open_goal = True
     goals = SimpleNamespace(
         store=store, first_use=lambda: None, attributed_goal=lambda _: store.head(UUID(int=7))
     )

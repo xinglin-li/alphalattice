@@ -126,6 +126,11 @@
   "detail": "person_confirmation.question_words_differ",
   "next_action": "READ_THE_OFFERED_QUESTION"
  },
+ "person_confirmation.analyst_offer_changed": {
+  "message_id": "person_confirmation.analyst_offer_changed",
+  "detail": "person_confirmation.analyst_offer_changed",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
  "person_confirmation.question_code_required": {
   "message_id": "person_confirmation.question_code_required",
   "detail": "person_confirmation.question_code_required",
@@ -1897,7 +1902,7 @@
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "evidence_review.analyst_reads_human_only": {
-  "detail": "How a review's Analyst bundles are read is the person's decision: ask them the review's question and relay their answer with --person-said and --question-code review.analyst_reads. Nothing was changed.",
+  "detail": "How a review's Analyst bundles are read is the person's decision. Ask with the review's exact question and relay their answer using the offered command.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_ANSWER"
  },
  "committee.not_open": {

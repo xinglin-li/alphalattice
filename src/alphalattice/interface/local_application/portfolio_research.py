@@ -366,6 +366,7 @@ class PortfolioResearchOperationRequest:
     committee_daily_enabled: bool | None = None
     analyst_reads_mode: Literal["SUBAGENTS", "IN_SESSION"] | None = None
     analyst_reads_bundles: int | None = None
+    analyst_reads_bytes: int | None = None
     automation_package_ids: tuple[str, ...] | None = None
     upgrade_set_hash: str | None = None
     """The installed identity set an upgrade overview showed, when acknowledging it."""

@@ -95,10 +95,13 @@ def _schema_branches(
     )
 
 
-def _error_path(path: tuple[Any, ...], schema: Mapping[str, Any]) -> list[Any]:
-    """Keep declared properties and array indices, redacting supplied map keys."""
+def schema_error_path(
+    path: tuple[Any, ...], schema: Mapping[str, Any]
+) -> tuple[list[Any], list[str]]:
+    """Keep declared locations and name the schema properties at an undeclared key."""
     definitions = schema.get("$defs", {})
     nodes, field = [schema], []
+    accepted: list[str] = []
     for part in path:
         choices = [choice for node in nodes for choice in _schema_branches(node, definitions)]
         if isinstance(part, int):
@@ -112,8 +115,12 @@ def _error_path(path: tuple[Any, ...], schema: Mapping[str, Any]) -> list[Any]:
             for item in choices
             if isinstance(item.get("additionalProperties"), dict)
         ]
+        if isinstance(part, str) and not nodes:
+            properties = {key for item in choices for key in item.get("properties", {})}
+            if properties:
+                accepted = sorted(properties)
         field.append(part if known else "<unrecognized>")
-    return field
+    return field, accepted
 
 
 def error_projection(
@@ -132,22 +139,24 @@ def error_projection(
     if not row.get("category"):
         return {}
     carried = body.get("error_info") or {}
-    paths = (
-        locations
+    fields = (
+        [schema_error_path(path, schema or {}) for path in locations]
         if locations is not None
-        else [tuple(item["field"]) for item in carried.get("field_violations", [])]
+        else [
+            (list(item["field"]), item.get("accepted_properties", []))
+            for item in carried.get("field_violations", [])
+        ]
     )
-    violations = []
     field_words = str(worded("protocol.error.field"))
-    for path in paths:
-        field = _error_path(path, schema or {}) if locations is not None else list(path)
-        violations.append(
-            {
-                "field": field,
-                "message_id": "protocol.error.field",
-                "message": field_words.format(field=".".join(map(str, field))),
-            }
-        )
+    violations = [
+        {
+            "field": field,
+            "message_id": "protocol.error.field",
+            "message": field_words.format(field=".".join(map(str, field))),
+            **({"accepted_properties": accepted} if accepted else {}),
+        }
+        for field, accepted in fields
+    ]
     candidate = body.get("message_id", row.get("message_id"))
     declared = runtime_json("config/registries/messages.json")["entries"].get(
         candidate if isinstance(candidate, str) else "", {}
@@ -852,6 +861,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         for code in (
             "person_confirmation.question_missing",
             "person_confirmation.question_words_differ",
+            "person_confirmation.analyst_offer_changed",
         )
     ),
     (

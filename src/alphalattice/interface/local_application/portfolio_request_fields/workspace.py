@@ -40,6 +40,8 @@ class RequestFields(RequestFieldModel):
     """How the lead reads a review's Analyst bundles: each by its own subagent, or itself."""
     analyst_reads_bundles: int | None = Field(default=None, ge=1, le=10_000, strict=True)
     """The Analyst bundles a review hands out, or the count the person's answer covers."""
+    analyst_reads_bytes: int | None = Field(default=None, ge=0, strict=True)
+    """The total UTF-8 bytes of the prepared Analyst files being offered for reading."""
     upgrade_set_hash: str | None = None
     """The installed identity set an upgrade overview showed, when acknowledging it."""
     after: str | None = Field(default=None, min_length=1, max_length=256)

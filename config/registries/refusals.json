@@ -717,6 +717,10 @@
 "owner": "person_confirmation",
 "category": "INVALID_ARGUMENT"
 },
+"person_confirmation.analyst_offer_changed": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
 "person_confirmation.question_code_required": {
 "owner": "person_confirmation",
 "category": "INVALID_ARGUMENT"
