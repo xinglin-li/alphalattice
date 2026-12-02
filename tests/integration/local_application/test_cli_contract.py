@@ -1264,6 +1264,8 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         "task_id": str(uuid4()),
         "automation_enabled": "true",
         "automation_package_ids": '["a-package"]',
+        "decision_id": str(uuid4()),
+        "decision_answer": "approve",
     }
     names = {op: command for command, ops in COMMANDS.items() for op in ops}
     digest = fixture_digest("person-only operation")
@@ -1277,7 +1279,14 @@ def test_an_operation_only_a_person_completes_is_marked_so(
             for part in (f"--{flag_name(name)}", values.get(name, digest))
         ] + ([values.get(shown, digest)] if shown in fields(operation)[0] else [])
         code, body, _ = _inprocess_cli(live.workspace, noun, verb, *arguments, capsys=capsys)
-        assert body["outcome"] == "REFUSED" and "human" in body["failure_code"], (operation, body)
+        assert body["outcome"] == "REFUSED", (operation, body)
+        if operation == "DECISION_ANSWER":
+            assert (body["failure_code"], body["next_action"]) == (
+                "door.person_required",
+                "ASK_THE_PERSON",
+            ), body
+        else:
+            assert "human" in body["failure_code"], (operation, body)
 
 
 def test_every_door_whose_way_on_reruns_a_plan_resumes_its_stopped_task() -> None:
@@ -1632,7 +1641,7 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
 
 
 @pytest.mark.proves("local_application.an_ended_host_is_answered_by_its_breach")
-def test_a_refusal_leaves_with_words_and_a_way_on(capsys: Any) -> None:
+def test_a_refusal_leaves_with_words_and_a_way_on(capsys: Any, tmp_path: Path) -> None:
     """Owner-supplied words and routes stay exact when registered metadata is added."""
 
     from alphalattice.interface.local_application.cli_contract import (
@@ -1697,7 +1706,7 @@ def test_a_refusal_leaves_with_words_and_a_way_on(capsys: Any) -> None:
         assert handoff["next_action"] == "EDIT_DECLARATION_AND_PLAN"
         assert refusal_problem(handoff) is None
     ended = "spawn.tree_memory_limit"
-    assert cli.delivery_lost(["task", "show", "01a2"], ValueError(ended)) == 4
+    assert cli.delivery_lost(["task", "show", "01a2"], cli.DeliveryLost(ended, tmp_path, 1.0)) == 4
     answer = json.loads(capsys.readouterr().out)
     assert (answer["outcome"], answer["failure_code"]) == ("NO_HOST", ended)
     assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
