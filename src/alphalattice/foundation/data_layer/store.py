@@ -2262,6 +2262,7 @@ def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
     radix would overflow int64, rank the prefix keys by their current integers first.
     """
     import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
     import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
 
     rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
@@ -2274,7 +2275,15 @@ def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
             rows = np.unique(rows, return_inverse=True)[1].astype(np.int64, copy=False)
             span = int(rows.max()) + 1
         rows *= len(distinct)
-        rows += pc.index_in(column, value_set=distinct, skip_nulls=False).to_numpy()
+        # The integer lookup contains every distinct value, including null. Use its buffers
+        # through DLPack so Arrow's NumPy conversion does not import pandas on a cold stage.
+        ordinals = pc.index_in(column, value_set=distinct, skip_nulls=False)
+        chunks = ordinals.iterchunks() if isinstance(ordinals, pa.ChunkedArray) else (ordinals,)
+        offset = 0
+        for chunk in chunks:
+            stop = offset + len(chunk)
+            rows[offset:stop] += np.from_dlpack(chunk)
+            offset = stop
         span *= len(distinct)
     return rows
 

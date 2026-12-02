@@ -195,9 +195,11 @@ def test_a_legacy_document_batch_is_keyed_by_its_doc_id_with_no_market():
     doc = {"doc_id": str(uuid.UUID(int=1)), "doc_digest": "a" * 64}
     doc |= {"available_at": "2024-01-05 21:30:00+00"}
     other = doc | {"doc_id": str(uuid.UUID(int=2)), "doc_digest": "b" * 64}
-    staged = admissible("evidence_doc", "sec", arrow([doc, other]), legacy=True)
+    distinct = pa.concat_tables([arrow([doc]), arrow([other])])
+    repeated = pa.concat_tables([arrow([doc]), arrow([doc | {"doc_digest": "c" * 64}])])
+    staged = admissible("evidence_doc", "sec", distinct, legacy=True)
     with pytest.raises(DataError) as refused:
-        admissible("evidence_doc", "sec", arrow([doc, doc | {"doc_digest": "c" * 64}]), legacy=True)
+        admissible("evidence_doc", "sec", repeated, legacy=True)
     assert staged.column("doc_id").to_pylist() == [doc["doc_id"], other["doc_id"]]
     assert refused.value.failure.code == "data_layer.admission_key_repeated"
 
