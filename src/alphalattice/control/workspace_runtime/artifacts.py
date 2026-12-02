@@ -1087,14 +1087,18 @@ class ArtifactResolver:
     def feature_panel_snapshot_lifecycle(self, manifest_uri: str) -> dict[str, object]:
         """Return the verified lifecycle entry for one snapshot URI."""
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
+        for item in self.feature_panel_snapshot_lifecycles():
+            if item.get("snapshot_hash") == snapshot_hash:
+                return item
+        raise ValueError("feature panel snapshot has no lifecycle admission")
+
+    def feature_panel_snapshot_lifecycles(self) -> tuple[dict[str, object], ...]:
+        """Read the verified snapshot lifecycle projection in one pass."""
         payload = self._load_feature_panel_lifecycle_projection()
         snapshots = payload.get("snapshots")
         if not isinstance(snapshots, list):
             raise ValueError("feature panel lifecycle projection has no snapshot catalog")
-        for item in snapshots:
-            if isinstance(item, dict) and item.get("snapshot_hash") == snapshot_hash:
-                return dict(item)
-        raise ValueError("feature panel snapshot has no lifecycle admission")
+        return tuple(item for item in snapshots if isinstance(item, dict))
 
     def resolve_feature_panel_chunk(self, descriptor: ArtifactDescriptor) -> Path:
         """Resolve a chunk after verifying kind, URI, content and metadata identities.

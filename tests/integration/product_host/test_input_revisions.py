@@ -38,6 +38,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
@@ -472,8 +473,15 @@ def test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged(
         assert storage["status"] == "AVAILABLE", storage
         assert research_input_kept(anchor.binding_hash)
         assert research_input_kept(publication.binding_hash)
+        # The Host may already have retired the unheld predecessor. An unpublished
+        # chunk remains an explicit cleanup target, regardless of that idle turn.
+        unpublished = b"unpublished recovery chunk"
+        digest = blake3_digest(unpublished)
+        orphan = root / "artifacts/feature-panel/chunks" / f"{blake3_filename(digest)}.parquet"
+        orphan.write_bytes(unpublished)
         plan = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED", plan
+        assert orphan.relative_to(root).as_posix() in plan["targets"]
         assert plan["bindings"] == []
         assert not set(plan["targets"]) & published_panel_chunks(
             root, metadata["retained_panel_hashes"]

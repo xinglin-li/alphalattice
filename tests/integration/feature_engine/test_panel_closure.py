@@ -460,6 +460,30 @@ def test_closure_source_scope_skips_unavailable_historical_manifests(
         (snapshot_hash, "ACTIVE"),
     )
 
+    unavailable.unlink()
+    chunk = inventory[0].manifest["chunks"][0]
+    resolver.resolve_feature_panel_chunk_ref(
+        uri=chunk["uri"], content_hash=chunk["chunk_hash"], metadata_hash=chunk["metadata_hash"]
+    ).unlink()
+    all_snapshots = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    with pytest.raises(FileNotFoundError, match="feature panel chunk is missing"):
+        all_snapshots.inventory_snapshots()
+
+    resolver.publish_feature_panel_lifecycle_projection(
+        snapshots=(
+            {
+                "snapshot_hash": snapshot_hash,
+                "lifecycle": "SUPERSEDED",
+                "reason": "not_current_active_panel",
+                "physical_availability": "EVICTED_BY_RETENTION",
+                "eviction_plan_hash": fixture_digest("completed Panel retirement"),
+            },
+        )
+    )
+    assert all_snapshots.inventory_snapshots() == ()
+    with pytest.raises(FileNotFoundError, match="feature panel chunk is missing"):
+        source.inventory_snapshots()
+
 
 def _fixture_workspace(
     tmp_path: Path, *, listing_count: int = 10, original_batch_sessions: int = 1

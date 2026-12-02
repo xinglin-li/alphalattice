@@ -165,11 +165,17 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     assert baseline["as_of_session"] == YEAR_END_AS_OF.isoformat()
     years = [_span(chunk) for chunk in baseline["chunks"]]  # each partition, by year and part
     assert years[0][0] < 2025 and years[-1][0] == 2026
+    baseline_by_year = {_span(chunk): chunk for chunk in baseline["chunks"]}
+    # Read each comparison input while its generation is still active.
+    baseline_tail = _row_hashes(workspace, baseline_by_year[years[-1]])
     baseline_binding = str(baseline["panel_binding_hash"])
     files_before = {
         chunk["chunk_hash"]: _chunk_file(workspace, chunk).stat().st_mtime_ns
         for chunk in baseline["chunks"]
     }
+    resolver = ArtifactResolver(workspace / "artifacts")
+    captured_baseline, _ = capture_panel_closure(market.path, resolver)
+    recipe_baseline = captured_baseline.recipes[str(baseline["snapshot_hash"])]
 
     def boot(now, provider):
         closure_on_log(workspace)  # the closure written outside a Host, as its first start moves it
@@ -214,7 +220,6 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         "reused_partition_count": len(years) - 1,
         "composed_partition_count": 1,
     }
-    baseline_by_year = {_span(chunk): chunk for chunk in baseline["chunks"]}
     for chunk in day_one["chunks"][:-1]:
         assert chunk == baseline_by_year[_span(chunk)]
         assert chunk["origin_binding_hash"] == baseline_binding
@@ -224,10 +229,8 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     assert current["origin_binding_hash"] == day_one_binding
     assert current["chunk_hash"] != baseline_by_year[_span(current)]["chunk_hash"]
     assert current["last_session"] == DAY_ONE.date().isoformat()
-    assert (
-        _row_hashes(workspace, baseline_by_year[_span(current)]).items()
-        <= _row_hashes(workspace, current).items()
-    )
+    day_one_tail = _row_hashes(workspace, current)
+    assert baseline_tail.items() <= day_one_tail.items()
     origins_one = day_one["safe_summary"]["lineage"]["partition_origins"]
     assert set(origins_one) == {baseline_binding, day_one_binding}
     lifecycles = _lifecycles(workspace)
@@ -255,11 +258,7 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     assert snapshot_count() == snapshots_after_day_one
 
     # The closure captured now freezes day one's derivation before any cell moves.
-    resolver = ArtifactResolver(workspace / "artifacts")
     captured_one, store = capture_panel_closure(market.path, resolver)
-    assert {str(baseline["snapshot_hash"]), str(day_one["snapshot_hash"])} <= set(
-        captured_one.recipes
-    )
     recipe_one = captured_one.recipes[str(day_one["snapshot_hash"])]
 
     # Day two: the Provider restates one close in the previous year, inside
@@ -278,6 +277,10 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         ]
 
     monkeypatch.setattr(provider_two, "bars_for", with_restated_close)
+    day_one_by_year = {_span(chunk): chunk for chunk in day_one["chunks"]}
+    last_2025, first_2026 = years[-2:]  # the corrected session's part, and the new year's
+    assert (last_2025[0], first_2026[0]) == (2025, 2026)
+    before = _row_hashes(workspace, day_one_by_year[last_2025]) | day_one_tail
     revisions_before = market.revision_count(corrected_listing)
     with boot(DAY_TWO, provider_two) as live:
         plan_two = _json(live, "/api/data-update/plan", method="POST", payload={})
@@ -345,12 +348,9 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         "reused_partition_count": len(years) - 2,
         "composed_partition_count": 2,
     }
-    day_one_by_year = {_span(chunk): chunk for chunk in day_one["chunks"]}
     day_two_by_year = {_span(chunk): chunk for chunk in day_two["chunks"]}
     for year in years[:-2]:
         assert day_two_by_year[year] == day_one_by_year[year]
-    last_2025, first_2026 = years[-2:]  # the corrected session's part, and the new year's
-    assert (last_2025[0], first_2026[0]) == (2025, 2026)
     for year in (last_2025, first_2026):
         assert day_two_by_year[year]["chunk_hash"] != day_one_by_year[year]["chunk_hash"]
         assert day_two_by_year[year]["origin_binding_hash"] == day_two_binding
@@ -367,9 +367,6 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     # The output window is the corrected session onward: every row before it
     # keeps its identity; from it on the corrected listing's rows change, and
     # so do its neighbours' -- the transform is cross-sectional per session.
-    before = _row_hashes(workspace, day_one_by_year[last_2025]) | _row_hashes(
-        workspace, day_one_by_year[first_2026]
-    )
     after = _row_hashes(workspace, day_two_by_year[last_2025]) | _row_hashes(
         workspace, day_two_by_year[first_2026]
     )
@@ -403,11 +400,9 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     # their bytes from the closure alone.
     captured_two, store = capture_panel_closure(market.path, resolver)
     recipe_two = captured_two.recipes[str(day_two["snapshot_hash"])]
-    # Day one's cells from the corrected session on were restamped by day
-    # two's build, so the live availability no longer describes day one (nor
-    # the baseline). The capture does not seal a recipe no replay could
-    # reproduce: it selects the recipe the earlier capture sealed over the
-    # values of its day, which stays exactly as recoverable as then.
+    # Earlier recipes were sealed while their source rows were available.
+    # Compare them by their own content addresses after the Host can retire
+    # those generations.
     assert str(day_two["snapshot_hash"]) not in captured_two.blocked_snapshots
     # The fixture's pre-admission snapshot (superseded by the admitted
     # republish on the same day, never captured while its rows stood) is the
@@ -416,17 +411,13 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     assert not {str(baseline["snapshot_hash"]), str(day_one["snapshot_hash"])} & set(
         captured_two.blocked_snapshots
     )
-    assert captured_two.recipes[str(day_one["snapshot_hash"])] == recipe_one
-    assert (
-        captured_two.recipes[str(baseline["snapshot_hash"])]
-        == (captured_one.recipes[str(baseline["snapshot_hash"])])
-    )
-    assert (
-        store.load_model(
-            category="recipes", content_hash=recipe_one.recipe_hash, model=PanelDerivationRecipe
+    for earlier in (recipe_baseline, recipe_one):
+        assert (
+            store.load_model(
+                category="recipes", content_hash=earlier.recipe_hash, model=PanelDerivationRecipe
+            )
+            == earlier
         )
-        == recipe_one
-    )
     assert {origin.panel_binding_hash for origin in recipe_two.partition_origins or ()} == (
         set(origins_two) - {day_two_binding}
     )

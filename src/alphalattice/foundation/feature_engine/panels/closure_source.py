@@ -6,7 +6,6 @@ to freeze currently reachable mutable inputs into immutable closure artifacts.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
@@ -108,13 +107,9 @@ class PanelClosureSourceRepository:
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
         """List admitted Panel snapshots and their durable manifests."""
         manifest_root = Path(self._resolver.root) / "feature-panel" / "manifests"
-        lifecycle_path = Path(self._resolver.root) / "feature-panel" / "snapshot-lifecycle.json"
-        lifecycle_payload = json.loads(lifecycle_path.read_text(encoding="utf-8"))
-        lifecycle_rows = lifecycle_payload.get("snapshots", [])
         lifecycle = {
-            str(item["snapshot_hash"]): str(item["lifecycle"])
-            for item in lifecycle_rows
-            if isinstance(item, dict)
+            str(item["snapshot_hash"]): item
+            for item in self._resolver.feature_panel_snapshot_lifecycles()
         }
         snapshots: list[PanelSnapshotSource] = []
         for path in sorted(manifest_root.glob("*.json")):
@@ -122,6 +117,12 @@ class PanelClosureSourceRepository:
             if snapshot_hash is None:
                 raise ValueError("artifact content hash must be tagged BLAKE3")
             if self._snapshot_hashes is not None and snapshot_hash not in self._snapshot_hashes:
+                continue
+            state = lifecycle.get(snapshot_hash, {})
+            if (
+                self._snapshot_hashes is None
+                and state.get("physical_availability") == "EVICTED_BY_RETENTION"
+            ):
                 continue
             manifest = self._resolver.load_feature_panel_manifest(
                 self._resolver.feature_panel_manifest_uri(snapshot_hash)
@@ -207,7 +208,7 @@ class PanelClosureSourceRepository:
             snapshots.append(
                 PanelSnapshotSource(
                     snapshot_hash=snapshot_hash,
-                    lifecycle=lifecycle.get(snapshot_hash, "UNKNOWN"),
+                    lifecycle=str(state.get("lifecycle", "UNKNOWN")),
                     manifest=manifest,
                     factor_ids=factor_ids,
                     listing_ids=ordered_listing_ids,
