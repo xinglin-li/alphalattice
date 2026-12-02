@@ -49,6 +49,7 @@ from alphalattice.control.product_host.composition.research_read_scopes import (
 from alphalattice.control.product_host.composition.result_standing import trial_standing
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.foundation.factor_research.experiments.authoring import FACTOR_EXPERIMENT_KIND
 from alphalattice.foundation.feature_engine.catalog.research import research_feature_execution_spec
 from alphalattice.interface.local_application.cli_contract import ACTION_STATES
@@ -252,7 +253,7 @@ class FeatureTrials:
         staged = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.partial")
         staged.write_text(trial.model_dump_json(indent=1), encoding="utf-8")
         with self._io_lock:
-            os.replace(staged, path)
+            replace_shared_file(staged, path)
 
     def records(self) -> tuple[FeatureTrial, ...]:
         """Every trial on the ledger that reads, oldest name first."""
