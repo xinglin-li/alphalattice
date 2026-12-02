@@ -573,6 +573,7 @@ def test_every_documented_command_line_parses(
             "risk-kind": "risk-covariance-development",
             "tickers": "AAPL",
             "unit": "u01",
+            "cro-folder": "cro",
         }
     )
     variables = {

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -371,7 +372,10 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
         evidence_setup,
     )
 
+    # A sandboxed agent session cannot write the user's home: here it is a file, not a folder.
+    (tmp_path / "home").write_text("", encoding="utf-8")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "data-root"))
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "elsewhere"))
     assert model_store.default_store_root() == tmp_path / "elsewhere"
     monkeypatch.delenv("ALPHALATTICE_MODEL_STORE")
@@ -383,6 +387,8 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     chosen = tmp_path / "tools" / "models"
     chosen.mkdir(parents=True)
     model_store.remember_store(chosen)
+    pointer = tmp_path / "data-root" / model_store.MODEL_STORE_POINTER
+    assert json.loads(pointer.read_text("utf-8")) == {"store": str(chosen.resolve())}
     assert model_store.default_store_root() == chosen.resolve()
     pack = evidence_setup(tmp_path / "workspace")["pack"]
     assert pack["store"] == str(chosen.resolve()) and pack["present"] is False  # type: ignore[index]
@@ -391,7 +397,8 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     model_store.remember_store(root)
     assert model_store.default_store_root() == root
 
-    # The package's redirected AppData and the ordinary Host see different platform roots.
+    # The package's redirected AppData and the ordinary Host see different platform roots,
+    # and share the data root they serve.
     redirected = tmp_path / "package" / "LocalCache" / "Local" / "AlphaLattice" / "models"
     redirected.mkdir(parents=True)
     for name in ("LOCALAPPDATA", "XDG_DATA_HOME"):
@@ -418,14 +425,39 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(chosen))
     assert model_store.default_store_root() == chosen
     monkeypatch.delenv("ALPHALATTICE_MODEL_STORE")
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
     for invalid in ("{", json.dumps({"store": "relative"})):
         pointer.write_text(invalid, encoding="utf-8")
         with pytest.raises(model_store.ModelStoreError, match="pointer_unreadable"):
             model_store.default_store_root()
 
-    # An existing legacy pointer remains readable when no new pointer was written.
+    # The home pointer an earlier version wrote is still read while the data root holds none.
+    pointer.unlink()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "legacy-home"))
+    home_pointer = Path.home() / ".alphalattice" / model_store.MODEL_STORE_POINTER
+    home_pointer.parent.mkdir(parents=True)
+    home_pointer.write_text(json.dumps({"store": str(redirected)}), encoding="utf-8")
+    assert model_store.default_store_root() == redirected
+    # A data-root pointer this process cannot read is refused by its path, never passed over for
+    # the home pointer; on Python 3.14 an access error makes the path read as absent to exists().
+    pointer.write_text("{}", encoding="utf-8")
+    read, exists = Path.read_text, Path.exists
+    with monkeypatch.context() as patch:
+
+        def denied(path: Path, *args: object, **kwargs: object) -> str:
+            if path == pointer:
+                raise PermissionError(13, "Access is denied", str(path))
+            return read(path, *args, **kwargs)
+
+        patch.setattr(Path, "read_text", denied)
+        patch.setattr(Path, "exists", lambda path, **kw: path != pointer and exists(path, **kw))
+        with pytest.raises(
+            model_store.ModelStoreError, match=re.escape(f"pointer_unreadable:{pointer}")
+        ):
+            model_store.default_store_root()
+    pointer.unlink()
+    home_pointer.unlink()
+
+    # An existing legacy pointer remains readable when no new pointer was written.
     root.mkdir(parents=True, exist_ok=True)
     (root / model_store.STORE_POINTER).write_text(json.dumps({"store": str(chosen)}))
     assert model_store.default_store_root() == chosen

@@ -979,16 +979,21 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
     assert section("position.session") == {"section": "position.session", "value": "2024-01-03"}
 
 
-@pytest.mark.parametrize("existing", ["absent", "empty", "nonempty", "file", "same", "foreign"])
+@pytest.mark.parametrize(
+    "existing", ["absent", "empty", "nonempty", "retry", "file", "same", "foreign"]
+)
 def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
     tmp_path: Path, capsys: Any, fake_host: Any, existing: str
 ) -> None:
     """Bundle output continues its own files and refuses unrelated content without overwriting."""
     folder = tmp_path / "bundle"
-    if existing in {"empty", "nonempty"}:
+    if existing in {"empty", "nonempty", "retry"}:
         folder.mkdir()
     if existing == "nonempty":
         (folder / "kept").write_bytes(b"kept")
+    if existing == "retry":  # a retry name is a CRO review's own, never a fresh output's
+        (folder / "retry-2").mkdir()
+        (folder / "retry-2" / "kept").write_bytes(b"kept")
     if existing == "file":
         folder.write_bytes(b"kept")
     fake_host.answer = {
@@ -1005,11 +1010,12 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         fake_host.answer["files"][0]["text"] = "Other.\n" if existing == "foreign" else "Read.\n"
     result = main(line, serve=lambda _: 99)
     answer = json.loads(capsys.readouterr().out)
-    if existing in {"nonempty", "file"}:
+    if existing in {"nonempty", "retry", "file"}:
         assert result == 1 and answer["failure_code"] == "local_client.bundle_directory_exists"
         assert "empty" in answer["detail"] and answer["next_action"]
         assert fake_host.sent == []
-        assert (folder / "kept" if existing == "nonempty" else folder).read_bytes() == b"kept"
+        kept = {"nonempty": folder / "kept", "retry": folder / "retry-2" / "kept", "file": folder}
+        assert kept[existing].read_bytes() == b"kept"
     elif existing == "foreign":
         assert result == 0
         assert answer["local_failure"]["failure_code"] == "local_client.bundle_directory_exists"

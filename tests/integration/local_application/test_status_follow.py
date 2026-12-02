@@ -11,6 +11,7 @@ import json
 import os
 import shlex
 import shutil
+import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1655,6 +1656,7 @@ class _ReviewHost:
         self.sent: list[dict[str, Any]] = []
         self.correct = correct
         self.places, self.queued = places, set[str]()
+        self.held = set[str]()  # directories an earlier attempt's bundle holds
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.sent.append(document)
@@ -1710,6 +1712,11 @@ class _ReviewHost:
                             **self.BOOK,
                         }
                     },
+                }
+            case "AGENT_BUNDLE_PREPARE" if document["bundle_directory"] in self.held:
+                return {
+                    "status": "REFUSED",
+                    "failure_code": "agent_bundle.directory_holds_another_bundle",
                 }
             case "AGENT_BUNDLE_PREPARE":
                 return {
@@ -1828,6 +1835,48 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
     repeated = client_module._continue_steps(host, _continue_args(root, cro_root=tmp_path / "cro"))
     assert repeated["cro_bundle"] == bundle
     assert (tmp_path / "cro" / "answer.json").read_bytes() == b"{}\n"
+    # A retry whose folder holds an earlier attempt's bundle: the new one goes in a folder inside
+    # it, named in the reply, and the earlier one is left as it was.
+    host.held.add(str((tmp_path / "cro").resolve()))
+    retried = client_module._continue_steps(host, _continue_args(root, cro_root=tmp_path / "cro"))
+    retry = (tmp_path / "cro").resolve() / "retry-2"
+    assert retried["status"] == "CRO_BUNDLE_READY", retried
+    assert Path(retried["cro_bundle"]["bundle_directory"]) == retry
+    assert retried["cro_bundle"]["answer_file"] == str(retry / "answer.json")
+    assert (retry / "README.md").read_text(encoding="utf-8") == "Read the dossier.\n"
+    assert (tmp_path / "cro" / "answer.json").read_bytes() == b"{}\n"
+
+    def cro_folder() -> Path:
+        args = _continue_args(root, cro_root=tmp_path / "cro")
+        return Path(client_module._continue_steps(host, args)["cro_bundle"]["bundle_directory"])
+
+    # The same retry again continues its own folder; a parent the Host takes again stays valid.
+    assert cro_folder() == retry and not (retry.parent / "retry-3").exists()
+    host.held.clear()
+    assert cro_folder() == retry.parent
+    # Only a free name or a real folder is a retry folder: a file and a dangling link at retry
+    # names are passed, and nothing is bound outside.
+    host.held.update({str(retry.parent), str(retry)})
+    (retry.parent / "retry-3").write_text("kept", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _link_directory(retry.parent / "retry-4", outside)
+    outside.rmdir()
+    assert cro_folder() == retry.parent / "retry-5" and not outside.exists()
+    assert (retry.parent / "retry-3").read_text(encoding="utf-8") == "kept"
+    sent = {d.get("bundle_directory") for d in host.sent}
+    passed = (retry.parent / "retry-3", retry.parent / "retry-4", outside)
+    assert not sent & {str(path) for path in passed}
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    """A directory link made without privilege: a junction on Windows, a symlink elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        return
+    link.symlink_to(target, target_is_directory=True)
 
 
 def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Path) -> None:

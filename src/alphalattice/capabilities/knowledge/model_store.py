@@ -15,8 +15,8 @@ pointing at the store's packs, so one physical copy serves every workspace
 and the workspace manifest still names a confined path.
 
 The store's location is the user's: `ALPHALATTICE_MODEL_STORE`, else the store
-packs were last installed into (remembered in the user's home, or in the
-legacy platform pointer), else that directory. Downloading is a separate, admitted
+packs were last installed into (remembered in the data root; the user's home and the
+legacy platform pointer are still read), else that directory. Downloading is a separate, admitted
 step (`fetch`): this module verifies, it never reaches the network itself.
 """
 
@@ -67,6 +67,7 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
     TOKENIZER_SHA256,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
 from alphalattice.kernel.identity import (
     FileDigestTrust,
@@ -311,13 +312,36 @@ STORE_POINTER = "store.json"
 """In the platform's directory: the store packs were last installed into, when it lies elsewhere."""
 
 
+MODEL_STORE_POINTER = "model-store.json"
+"""In the data root: the store packs were last installed into. Any session the data root's Host
+serves may write it, where a sandboxed agent session may not write the user's home."""
+
+
 def default_store_root() -> Path:
-    """Explicit variable, then the home pointer, then the legacy pointer, then platform."""
+    """Explicit variable, then the data root's pointer, then the home and legacy pointers, then
+    platform. The home pointer, which earlier versions wrote, is read while no newer one is."""
     override = process_config().get("ALPHALATTICE_MODEL_STORE", "").strip()
     if override:
         return Path(override)
     platform = _platform_store_root()
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
+    for pointer in (
+        data_root() / MODEL_STORE_POINTER,
+        Path.home() / ".alphalattice" / MODEL_STORE_POINTER,
+    ):
+        if (remembered := _remembered(pointer)) is not None:
+            return remembered
+    # contract: retain legacy pointer readback while existing installations may hold one.
+    try:
+        remembered = Path(json.loads((platform / STORE_POINTER).read_text("utf-8"))["store"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return platform
+    return remembered if remembered.is_dir() else platform
+
+
+def _remembered(pointer: Path) -> Path | None:
+    """The store a pointer names; None only when the pointer is missing (no such file, or a
+    folder on its path is not a folder). Any other failure to read it is refused by its path,
+    never passed over for a lower pointer."""
     try:
         value = json.loads(pointer.read_text("utf-8"))["store"]
         if not isinstance(value, str) or not value:
@@ -327,22 +351,16 @@ def default_store_root() -> Path:
             raise ValueError("store is not absolute")
         if not remembered.is_dir():
             raise ValueError("store unavailable")
-        return remembered
-    except FileNotFoundError:
-        pass
+    except (FileNotFoundError, NotADirectoryError):
+        return None
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ModelStoreError(f"model_store.pointer_unreadable:{pointer}") from error
-    # contract: retain legacy pointer readback while existing installations may hold one.
-    try:
-        remembered = Path(json.loads((platform / STORE_POINTER).read_text("utf-8"))["store"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return platform
-    return remembered if remembered.is_dir() else platform
+    return remembered
 
 
 def remember_store(store: Path) -> None:
-    """Remember the physical store outside redirected application data."""
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
+    """Remember the physical store in the data root, which the Host and its sessions share."""
+    pointer = data_root() / MODEL_STORE_POINTER
     staged: Path | None = None
     try:
         pointer.parent.mkdir(parents=True, exist_ok=True)

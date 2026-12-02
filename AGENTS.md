@@ -348,11 +348,13 @@ window or bounds to save time.
 ```powershell
 alphalattice strategy-book review --package <package> --dir "<out>/analysts" --update <task>
 alphalattice review continue --dir "<out>/analysts" --cro-dir "<out>/cro"
-alphalattice review continue --dir "<out>/cro"
+alphalattice review continue --dir "<out>/<cro-folder>"
 ```
 
 Bundle outputs accept new/empty directories or matching output from the same review;
 rerun with that directory after a stop. Unrelated files are refused and never overwritten.
+`<cro-folder>` is the CRO's folder the reply names (`cro_bundle.bundle_directory`): `cro`,
+or `cro/retry-N` when `<out>/cro` holds an earlier attempt's bundle.
 The first reads that update's published positions, bound by their publication,
 prepares their Evidence and writes every Analyst bundle; start one Evidence Analyst
 per bundle using the role-selection rule above. Where no Evidence is installed it stops with the install offered ready (`install`),

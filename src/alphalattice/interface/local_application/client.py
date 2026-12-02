@@ -16,6 +16,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
+from itertools import count
 from pathlib import Path
 from threading import Timer
 from typing import Any, Final, Literal, Self
@@ -935,8 +936,17 @@ def _located(answer: dict[str, Any], *keys: str) -> str:
     raise LocalResearchClientError("local_client.response_reference_missing:" + ",".join(keys))
 
 
-def _bundle_output(directory: Path, expected: Mapping[str, str | None]) -> set[str]:
-    """Reuse matching output; refuse other files."""
+HELD_BUNDLE: Final = "agent_bundle.directory_holds_another_bundle"
+"""The Host's refusal of a bundle directory that already holds an earlier bundle."""
+RETRY_FOLDER: Final = re.compile(r"retry-[0-9]+")
+"""A later attempt's bundle folder inside a CRO bundle's own (_cro_bundle)."""
+
+
+def _bundle_output(
+    directory: Path, expected: Mapping[str, str | None], *, retries: bool = False
+) -> set[str]:
+    """Reuse matching output; refuse other files. Only a CRO bundle's own folder, continued
+    (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it."""
     try:
         if not directory.exists():
             return set()
@@ -948,6 +958,8 @@ def _bundle_output(directory: Path, expected: Mapping[str, str | None]) -> set[s
         for name, path in kept.items():
             if path.is_symlink() or path.is_junction():
                 raise LocalResearchClientError("local_client.bundle_directory_exists")
+            if retries and RETRY_FOLDER.fullmatch(name) and path.is_dir():
+                continue  # a later attempt's bundle, kept inside this one by a retried CRO review
             value = expected.get(name)
             mutable = name in {"answer.json", "message.yaml"} and "README.md" in expected
             valid = (
@@ -963,7 +975,12 @@ def _bundle_output(directory: Path, expected: Mapping[str, str | None]) -> set[s
 
 
 def _write_bundle(
-    directory: Path, body: dict[str, Any], workspace: Path | None = None, *, prefix: tuple[str, ...]
+    directory: Path,
+    body: dict[str, Any],
+    workspace: Path | None = None,
+    *,
+    prefix: tuple[str, ...],
+    retries: bool = False,
 ) -> dict[str, Any]:
     """Write/continue a bundle; return sizes, answer and scoped submit."""
     files = body.get("files")
@@ -981,7 +998,7 @@ def _write_bundle(
         **output,
     }
     try:
-        kept = _bundle_output(directory, expected)
+        kept = _bundle_output(directory, expected, retries=retries)
         directory.mkdir(parents=True, exist_ok=True)
         for name, text in expected.items():
             if name in kept:
@@ -2690,7 +2707,13 @@ class _Chain:
         return None if not isinstance(request, dict) or choices(request) else dict(request)
 
     def bundle(
-        self, step: str, request: dict[str, Any], directory: Path, *, collection: Path | None = None
+        self,
+        step: str,
+        request: dict[str, Any],
+        directory: Path,
+        *,
+        collection: Path | None = None,
+        retries: bool = False,
     ) -> dict[str, Any]:
         """Prepare the specialist's files, locator and scoped submit command."""
         document = _chosen(_request_fields(request, {"bundle_directory": str(directory)}))
@@ -2698,7 +2721,9 @@ class _Chain:
         body = self.send(step, document)
         if outcome_of(body) != "OK" or target is None or not body.get("files"):
             return body
-        written = _write_bundle(target, body, self.client.workspace, prefix=_entry_of(self.client))
+        written = _write_bundle(
+            target, body, self.client.workspace, prefix=_entry_of(self.client), retries=retries
+        )
         if collection is not None and not (collection / BUNDLE_WORKSPACE).exists():
             (collection / BUNDLE_WORKSPACE).write_bytes(
                 (json.dumps({"workspace": str(self.client.workspace)}) + "\n").encode()
@@ -2952,6 +2977,32 @@ def _review_published(
     return result
 
 
+def _cro_bundle(chain: _Chain, request: dict[str, Any], root: Path) -> dict[str, Any]:
+    """The CRO bundle in the folder named, else in the first retry folder inside it that takes it.
+
+    The Host keeps one bundle per folder. While the folder named holds an earlier attempt's bundle,
+    each `retry-N` inside it is asked in turn: one holding this same bundle continues it, one
+    holding another is passed, and the first new one takes it, so a retry never invents a folder.
+    Only a free name or a real folder is a retry folder: a file or a link (dangling or not) at a
+    retry name is passed, so nothing is bound outside the folder named.
+    """
+    target, n = root, 1
+    while (written := chain.bundle("cro_bundle", request, target, retries=target == root)).get(
+        "failure_code"
+    ) == HELD_BUNDLE:
+        n, target = next(
+            (k, root / f"retry-{k}") for k in count(n + 1) if _free_or_folder(root / f"retry-{k}")
+        )
+    return written
+
+
+def _free_or_folder(path: Path) -> bool:
+    """A retry name nothing holds, or a real folder there: never a file or a link."""
+    if path.is_symlink() or path.is_junction():
+        return False
+    return path.is_dir() or not os.path.lexists(path)
+
+
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Submit written answers to their first correction or publication, then follow its offer."""
     root = Path(args.bundle_root).resolve()
@@ -3040,7 +3091,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         return chain.stop("dossier", dossier)
     if getattr(args, "cro_root", None) is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
-    written = chain.bundle("cro_bundle", cro_request, Path(args.cro_root).resolve())
+    written = _cro_bundle(chain, cro_request, Path(args.cro_root).resolve())
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
         return chain.stop("cro_bundle", written)

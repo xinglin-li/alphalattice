@@ -584,7 +584,10 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             "--cro-dir",
             dest="cro_root",
             type=Path,
-            help="A new/empty folder or this CRO bundle's own earlier output.",
+            help=(
+                "A new/empty folder, or one an earlier CRO bundle holds: this one then goes in a "
+                "folder inside it."
+            ),
         )
         child.add_argument(
             "--package",
