@@ -407,6 +407,49 @@ class PortfolioLedgerStore(ObservationStore):
             "decision-successors", "decision-updates", PortfolioUpdatePublication, "content_hash"
         )
 
+    def load_decision_update(self, name: str) -> PortfolioUpdatePublication:
+        """Read the exact body, or resolve a publication name in committed public history."""
+        if not self.is_public:
+            raise PortfolioLedgerStoreError("portfolio_update.qa_namespace_invalid")
+        kind = self._successors()
+        index = CommittedIndex(self.root, self.content)
+        try:
+            return index.load(kind, name)
+        except ContentAddressedStoreError as error:
+            if str(error).partition(":")[0] != "content_store.artifact_missing":
+                raise
+
+        committed: dict[str, PortfolioUpdatePublication] = {}
+        cited = None
+        for key, value in index.entries(kind):
+            if key != self._update_key(value.checkpoint_hash, value.parent_hash):
+                raise PortfolioLedgerStoreError("portfolio_update.successor_binding_invalid")
+            committed[value.content_hash] = value
+            if value.publication_hash == name:
+                cited = value
+        missing = f"content_store.artifact_missing:{name}"
+        if cited is None:
+            raise ContentAddressedStoreError(missing)
+
+        # Catch-up commits its tail first. Its name is public only once this path
+        # reaches the checkpoint's first committed successor.
+        current = cited
+        seen: set[str] = set()
+        while current.parent_hash is not None:
+            if current.content_hash in seen:
+                raise PortfolioLedgerStoreError("portfolio_update.history_cycle")
+            seen.add(current.content_hash)
+            parent = committed.get(current.parent_hash)
+            if parent is None or parent.checkpoint_hash != cited.checkpoint_hash:
+                raise ContentAddressedStoreError(missing)
+            current = parent
+        try:
+            return index.load(kind, cited.content_hash)
+        except ContentAddressedStoreError as error:
+            if str(error).partition(":")[0] != "content_store.artifact_missing":
+                raise
+            raise ContentAddressedStoreError(missing) from error
+
     def decision_successor(
         self, checkpoint_hash: str, parent_hash: str | None
     ) -> PortfolioUpdatePublication | None:

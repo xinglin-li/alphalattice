@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import seal_scoped_model
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     ContentAddressedStoreError,
@@ -774,9 +775,12 @@ def test_checkpoint_input_epoch_and_pending_guards(numerical, monkeypatch):
         PortfolioUpdatePublication.model_validate(raw)
 
 
-def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical, tmp_path):
+@pytest.mark.parametrize(
+    "lookup", ["publication-name", "content-hash", "legacy-before-review-name", "missing"]
+)
+def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical, tmp_path, lookup):
     n = numerical
-    store = PortfolioLedgerStore(tmp_path)
+    store = PortfolioLedgerStore.for_workspace(tmp_path)
     store.publish_decision_checkpoint(n.checkpoint)
     value = advance_decision_state(
         checkpoint=n.checkpoint,
@@ -788,10 +792,36 @@ def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical,
     )
     page, _ = store.publish_html(render_decision_update(n.checkpoint, (value,)))
     value = PortfolioUpdatePublication.create(**_fields_without_hash(value, html_hash=page))
+    if lookup == "legacy-before-review-name":
+        value = seal_scoped_model(
+            PortfolioUpdatePublication,
+            _fields_without_hash(value, publication_hash=None),
+            field="content_hash",
+            digest=canonical_hash,
+        )
+        assert value.publication_hash is None
     store.publish_decision_update(value)
     path = store.content.artifact_path(category="decision-updates", content_hash=value.content_hash)
     original = path.read_bytes()
+    if lookup == "missing":
+        absent = fixture_digest("unheld decision publication")
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{absent}$"):
+            store.load_decision_update(absent)
+        empty = PortfolioLedgerStore.for_workspace(tmp_path / "no-previous-updates")
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{absent}$"):
+            empty.load_decision_update(absent)
+    else:
+        name = value.content_hash if lookup == "content-hash" else value.review_name
+        if lookup == "publication-name":
+            assert name != value.content_hash
+        assert store.load_decision_update(name) == value
+    assert list(path.parent.glob("*.json")) == [path]
+    assert path.read_bytes() == original
     path.unlink()  # Only this test's materialized content; commit remains durable.
+    if lookup == "publication-name":
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{name}$"):
+            store.load_decision_update(name)
+        assert not path.exists()
     assert store.decision_history(n.checkpoint.content_hash) == (value,)
     assert path.read_bytes() == original
     rendered = store.load_html(page)
@@ -982,8 +1012,17 @@ def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
     for value in reversed(branch[1:]):
         store.publish_decision_update(value)
         assert store.decision_history(n.checkpoint.content_hash) == ()
+        with pytest.raises(
+            ContentAddressedStoreError, match=f"artifact_missing:{value.review_name}$"
+        ):
+            store.load_decision_update(value.review_name)
     store.publish_decision_update(branch[0])
     assert store.decision_history(n.checkpoint.content_hash) == tuple(branch)
+    unrelated = store.content.artifact_path(
+        category="decision-updates", content_hash=branch[0].content_hash
+    )
+    unrelated.write_bytes(b"unreadable body")
+    assert store.load_decision_update(branch[-1].review_name) == branch[-1]
     rendered = store.load_html(branch[-1].html_hash)
     for event in (event for publication in branch for event in publication.events):
         assert DECISION_WORDS[event.phase] in rendered and event.phase not in rendered

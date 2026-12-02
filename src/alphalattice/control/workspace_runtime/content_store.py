@@ -1522,6 +1522,17 @@ class CommittedIndex:
         Raises:
             ContentAddressedStoreError: If the entry does not hold what it names.
         """
+        value = self.read(kind, key)
+        if value is not None:
+            self.content.publish_model(
+                category=kind.category, value=value, identity_field=kind.identity_field
+            )
+        return value
+
+    def read[ContractT: BaseModel](
+        self, kind: CommittedKind[ContractT], key: str
+    ) -> ContractT | None:
+        """Read the sealed index entry without materializing its body."""
         target = self.path(kind.index, key)
         if not target.is_file():
             return None
@@ -1556,10 +1567,25 @@ class CommittedIndex:
                 )
         except (ContentAddressedStoreError, KeyError, ValueError, json.JSONDecodeError) as error:
             raise ContentAddressedStoreError("content_store.committed_index_tampered") from error
-        self.content.publish_model(
-            category=kind.category, value=value, identity_field=kind.identity_field
-        )
         return value
+
+    def entries[ContractT: BaseModel](
+        self, kind: CommittedKind[ContractT]
+    ) -> Iterator[tuple[str, ContractT]]:
+        """Read existing sealed entries in one index without opening their body files."""
+        directory = self.content._portable_path(self.root / "index" / kind.index)
+        try:
+            paths = tuple(directory.iterdir())
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise ContentAddressedStoreError("content_store.committed_index_tampered") from error
+        for path in paths:
+            key = blake3_from_filename(path.stem)
+            if path.suffix == ".json" and key is not None:
+                value = self.read(kind, key)
+                if value is not None:
+                    yield key, value
 
     def load[ContractT: BaseModel](
         self, kind: CommittedKind[ContractT], content_hash: str

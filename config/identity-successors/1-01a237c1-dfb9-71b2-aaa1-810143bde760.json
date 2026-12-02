@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:5b7a14e1ae0b89939d0c7a82afc05b0221f98df4ac14ea7788ff572e077732cf",
+   "successor": "blake3:66b528338a945592d097723db11a8ebe1b85686f7354787af8c900d2ef1b7b53",
+   "change": "Read Portfolio decision updates by either published name",
+   "reason": "Equal values: a cited decision update opens by either of its published names through the committed Portfolio ledger, with no alias or body written, and a missing name is still refused with its way on. Four roles take new implementation identities only because the ledger reader is in their closures. A clean replay at this head matched 47,371 records across 11 listing families, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9ab27ea431d6d873009e4e87f7b3f25267e1df8f6f59a99f7d043e565c803c32",
+   "successor": "blake3:7cb25b41eab83bfa3bc0e440853508cff122ed010a7797286e5addc28d338dd3",
+   "change": "Read Portfolio decision updates by either published name",
+   "reason": "Equal values: a cited decision update opens by either of its published names through the committed Portfolio ledger, with no alias or body written, and a missing name is still refused with its way on. Four roles take new implementation identities only because the ledger reader is in their closures. A clean replay at this head matched 47,371 records across 11 listing families, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3dc77675a265c578c25bbe2f2c3e33d245507669251f2e14a6cdc82854b984ac",
+   "successor": "blake3:d02498ba7818492394d6d4abdd3a62b434ba15c440a7311b4a86661ffaf2d375",
+   "change": "Read Portfolio decision updates by either published name",
+   "reason": "Equal values: a cited decision update opens by either of its published names through the committed Portfolio ledger, with no alias or body written, and a missing name is still refused with its way on. Four roles take new implementation identities only because the ledger reader is in their closures. A clean replay at this head matched 47,371 records across 11 listing families, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f11f285798952c0d8c8dde7897a4abe06306a88c1376a79c9695ddfc1b0db947",
+   "successor": "blake3:49199e33fb93034543fb052c400ae42a4ba88f5992a19bcdf8c7f5e01f297c50",
+   "change": "Read Portfolio decision updates by either published name",
+   "reason": "Equal values: a cited decision update opens by either of its published names through the committed Portfolio ledger, with no alias or body written, and a missing name is still refused with its way on. Four roles take new implementation identities only because the ledger reader is in their closures. A clean replay at this head matched 47,371 records across 11 listing families, with both terminal answers equal."
+  }
+ ]
+}
