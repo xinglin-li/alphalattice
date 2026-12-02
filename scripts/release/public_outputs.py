@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import posixpath
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import PurePosixPath
 
 _BUILDER = "scripts/build_local_web_ui.py"
@@ -86,14 +86,24 @@ def _parts(node: ast.AST) -> tuple[str, ...]:
     return ("<unresolved>",)
 
 
-def _imported(tree: ast.Module, module: str, member: str) -> bool:
+def _imported(statements: Collection[ast.stmt], module: str, member: str) -> bool:
+    """Recognize an exact import directly in a supplied scope."""
     return any(
         isinstance(node, ast.ImportFrom)
         and node.module == module
         and node.level == 0
         and any(alias.name == member and alias.asname in {None, member} for alias in node.names)
-        for node in tree.body
+        for node in statements
     )
+
+
+def _asset_loops(build: ast.FunctionDef) -> Iterator[tuple[int, ast.For]]:
+    """Read direct writer loops, including the build's write inside its error handler's try."""
+    for index, statement in enumerate(build.body):
+        body = statement.body if isinstance(statement, ast.Try) else (statement,)
+        for node in body:
+            if isinstance(node, ast.For):
+                yield index, node
 
 
 def _asset_writer(build: ast.FunctionDef, tree: ast.Module, persistence: ast.Module | None):
@@ -104,18 +114,21 @@ def _asset_writer(build: ast.FunctionDef, tree: ast.Module, persistence: ast.Mod
         and [_parts(arg) for arg in node.args[:2]] == [("$source",), ("$target",)]
         for node in ast.walk(replace)
     )
-    imported = _imported(
-        tree, "alphalattice.capabilities.domain_contracts.persistence", "replace_with_retry"
-    )
-    for loop in ast.walk(build):
-        if not isinstance(loop, ast.For) or ast.unparse(loop.iter) != "outputs.items()":
+    owner = ("alphalattice.capabilities.domain_contracts.persistence", "replace_with_retry")
+    local_import = _imported(build.body, *owner)
+    for index, loop in _asset_loops(build):
+        if ast.unparse(loop.iter) != "outputs.items()":
             continue
         if not isinstance(loop.target, ast.Tuple) or len(loop.target.elts) != 2:
             continue
         if not all(isinstance(n, ast.Name) for n in loop.target.elts):
             continue
         name, data = (n.id for n in loop.target.elts)
-        calls = [node for node in ast.walk(loop) if isinstance(node, ast.Call)]
+        calls = [
+            node.value
+            for node in loop.body
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+        ]
         for call in calls:
             if (
                 isinstance(call.func, ast.Attribute)
@@ -124,11 +137,13 @@ def _asset_writer(build: ast.FunctionDef, tree: ast.Module, persistence: ast.Mod
                 and any(isinstance(n, ast.Name) and n.id == data for n in ast.walk(call))
             ):
                 return call.lineno
-        if not (replaces and imported):
+        # A writer-local import shadows the module binding even when it comes too late.
+        binding = build.body[:index] if local_import else tree.body
+        if not (replaces and _imported(binding, *owner)):
             continue
         staged = {
             node.targets[0].id
-            for node in ast.walk(loop)
+            for node in loop.body
             if isinstance(node, ast.Assign)
             and len(node.targets) == 1
             and isinstance(node.targets[0], ast.Name)
@@ -324,7 +339,7 @@ def generated_outputs(blobs: Mapping[str, bytes], public: Collection[str]) -> di
             and writer is not None
             and bind is not None
             and _imported(
-                setup, "alphalattice.interface.local_application.native_bridge", "BINDING_NAME"
+                setup.body, "alphalattice.interface.local_application.native_bridge", "BINDING_NAME"
             )
             and _binding_path(setup, writer, bind)
         ):
