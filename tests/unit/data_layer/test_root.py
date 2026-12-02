@@ -159,5 +159,6 @@ def test_an_extension_that_cannot_load_names_its_installations_own_repair(kind, 
     """Only a checkout is told to run uv sync; a wheel or uvx user is offered their own way."""
     from alphalattice.foundation.data_layer.root import EXTENSION_REPAIR
 
-    assert repair in EXTENSION_REPAIR[kind]
-    assert (kind == "checkout") == ("uv sync" in EXTENSION_REPAIR[kind])
+    detail = EXTENSION_REPAIR.get(kind, "")
+    assert repair in detail
+    assert (kind == "checkout") == ("uv sync" in detail)

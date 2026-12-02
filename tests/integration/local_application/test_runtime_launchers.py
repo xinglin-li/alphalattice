@@ -165,6 +165,7 @@ watcher.join()
         pytest.param("", True, id="eof-during-start"),
         pytest.param("ctrl-c", False, id="ctrl-c-spends-one-allowance"),
         pytest.param("moved-root", False, id="moved-root-refusal"),
+        pytest.param("extension", False, id="extension-refusal-through-launch"),
     ],
 )
 def test_attached_launcher_stops_on_explicit_stdin_or_eof(
@@ -173,8 +174,8 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     if lines == "ctrl-c":
         _check_attached_stop_deadline(tmp_path, monkeypatch)
         return
-    if lines == "moved-root":
-        _check_attached_moved_root(tmp_path, monkeypatch, capsys)
+    if lines in {"moved-root", "extension"}:
+        _check_start_refusal(tmp_path, monkeypatch, capsys, lines)
         return
 
     from scripts import run_local_portfolio_web
@@ -245,36 +246,48 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 
 
-def _check_attached_moved_root(tmp_path, monkeypatch, capsys):
+def _check_start_refusal(tmp_path, monkeypatch, capsys, kind):
     from alphalattice.capabilities.data.errors import DataError
     from alphalattice.control.product_host.composition import local_web_session, web_launcher
 
-    detail = (
-        "The catalog is bound to /saved/data/. Use the original root or restore a machine backup."
-    )
+    if kind == "extension":
+        code = "data_layer.extension_unavailable"
+        detail = "The extension path is too long for Windows. Set UV_TOOL_DIR and reinstall."
+        action = "RESTORE_LOCKED_DATA_DEPENDENCIES"
+    else:
+        code = "data_layer.root_moved"
+        detail = (
+            "The catalog is bound to /saved/data/. "
+            "Use the original root or restore a machine backup."
+        )
+        action = "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP"
     stopped = []
 
     def start():
-        raise DataError(detail, code="data_layer.root_moved")
+        raise DataError(detail, code=code)
 
     session = SimpleNamespace(start=start, stop=lambda **_: stopped.append(True))
     monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
     monkeypatch.setattr(
         local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
     )
-    assert (
-        web_launcher.main(
+    try:
+        exit_code = web_launcher.main(
             ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
         )
-        == 2
-    )
-    assert json.loads(capsys.readouterr().out) == {
-        "status": "REFUSED",
-        "failure_code": "data_layer.root_moved",
-        "detail": detail,
-        "next_action": "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP",
-    }
+    except DataError as error:
+        exit_code = error.failure.code
+    assert exit_code == 2, exit_code
+    output = capsys.readouterr().out
+    answer = {"status": "REFUSED", "failure_code": code, "detail": detail, "next_action": action}
+    assert json.loads(output) == answer
     assert stopped == [True]
+    if kind == "extension":
+        log = tmp_path / "host.log"
+        child = _Heard(log, output, exit_code=2)
+        child.wait()
+        assert web_launcher._failed_start(tmp_path, child, output, log) == 2
+        assert json.loads(capsys.readouterr().out) == answer
 
 
 def _check_attached_stop_deadline(tmp_path, monkeypatch):

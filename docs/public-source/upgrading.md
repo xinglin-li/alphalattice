@@ -99,10 +99,16 @@ Run the doctor again after repairs or configuration.
 Download the new release's wheel to a separate installation directory. Extract
 the locked requirements and resolver overrides from that same wheel, as in the
 [operating reference](../../.agents/skills/alphalattice-research/references/operating.md#setup-and-launch).
-These commands install a release that declares Python 3.14, or a wheel built from
-this checkout (`uv build --wheel`): put its version in place of
-`<version>` in both commands. For the published 0.2.9 wheel, use its declared Python series,
-`--python 3.12`.
+To build the wheel from a checkout, run these commands in its root:
+
+```powershell
+uv run python scripts/build_local_web_ui.py --product
+uv build --wheel
+```
+
+The installation commands below apply to that wheel or a release that declares
+Python 3.14. Replace `<version>` with the wheel's version in both commands.
+For the published 0.2.9 wheel, use its declared Python series, `--python 3.12`.
 The wheel must contain both runtime files:
 
 ```powershell

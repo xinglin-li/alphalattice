@@ -11,11 +11,12 @@ import uuid
 from contextlib import closing
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root
+from alphalattice.foundation.data_layer import create_data_root, root
 from alphalattice.foundation.data_layer.log import HostLog, attach
 from alphalattice.foundation.data_layer.project import lineage, register, uuid7
 from alphalattice.foundation.data_layer.reading import reading_session
@@ -413,6 +414,31 @@ def _mid_checkpoint(log: Path) -> None:
         main.write(wal[one[-1] : one[-1] + size])
 
 
+def _check_windows_extension_repair(monkeypatch) -> None:
+    from duckdb import IOException
+
+    filename = "sqlite_scanner.duckdb_extension"
+
+    def execute(statement):
+        assert statement == f"LOAD '{filename}'"
+
+        def complete():
+            raise IOException("The filename or extension is too long.")
+
+        return SimpleNamespace(complete=complete)
+
+    monkeypatch.setattr(root, "installation", lambda: "wheel")
+    monkeypatch.setattr(root, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(root, "ducklake_extensions", lambda: (("sqlite_scanner", filename),))
+    with pytest.raises(DataError, match="installed sqlite_scanner extension") as refused:
+        root.load_extensions(SimpleNamespace(execute=execute))
+    assert refused.value.failure.code == "data_layer.extension_unavailable"
+    detail = str(refused.value)
+    assert "too long for Windows" in detail
+    assert r'$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"' in detail
+    assert "uv tool install --reinstall" in detail
+
+
 def _check_a_moved_data_root_names_its_repair(tmp_path: Path) -> None:
     """The file's catalog still names its former root until a supported move repairs it."""
     original, moved = tmp_path / "original", tmp_path / "moved"
@@ -436,11 +462,24 @@ def _check_a_moved_data_root_names_its_repair(tmp_path: Path) -> None:
 
 
 @pytest.mark.proves("data_layer.root_created_twice_is_all_equal")
-@pytest.mark.parametrize("case", ["reopen", "moved"])
-def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_path, case):
-    """The second creation changes nothing; the version check reads a log being appended or
-    checkpointed; another schema version is refused by name. The catalog is made at its first
-    use, names every schema and table under its own data path: a root's copy reads its own."""
+@pytest.mark.parametrize(
+    "case",
+    [
+        "reopen",
+        "moved",
+        pytest.param(
+            "windows-extension-repair",
+            marks=pytest.mark.proves("data_layer.windows_extension_refusal_offers_short_tool_path"),
+        ),
+    ],
+)
+def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(
+    tmp_path, monkeypatch, case
+):
+    """A data root reopens unchanged and names the repair when it cannot read its storage."""
+    if case == "windows-extension-repair":
+        _check_windows_extension_repair(monkeypatch)
+        return
     if case == "moved":
         _check_a_moved_data_root_names_its_repair(tmp_path)
         return

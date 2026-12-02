@@ -12,6 +12,7 @@ from pathlib import Path
 from setuptools.command.build_py import build_py
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import runtime_resources, spawn  # noqa: E402
 from alphalattice.kernel.identity import integrity_blake3_path  # noqa: E402
@@ -78,6 +79,13 @@ class BuildPy(build_py):
 
     def run(self) -> None:
         if not self.editable_mode:
+            from scripts.build_local_web_ui import render_outputs, stale_outputs
+
+            if stale := stale_outputs(render_outputs()):
+                raise ValueError(
+                    f"local_web.assets_stale: {', '.join(stale)}. "
+                    "Run python scripts/build_local_web_ui.py --product before building the wheel."
+                )
             staging = Path(self.build_lib).resolve() / "alphalattice"
             if not staging.is_relative_to((ROOT / "build").resolve()):
                 raise ValueError("wheel.staging_path_outside_build")

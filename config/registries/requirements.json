@@ -1702,6 +1702,13 @@
       "seconds": 5,
       "retired": "2026-11-18: the data root makes no index.sqlite and loads no extension; the knowledge store's search lives in log.sqlite as FTS5 and a NumPy matrix, proved by data_layer.knowledge_embedding_cache_survives_its_readers"
     },
+    "data_layer.windows_extension_refusal_offers_short_tool_path": {
+      "description": "A Windows wheel's failed LOAD on a deep extension path names a short tool path and reinstall command.",
+      "lower_layer": "The refusal owner handles the DuckDB binding's actual exception class at the failed LOAD boundary.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1
+    },
     "data_layer.workspace_copy_carries_its_lanes": {
       "description": "A workspace copy opened on its own data root reads every lane its source held, carried in the old lane form and moved onto its own log when its Host opens.",
       "lower_layer": "The copy opens a second real data root and log in the same process.",

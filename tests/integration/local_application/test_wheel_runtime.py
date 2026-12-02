@@ -860,19 +860,27 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
 
 
 @pytest.mark.parametrize(
-    "missing_directory", [None, ".codex/agents"], ids=["complete", "missing-declared-directory"]
+    "missing",
+    [
+        pytest.param(None, id="complete"),
+        pytest.param(".codex/agents", id="missing-declared-directory"),
+        pytest.param(
+            "src/alphalattice/interface/local_application/assets/workbench.html",
+            id="missing-workbench-output",
+        ),
+    ],
 )
 # Both lock exports inherit the Python selection from the test's child environment.
 @override(Change("wheel-test-python", {"UV_PYTHON": sys.executable}))
 def test_a_built_wheel_holds_the_exact_runtime_content_set(
-    tmp_path: Path, missing_directory: str | None
+    tmp_path: Path, missing: str | None
 ) -> None:
     """requirement: actual wheel entries and bytes hold every declared runtime resource."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     patterns = project["tool"]["setuptools"]["package-data"]["alphalattice"]
     package = ROOT / "src/alphalattice"
     wheel_value = os.environ.get("ALPHALATTICE_TEST_WHEEL")
-    if wheel_value and missing_directory is None:
+    if wheel_value and missing is None:
         wheel = Path(wheel_value)
     else:
         source = tmp_path / "source"
@@ -888,7 +896,7 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
             }
         )
         for name in sorted(names):
-            if missing_directory is not None and name.startswith(missing_directory + "/"):
+            if missing is not None and (name == missing or name.startswith(missing + "/")):
                 continue
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -908,12 +916,18 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
                 str(tmp_path),
             ],
             cwd=source,
-            check=missing_directory is None,
+            env=os.environ | {"UV_PYTHON": sys.executable},
+            check=missing is None,
             capture_output=True,
         )
-        if missing_directory is not None:
+        if missing is not None:
             assert built.returncode != 0
-            assert f"wheel.runtime_resource_missing:{missing_directory}".encode() in built.stderr
+            if missing.endswith("workbench.html"):
+                assert b"local_web.assets_stale" in built.stderr, built.stderr.decode("utf-8")
+                assert b"workbench.html" in built.stderr
+                assert b"scripts/build_local_web_ui.py --product" in built.stderr
+            else:
+                assert f"wheel.runtime_resource_missing:{missing}".encode() in built.stderr
             assert not list(tmp_path.glob("*.whl"))
             return
         wheel = next(tmp_path.glob("*.whl"))

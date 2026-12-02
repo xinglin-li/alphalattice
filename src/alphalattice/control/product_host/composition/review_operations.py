@@ -50,6 +50,10 @@ if TYPE_CHECKING:
     from .portfolio_research_operations import PortfolioResearchOperations
 
 
+_BUNDLE_READER_SECONDS = 30 * 60
+"""A prepared external read has a bounded turn, and a continued preparation renews it."""
+
+
 def execute(
     operations: host.PortfolioResearchOperations,
     request: requests.PortfolioResearchOperationRequest,
@@ -104,9 +108,17 @@ def execute(
                 if refusal is None:
                     raise
                 return refusal
-            return committee.issued(store, _review_outcome_body(prepared), now, file)
+            result = committee.issued(store, _review_outcome_body(prepared), now, file)
+            reference = result.get("bundle_reference")
+            if result.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
+                operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
+            return result
         case "AGENT_ANSWER_SUBMIT":
-            return submit_agent_answer(operations, request, caller)
+            result = submit_agent_answer(operations, request, caller)
+            reference = result.get("bundle_reference")
+            if result.get("status") in {"ACCEPTED", "DONE"} and isinstance(reference, str):
+                operations.dispatcher.release_reader(reference)
+            return result
         case "EVIDENCE_CRO":
             section = operations.evidence_cro(
                 selector,

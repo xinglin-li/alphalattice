@@ -40,7 +40,14 @@ Run each missing item's returned `facts.commands` (the Workbench's `facts.comman
 
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell. Each host command starts a fresh shell, so variables do not carry over. The first use goal belongs to the session that ran `first-use prepare`; the same sentence and date reuse it from another session. With no agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching installation legs.
 
-For a wheel, use a separate directory; no checkout is needed. These commands install a wheel built from this checkout (`uv build --wheel`) or a release that declares Python 3.14: put its version in place of `<version>` in both commands. Use the Python series declared by the wheel when installing an earlier release. The published 0.2.9 wheel requires `--python 3.12`. Extract the wheel's locked requirements and resolver overrides, then pass both files to the installer:
+To build a wheel from a checkout, run these commands in its root:
+
+```powershell
+uv run python scripts/build_local_web_ui.py --product
+uv build --wheel
+```
+
+Install a wheel in a separate directory with no checkout. The commands below apply to that wheel or a release that declares Python 3.14. Replace `<version>` with the wheel's version in both commands. Use the Python series declared by the wheel when installing an earlier release. The published 0.2.9 wheel requires `--python 3.12`. Extract the wheel's locked requirements and resolver overrides, then pass both files to the installer:
 
 ```powershell
 python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"

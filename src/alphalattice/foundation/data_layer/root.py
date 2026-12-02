@@ -324,6 +324,16 @@ EXTENSION_REPAIR: Final = {
     "a uv cache on a deep path (UV_CACHE_DIR) can make an extension's file name too long to load.",
     "wheel": "Reinstall this release as you installed it, with uv tool install --reinstall and "
     "its runtime requirements and overrides.",
+    "windows_wheel_long_path": (
+        "The extension path is too long for Windows. In PowerShell set "
+        r'$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"'
+        ". From the release files' directory, run "
+        "uv tool install --reinstall --python 3.14 <release-wheel> "
+        "--with-requirements alphalattice-runtime-requirements.txt "
+        "--constraints alphalattice-runtime-requirements.txt "
+        "--overrides alphalattice-runtime-overrides.txt, replacing <release-wheel> "
+        "with the same wheel's filename."
+    ),
 }
 """A data extension's repair by installation (`project_layout.installation`): only a checkout
 has the locked environment `uv sync` restores."""
@@ -337,7 +347,14 @@ def load_extensions(connection) -> None:
         try:
             connection.execute(f"LOAD '{quoted}'").complete()
         except duckdb.Error as error:
-            repair = EXTENSION_REPAIR[installation()]
+            kind = installation()
+            if (
+                kind == "wheel"
+                and os.name == "nt"
+                and "filename or extension is too long" in str(error).casefold()
+            ):
+                kind = "windows_wheel_long_path"
+            repair = EXTENSION_REPAIR[kind]
             raise DataError(
                 f"The installed {name} extension could not load. {repair}",
                 code="data_layer.extension_unavailable",

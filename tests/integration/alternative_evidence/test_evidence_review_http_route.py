@@ -1938,10 +1938,11 @@ def test_two_answers_to_one_bundle_sent_at_once_are_numbered_one_and_two_and_bot
 
 
 def test_no_analyst_is_credited_with_another_bundles_answer(
-    service: _Service, tmp_path: Path
+    service: _Service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No analyst is credited with another bundle's answer."""
+    """Analysts keep their own prepared bundle and answer on the serving Host."""
 
+    from alphalattice.interface.local_application import dispatcher
     from alphalattice.interface.local_application.cli_contract import (
         REQUEST_PROVENANCE,
         RequestProvenance,
@@ -1968,6 +1969,11 @@ def test_no_analyst_is_credited_with_another_bundles_answer(
         )
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
         assert bundle["bundle_reference"] == bundle_slot(str(directory)), bundle
+    active = service.session.dispatcher
+    later = dispatcher.monotonic() + 901
+    with monkeypatch.context() as clock:
+        clock.setattr(dispatcher, "monotonic", lambda: later)
+        assert not active._idle_expired(900, lambda: False)
     session = "lead-session"
     adapter = service.review.evidence_task_adapter
     packet = adapter.prepared_packet(
@@ -2009,6 +2015,39 @@ def test_no_analyst_is_credited_with_another_bundles_answer(
         )
         assert kept.agent_run is not None
         assert kept.agent_run.model_dump(mode="json") == credited[name], name
+
+    from alphalattice.control.product_host.composition import committee
+
+    issued = committee.issued
+
+    def issue_during_drain(*args, **kwargs):
+        result = issued(*args, **kwargs)
+        assert result["status"] == "AGENT_BUNDLE_READY", result
+        assert active._begin_drain() is not None and active.closing
+        return result
+
+    monkeypatch.setattr(committee, "issued", issue_during_drain)
+    last = str(tmp_path / "analyst-draining")
+    request = {
+        "operation": "AGENT_BUNDLE_PREPARE",
+        "agent_role": "ANALYST",
+        "task_id": prepared["task_id"],
+        "evidence_unit_id": ONE_UNIT,
+        "bundle_directory": last,
+        **selected,
+    }
+    try:
+        finished = active.admit_request(lambda: run_one(service, request))
+    except dispatcher._DispatcherClosed as error:
+        finished = {"status": "REFUSED", "failure_code": str(error)}
+    assert finished["status"] == "AGENT_BUNDLE_READY", finished
+    assert finished["bundle_reference"] == bundle_slot(last)
+    assert finished["next_requests"]["submit"] == {
+        "operation": "AGENT_ANSWER_SUBMIT",
+        "bundle_directory": last,
+        "agent_answer": None,
+    }
+    assert finished["bundle_reference"] not in active._reader_leases
 
 
 def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> None:

@@ -32,8 +32,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry  # noqa: E402
-from alphalattice.interface.local_application.failure_codes import setup_failure  # noqa: E402
 from alphalattice.interface.local_application.message_catalog import catalog_words  # noqa: E402
 
 ASSETS = ROOT / "src/alphalattice/interface/local_application/assets"
@@ -306,8 +304,19 @@ def render_outputs(
     return {name: data.replace(b"\r\n", b"\n") for name, data in outputs.items()}
 
 
+def stale_outputs(expected: dict[str, bytes]) -> list[str]:
+    """Name each built output that is absent or differs from the rendered bytes."""
+    return [
+        name
+        for name, data in expected.items()
+        if not (ASSETS / name).is_file() or (ASSETS / name).read_bytes() != data
+    ]
+
+
 def build(*, product: bool = True):
     """Write the rendered assets whole; the manifest is published last."""
+    from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+
     outputs = render_outputs(product=product)
     try:
         for name, data in outputs.items():
@@ -354,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         0 once built or current; 1 when missing or stale; 2 for a build or check failure.
     """
+    from alphalattice.interface.local_application.failure_codes import setup_failure
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
@@ -366,11 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.check:
             check()
             expected = render_outputs(product=arguments.product)
-            stale = [
-                name
-                for name, data in expected.items()
-                if not (ASSETS / name).is_file() or (ASSETS / name).read_bytes() != data
-            ]
+            stale = stale_outputs(expected)
             if stale:
                 print(
                     json.dumps(

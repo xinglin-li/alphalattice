@@ -308,6 +308,7 @@ class LocalBackgroundDispatcher:
     _generation: int = field(default=0, init=False, repr=False)
     _depth: threading.local = field(default_factory=threading.local, init=False, repr=False)
     _last_needed: float = field(default_factory=lambda: monotonic(), init=False, repr=False)
+    _reader_leases: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     admissions: int = field(default=0, init=False)
     executions: int = field(default=0, init=False)
     _idle: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
@@ -516,6 +517,27 @@ class LocalBackgroundDispatcher:
             )
         )
 
+    def admit_reader(self, reference: str, *, seconds: float) -> None:
+        """Hold idle retirement for an external reader while the Host is open."""
+        with self._lock:
+            if self._closed:
+                return  # an admitted handoff can finish as an explicit stop drains it
+            now = monotonic()
+            self._expire_readers(now)
+            self._reader_leases[reference] = now + seconds
+
+    def release_reader(self, reference: str) -> None:
+        """Release only the external read whose owner accepted its answer."""
+        with self._lock:
+            self._reader_leases.pop(reference, None)
+
+    def _expire_readers(self, now: float) -> bool:
+        """Discard elapsed leases and say whether any remain, under the admission lock."""
+        for reference, deadline in tuple(self._reader_leases.items()):
+            if now >= deadline:
+                del self._reader_leases[reference]
+        return bool(self._reader_leases)
+
     def _idle_expired(self, seconds: int, needed: Callable[[], bool]) -> bool:
         """Claim idle shutdown only after owner reads and admission facts agree."""
         now = monotonic()
@@ -523,6 +545,8 @@ class LocalBackgroundDispatcher:
             if not seconds or self._closed or self._idle_busy():
                 return False
             if now < self._last_needed + seconds:
+                return False
+            if self._expire_readers(now):
                 return False
             generation, owned = self._generation, self._owned_tasks.difference(self._failures)
         try:
@@ -544,7 +568,8 @@ class LocalBackgroundDispatcher:
                 self._last_needed = max(self._last_needed, now)
             if keep or self._closed or self._generation != generation or self._idle_busy():
                 return False
-            if monotonic() < self._last_needed + seconds:
+            ended = monotonic()
+            if ended < self._last_needed + seconds or self._expire_readers(ended):
                 return False
             self._closed = True
             return True

@@ -569,7 +569,10 @@ def _failed_start(
 ) -> int:
     """Reuse only the exact authenticated serving Host; preserve unverified discovery and lease.
     Its verification spends only the ``seconds`` its start has left, and none left is unverified."""
-    if host is not None and host.returncode == 2 and (detail := _root_refusal_detail(text)):
+    if host is not None and host.returncode == 2 and (refused := _data_start_refusal(text)):
+        code, detail = refused
+        if code == "data_layer.extension_unavailable":
+            return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
         result = _root_held(workspace, detail, seconds)
         if result == 0:
             log_path.unlink(missing_ok=True)
@@ -643,13 +646,14 @@ def _failed_start(
     )
 
 
-def _root_refusal_detail(text: str) -> str | None:
-    """Read the detached child's named root refusal from its final matching line."""
+def _data_start_refusal(text: str) -> tuple[str, str] | None:
+    """Read the detached child's final relayable data-start refusal."""
+    codes = ("data_layer.host_running", "data_layer.extension_unavailable")
     line = next(
         (
             line
             for line in reversed(text.splitlines())
-            if line.startswith("{") and "data_layer.host_running" in line
+            if line.startswith("{") and any(code in line for code in codes)
         ),
         None,
     )
@@ -659,9 +663,11 @@ def _root_refusal_detail(text: str) -> str | None:
         answer = json.loads(line)
     except ValueError:
         return None
-    if isinstance(answer, dict) and answer.get("failure_code") == "data_layer.host_running":
-        detail = answer.get("detail")
-        return detail if isinstance(detail, str) else None
+    if not isinstance(answer, dict):
+        return None
+    code, detail = answer.get("failure_code"), answer.get("detail")
+    if code in codes and isinstance(detail, str) and detail:
+        return code, detail
     return None
 
 
@@ -881,6 +887,8 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
                     str(error),
                     "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP",
                 )
+            if error.failure.code == "data_layer.extension_unavailable":
+                return _refusal(error.failure.code, str(error), "RESTORE_LOCKED_DATA_DEPENDENCIES")
             if error.failure.code != "data_layer.host_running":
                 raise
             if handed:
