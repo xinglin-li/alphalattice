@@ -634,7 +634,7 @@ def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_sou
     feature, catalog = feature_source
     with pytest.raises(ValueError, match="feature row projection contains an unknown factor"):
         _batch_proofs(feature, catalog, factors=("unadmitted-factor",))
-    with pytest.raises(ValueError, match="feature catalog hash does not match the active binding"):
+    with pytest.raises(ValueError, match=r"feature\.catalog_binding_mismatch"):
         feature.feature_source_prefix_proofs(
             listing_ids=SCOPE,
             catalog_hash="a" * 64,

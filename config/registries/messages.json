@@ -709,6 +709,15 @@
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
     },
+    "feature.catalog.binding_mismatch": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Feature catalog this step reads is not the one its inputs were bound under: a Feature was activated or retired since, or the installed product changed its catalog. Nothing was written. Run the workspace's data update, which binds the current catalog, then send the Task's offered resume request; its verified stages are kept.",
+        "zh-CN": "此步骤读取的特征目录与其输入绑定时的目录不同：此后有特征被启用或停用，或安装的产品更改了目录。没有写入任何内容。请运行工作区的数据更新以绑定当前目录，然后发送任务提供的恢复请求；已验证的阶段会保留。"
+      }
+    },
     "feature.input.case_store_unavailable": {
       "owner": "alphalattice.foundation.feature_engine",
       "kind": "MESSAGE",

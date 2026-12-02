@@ -26,7 +26,6 @@ from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.capabilities.quant.sector_history import sector_ids, sector_subset
 from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.data_platform.maintenance.contracts import (
-    WorkspaceDataUpdateBinding,
     WorkspaceInputStatus,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -802,7 +801,7 @@ def _carried_closed(
 def _kept_history_reuse(
     market: MarketDataRepository,
     feature: FeatureStateRepository,
-    binding: WorkspaceDataUpdateBinding,
+    catalog: str,
     history: tuple[WorkspaceObservationHistoryHead, Mapping[str, FloatArray]] | None,
     *,
     world: _FormationWorld,
@@ -832,7 +831,7 @@ def _kept_history_reuse(
         market.database.read_transaction() as connection,
         span("verify", "feature_prefix_proofs"),
     ):
-        catalog, start = binding.feature_catalog_hash, sessions[0]
+        start = sessions[0]
         feature_proofs = feature.feature_source_prefix_proofs(
             listing_ids=listings,
             catalog_hash=catalog,
@@ -1015,7 +1014,13 @@ def _read_workspace_component_inputs(
         proof = _market_source_proof(market)
         if proof != prepared.source_proof:
             raise ValueError("strategy_score.source_revision_changed")
-    feature = FeatureStateRepository(market.database, market_data=market)
+    from ..research_authoring.feature_activations import (  # lazy: as its data update binds it
+        workspace_feature_catalog,
+    )
+
+    # The repository reads the catalog the workspace's data update binds: its activations too.
+    catalog = workspace_feature_catalog(workspace)
+    feature = FeatureStateRepository(market.database, market_data=market, installed_catalog=catalog)
     world = (
         prepared.world
         if prepared is not None
@@ -1035,7 +1040,6 @@ def _read_workspace_component_inputs(
     points = resolve_schedule_points(recipe=method, ordered_sessions=axis, session_clocks=clocks)
     by_formation = {point.formation_session: point for point in points}
     dividend_axis = ExecutionOutcomeSessionAxis(axis)
-    binding = installed_data_update_binding(workspace)
     extension = {
         s.factor_id: s
         for s in (*session_observation_factor_specs(), *session_liquidity_factor_specs())
@@ -1069,7 +1073,7 @@ def _read_workspace_component_inputs(
         if (
             needed
             <= kept
-            <= set(feature._feature_factor_ids(binding.feature_catalog_hash)) | set(extension)
+            <= set(feature._feature_factor_ids(catalog.binding.catalog_hash)) | set(extension)
         ):
             kept_stored = tuple(
                 sorted({"dist_52w_high", "dist_52w_low", *(kept - extension.keys())})
@@ -1085,7 +1089,7 @@ def _read_workspace_component_inputs(
         reuse = _kept_history_reuse(
             market,
             feature,
-            binding,
+            catalog.binding.catalog_hash,
             history,
             world=world,
             points=points,
@@ -1165,7 +1169,7 @@ def _read_workspace_component_inputs(
                 first = sessions[reused_count] if reused_count < len(sessions) else formation
                 _fill_feature_values(
                     feature,
-                    binding.feature_catalog_hash,
+                    catalog.binding.catalog_hash,
                     _reads(listings, first, rebuilt, sessions[0]),
                     formation,
                     ("dist_52w_high", "dist_52w_low"),
@@ -1291,7 +1295,7 @@ def _read_workspace_component_inputs(
                 first = sessions[reused_count] if reused_count < len(sessions) else formation
                 _fill_feature_values(
                     feature,
-                    binding.feature_catalog_hash,
+                    catalog.binding.catalog_hash,
                     _reads(listings, first, rebuilt, sessions[0]),
                     formation,
                     stored,

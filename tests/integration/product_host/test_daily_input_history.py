@@ -103,29 +103,72 @@ def _same_preparation(left, right):
         assert getattr(left, name) == getattr(right, name)
 
 
-@pytest.mark.parametrize("with_formulas", [False])
-def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observations(
-    daily_workspace, with_formulas
-):
-    """requirement: a fresh owner appends the same history and publishes the same observations."""
-    features = (
-        (
-            "RELATIVE_STOCK_CROSS_SECTION::mom_252_21::identity",
-            "NON_NEUTRAL_STOCK_CROSS_SECTION::gap::identity",
-        )
-        if with_formulas
-        else ()
+def _activate(workspace):
+    """A person's activation of one formula Feature, and the layered store its data update
+    installs for it: the workspace's catalog is no longer the shipped one."""
+    from datetime import UTC, datetime
+
+    from alphalattice.control.product_host.research_authoring.feature_activations import (
+        FeatureActivation,
+        FeatureExtensionRegistry,
+        workspace_feature_catalog,
     )
+    from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+    from alphalattice.foundation.feature_engine.producers.factors.formula import (
+        formula_specification,
+    )
+    from alphalattice.foundation.feature_engine.storage.repositories import (
+        FeatureStateRepository,
+    )
+
+    fields = {"factor_id": "user_reversal_5", "formula_ref": "factor.formula", "lag_sessions": 0}
+    spec = (
+        FeatureCatalog.load()
+        .factors[0]
+        .model_copy(
+            update={**fields, "formula": "-(close / lag(close, 5) - 1)", "core_anchor": False}
+        )
+    )
+    activation = FeatureActivation(
+        factor_id="user_reversal_5",
+        specification=formula_specification(spec),
+        preprocessing_recipe="ROBUST_SECTOR_NEUTRAL_Z",
+        feature_plan_hash=fixture_digest("activated plan"),
+        trial_id=fixture_digest("activated trial"),
+        methodology_hash=fixture_digest("activated methodology"),
+        packet_hash=fixture_digest("activated packet"),
+        activated_at=datetime(2026, 7, 27, tzinfo=UTC),
+    )
+    FeatureExtensionRegistry(active=(activation,)).write(workspace)
+    catalog = workspace_feature_catalog(workspace)
+    FeatureStateRepository(workspace, installed_catalog=catalog).ensure_current_storage()
+
+
+@pytest.mark.proves("product_host.score_inputs_read_the_workspace_catalog")
+@pytest.mark.parametrize("catalog", ["shipped", "activated"])
+def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observations(
+    daily_workspace, catalog
+):
+    """requirement: a fresh owner appends the same history and publishes the same observations,
+    under the shipped catalog or one holding a Feature the person activated."""
+    features = WIDE[:1] if catalog == "activated" else ()  # a kept Feature reads its catalog
+    if catalog == "activated":
+        _activate(daily_workspace)
     store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     previous = _publish(store, _capture(daily_workspace, FIRST, features))
     # This is a new owner with no in-memory prepared value from the first Task.
     fresh = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     history = fresh.load_workspace_observation_history(HISTORY_SCOPE)
     assert history is not None
-    appended = _capture(daily_workspace, LAST, features, history)
+    try:
+        appended = _capture(daily_workspace, LAST, features, history)
+    except ValueError as refused:  # the catalog the workspace binds, read as another one
+        pytest.fail(f"the kept history was refused: {refused}")
     full = _capture(daily_workspace, LAST, features)
     assert appended.reused_history_hash == previous.head_hash
     _same_preparation(full, appended)
+    if catalog == "activated":
+        return
     for day in (FIRST, LAST):
         request = dict(
             formation=day,

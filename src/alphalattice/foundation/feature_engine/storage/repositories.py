@@ -857,7 +857,7 @@ class FeatureStateRepository(WorkspaceRepository):
         elif catalog_hash in layer.part_hashes:
             factor_ids = tuple(layer.part(catalog_hash).factor_ids)
         else:
-            raise ValueError("feature catalog hash does not match the active binding")
+            raise ValueError("feature.catalog_binding_mismatch")
         self._feature_factor_ids_by_catalog[catalog_hash] = factor_ids
         return factor_ids
 

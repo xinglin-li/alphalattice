@@ -3663,6 +3663,13 @@
       "seconds": 15,
       "lower_layer": "The proof is the probe's own entry over a real Portfolio publication and two real data roots; the unit layer cannot hold them."
     },
+    "product_host.score_inputs_read_the_workspace_catalog": {
+      "description": "A book's score inputs read the Feature catalog its workspace's data update binds, a person's activations included, so a kept history reuses under it; a catalog that truly changed is refused by name.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The capture reads a real workspace's market and Feature stores through the product host's score-input owner, which a unit test may not import."
+    },
     "product_host.scoring_history_allows_task_heartbeats": {
       "description": "The Task heartbeat can renew during the scoring history read, and an execution whose heartbeat stops is still observed as stale.",
       "owner": "alphalattice.control.product_host",

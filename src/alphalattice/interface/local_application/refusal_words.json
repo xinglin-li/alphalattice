@@ -1784,6 +1784,11 @@
   "detail": "Too few listings qualify for the research baseline at the preparation's session: it needs at least one, and five in each sector present. The Task's failure cause counts them and groups why the rest did not qualify. With no market observation at that session, the data source does not reach it yet: plan the preparation again once it does, with network access; a source that ends earlier cannot support a baseline there, so ask the person for one that reaches it.",
   "next_action": "READ_THE_SHORTFALL_THEN_REPLAN_OR_ASK_FOR_A_SOURCE"
  },
+ "feature.catalog_binding_mismatch": {
+  "message_id": "feature.catalog.binding_mismatch",
+  "detail": "feature.catalog.binding_mismatch",
+  "next_action": "DATA_UPDATE_READBACK"
+ },
  "feature.panel_coverage_not_ready": {
   "detail": "The Panel's coverage floor is not met at this session: too few of its members' rows are verified for research to read it, so the new Panel is not published and the one before it stays readable. A departing member's rows missing before it left count against the floor, and the update's record and the Data overview disclose them; with few members, one missing session can exceed the floor on its own. Read the Task's recovery view for the actions its owner permits.",
   "next_action": "READ_THE_RECOVERY_VIEW"
