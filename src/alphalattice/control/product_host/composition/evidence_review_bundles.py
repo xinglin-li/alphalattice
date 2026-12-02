@@ -657,9 +657,9 @@ ANALYST_READS_WORDS: Final = {
     "UNANSWERED": "Never answered: a review that hands out more than one bundle asks the person.",
 }
 ANALYST_READS_ASK_HOW: Final = (
-    "Before starting the Analysts, ask the person once, in these words, and read the bundles as "
-    "they answer. Run the command after the question once, with their choice as `--mode` and "
-    "their words verbatim in place of `<their words>`:"
+    "If the person has yet to answer, ask them once in these words. Before starting Analysts, "
+    "run the command after the question with their choice as `--mode` and their words verbatim "
+    "in place of `<their words>`. Then read the bundles as they chose:"
 )
 """How a review asks: its bundles wait for the answer, which then stands for later reviews."""
 _COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
@@ -732,14 +732,34 @@ def _analyst_question(
     }
 
 
+def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
+    """Present the exact queued question and its one existing route for the person's answer."""
+    offered = "<SUBAGENTS or IN_SESSION>" if "IN_SESSION" in question["choices"] else "SUBAGENTS"
+    bundles = question["analyst_reads_bundles"]
+    relay = (
+        f"{_COMMAND} analyst-reads set --mode {offered} --bundles {bundles} "
+        f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
+        f"--question-code {ANALYST_READS_QUESTION}"
+    )
+    return {
+        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
+        "person_questions": [question],
+    }
+
+
 def analyst_reads_answer(
-    workspace: Path, bundles: int | None = None, *, bundle_bytes: int | None = None
+    workspace: Path,
+    bundles: int | None = None,
+    *,
+    bundle_bytes: int | None = None,
+    bundle_directory: str | None = None,
 ) -> dict[str, object]:
     """The setting as `analyst-reads show` and its set read it, asking when a review needs it.
 
     Args:
         workspace: The workspace root.
         bundles: The Analyst bundles a review hands out now, when a review reads it.
+        bundle_directory: The prepared collection the question is offered for.
 
     Returns:
         Its standing, the count it covers and the request that turns it; with more than one
@@ -771,16 +791,9 @@ def analyst_reads_answer(
     ):
         return answer
     question = _analyst_question(bundles, bundle_bytes, modes)
-    offered = "<SUBAGENTS or IN_SESSION>" if fits else "SUBAGENTS"
-    relay = (
-        f"{_COMMAND} analyst-reads set --mode {offered} --bundles {bundles} "
-        f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
-        f"--question-code {ANALYST_READS_QUESTION}"
-    )
-    return answer | {
-        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
-        "person_questions": [question],
-    }
+    if bundle_directory is not None:
+        question["bundle_directory"] = bundle_directory
+    return answer | analyst_reads_offer(question)
 
 
 def set_analyst_reads(

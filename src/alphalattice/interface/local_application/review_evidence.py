@@ -101,9 +101,9 @@ _CONTINUE = (
     "With every receipt back, `review continue --dir` reads them, prepares the CRO's bundle."
 )
 REVIEW_DETAIL = {
-    "ASK_THE_PERSON_ONCE": "Ask the person `ask_now`'s question first and start no Analyst until "
-    "they answer; then read the bundles as they chose, each answer submitted by its route. "
-    + _CONTINUE,
+    "ASK_THE_PERSON_ONCE": "Ask the person `ask_now`'s question if they have yet to answer. "
+    "Run its relay command with their exact words before starting Analysts or continuing. "
+    "Then read the bundles as they chose and submit each answer by its route. " + _CONTINUE,
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
     "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
     "DISPATCH_ANALYSTS": "Start each Analyst with its bundle: each submits its answer by its "
@@ -114,7 +114,9 @@ REVIEW_DETAIL = {
 """The review answer's instruction for each next action, so the two never disagree."""
 
 
-def analyst_bundle_actions(chain: Any, bundles: list[dict[str, Any]]) -> dict[str, Any]:
+def analyst_bundle_actions(
+    chain: Any, bundles: list[dict[str, Any]], collection: Path
+) -> dict[str, Any]:
     """Carry the person's reading choice into an initial or continued review."""
     reads: dict[str, Any] = {}
     if bundles:
@@ -122,6 +124,7 @@ def analyst_bundle_actions(chain: Any, bundles: list[dict[str, Any]]) -> dict[st
             "analyst_reads",
             {
                 "operation": "ANALYST_READS",
+                "bundle_directory": str(collection),
                 "analyst_reads_bundles": len(bundles),
                 "analyst_reads_bytes": sum(
                     file["bytes"] for bundle in bundles for file in bundle["files"]
@@ -161,7 +164,7 @@ def review_prepared(
     if prepared.get("units_failed") and not bundles:
         return cast(dict[str, Any], chain.stop("evidence", prepared))
     review = chain.offered(readback, "review")
-    actions = analyst_bundle_actions(chain, bundles)
+    actions = analyst_bundle_actions(chain, bundles, root)
     if "next_action" not in actions:
         return actions
     return {

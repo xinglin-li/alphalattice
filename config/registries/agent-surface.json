@@ -30544,7 +30544,8 @@
     "operation:ANALYST_READS": {
       "allowed": [
         "analyst_reads_bundles",
-        "analyst_reads_bytes"
+        "analyst_reads_bytes",
+        "bundle_directory"
       ],
       "required": []
     },
@@ -33031,6 +33032,12 @@
       "nargs": null,
       "required": false,
       "type": "Path"
+    },
+    "option:analyst-reads show/--dir": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
     },
     "option:analyst-reads show/--format": {
       "choices": [

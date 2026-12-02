@@ -1807,6 +1807,8 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
 
         def pending(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
             if document["operation"] == "ANALYST_READS":
+                if "analyst_reads_bundles" not in document:
+                    return analyst_reads_answer(host.workspace)
                 assert document["analyst_reads_bundles"] == 1
                 return analyst_reads_answer(
                     host.workspace,
@@ -1967,6 +1969,23 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     the answer is Evidence's state with the strategy's activation offer and reviewed holdings."""
     host = _ReviewHost(tmp_path / "workspace")
     root = _answers(tmp_path, "cro") / "cro"
+    (root / "workspace.json").write_text(
+        json.dumps({"workspace": str(host.workspace.resolve())}) + "\n", encoding="utf-8"
+    )
+    request = host.request
+    other_offer = analyst_reads_answer(host.workspace, 2, bundle_bytes=300_001)
+
+    def with_other_pending(document, timeout=None):
+        if document["operation"] == "ANALYST_READS":
+            return {
+                "status": "ANALYST_READS",
+                "pending_analyst_reads": {
+                    key: other_offer[key] for key in ("ask_now", "person_questions")
+                },
+            }
+        return request(document, timeout)
+
+    host.request = with_other_pending
     answer = client_module._continue_steps(  # type: ignore[arg-type]
         host, _continue_args(root, package="pkg")
     )
@@ -1975,6 +1994,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     assert answer["evidence"]["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
     assert answer["activation"]["review_holdings"] == {"positions": []}
     assert answer["next_requests"] == {"activate": {"operation": "STRATEGY_ACTIVATE"}}
+    assert host.sent[0]["operation"] == "AGENT_ANSWER_SUBMIT"
 
 
 class _FirstUseHost:

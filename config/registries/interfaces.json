@@ -722,7 +722,8 @@
         "request": {
           "allowed": [
             "analyst_reads_bundles",
-            "analyst_reads_bytes"
+            "analyst_reads_bytes",
+            "bundle_directory"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []

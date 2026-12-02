@@ -641,7 +641,7 @@ Sets, on the person's relayed answer, whether a review's Analyst bundles are rea
 
 Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.
 
-- Optional `--bundles`, `--analyst-reads-bytes`.
+- Optional `--bundles`, `--analyst-reads-bytes`, `--dir`.
 
 ### bundle prepare
 

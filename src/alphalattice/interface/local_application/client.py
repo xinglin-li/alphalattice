@@ -76,6 +76,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
+    REVIEW_DETAIL,
     analyst_bundle_actions,
     read_resumed,
     review_prepared,
@@ -3013,8 +3014,22 @@ def _free_or_folder(path: Path) -> bool:
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Submit written answers to their first correction or publication, then follow its offer."""
     root = Path(args.bundle_root).resolve()
-    folders = _answer_folders(root, args.strategy_package_id)
     chain = _chain(client, args, "review_continue")
+    if (root / BUNDLE_WORKSPACE).is_file() and not (root / "answer.json").is_file():
+        reads = chain.send(
+            "analyst_reads", {"operation": "ANALYST_READS", "bundle_directory": str(root)}
+        )
+        if outcome_of(reads) != "OK":
+            return chain.stop("analyst_reads", reads)
+        if pending := reads.get("pending_analyst_reads"):
+            return {
+                "status": "ANALYST_READS",
+                "next_action": "ASK_THE_PERSON_ONCE",
+                "detail": REVIEW_DETAIL["ASK_THE_PERSON_ONCE"],
+                "steps": chain.steps,
+                **pending,
+            }
+    folders = _answer_folders(root, args.strategy_package_id)
     receipts: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
     published: list[dict[str, Any]] = []
@@ -3081,7 +3096,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
             if isinstance(bundles, dict):
                 return bundles
             if bundles:
-                actions = analyst_bundle_actions(chain, bundles)
+                actions = analyst_bundle_actions(chain, bundles, collection)
                 if "next_action" not in actions:
                     return actions
                 return {

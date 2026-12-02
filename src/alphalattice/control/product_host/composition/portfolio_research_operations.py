@@ -269,6 +269,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     spec_from_document,
     validate_request_document,
 )
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    asked_questions,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchResult,
     PortfolioResearchSpec,
@@ -1356,10 +1360,6 @@ class PortfolioResearchOperations:
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
-        from alphalattice.interface.local_application.questions import (  # lazy: person prompt
-            asked_questions,
-        )
-
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
@@ -5624,11 +5624,34 @@ class PortfolioResearchOperations:
             from . import evidence_review_bundles  # lazy: analyst read settings
 
             if operation == "ANALYST_READS":
-                return evidence_review_bundles.analyst_reads_answer(
+                reading = evidence_review_bundles.analyst_reads_answer(
                     self.workspace_session.workspace,
                     request.analyst_reads_bundles,
                     bundle_bytes=request.analyst_reads_bytes,
+                    bundle_directory=request.bundle_directory,
                 )
+                provenance = REQUEST_PROVENANCE.get()
+                if (
+                    request.analyst_reads_bundles is None
+                    and request.bundle_directory is not None
+                    and provenance
+                    and provenance.goal_id
+                    and provenance.session
+                ):
+                    pending = self.goals.store.decisions.pending_question(
+                        question_key(
+                            ANALYST_READS_QUESTION, provenance.goal_id, provenance.session
+                        ),
+                        operation,
+                    )
+                    if (
+                        pending is not None
+                        and pending.get("bundle_directory") == request.bundle_directory
+                    ):
+                        reading["pending_analyst_reads"] = (
+                            evidence_review_bundles.analyst_reads_offer(pending)
+                        )
+                return reading
             # The person's answer, relayed: an Agent sets it only with their words.
             if caller != "HUMAN":
                 return refused("evidence_review.analyst_reads_human_only")

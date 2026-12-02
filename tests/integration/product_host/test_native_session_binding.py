@@ -824,13 +824,22 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
             "goal_declaration": {
                 "title": "Review the book",
                 "objective": "Read its Evidence.",
-                "kind": "REVIEW",
+                "kind": "FIRST_USE",
                 "criteria": [{"criterion_id": "read", "text": "The Evidence is read."}],
             },
         }
     )
     assert opened["status"] == "GOAL_SAVED", opened
-    offered = {"operation": "ANALYST_READS", "analyst_reads_bundles": 3}
+    analysts = (live.workspace.parent / "analysts").resolve()
+    (analysts / "analyst-u01").mkdir(parents=True)
+    (analysts / cli.BUNDLE_WORKSPACE).write_text(
+        json.dumps({"workspace": str(live.workspace.resolve())}) + "\n", encoding="utf-8"
+    )
+    offered = {
+        "operation": "ANALYST_READS",
+        "analyst_reads_bundles": 3,
+        "bundle_directory": str(analysts),
+    }
     fitting = client.request({**offered, "analyst_reads_bytes": 300_000})["person_questions"][0]
     large = client.request({**offered, "analyst_reads_bytes": 300_001})
     question = large["person_questions"][0]
@@ -852,8 +861,27 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     ]
     assert pending == [(question, None)], decisions("question")
     assert question["words"] in large["ask_now"] and "later reviews" in question["words"]
+    another_review = client.request(
+        {"operation": "ANALYST_READS", "bundle_directory": str(analysts.with_name("other-review"))}
+    )
+    assert another_review["status"] == "ANALYST_READS", another_review
+    assert "pending_analyst_reads" not in another_review
     run = _session_cli(monkeypatch, capsys)
-    command = shlex.split(large["ask_now"][-1])
+    code, continued = run(
+        "--workspace",
+        str(live.workspace),
+        "--view",
+        "full",
+        "review",
+        "continue",
+        "--dir",
+        str(analysts),
+        session="analyst-lead",
+    )
+    assert code == 0 and continued["next_action"] == "ASK_THE_PERSON_ONCE", continued
+    continuation = continued["data"]
+    assert continuation["person_questions"] == [question]
+    command = shlex.split(continuation["ask_now"][-1])
     command = command[command.index("analyst-reads") :]
     assert command[command.index("--asked") + 1] == question["words"]
 
@@ -887,10 +915,18 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert (question, words) in decisions("question")
     reading = client.request({"operation": "ANALYST_READS"})
     assert (reading["analyst_reads"], reading["answered_for"]) == ("SUBAGENTS", 3)
+    assert "pending_analyst_reads" not in reading
+    with monkeypatch.context() as later_session:
+        _session(later_session, "claude-code", "daily-lead")
+        daily = client.request(
+            {**offered, "analyst_reads_bundles": 2, "analyst_reads_bytes": 172_000}
+        )
+    assert daily["analyst_reads"] == "SUBAGENTS" and "ask_now" not in daily
 
     # Put the larger offer at the reservation boundary of a fitting relay.
     offered["analyst_reads_bundles"] = 4
     fitting = client.request({**offered, "analyst_reads_bytes": 300_000})["person_questions"][0]
+    assert set(fitting["choices"]) == {"IN_SESSION", "SUBAGENTS"}
     store = live.operations.goals.store
     reserving, overlapping = Event(), Event()
     reserve, ask = store.reserve_relay, store.decisions.ask
