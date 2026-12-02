@@ -542,6 +542,13 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     assert unopened.value.failure.code == "data_layer.log_unavailable"
     assert not history.recording()
     assert history.read_experience(limit=1) is None
+    with monkeypatch.context() as no_thread:  # a helper thread that cannot start
+        no_thread.setattr(history_startup.threading.Thread, "start", lambda thread: 1 / 0)
+        with pytest.raises(DataError) as helper:
+            history.open_history("w1", "one", folder, root)
+    assert helper.value.failure.code == "data_layer.history_unavailable"
+    assert not history.recording()
+    HostLog.open(root).close()  # the refusal released the data root's lock
     monkeypatch.setattr(history_startup, "reading_session", lambda where: 1 / 0)
     with pytest.raises(DataError) as views:
         history.open_history("w1", "one", folder, root)

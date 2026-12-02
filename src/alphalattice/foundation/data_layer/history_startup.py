@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
+from contextlib import suppress
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +55,12 @@ from alphalattice.foundation.data_layer.root import (
 )
 
 
+def _import_spans() -> None:
+    """Import the spans module and its SDK; a failure is for the opening's own import to raise."""
+    with suppress(Exception):
+        import_module("alphalattice.foundation.data_layer.spans")  # lazy: the SDK, a Host's alone
+
+
 def open_history(
     workspace_id: str,
     name: str,
@@ -77,6 +86,9 @@ def open_history(
             where = data_root() if root is None else root
             catalog_reader = None
             try:  # the views' DuckDB, checked here without the log, which only the reader opens
+                # The SDK imports on a second thread while DuckDB loads its extensions, which holds
+                # no GIL; the spans import below waits for that thread's.
+                threading.Thread(target=_import_spans, name="spans-import", daemon=True).start()
                 # All cursors share these pools. Size them before publishing the owner.
                 owner = duckdb_session(where, threads=duckdb_threads)
                 if owner is not None:
