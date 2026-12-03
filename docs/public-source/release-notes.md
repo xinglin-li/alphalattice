@@ -1,11 +1,36 @@
 # AlphaLattice release notes
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-12-02 against 0.2.10
 
 Latest released version: [0.2.10](#0210). Earlier measurements describe their own versions.
 
 ## 0.2.10
 
-<!-- Release notes will be inserted here. -->
+**AlphaLattice 0.2.10 fits research to the machine you already use: parallel work leaves room for the rest of your computer, data is stored once, first use asks fewer and clearer questions, and Evidence and the Host respond faster.**
+
+### Faster against 0.2.9
+
+On a Windows desktop with four cores, both versions installed from their wheels, in one paired comparison:
+
+- Evidence's run took 5.2 s against 7.6 s, and opening its runtime 0.6 s against 1.1 s.
+- A first query read took 0.47 s against 0.83 to 0.92 s, and stopping the Host 0.10 s against 0.54 s.
+- Planning a Daily took 0.80 s against 1.29 s. Preparing the Daily took 26.3 s against 26.1 s, the same within its noise.
+
+### Lighter on your machine
+
+- Parallel research work runs below normal priority, leaves at least two processors idle, uses at most three quarters of them, and rereads the machine's load between units, so a game or other work keeps its share. A core count you set is used as set.
+- Each piece of content is stored once and cited where it is used. A superseded Feature panel generation is released once no Task still reads it, and the current one is never touched.
+- Strategy building reuses a finished Task's idle workers for the next start like it, which cuts its CPU time.
+
+### Smoother first use
+
+- One command carries first use from preparation to the review, and the agent asks once how to read the Analyst bundles, with each way's size and expected minutes. When the bundles do not fit one session, only the subagent way is offered.
+- A completed goal offers to record experience as an option instead of a required step, and the Daily closes its Session's goal after a published review.
+- A refused request names the fields its location accepts, so an agent can correct it in one try.
+
+### Not yet proved
+
+- Opening Evidence's history reads 0.93 to 0.99 s against 0.2.9's 0.66 s on the same desktop. Both versions take the same steps; the versions run on different Python interpreters, and the remaining share of each is being measured.
+
 
 **Start with a fresh data root and research workspace.** AlphaLattice now uses
 BLAKE3 for internal identities and verification. It opens only data created in

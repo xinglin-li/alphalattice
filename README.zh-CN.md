@@ -19,7 +19,8 @@
 
 ## 0.2.10：现已提供
 
-<!-- Release notes will be inserted here. -->
+**当前版本为 0.2.10。** 这个版本让研究适配你现有的电脑：并行计算以低于正常的优先级运行，给电脑上的其他工作留出余量；每份数据只存一次；首次使用时提的问题更少、更清楚；Evidence 和 Host 的响应比 0.2.9 更快。0.2.10 请使用新的数据根目录。
+
 
 [0.2.10 发行说明（英文）](docs/public-source/release-notes.md#0210)
 
@@ -235,7 +236,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 关于
 
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-12-02 against 0.2.10
 
 [设计原则](docs/public-source/design-principles.md)解释了代理、软件和用户如何分工。
 

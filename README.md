@@ -26,7 +26,8 @@ locally and is open source.
 
 ## 0.2.10, now
 
-<!-- Release notes will be inserted here. -->
+**0.2.10 is the current release.** It fits research to the machine you already use: parallel work runs below normal priority and leaves room for the rest of your computer, each piece of data is stored once, first use asks fewer and clearer questions, and Evidence and the Host respond faster than in 0.2.9. Start 0.2.10 with a fresh data root.
+
 
 [0.2.10 release notes](docs/public-source/release-notes.md#0210)
 
@@ -336,7 +337,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-12-02 against 0.2.10
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.
