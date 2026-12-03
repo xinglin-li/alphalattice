@@ -179,6 +179,8 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
     native._initializer = _start_pool_worker
     if sys.platform != "win32":
         child_process.own_pool_trees(pool, psutil, tree_memory(kind))
+    else:
+        child_process.label_windows_pool_workers(pool, kind)
     admission = Lock()
     submit, shutdown = pool.submit, pool.shutdown
 

@@ -668,12 +668,24 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         live._reopen_workspace()
     assert lease.held
 
-    pressure_trims = []
+    pressure_trims, read_in_transition = [], []
+    floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
+
+    def reading() -> dict:  # taken while the dispatcher still holds admission
+        read_in_transition.append(live.dispatcher._lock._is_owned())
+        return floor
+
     with monkeypatch.context() as patch:
         patch.setattr(recall, "close", lambda: pressure_trims.append(ticks[0]))
+        patch.setattr(
+            "alphalattice.evidence.alternative_evidence.runtime.execution.memory_reading", reading
+        )
         assert trim(memory_pressure=True) and lease.held
         assert not trim(memory_pressure=True)
-        assert pressure_trims == [before + 120]
+        assert pressure_trims == [before + 120] and read_in_transition == [True]
+        log = live.workspace / "runtime" / "execution" / "memory.jsonl"
+        kept = json.loads(log.read_bytes().splitlines()[-1])
+        assert (kept["boundary"], kept["private_bytes"]) == ("deep_retirement", 7)
         assert not live.dispatcher.worker_alive
         assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
 

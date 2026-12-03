@@ -447,8 +447,11 @@ class LocalBackgroundDispatcher:
             suspend()
             return True
 
-    def deepen_when_idle(self, seconds: float, release: Callable[[], None]) -> bool:
-        """Trim reusable resources with no admitted work, including during suspension."""
+    def deepen_when_idle(
+        self, seconds: float, release: Callable[[], None], settled: Callable[[], None]
+    ) -> bool:
+        """Trim reusable resources with no admitted work, including during suspension; `settled`
+        runs once they are released, before any work is admitted again."""
         with self._lock:
             if (
                 self._deep_trimmed
@@ -462,6 +465,7 @@ class LocalBackgroundDispatcher:
             if scope is not None:
                 scope.close()
             self._deep_trimmed = True
+            settled()
             return True
 
     def seconds_to_trim(self, light: float, deep: float) -> float | None:

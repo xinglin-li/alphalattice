@@ -572,6 +572,13 @@
         }
       ],
       "note": "The attached retrieval launch observes the serving Host's tree against the Host budget. The serving Host owns enforcement and writes the breach receipt before exit. Detached launch bypasses this boundary. On Windows, creation precedes Job assignment. The child stays suspended until assignment."
+    },
+    "log_reader": {
+      "owner": "src/alphalattice/foundation/data_layer/reading.py",
+      "owner_package": "alphalattice.foundation.data_layer",
+      "defined_by": "src/alphalattice/foundation/data_layer/reading.py::LogReader",
+      "tree_memory_bytes": "undeclared",
+      "description": "The Host's one reader of the data root's log views, started ahead of the first read and ended at close; labelled for the meter, with no tree budget of its own."
     }
   },
   "console_windows": 0,

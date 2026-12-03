@@ -66,6 +66,7 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     below_normal_thread,
     budget_cores,
     machine_load,
+    memory_reading,
     platform_identity,
     process_priority,
 )
@@ -389,6 +390,12 @@ class WorkspaceApplicationSession:
                 parallel_width=live_width if polite else None,
             ),
         ):
+            # Last, once the Task has released everything: what the Host's tree still holds.
+            after_release.callback(
+                lambda: store.record_memory(
+                    "task_release", memory_reading(), at=clock(), task_id=task.task_id
+                )
+            )
             after_release.callback(_finish_task_readers)
             reader_threads = _apply_task_reader_policy()
             store.record(

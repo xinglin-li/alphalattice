@@ -6,10 +6,13 @@
 
 `private_bytes` reads one process, this one by default, and answers None once it has gone or the
 platform cannot say. `MemoryPeak` holds the highest reading a process reaches while a block
-runs. Every product memory reading goes through this module: a structural guard refuses psutil's
+runs. `label` records the registered kind (config/registries/process-budgets.json) of each process
+this one starts, and `tree_reading` reads this process's tree once: each kind's tree's bytes, and
+each other live descendant by name, never folded into another's. Every product memory reading
+goes through this module: a structural guard refuses psutil's
 ``memory_info`` and ``memory_full_info``, ``resource.getrusage`` and the native counters anywhere
 else, so a Task's admission, its telemetry and its tree's budget read one quantity. Standard
-library only.
+library only: the tree reading lists processes through the psutil its caller passes.
 """
 
 from __future__ import annotations
@@ -25,9 +28,9 @@ from typing import Any, Final
 
 _QUERY_LIMITED_AND_READ: Final = 0x1000 | 0x0010  # PROCESS_QUERY_LIMITED_INFORMATION, VM_READ
 _RUSAGE_INFO_V4: Final = 4
-_FOOTPRINT, _LIFETIME_MAX_FOOTPRINT = 7, 28
-"""Where rusage_info_v4 keeps ri_phys_footprint and ri_lifetime_max_phys_footprint, counted in
-the 64-bit fields that follow its 16-byte uuid."""
+_FOOTPRINT, _STARTED, _LIFETIME_MAX_FOOTPRINT = 7, 8, 28
+"""Where rusage_info_v4 keeps ri_phys_footprint, ri_proc_start_abstime and
+ri_lifetime_max_phys_footprint, counted in the 64-bit fields that follow its 16-byte uuid."""
 
 
 class _Counters(ctypes.Structure):
@@ -66,6 +69,9 @@ def _kernel32() -> Any:
         ctypes.c_uint32,
     ]
     kernel.K32GetProcessMemoryInfo.restype = ctypes.c_int
+    times = [ctypes.c_void_p, *[ctypes.POINTER(ctypes.c_uint64)] * 4]
+    kernel.GetProcessTimes.argtypes = times
+    kernel.GetProcessTimes.restype = ctypes.c_int
     return kernel
 
 
@@ -115,6 +121,31 @@ def _linux_private(pid: int | None) -> int | None:
     return sum(int(value) for value in kibibytes) * 1024 if kibibytes else None
 
 
+def process_start(pid: int) -> int | None:
+    """Process `pid`'s start as its platform counts it (Windows' creation time, macOS' start
+    abstime, Linux's start ticks), equal only for the same process; None once it has ended."""
+    if sys.platform == "win32":
+        kernel = _kernel32()
+        handle = kernel.OpenProcess(_QUERY_LIMITED_AND_READ, 0, pid)
+        if not handle:
+            return None
+        try:
+            times = [ctypes.c_uint64() for _ in range(4)]  # creation, exit, kernel, user
+            if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+                return None
+            return int(times[0].value)
+        finally:
+            kernel.CloseHandle(handle)
+    if sys.platform == "darwin":
+        usage = _darwin_usage(pid)
+        return None if usage is None else int(usage.fields[_STARTED])
+    try:  # the 22nd field, after the parenthesized name, which may hold spaces
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
+    except OSError:
+        return None
+    return int(stat.rpartition(b")")[2].split()[19])
+
+
 def private_bytes(pid: int | None = None) -> int | None:
     """Process `pid`'s private bytes (this process's when None), or None when it has ended,
     may not be read, or its platform keeps no such count."""
@@ -139,6 +170,110 @@ def lifetime_peak_bytes() -> int | None:
         usage = _darwin_usage(None)
         return None if usage is None else int(usage.fields[_LIFETIME_MAX_FOOTPRINT])
     return None
+
+
+_KINDS: dict[int, tuple[str, int]] = {}
+"""Each process this one started with a registered kind since the last tree reading or still
+alive: its pid, kind and start (`process_start`), so a pid reused after its process ended reads with
+no kind. `tree_reading` drops the entries of ended processes."""
+_KINDS_LOCK = threading.Lock()
+_KINDS_MOST: Final = 4096
+"""The most labels held between two tree readings; beyond it the oldest label is dropped, and its
+process, if still alive, reads by name."""
+
+
+def label(pid: int, kind: str) -> None:
+    """Record that process `pid`, just started by this one (or this one), is of registered kind
+    `kind`; one that has already ended is not recorded."""
+    started = process_start(pid)
+    if started is not None:
+        with _KINDS_LOCK:
+            if len(_KINDS) >= _KINDS_MOST:
+                _KINDS.pop(next(iter(_KINDS)))
+            _KINDS[pid] = (kind, started)
+
+
+def _name(processes: Any, pid: int) -> str | None:
+    """Process `pid`'s name, or None when it cannot be read."""
+    try:
+        return str(processes.Process(pid).name())
+    except processes.Error:
+        return None
+
+
+def _gone(processes: Any, pid: int, began: int | None) -> bool:
+    """The re-check of a member some fact of which could not be read: True only when `pid` is no
+    longer live, or now names a process started after the one the walk found."""
+    if not processes.pid_exists(pid):
+        return True
+    now = process_start(pid)
+    return began is not None and now is not None and now != began
+
+
+def _tree(snapshot: dict[int, int], root: int) -> tuple[dict[int, int | None], dict[int, int]]:
+    """`root` and its descendants in one parent snapshot: each member's start (`process_start`, None
+    when it cannot be read) and parent. A listed child that started before its parent holds a
+    reused pid and is left out, with its own descendants; one whose start or whose parent's start
+    cannot be read stays in its branch. Each pid is visited once."""
+    children: dict[int, list[int]] = {}
+    for pid, parent in snapshot.items():
+        if pid != parent:
+            children.setdefault(parent, []).append(pid)
+    started: dict[int, int | None] = {root: process_start(root) or 0}
+    parents: dict[int, int] = {}
+    waiting = [root]
+    while waiting:
+        parent = waiting.pop()
+        for pid in children.get(parent, ()):
+            began, before = process_start(pid), started[parent]
+            if pid in started or (began is not None and before is not None and began < before):
+                continue  # visited, or a reused pid
+            started[pid], parents[pid] = began, parent
+            waiting.append(pid)
+    return started, parents
+
+
+def tree_reading(processes: Any) -> dict[str, Any]:
+    """This process and its live descendants, found in one parent snapshot that `processes`
+    (psutil) takes, each read once by `private_bytes`. `kinds` holds the bytes of each labelled
+    kind's tree: the labelled process and its descendants that carry no label of their own (a
+    venv launcher's interpreter, a worker's helper), as the kind's tree budget counts them. This
+    process counts under its own label alone. `unlabelled` names each other descendant by pid,
+    name and bytes; `unread`, each member whose start, name or bytes could not be read, by pid,
+    name (None when unread) and kind. Only a re-check that finds such a member gone, or its pid
+    reused, leaves it out. `private_bytes` is the sum of what was read."""
+    root = os.getpid()
+    # One snapshot of every parent, the one psutil's children() takes: Windows' ppid() takes a
+    # fresh snapshot per call, about 18 ms each.
+    snapshot = processes._ppid_map()
+    started, parents = _tree(snapshot, root)
+    with _KINDS_LOCK:
+        for ended in [pid for pid in _KINDS if pid not in snapshot]:
+            del _KINDS[ended]
+        own = {pid: kind for pid, (kind, began) in _KINDS.items() if started.get(pid) == began}
+
+    def kind_of(pid: int) -> str | None:
+        if pid == root:
+            return own.get(pid)
+        while pid != root and pid not in own:
+            pid = parents[pid]
+        return own.get(pid) if pid != root else None
+
+    by_kind: dict[str, int] = {}
+    unlabelled: list[dict[str, Any]] = []
+    unread: list[dict[str, Any]] = []
+    for pid, began in started.items():
+        held = private_bytes(None if pid == root else pid)
+        kind, name = kind_of(pid), _name(processes, pid)
+        if held is None or began is None or name is None:
+            if pid == root or not _gone(processes, pid, began):
+                unread.append({"pid": pid, "name": name, "kind": kind})
+        elif kind is None:
+            unlabelled.append({"pid": pid, "name": name, "private_bytes": held})
+        else:
+            by_kind[kind] = by_kind.get(kind, 0) + held
+    read = sum(by_kind.values()) + sum(row["private_bytes"] for row in unlabelled)
+    return {"private_bytes": read, "kinds": by_kind, "unlabelled": unlabelled, "unread": unread}
 
 
 class MemoryPeak:

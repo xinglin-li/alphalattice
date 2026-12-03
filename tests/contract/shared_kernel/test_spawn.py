@@ -1098,6 +1098,7 @@ def test_a_failed_pool_shutdown_still_closes_its_trees(monkeypatch):
     trees = [SimpleNamespace(_stopped=False, close=partial(closed.append, name)) for name in names]
     pool._owned_process_trees = trees
     monkeypatch.setattr(execution_spawn, "own_pool_trees", lambda *a: None)
+    monkeypatch.setattr(execution_spawn, "label_windows_pool_workers", lambda *a: None)
     monkeypatch.setattr(
         spawn, "interrupt_on_execution_stop", lambda _: lambda: closed.append("stop")
     )

@@ -4143,12 +4143,32 @@
       "source_commit": "469ee7d0f13fd56f1e7151dc97f0c69e0158fba7",
       "description": "Keeps each published market selection's bodies as this process read them from the catalog, so a fresh database instance of any file holding the same selection fills its in-memory copy without attaching or reading the catalog again."
     },
+    "src/alphalattice/kernel/telemetry/meter.py::_KINDS::process-kind-labels": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_KINDS"
+      ],
+      "definition_line": 175,
+      "key": "Process id, with the process's start as its platform counts it",
+      "dependency_coverage": "The labelled process's identity: a reused process id reads with no kind",
+      "invalidation_rule": "The labelled process ends",
+      "size_bound": "4096 entries",
+      "bound_scope": "per process",
+      "eviction": "Each tree reading drops the entries of ended processes; past 4096 the oldest label is dropped",
+      "safe_to_drop": "No: a dropped label reads its process as unlabelled until it ends",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _KINDS in meter"
+      },
+      "source_commit": "8d1fee6537fdab2a75f2f83e31ae28063ffa5525",
+      "description": "Keeps the registered kind of each live process this process started, so the memory meter's tree reading names its bytes by kind."
+    },
     "src/alphalattice/kernel/telemetry/meter.py::_kernel32::windows-memory-counters-library": {
       "owner": "alphalattice.kernel.telemetry",
       "defined_by": [
         "src/alphalattice/kernel/telemetry/meter.py::_kernel32"
       ],
-      "definition_line": 56,
+      "definition_line": 59,
       "key": "Unit key: the process's one loaded library",
       "dependency_coverage": "None: Windows' kernel32 with the memory meter's calls typed, fixed for the process",
       "invalidation_rule": "Process end",
@@ -4168,7 +4188,7 @@
       "defined_by": [
         "src/alphalattice/kernel/telemetry/meter.py::_proc_pid_rusage"
       ],
-      "definition_line": 73,
+      "definition_line": 79,
       "key": "Unit key: the process's one loaded library",
       "dependency_coverage": "None: macOS' libproc proc_pid_rusage with its argument types, fixed for the process",
       "invalidation_rule": "Process end",

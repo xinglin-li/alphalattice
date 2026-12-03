@@ -32,7 +32,7 @@ from sys import _getframe
 from typing import Any, Protocol, Self
 
 from alphalattice.kernel.resources import TaskResource, register_task_resource
-from alphalattice.kernel.telemetry import private_bytes
+from alphalattice.kernel.telemetry import label, private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -140,13 +140,16 @@ class TreeMemory:
 
 
 def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
-    """Start the Host log reader's single service, returned by its Host owner."""
-    return subprocess.Popen(
+    """Start the Host log reader's single service, returned by its Host owner and labelled
+    with its kind, log_reader."""
+    process = subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    label(process.pid, "log_reader")
+    return process
 
 
 @contextmanager
@@ -301,6 +304,8 @@ def attached(
         )
         try:
             job.assign_and_resume(process, thread)
+            if memory is not None:
+                label(pid, memory.kind)
             wait_ms = int(DEFAULT_TIMEOUT * 1000)
             while _winapi.WaitForSingleObject(process, wait_ms) == _winapi.WAIT_TIMEOUT:
                 if (reason := stop_reason()) is not None:
@@ -887,6 +892,7 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
     pool._owned_process_trees = owners
 
     def observe(worker: Any, scope: LinuxScope | None = None) -> None:
+        label(worker.pid, memory.kind)
         lineage = DarwinTree(worker.pid) if sys.platform == "darwin" else None
         owners.append(
             _PosixMemoryWatch(
@@ -915,6 +921,20 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
             worker = next(child for pid, child in pool._processes.items() if pid not in previous)
             observe(worker, linux_worker_scope(worker.pid) if has_linux_scope else None)
             release.send_bytes(b"1")
+
+    pool._spawn_process = start
+
+
+def label_windows_pool_workers(pool: Any, kind: str) -> None:
+    """Label each worker a Windows pool starts with its registered kind: there no tree owner
+    wraps the start (`own_pool_trees` labels POSIX workers as it observes them)."""
+    launch = pool._spawn_process
+
+    def start() -> None:
+        started = set(pool._processes)
+        launch()
+        for pid in set(pool._processes) - started:
+            label(pid, kind)
 
     pool._spawn_process = start
 
@@ -995,6 +1015,7 @@ def _cgroup_admits() -> bool:
 @contextmanager
 def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator[None]:
     """Own a real serving process throughout its operating-system lifetime."""
+    label(os.getpid(), memory.kind)
     _HELD.append(memory)
     try:
         if sys.platform == "win32":
@@ -1355,6 +1376,8 @@ def run(
             except BaseException as cleanup:
                 error.add_note(f"Closing the failed child start: {cleanup}")
         raise
+    if memory is not None:
+        label(process.pid, memory.kind)
 
     group_stopped = False
     group_lock = threading.Lock()

@@ -16,14 +16,18 @@ one model at a time on the budget's cores, behind LightGBM's sealed canary
 `runtime/execution/model-fits.jsonl`. Each Task the Host starts reads
 DuckDB and Arrow on the budget's cores (`workspace_runtime.reader_threads`); what it started
 with is appended to `runtime/execution/tasks.jsonl`; Tasks that run at once
-share the budget's cores by lease (`TaskCpuLeases`). A Feature build in the
-Task spreads its listings' computation over the Host's kept workers on those cores, one of them
-left to the build's writer (`feature_engine.runtime.service`); the rows are the same at any count.
+share the budget's cores by lease (`TaskCpuLeases`). What the Host's process tree held in private
+bytes, by process kind, when a Task released its resources, when the idle workspace was suspended
+and when its warm work was retired is appended to `runtime/execution/memory.jsonl`. A Feature
+build in the Task spreads its listings' computation over the Host's kept workers on those cores,
+one of them left to the build's writer (`feature_engine.runtime.service`); the rows are the same
+at any count.
 """
 
 from __future__ import annotations
 
 import importlib.metadata
+import logging
 import os
 import platform
 import time
@@ -32,7 +36,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import Condition, Lock
-from typing import Annotated, Literal, Protocol, TypeVar, cast
+from typing import Annotated, Any, Literal, Protocol, TypeVar, cast
 from uuid import UUID
 
 import psutil
@@ -53,7 +57,9 @@ from alphalattice.kernel.resources import (
     logical_cpu_count,
     use_resource_lease,
 )
+from alphalattice.kernel.telemetry import tree_reading
 
+_LOG = logging.getLogger(__name__)
 AUTO_FOREGROUND_HEADROOM = 2
 AUTO_FOREGROUND_MAXIMUM_SHARE = 0.75
 
@@ -77,6 +83,7 @@ FIRST_UNIT_WAIT_SECONDS = 1800.0
 """The longest a later unit waits for its book's first unit (162 s on the median book)."""
 MODEL_FITS_FILE = "model-fits.jsonl"
 TASKS_FILE = "tasks.jsonl"
+MEMORY_FILE = "memory.jsonl"
 MAXIMUM_CPU_BUDGET = 1024
 
 Cores = Annotated[int, Field(ge=1, le=MAXIMUM_CPU_BUDGET, strict=True)]
@@ -196,7 +203,73 @@ class ModelFitExecution(_Record):
     Empty on records written before it was kept."""
 
 
-_Logged = TypeVar("_Logged", PreparationExecution, ModelFitExecution, TaskReaderExecution)
+class ProcessBytes(_Record):
+    """One live process of the Host's tree with no registered kind, by name."""
+
+    pid: int
+    name: str
+    private_bytes: int = Field(ge=0)
+
+
+class UnreadProcess(_Record):
+    """One live process of the Host's tree whose start, name or private bytes could not be read."""
+
+    pid: int
+    name: str | None
+    kind: str | None
+
+
+class MemoryBoundary(_Record):
+    """What the Host's process tree held at one boundary, read once by the one meter
+    (`kernel.telemetry.tree_reading`): its private bytes by registered process kind, and each
+    process with no kind by name."""
+
+    boundary: Literal["task_release", "idle_suspension", "deep_retirement"]
+    task_id: UUID | None = None
+    """The released Task's, at a task_release."""
+    at: datetime
+    private_bytes: int = Field(ge=0)
+    kinds: dict[str, int]
+    unlabelled: tuple[ProcessBytes, ...]
+    unread: tuple[UnreadProcess, ...]
+
+
+_Logged = TypeVar(
+    "_Logged", PreparationExecution, ModelFitExecution, TaskReaderExecution, MemoryBoundary
+)
+
+
+def memory_reading() -> dict[str, Any] | None:
+    """The Host's process tree as the one meter reads it now (`kernel.telemetry.tree_reading`),
+    for a boundary's record; None, logged by name, when the reading fails (a process psutil may
+    not read included, as Linux's parent snapshot raises), so a boundary's sample is omitted and
+    never fails the transition that takes it."""
+    try:
+        reading: dict[str, Any] = tree_reading(psutil)
+    except (OSError, ValueError, psutil.Error) as error:
+        _LOG.warning("the memory reading was omitted: %r", error)
+        return None
+    return reading
+
+
+class MemorySamples:
+    """The boundary readings of one idle trim: each taken with its time at the end of its
+    transition, under the dispatcher's lock, and appended in order once the dispatcher returns,
+    outside admission."""
+
+    def __init__(self, clock: Callable[[], datetime]) -> None:
+        """Bind the Host's clock; nothing is read until a transition takes its sample."""
+        self.clock = clock
+        self.taken: list[tuple[Literal["idle_suspension", "deep_retirement"], datetime, Any]] = []
+
+    def take(self, boundary: Literal["idle_suspension", "deep_retirement"]) -> None:
+        """Read the tree and the time together, as the transition's last step."""
+        self.taken.append((boundary, self.clock(), memory_reading()))
+
+    def keep(self, store: CpuBudgetStore) -> None:
+        """Append each sample taken, oldest first; an omitted one appends nothing."""
+        for boundary, at, reading in self.taken:
+            store.record_memory(boundary, reading, at=at)
 
 
 def parse_cpu_budget(value: object) -> Literal["auto"] | int:
@@ -356,7 +429,8 @@ class CpuBudgetStore:
         return budget
 
     def record(
-        self, execution: PreparationExecution | ModelFitExecution | TaskReaderExecution
+        self,
+        execution: PreparationExecution | ModelFitExecution | TaskReaderExecution | MemoryBoundary,
     ) -> None:
         """Append an execution receipt to its corresponding log."""
         name = (
@@ -364,6 +438,8 @@ class CpuBudgetStore:
             if isinstance(execution, ModelFitExecution)
             else TASKS_FILE
             if isinstance(execution, TaskReaderExecution)
+            else MEMORY_FILE
+            if isinstance(execution, MemoryBoundary)
             else PREPARATIONS_FILE
         )
         with self._lock:
@@ -410,6 +486,24 @@ class CpuBudgetStore:
             if wanted(value):
                 found.append(value)
         return found
+
+    def record_memory(
+        self,
+        boundary: Literal["task_release", "idle_suspension", "deep_retirement"],
+        reading: dict[str, Any] | None,
+        *,
+        at: datetime,
+        task_id: UUID | None = None,
+    ) -> None:
+        """Append `reading` (`memory_reading`), taken with `at` at the boundary, as its record; an
+        omitted reading appends nothing, and a write refused is logged, never raised: the record
+        explains memory and decides nothing."""
+        if reading is None:
+            return
+        try:
+            self.record(MemoryBoundary(boundary=boundary, task_id=task_id, at=at, **reading))
+        except (OSError, ValueError) as error:
+            _LOG.warning("the %s memory record was not kept: %r", boundary, error)
 
     def last_model_fits(self) -> ModelFitExecution | None:
         """Return the last Alpha study's LightGBM execution, if recorded."""

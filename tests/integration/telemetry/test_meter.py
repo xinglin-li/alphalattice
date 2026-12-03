@@ -1,8 +1,24 @@
+import json
+import multiprocessing
+import os
 import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from pathlib import Path
 
+import psutil
 import pytest
 
-from alphalattice.kernel.telemetry import MemoryPeak, lifetime_peak_bytes, private_bytes
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
+from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.kernel.execution import child_process, execution_port
+from alphalattice.kernel.telemetry import (
+    MemoryPeak,
+    lifetime_peak_bytes,
+    private_bytes,
+    tree_reading,
+)
 
 TEST_SOURCE = "src/alphalattice/kernel/telemetry/meter.py"
 
@@ -26,3 +42,119 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
         ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
         assert len(ballast) == 64 << 20
     assert peak.bytes >= held + (32 << 20)
+
+
+_KINDS = runtime_json("config/registries/process-budgets.json")["kinds"]
+_LAUNCH = {
+    "host": "current_tree",
+    "attached_retrieval_host_child": "attached",
+    "kept_worker": "pool",
+    "causal_derivation_worker": "pool",
+    "log_reader": "piped",
+}
+"""How each registered kind's owner starts its process; every other kind runs as a child."""
+_POOLS = {"kept_worker": "task-child", "causal_derivation_worker": "causal-derivation"}
+_WAIT = (
+    "import os, sys, time\n"
+    "open(sys.argv[1] + '.up', 'w').close()\n"
+    "while not os.path.exists(sys.argv[1]):\n"
+    "    time.sleep(0.05)\n"
+)
+_HOST = (
+    "import json\n"
+    "import psutil\n"
+    "from alphalattice.capabilities.domain_contracts import spawn\n"
+    "from alphalattice.kernel.telemetry import tree_reading\n"
+    "with spawn.current_tree('host'):\n"
+    "    print(json.dumps(tree_reading(psutil)['kinds']))\n"
+)
+
+
+def _read(kind: str) -> dict:
+    return wait_until(
+        lambda _left: (reading := tree_reading(psutil))["kinds"].get(kind) and reading,
+        timeout=60,
+        what=f"a {kind} process in the tree reading",
+    )
+
+
+@pytest.mark.proves("telemetry.tree_is_read_by_registered_kind")
+@pytest.mark.parametrize("kind", [*sorted(_KINDS), None], ids=[*sorted(_KINDS), "no-kind"])
+def test_each_registered_kind_is_read_under_its_kind(
+    kind: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each kind in process-budgets.json, started the way its owner starts it, is read under its
+    kind, never as an unlabelled process; a child started with no kind is named by pid."""
+    environment = {**os.environ, "ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"}
+    launch = _LAUNCH.get(kind or "", "run")
+    if launch == "current_tree":  # the Host labels itself as it takes its tree
+        out = spawn.run([sys.executable, "-c", _HOST], env=environment, capture_output=True)
+        assert json.loads(out.stdout.decode().splitlines()[-1])["host"] > 0, out.stderr
+        return
+    if launch == "piped":
+        reader = child_process.start_piped([sys.executable, "-c", "import sys; sys.stdin.read()"])
+        try:
+            reading = _read(kind)
+        finally:
+            reader.communicate(timeout=60)
+        assert reader.pid not in {row["pid"] for row in reading["unlabelled"]}
+        return
+    if launch == "pool":  # the pool its owner registers, under the name the product gives it
+        workers = execution_port().register_pool(
+            ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")),
+            name=_POOLS[kind],
+            host_lifetime=True,
+        )
+        try:
+            workers.submit(time.sleep, 0).result(timeout=60)
+            _read(kind)
+        finally:
+            workers.shutdown()
+        return
+    gate = tmp_path / "gate"
+    waiter = [sys.executable, "-c", _WAIT, str(gate)]
+    if launch == "attached":
+        monkeypatch.setattr(sys, "stdin", open(os.devnull))  # noqa: SIM115 -- the child's stdin
+        call = lambda: spawn.attached(
+            waiter, env=environment, job_factory=child_process.ChildJob, process_kind=kind
+        )
+    else:
+        lease = 1 << 30 if _KINDS.get(kind or "", {}).get("tree_memory_bytes") == "lease" else None
+        call = lambda: spawn.run(waiter, env=environment, process_kind=kind, leased_memory=lease)
+    with ThreadPoolExecutor(1) as runner:
+        done = runner.submit(call)
+        try:
+            if kind is not None:  # its own processes (a venv launcher and its interpreter) only
+
+                def own(_left: float) -> tuple[set[int], dict] | None:
+                    if not Path(f"{gate}.up").exists():
+                        return None
+                    ours = {
+                        c.pid
+                        for c in psutil.Process().children(recursive=True)
+                        if str(gate) in " ".join(c.cmdline())
+                    }
+                    reading = tree_reading(psutil)
+                    return (ours, reading) if reading["kinds"].get(kind) else None
+
+                ours, reading = wait_until(own, timeout=60, what=f"the {kind} process, read")
+                assert ours and not ours & {row["pid"] for row in reading["unlabelled"]}
+            else:
+                child = wait_until(
+                    lambda _left: next(
+                        (
+                            c
+                            for c in psutil.Process().children(recursive=True)
+                            if str(gate) in " ".join(c.cmdline())
+                        ),
+                        None,
+                    ),
+                    timeout=60,
+                    what="the child with no kind",
+                )
+                rows = {row["pid"]: row for row in tree_reading(psutil)["unlabelled"]}
+                assert rows[child.pid]["name"] == child.name()
+                assert rows[child.pid]["private_bytes"] > 0
+        finally:
+            gate.touch()
+            done.result(timeout=60)

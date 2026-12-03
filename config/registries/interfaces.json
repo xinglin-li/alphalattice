@@ -5796,6 +5796,7 @@
     "port:telemetry": {
       "conformance_suite": [],
       "consumers": [
+        "alternative_evidence",
         "execution",
         "observation_runtime",
         "product_host",

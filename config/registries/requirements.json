@@ -201,6 +201,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.memory_boundaries_are_kept_in_order": {
+      "description": "Each memory boundary record keeps its transition's time and tree reading in order, names every live process it could not read, and never stops the work on a failed reading or write.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.missing_body_refused_by_name_with_its_restore": {
       "description": "A body world holds but the disk lacks is refused by name with its restore recovery, so a missing evidence body never reads as absent without the backup it needs.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -2123,7 +2129,6 @@
       "seconds": 1,
       "lower_layer": "It runs a real heartbeat thread through the installed execution port, which imports the platform's native process owner."
     },
-
     "execution.orders_tasks_within_the_grant": {
       "description": "Execution starts interactive work before queued background work, starts only the granted width, and terminates a cancelled, timed out or broken execution by name.",
       "lower_layer": "The assertion coordinates actual Task work and saturation in the existing Task Control holder across concurrent executions.",
@@ -4149,6 +4154,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads the operating system's own memory counters through its native library, which a unit test may not load."
+    },
+    "telemetry.tree_is_read_by_registered_kind": {
+      "description": "The Host's tree reading names each registered process kind's bytes under its kind and each process with no kind by pid and name.",
+      "owner": "alphalattice.kernel.telemetry",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "Each kind's process is started the way its owner starts it and read by the operating system's memory counters, which a unit test may not do."
     },
     "testing.a_golden_builds_only_where_declared": {
       "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",

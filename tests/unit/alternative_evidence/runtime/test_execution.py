@@ -1,11 +1,16 @@
+import logging
 import os
 import time
-from threading import Event, Thread
+from datetime import UTC, datetime, timedelta
+from threading import Event, Lock, Thread
+from types import SimpleNamespace
 from uuid import UUID
 
+import psutil
 import pytest
 
 from alphalattice.evidence.alternative_evidence.runtime import execution
+from alphalattice.kernel.telemetry import meter
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/runtime/execution.py"
 
@@ -199,3 +204,116 @@ def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, shrink)
         assert refused == ["resources.capacity_exceeded:cpu"] and not taken.is_set()
     else:
         assert not settled_while_held and taken.is_set() and not refused
+
+
+@pytest.mark.proves("alternative_evidence.memory_boundaries_are_kept_in_order")
+def test_each_memory_boundary_is_kept_and_read_back_in_order(monkeypatch, tmp_path) -> None:
+    """Each boundary keeps the reading taken at its moment, oldest first; a refused write is
+    logged and the work goes on."""
+    released = {"private_bytes": 30, "kinds": {"host": 20}, "unlabelled": [], "unread": []}
+    idle = {
+        "private_bytes": 9,
+        "kinds": {},
+        "unlabelled": [{"pid": 7, "name": "conhost.exe", "private_bytes": 9}],
+        "unread": [{"pid": 8, "name": "python", "kind": "kept_worker"}],
+    }
+    store = execution.CpuBudgetStore(tmp_path)
+    at = datetime(2026, 12, 3, tzinfo=UTC)
+    task = UUID(int=1)
+    store.record_memory("task_release", released, at=at, task_id=task)
+    store.record_memory("idle_suspension", idle, at=at)
+    log = tmp_path / execution.EXECUTION_DIRECTORY / execution.MEMORY_FILE
+    kept = [
+        execution.MemoryBoundary.model_validate_json(line) for line in log.read_bytes().splitlines()
+    ]
+    assert [(row.boundary, row.task_id, row.private_bytes) for row in kept] == [
+        ("task_release", task, 30),
+        ("idle_suspension", None, 9),
+    ]
+    assert kept[1].unlabelled[0].name == "conhost.exe" and kept[1].unread[0].kind == "kept_worker"
+
+    def refused(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(execution.CpuBudgetStore, "record", refused)
+    store.record_memory("deep_retirement", released, at=at)  # refused, logged, never raised
+    assert len(log.read_bytes().splitlines()) == 2
+
+
+_ROOT = os.getpid()
+# Each form: the Host's children in the snapshot, as {pid: (start, private bytes, live)} (None for
+# a fact that cannot be read), and what each idle record keeps: (unlabelled, unread).
+_FORMS = {
+    "unreadable-live-descendant": (
+        {11: (5, None, True), 12: (None, 40, True)},
+        ([], [(11, "p11", None), (12, "p12", None)]),
+    ),
+    "exited-descendant": ({13: (5, None, False)}, ([], [])),
+    "reused-pid": ({14: (0, 70, True)}, ([], [])),
+    "read-failure-in-transition": (None, None),
+    "light-then-deep": ({16: (5, 50, True)}, ([(16, "p16", 50)], [])),
+}
+
+
+@pytest.mark.proves("alternative_evidence.memory_boundaries_are_kept_in_order")
+@pytest.mark.parametrize("form", list(_FORMS), ids=list(_FORMS))
+def test_each_idle_transition_keeps_its_own_reading(monkeypatch, tmp_path, caplog, form) -> None:
+    """Each idle transition's record holds the time and tree read inside it, naming an unread live
+    member and omitting a gone one, a reused pid or a failed reading."""
+    children, kept = _FORMS[form]
+    transition, locked = Lock(), []
+
+    class Processes:
+        Error = psutil.Error
+
+        @staticmethod
+        def _ppid_map() -> dict[int, int]:
+            locked.append(transition.locked())
+            if children is None:  # psutil's Linux snapshot denied a stat, then the system refused
+                raise psutil.AccessDenied(_ROOT) if len(locked) == 1 else OSError("refused")
+            return {_ROOT: 0, **dict.fromkeys(children, _ROOT), 15: 14}
+
+        @staticmethod
+        def Process(pid: int) -> SimpleNamespace:
+            return SimpleNamespace(name=lambda: f"p{pid}")
+
+        @staticmethod
+        def pid_exists(pid: int) -> bool:
+            return pid == _ROOT or (children or {})[pid][2]
+
+    tree = {_ROOT: (1, 900), 15: (6, 30), **{pid: row[:2] for pid, row in (children or {}).items()}}
+    monkeypatch.setattr(execution, "psutil", Processes)
+    monkeypatch.setattr(meter, "process_start", lambda pid: tree[pid][0])
+    monkeypatch.setattr(meter, "private_bytes", lambda pid=None: tree[pid or _ROOT][1])
+    minute = [0]
+    samples = execution.MemorySamples(
+        lambda: datetime(2026, 12, 3, tzinfo=UTC) + timedelta(minutes=minute[0])
+    )
+    log = tmp_path / execution.EXECUTION_DIRECTORY / execution.MEMORY_FILE
+    with caplog.at_level(logging.WARNING, logger=execution.__name__):
+        for minute[0], boundary in ((2, "idle_suspension"), (30, "deep_retirement")):
+            with transition:  # the dispatcher's lock, held through each transition
+                samples.take(boundary)
+        minute[0] = 45  # admission is open again before the records are appended
+        assert not log.exists() and locked == [True, True]
+        samples.keep(execution.CpuBudgetStore(tmp_path))
+    if kept is None:
+        assert not log.exists()
+        assert caplog.text.count("the memory reading was omitted") == 2
+        return
+    rows = [
+        execution.MemoryBoundary.model_validate_json(row) for row in log.read_bytes().splitlines()
+    ]
+    unlabelled = [(row.pid, row.name, row.private_bytes) for row in rows[0].unlabelled]
+    unread = [(row.pid, row.name, row.kind) for row in rows[0].unread]
+    assert [(row.boundary, row.at.minute) for row in rows] == [
+        ("idle_suspension", 2),
+        ("deep_retirement", 30),
+    ]
+    assert rows[0].kinds == {} and (unlabelled, unread) == (
+        [(_ROOT, f"p{_ROOT}", 900), *kept[0]],
+        kept[1],
+    )
+    assert rows[1].model_dump(exclude={"boundary", "at"}) == rows[0].model_dump(
+        exclude={"boundary", "at"}
+    )

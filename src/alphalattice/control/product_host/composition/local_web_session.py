@@ -98,6 +98,10 @@ from alphalattice.control.workspace_runtime.database import (
     keep_workspace_databases,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.evidence.alternative_evidence.runtime.execution import (
+    CpuBudgetStore,
+    MemorySamples,
+)
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     OfficialSourceAdmission,
     admit_workspace_source,
@@ -859,12 +863,20 @@ class LocalPortfolioWebSession:
         """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
         if self.dispatcher is None:
             return False
-        light = self.dispatcher.suspend_when_idle(
-            120, self._suspend_workspace, self._reopen_workspace
-        )
+        # What the tree holds once each trim has released what it releases.
+        samples = MemorySamples(self.clock)
+
+        def suspend() -> None:
+            self._suspend_workspace()
+            samples.take("idle_suspension")
+
+        light = self.dispatcher.suspend_when_idle(120, suspend, self._reopen_workspace)
         deep = self.dispatcher.deepen_when_idle(
-            0 if memory_pressure else 1800, self._drop_warm_work
+            0 if memory_pressure else 1800,
+            self._drop_warm_work,
+            lambda: samples.take("deep_retirement"),
         )
+        samples.keep(CpuBudgetStore(self.workspace / "runtime"))
         return light or deep
 
     def seconds_to_trim(self) -> float | None:
