@@ -48,9 +48,10 @@ def pytest_collection_modifyitems(items):
         )
         hang = max(HANG_SECONDS, limit or 0)  # a test's own longer bound stays
         item.add_marker(pytest.mark.timeout(hang, func_only=False), append=False)
-        item.user_properties[:] = [
+        item.user_properties[:] = [  # a unit test's speed budget is the commit stage's to judge
             (key, hang if key == "test_timeout_seconds" else value)
             for key, value in item.user_properties
+            if key != "speed_budget_seconds"
         ]
     return result
 

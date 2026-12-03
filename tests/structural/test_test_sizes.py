@@ -519,6 +519,7 @@ def _memory_checks_read_no_host():
         call_seconds = {
             "own-bad": "float('nan')",
             "own-over": "0.7",
+            "own-over-public": "0.7",
             "own-boundary": "0.6",
         }.get(case, "0.4")
         (tmp_path / "phase_probe.py").write_text(
@@ -531,6 +532,10 @@ def _memory_checks_read_no_host():
             encoding="utf-8",
         )
         phase_args = ["-p", "phase_probe", "--log-file", str(tmp_path / "events.log")]
+        if case == "own-over-public":  # the public shard stops hangs; budgets are the commit's
+            shard = root / "scripts/release/public_test_shard.py"
+            (tmp_path / shard.name).write_bytes(shard.read_bytes())
+            phase_args += ["-p", shard.stem]
     result = _layer_child(
         root,
         tmp_path,
