@@ -4157,6 +4157,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.native_threads_are_held_and_polite": {
+      "description": "If a Host loaded numpy before its native ceiling, or a worker ran at normal priority or past it, the product would take the person's cores.",
+      "lower_layer": "It reads a fresh interpreter's imports at the Host's and the sandbox's real entries and a spawned worker's own priority and thread variables, which no in-process unit can observe.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 30
+    },
     "task_control.recovery_names_its_verifiers_refusal": {
       "description": "A recovery whose verifier refuses a verified stage stops with the stage and the verifier's own refusal, its owner code or else its type, in the Task's code.",
       "owner": "alphalattice.control.task_control",

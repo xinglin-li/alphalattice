@@ -740,7 +740,7 @@ def prepare_native_threads(workspace: Path) -> None:
     allowed = len(current_allowed_logical_processors()) or 1
     budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
     bound_native_threads(
-        safe_intra_op_threads(allowed) if budget == "auto" else min(allowed, budget)
+        safe_intra_op_threads(allowed if budget == "auto" else min(allowed, budget))
     )
 
 

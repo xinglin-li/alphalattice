@@ -412,7 +412,7 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 chosen_at=datetime(2026, 10, 9, tzinfo=UTC),
                 field="tasks_running",
             )
-            busy = iter((0.0, 3.0, 3.0))
+            busy = iter((0.0, 3.0, 0.0))
             capacity = SimpleNamespace(
                 allowed_logical_processor_ids=(0, 1, 2, 3),
                 total_memory_bytes=4 * 1024**3,
@@ -448,11 +448,11 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             finally:
                 context.run(wide.close)
             session.task_control_registry.overlapping = lambda _task: False
-            with session.task_resources(wider, clock):
-                assert execution.TASK_LEASES.current() == 4
+            with session.task_resources(wider, clock):  # every Task leaves the foreground two
+                assert execution.TASK_LEASES.current() == 2
             fixed.setattr(execution, "busy_logical_processors", lambda **_kw: 3.0)
-            with session.task_resources(narrower, clock):
-                assert execution.TASK_LEASES.current() == 4
+            with session.task_resources(narrower, clock):  # and reads the machine's load
+                assert execution.TASK_LEASES.current() == 1
             narrower.task_kind = "workspace_preparation"
             with session.task_resources(narrower, clock):
                 assert execution.TASK_LEASES.current() == 1

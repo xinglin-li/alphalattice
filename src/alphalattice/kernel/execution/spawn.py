@@ -207,7 +207,7 @@ def below_normal_thread() -> Iterator[bool]:
 
 
 def lower_worker_priority() -> None:
-    """Keep a parallel worker below the person's foreground processes."""
+    """Keep a worker below the person's foreground processes."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE

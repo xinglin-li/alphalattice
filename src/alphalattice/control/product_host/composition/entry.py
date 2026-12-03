@@ -53,6 +53,9 @@ def serve(arguments: list[str]) -> int:
         is not None
     ):
         return refusal
+    # Before anything loads numpy (the manifest read below does): OpenBLAS reads its ceiling
+    # once, as it loads.
+    prepare_native_threads(selected.workspace)
     from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
 
     from .research_workspace import (  # lazy: Host manifest
@@ -83,7 +86,6 @@ def serve(arguments: list[str]) -> int:
         return _refusal(error.failure_code, error.detail, error.next_action)
 
     _install_storage_driver()
-    prepare_native_threads(selected.workspace)
 
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,
@@ -184,8 +186,12 @@ def restore(
 def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -> dict[str, object]:
     """Try an agent's model on a copy of the workspace, at rest, and record the trial (EX).
 
-    Its saved-object readback is shared with the checkout verification probe.
+    Its saved-object readback is shared with the checkout verification probe. Its numerical
+    libraries hold the workspace's native ceiling, as a Host's do.
     """
+    from .web_launcher import prepare_native_threads  # lazy: before any numerical import
+
+    prepare_native_threads(workspace)
     _install_storage_driver()
     from .model_sandbox import run_sandbox  # lazy: a CLI call that sends no trial loads no store
 

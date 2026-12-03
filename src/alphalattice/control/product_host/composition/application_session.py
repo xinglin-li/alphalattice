@@ -416,11 +416,11 @@ class WorkspaceApplicationSession:
             and refused is None
             and (joining or self.task_control_registry.overlapping(task))
         )
-        polite = task.task_kind == "workspace_preparation"
+        preparation = task.task_kind == "workspace_preparation"
         automatic = budget.cpu_budget == "auto"
-        machine = machine_load(sample_busy=(shares or polite) and automatic)
-        cores, reason = budget_cores(budget, machine, polite=polite)
-        processor_ids = current_allowed_logical_processors() if polite and automatic else ()
+        machine = machine_load(sample_busy=automatic)  # every Task leaves the foreground room
+        cores, reason = budget_cores(budget, machine, polite=True)
+        processor_ids = current_allowed_logical_processors() if preparation and automatic else ()
         workers = cores
         if processor_ids:
             workers, _ = budget_cores(
@@ -461,7 +461,7 @@ class WorkspaceApplicationSession:
             below_normal_thread() if beside else nullcontext(False) as lowered,
             task_resource_lifetime(
                 strict=installation() == "checkout",
-                parallel_width=live_width if polite else None,
+                parallel_width=live_width if preparation else None,
             ),
         ):
             # Last, once the Task has released everything: what the Host's tree still holds.

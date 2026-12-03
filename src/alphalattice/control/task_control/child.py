@@ -91,6 +91,7 @@ from alphalattice.kernel.resources import (
     bound_native_threads,
     cpu_width,
     current_resource_lease,
+    native_thread_ceiling,
     task_has_parallel_policy,
     task_parallel_width,
     task_resource_lifetime,
@@ -167,15 +168,15 @@ One no Task adopts retires after `KEPT_WORKER_IDLE_SECONDS`, before any start of
 it (`_worker`), past the last finished Task's width (`_hand_back`), and at the Host's stop
 (`retire_idle_workers`): a spare never runs beside a worker a Task had to start. A retiring one
 stays in `_RETIRING` until its shutdown succeeds."""
-type _Start = tuple[int, tuple[str, ...], bool]
+type _Start = tuple[int, tuple[str, ...]]
 _RETIRING: dict[ProcessPoolExecutor, threading.Event] = {}
 """Each spare taken out of `_SPARES` to retire, until its shutdown has succeeded (`_stop_spare`):
 a worker's start waits for them before it publishes one (`_await_retiring`), and the Host's stop
 joins each, one whose shutdown failed included."""
 _STARTS: weakref.WeakKeyDictionary[ProcessPoolExecutor, _Start] = weakref.WeakKeyDictionary()
-"""How each kept worker started: its native thread width, the modules it imported ahead and
-whether it lowered its priority. A spare serves only a start of the same, so it holds what a
-worker started anew would hold."""
+"""How each kept worker started: its native thread width and the modules it imported ahead. A
+spare serves only a start of the same, so it holds what a worker started anew would hold.
+Every worker runs below normal priority (`_worker_started`)."""
 _PHASES: weakref.WeakKeyDictionary[ProcessPoolExecutor, str] = weakref.WeakKeyDictionary()
 """The caller phase whose digests each kept worker holds until that phase's release."""
 
@@ -860,7 +861,7 @@ def _hand_back(owned: _TaskWorkers) -> None:
             del owned.pools[worker]
             timer = threading.Timer(KEPT_WORKER_IDLE_SECONDS, _retire_spare, (pool,))
             timer.daemon = True
-            _SPARES[pool] = _Spare(_STARTS.get(pool, (1, (), False)), timer)
+            _SPARES[pool] = _Spare(_STARTS.get(pool, (1, ())), timer)
             timers.append(timer)
         while len(_SPARES) > width:
             retired.append(_retiring(next(iter(_SPARES))))
@@ -1295,6 +1296,12 @@ def _worker(
     return kept
 
 
+def _native_width(threads: int | None) -> int:
+    """A worker's native pools: the Task's grant, never past the ceiling this Host published."""
+    width = cpu_width(threads)
+    return min(width, native_thread_ceiling() or width)
+
+
 def _kept_or_started(
     worker: _WorkerKey,
     threads: int | None,
@@ -1309,14 +1316,8 @@ def _kept_or_started(
         if kept is not None:
             _cancel_idle(kept)
             return kept
-        width = cpu_width(threads)
-        lower_priority = (
-            workers is not _WORKERS
-            and type(worker) is int
-            and worker > 0
-            and task_has_parallel_policy()
-        )
-        start = width, () if warm is None else warm[0], lower_priority
+        width = _native_width(threads)
+        start = width, () if warm is None else warm[0]
         if workers is not _WORKERS:
             if (reason := stop_reason()) is not None:  # a stopping Task takes no worker
                 raise ExecutionStopped(reason)
@@ -1333,7 +1334,7 @@ def _kept_or_started(
                 max_workers=worker_width(1),
                 mp_context=context,
                 initializer=_worker_started,
-                initargs=(width, warm, bell, lower_priority),
+                initargs=(width, warm, bell),
             ),
             name="task-child",
             host_lifetime=workers is _WORKERS,
@@ -1383,11 +1384,10 @@ def _join_worker(
     vars(pool)["_task_child_joined"] = True
 
 
-def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell, parallel: bool) -> None:
+def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell) -> None:
     global _BELL
     _BELL = bell
-    if parallel:
-        child_process.lower_worker_priority()
+    child_process.lower_worker_priority()  # below the person's foreground work
     bound_native_threads(threads)
     threading.Thread(target=child_process.watch_parent, name="parent-watch", daemon=True).start()
     # The worker's DuckDB driver, installed in the storage port before any call opens a file.
