@@ -30,8 +30,8 @@ def test_a_rate_limited_retry_waits_longer_each_time_up_to_its_cap():
     assert waits == [2.0, 4.0, RATE_LIMIT_BACKOFF_CAP_SECONDS]  # the last attempt waits for none
 
 
-def _actions_of(monkeypatch, answer):
-    """The adapter's action read on a stood-in yfinance whose Ticker answers `answer`: an actions
+def _provider_read(monkeypatch, answer, method="fetch_action_history"):
+    """The adapter's read on a stood-in yfinance whose Ticker answers `answer`: a history
     frame, or the exception reading it raises."""
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")  # the stand-in never connects
 
@@ -45,11 +45,16 @@ def _actions_of(monkeypatch, answer):
                 raise answer
             return answer
 
+        def history(self, **options):
+            """Return the same finished frame as the standalone action read."""
+            assert options["repair"] is True
+            return self.actions
+
     provider = YFinanceMarketDataProvider(Path("unused"))
     provider._runtime_module = SimpleNamespace(
         Ticker=Ticker, data=SimpleNamespace(lru_cache_freezeargs=lambda get: get)
     )
-    return partial(provider.fetch_action_history, listing_id="listing-aapl", provider_symbol="AAPL")
+    return partial(getattr(provider, method), listing_id="listing-aapl", provider_symbol="AAPL")
 
 
 @pytest.mark.proves("market_data_ops.provider_exceptions_map_to_failure_codes")
@@ -70,32 +75,78 @@ def test_each_provider_exception_maps_to_its_failure_code(monkeypatch, raised, c
     """A provider exception becomes its stable failure code and retry flag: an egress refusal keeps
     its own, timeouts, rate limits and session instability retry, and anything else does not."""
     with pytest.raises(ProviderFetchError) as caught:
-        _actions_of(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
+        _provider_read(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
     assert (caught.value.code, caught.value.retryable) == (code, retryable)
 
 
 @pytest.mark.proves("market_data_ops.provider_frame_actions_inside_the_window")
-def test_a_frames_actions_are_its_window_splits_dividends_and_gains(monkeypatch):
-    """A history frame's split, dividend and capital gain inside the window become actions with
-    their ratio and amounts, and a negative dividend is refused by name."""
+@pytest.mark.parametrize(
+    "missing_timestamp", [False, True], ids=("dated-bars", "missing-timestamp")
+)
+def test_a_frames_actions_are_its_window_splits_dividends_and_gains(monkeypatch, missing_timestamp):
+    """The same frame feeds bars, actions and adjusted closes with their existing bounds."""
+
+    def reject_row_series(_frame):
+        raise AssertionError("history projection must read columns")
+
+    monkeypatch.setattr(pd.DataFrame, "iterrows", reject_row_series)
     frame = pd.DataFrame(
         {
+            "Open": [10.0] * 4,
+            "High": [12.0] * 4,
+            "Low": [9.0] * 4,
+            "Close": [11.0] * 4,
+            "Volume": [100, 200, 300, 400],
+            "Adj Close": [9.5, 10.0, 10.5, 11.0],
             "Stock Splits": [0.0, 0.0, 3.0, 0.0],
             "Dividends": [0.5, 0.25, 0.0, 0.0],
             "Capital Gains": [0.0, 0.0, 0.0, 0.1],
+            "Repaired?": [False, True, False, False],
         },
-        index=pd.to_datetime(["2026-02-09", "2026-02-10", "2026-03-16", "2026-03-17"]),
+        index=pd.to_datetime(
+            ["2026-02-09", "2026-02-10", None if missing_timestamp else "2026-03-16", "2026-03-17"],
+            utc=True,
+        ),
     )
-    actions = _actions_of(monkeypatch, frame)(start=date(2026, 2, 10), end=date(2026, 3, 17))
+    window = {"start": date(2026, 2, 10), "end": date(2026, 3, 17)}
+    if missing_timestamp:
+        for method in ("fetch_hydration", "fetch_action_history", "fetch_adjusted_close_history"):
+            with pytest.raises(TypeError, match="Cannot compare NaT"):
+                _provider_read(monkeypatch, frame, method)(**window)
+        return
+
+    hydration = _provider_read(monkeypatch, frame, "fetch_hydration")(**window)
+    assert [row["session_date"] for row in hydration.daily_rows] == [
+        "2026-02-10",
+        "2026-03-16",
+        "2026-03-17",
+    ]
+    assert hydration.daily_rows[0] == {
+        "session_date": "2026-02-10",
+        "open": 10.0,
+        "high": 12.0,
+        "low": 9.0,
+        "close": 11.0,
+        "volume": 200.0,
+        "split_ratio": 0.0,
+        "cash_dividend": 0.25,
+        "capital_gain": 0.0,
+    }
+    assert hydration.repaired_sessions == (date(2026, 2, 10),)
+    assert hydration.actions == _provider_read(monkeypatch, frame)(**window)
     assert [
         (a.effective_date, a.action_kind, a.cash_amount, a.new_shares_per_old_share)
-        for a in actions
+        for a in hydration.actions
     ] == [
         (date(2026, 2, 10), "CASH_DIVIDEND", 0.25, None),
         (date(2026, 3, 16), "SPLIT", None, 3.0),
         (date(2026, 3, 17), "CAPITAL_GAIN", 0.1, None),
     ]
-    refuse = _actions_of(monkeypatch, frame.assign(Dividends=-0.25))
+    assert hydration.adjusted_closes == _provider_read(
+        monkeypatch, frame, "fetch_adjusted_close_history"
+    )(**window)
+    assert [point.adjusted_close for point in hydration.adjusted_closes] == [10.0, 10.5, 11.0]
+    refuse = _provider_read(monkeypatch, frame.assign(Dividends=-0.25))
     with pytest.raises(ProviderFetchError, match="negative dividend") as refused:
         refuse(start=date(2026, 2, 9), end=date(2026, 2, 9))
     assert refused.value.code == "data.invalid_action_payload"

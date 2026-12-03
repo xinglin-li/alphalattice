@@ -30,8 +30,6 @@
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::row-conversion[per-row-object]": 3,
     "src/alphalattice/foundation/market_data_ops/publication/projection.py::row-conversion[per-row-object]": 1,
     "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::row-conversion[as_py-in-loop]": 2,
-    "src/alphalattice/foundation/market_data_ops/sources/providers.py::row-conversion[iterrows]": 3,
-    "src/alphalattice/foundation/market_data_ops/sources/providers.py::row-conversion[per-row-object]": 4,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[fetchone-in-loop]": 1,
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::row-conversion[per-row-object]": 15,
