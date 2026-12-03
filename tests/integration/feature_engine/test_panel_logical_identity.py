@@ -262,25 +262,37 @@ def test_an_unchanged_chunk_is_taken_as_published(tmp_path: Path, monkeypatch) -
         pq, "read_table", lambda *a, **k: reads.append(k.get("columns")) or read_table(*a, **k)
     )
     markers = []
-    for root, warm in (("cold", False), ("warm", True)):
-        resolver = ArtifactResolver(tmp_path / root)
-        kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
+    kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
+    for mode in ("cold", "warm", "copied"):
+        resolver = ArtifactResolver(tmp_path / mode)
         store = PanelLogicalArtifactStore(PanelClosureArtifactStore(resolver))
         publisher = PanelLogicalIdentityPublisher(resolver=resolver, store=store)
-        if warm:
-            publisher.publish_snapshot(_publish_fixture(resolver, **kept), published_at=_now())
         later = _publish_fixture(
             resolver, **kept, temporal_identity_hash=canonical_hash("later-session-axis")
         )
-        markers.append(publisher.publish_snapshot(later, published_at=_now()))
-    cold, warm_marker = markers
-    for field in (
-        "logical_panel_hash",
-        "logical_semantic_index_hash",
-        "physical_materialization_hash",
-    ):
-        assert getattr(cold, field) == getattr(warm_marker, field), field
-    assert reads == [None, None, ["listing_id"]]  # cold, warm's first, then the reuse
+        source = None
+        if mode == "warm":
+            publisher.publish_snapshot(_publish_fixture(resolver, **kept), published_at=_now())
+        elif mode == "copied":
+            original = ArtifactResolver(tmp_path / "original")
+            source = PanelLogicalIdentityPublisher(
+                resolver=original,
+                store=PanelLogicalArtifactStore(PanelClosureArtifactStore(original)),
+            )
+            same_snapshot = _publish_fixture(
+                original, **kept, temporal_identity_hash=canonical_hash("later-session-axis")
+            )
+            source.publish_snapshot(same_snapshot, published_at=_now())
+        markers.append(publisher.publish_snapshot(later, published_at=_now(), reuse_source=source))
+    cold, *reused = markers
+    for marker in reused:
+        for field in (
+            "logical_panel_hash",
+            "logical_semantic_index_hash",
+            "physical_materialization_hash",
+        ):
+            assert getattr(cold, field) == getattr(marker, field), field
+    assert reads == [["session_date", "listing_id", "factor_a"]] * 3  # reuse reads no rows
 
 
 def _publish_fixture(

@@ -286,7 +286,7 @@ class _Column:
             path.unlink(missing_ok=True)
 
 
-def _values_encoder(name: str, kind: pa.DataType) -> Callable[[pa.Array], tuple[bytes, ...]]:
+def _values_encoder(name: str, kind: pa.DataType) -> Callable[[pa.Array], tuple[memoryview, ...]]:
     """The encoder of one batch's values for a column of `kind`: each null slot the type's zero,
     every NaN one canonical NaN."""
     if pa.types.is_string(kind) or pa.types.is_large_string(kind) or pa.types.is_string_view(kind):
@@ -300,37 +300,42 @@ def _values_encoder(name: str, kind: pa.DataType) -> Callable[[pa.Array], tuple[
     raise ValueError(f"market_data_ops.content_hash_type_unsupported: {name} {kind}")
 
 
-def _text_values(array: pa.Array) -> tuple[bytes, bytes]:
+def _text_values(array: pa.Array) -> tuple[memoryview, memoryview]:
     """A text batch's lengths, then its characters, from its offset."""
-    text = pc.fill_null(array.cast(pa.large_string()), "")
+    text = array.cast(pa.large_string())
+    if text.null_count:
+        text = pc.fill_null(text, "")
     _validity, offsets, data = text.buffers()
     bounds = pa.Array.from_buffers(pa.int64(), len(text) + 1, [None, offsets], offset=text.offset)
     start, end = bounds[0].as_py(), bounds[-1].as_py()
-    characters = b"" if data is None else data.slice(start, end - start).to_pybytes()
+    characters = memoryview(b"") if data is None else memoryview(data)[start:end]
     return _fixed_bytes(pc.binary_length(text)), characters
 
 
-def _float_values(array: pa.Array) -> tuple[bytes]:
+def _float_values(array: pa.Array) -> tuple[memoryview]:
     """A float batch's values as float64, nulls zero and every NaN one canonical NaN."""
-    filled = pc.fill_null(array.cast(pa.float64()), 0.0)
-    # one NaN for every NaN, built here: a scalar's conversion loads pandas, which a worker
-    # that only imports this module never needs
-    canonical = pa.scalar(float("nan"), pa.float64())
-    return (_fixed_bytes(pc.if_else(pc.is_nan(filled), canonical, filled)),)
+    values = array.cast(pa.float64())
+    if values.null_count:
+        values = pc.fill_null(values, 0.0)
+    nan = pc.is_nan(values)
+    if pc.any(nan).as_py():
+        values = pc.if_else(nan, pa.scalar(float("nan"), pa.float64()), values)
+    return (_fixed_bytes(values),)
 
 
-def _integer_values(signed: pa.DataType, array: pa.Array) -> tuple[bytes]:
+def _integer_values(signed: pa.DataType, array: pa.Array) -> tuple[memoryview]:
     """An integer or temporal batch's values as signed integers of its width, nulls zero."""
-    return (_fixed_bytes(pc.fill_null(array.view(signed), 0)),)
+    values = array.view(signed)
+    return (_fixed_bytes(pc.fill_null(values, 0) if values.null_count else values),)
 
 
-def _fixed_bytes(array: pa.Array) -> bytes:
-    """A fixed-width array's values as little-endian bytes, from its offset, padding excluded."""
+def _fixed_bytes(array: pa.Array) -> memoryview:
+    """View fixed-width values at their offset, excluding any padding."""
     if not len(array):
-        return b""
+        return memoryview(b"")
     width = array.type.byte_width
     start = array.offset * width
-    return array.buffers()[1].to_pybytes()[start : start + len(array) * width]
+    return memoryview(array.buffers()[1]).cast("B")[start : start + len(array) * width]
 
 
 def pending_table(database: Path, table: str) -> str:

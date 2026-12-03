@@ -957,13 +957,10 @@ def _bind_factor_inputs(
     )
     paths.extend(panel_chunks)
     store = reader.artifacts
-    outcome_refs = []
-    for chunk in outcome.development_chunks:
-        if store.read_chunk(chunk, columns=["listing_id"]).num_rows != chunk.row_count:
-            raise AuthoringError("research_experiment.outcome_body_incomplete")
-        outcome_refs.append(
-            (history.execution_outcome_artifact_id(chunk.content_hash), chunk.content_hash)
-        )
+    outcome_refs = tuple(
+        (store.verify_chunk_extent(chunk), chunk.content_hash)
+        for chunk in outcome.development_chunks
+    )
     paths.extend(
         (
             store._json_path("manifests", outcome.snapshot_hash),
@@ -1170,6 +1167,7 @@ def _seal_factor_inputs(
                 owner.publish_snapshot(
                     ArtifactResolver.feature_panel_manifest_uri(panel_snapshot_hash),
                     on_chunk_digest=check_chunk,
+                    reuse_source=logical_panel_owner(source) if not has_logical_files else None,
                 )
                 # An existing logical marker may be reused without reading its bodies.
                 for path, expected in pending_chunks.items():

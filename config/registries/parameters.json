@@ -1,5 +1,10 @@
 {
 "entries": {
+"src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::max_chunksize::8192": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the ordered Outcome key rows encoded for each chunk digest update while preserving its canonical stream."
+},
 "src/alphalattice/foundation/data_layer/root.py::_SQLITE_HEADER_BYTES::100": {
 "class": "METHOD",
 "count": 1,

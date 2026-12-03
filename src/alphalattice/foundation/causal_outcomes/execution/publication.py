@@ -35,6 +35,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
 from .artifacts import (
@@ -451,7 +452,7 @@ class CausalExecutionOutcomePublisher:
             sealed_formations=sealed_formations,
         )
         tables_by_split_year: dict[tuple[str, int], list[pa.Table]] = {}
-        source_row_bindings: list[tuple[str, str, str, str]] = []
+        source_rows_digest = identity_blake3(b"[")
         actions_by_listing: dict[str, tuple[CorporateActionEvent, ...]] = {}
         raw_rows_read = 0
         action_rows_read = 0
@@ -474,7 +475,12 @@ class CausalExecutionOutcomePublisher:
                 raise ValueError("causal execution derivation answered for another listing")
             for key, table in derived.tables.items():
                 tables_by_split_year.setdefault(key, []).append(table)
-            source_row_bindings.extend(derived.source_row_bindings)
+            # The schedule gives every listing points. Feed the original JSON array
+            # in listing order, dropping each listing's bindings after its contribution.
+            if consumed:
+                source_rows_digest.update(b",")
+            encoded = canonical_json(derived.source_row_bindings).encode("ascii")
+            source_rows_digest.update(memoryview(encoded)[1:-1])
             consumed += 1
             self._publish_progress(
                 operation_id=schedule_hash,
@@ -552,6 +558,7 @@ class CausalExecutionOutcomePublisher:
                 in_flight.append((listing.listing_id, future))
             for listing_id, future in in_flight:
                 consume(listing_id, future.result())
+            in_flight.clear()
         finally:
             if pool is not None:
                 pool.shutdown(wait=True, cancel_futures=True)
@@ -569,24 +576,26 @@ class CausalExecutionOutcomePublisher:
         )
         source_seconds = perf_counter() - source_started
         publish_started = perf_counter()
-        chunk_inputs = tuple(sorted(tables_by_split_year.items()))
+        chunk_keys = sorted(tables_by_split_year)
         self._publish_progress(
             operation_id=schedule_hash,
             stage_id="causal_execution_publication",
             completed=0,
-            total=len(chunk_inputs),
+            total=len(chunk_keys),
             unit_name="chunks",
         )
         published_chunks = []
-        for chunk_index, ((split, year), tables) in enumerate(chunk_inputs, start=1):
+        for chunk_index, (split, year) in enumerate(chunk_keys, start=1):
             published_chunks.append(
-                self.artifacts.publish_chunk(split=split, table=pa.concat_tables(tables))
+                self.artifacts.publish_chunk(
+                    split=split, table=pa.concat_tables(tables_by_split_year.pop((split, year)))
+                )
             )
             self._publish_progress(
                 operation_id=schedule_hash,
                 stage_id="causal_execution_publication",
                 completed=chunk_index,
-                total=len(chunk_inputs),
+                total=len(chunk_keys),
                 unit_name="chunks",
                 current_item=f"{split}:{year}",
             )
@@ -594,8 +603,8 @@ class CausalExecutionOutcomePublisher:
         self._publish_progress(
             operation_id=schedule_hash,
             stage_id="causal_execution_publication",
-            completed=len(chunk_inputs),
-            total=len(chunk_inputs),
+            completed=len(chunk_keys),
+            total=len(chunk_keys),
             unit_name="chunks",
             status="SUCCEEDED",
         )
@@ -618,7 +627,7 @@ class CausalExecutionOutcomePublisher:
             "listing_set_hash": listing_set_hash,
             "schedule_hash": schedule_hash,
             "ordered_session_triples_hash": canonical_hash(schedule_identity),
-            "source_rows_semantic_hash": canonical_hash(source_row_bindings),
+            "source_rows_semantic_hash": tagged_blake3(source_rows_digest.update(b"]")),
             "price_basis": recipe.price_basis,
             # Supplied by the recipe rather than respelled here. On the frozen
             # contract the field is a single-value Literal, so this is also the

@@ -775,6 +775,7 @@ def test_a_kill_at_each_point_of_the_write_order_recovers_at_start(
                     artifact = writer.result(timeout=30)
             else:
                 artifact = history.write_execution_outcome("a" * 64, expected)
+            assert history.execution_outcome_extent("a" * 64) == (artifact, expected.num_rows)
             actual = history.read_execution_outcome("a" * 64).select(expected.column_names)
             assert actual.cast(expected.schema).equals(expected)
             assert (

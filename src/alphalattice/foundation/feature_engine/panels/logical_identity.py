@@ -79,8 +79,12 @@ _RESERVED_COLUMNS = frozenset(
 )
 
 
-type _Year = tuple[PanelLogicalAnnualContent, tuple[FeaturePanelLogicalSessionSemantic, ...]]
-"""A published year's logical content and its sessions' semantics."""
+type _Year = tuple[
+    PanelLogicalAnnualContent,
+    tuple[FeaturePanelLogicalSessionSemantic, ...],
+    tuple[str, ...] | None,
+]
+"""A published year, its sessions, and the shared listing axis for a dense Panel."""
 
 
 class PanelLogicalArtifactStore:
@@ -230,8 +234,10 @@ class PanelLogicalIdentityPublisher:
         *,
         published_at: datetime | None = None,
         on_chunk_digest: Callable[[Path, str], None] | None = None,
+        reuse_source: PanelLogicalIdentityPublisher | None = None,
     ) -> PanelPublicationMarker:
-        """Publish a sealed Panel and carry newly proved chunk digests to the caller."""
+        """Publish a Panel and report chunk digests, reusing this snapshot's proved parts
+        from the source publisher when copying between stores."""
         manifest = self._resolver.load_feature_panel_manifest(manifest_ref)
         snapshot_hash = str(manifest["snapshot_hash"])
         existing = self._store.marker_for_snapshot(snapshot_hash)
@@ -240,7 +246,9 @@ class PanelLogicalIdentityPublisher:
         observed = published_at or observation_time()
         if observed.tzinfo is None or observed.utcoffset() is None:
             raise ValueError("Panel logical publication clock must be timezone-aware")
-        built = self._build_logical_authorities(manifest, on_chunk_digest=on_chunk_digest)
+        built = self._build_logical_authorities(
+            manifest, on_chunk_digest=on_chunk_digest, reuse_source=reuse_source
+        )
         logical_manifest, revision, semantic_index, physical = built
         derivation = self._build_derivation(manifest=manifest, revision=revision)
         self._store.publish_model(
@@ -301,6 +309,7 @@ class PanelLogicalIdentityPublisher:
         manifest: Mapping[str, object],
         *,
         on_chunk_digest: Callable[[Path, str], None] | None,
+        reuse_source: PanelLogicalIdentityPublisher | None,
     ) -> tuple[
         PanelLogicalContentManifest,
         PanelLogicalRevision,
@@ -325,14 +334,18 @@ class PanelLogicalIdentityPublisher:
         # the manifest; its rows are then judged session by session against
         # them, and its listing axis is the union the rows hold.
         membership_epochs = _membership_epochs(summary)
-        published = self._published_years(dense=membership_epochs is None)
+        published = (reuse_source or self)._published_years(
+            dense=membership_epochs is None,
+            snapshot_hash=str(manifest["snapshot_hash"]) if reuse_source is not None else None,
+        )
         axis: set[str] = set()
         for year, year_chunks in _by_year(chunks).items():
             paths, factor_ids = self._year_files(year_chunks, factor_summary, factor_ids)
+            raw_digests = tuple(verified_file_digest(path) for path in paths)
             annual_item, observed_listings, observed_sessions = _annual_content(
                 paths,
                 year,
-                published.get(_parts_key(year_chunks)),
+                published.get(_parts_key(year_chunks, raw_digests)),
                 factor_ids=factor_ids,
                 expected_listing_ids=listing_ids if membership_epochs is None else None,
                 membership_epochs=membership_epochs,
@@ -344,10 +357,11 @@ class PanelLogicalIdentityPublisher:
             all_sessions.extend(item.session_date for item in observed_sessions)
             session_semantics.extend(observed_sessions)
             annual_hash = canonical_hash(annual_item.model_dump(mode="json"))
-            for path, raw_chunk in zip(paths, year_chunks, strict=True):
+            for path, raw_chunk, raw_digest in zip(paths, year_chunks, raw_digests, strict=True):
                 physical_chunk = _physical_chunk(
                     path=path,
                     raw_chunk=raw_chunk,
+                    raw_digest=raw_digest,
                     year=annual_item.year,
                     annual_hash=annual_hash,
                     schema_hash=str(manifest["schema_hash"]),
@@ -446,14 +460,20 @@ class PanelLogicalIdentityPublisher:
         assert factor_ids is not None
         return paths, factor_ids
 
-    def _published_years(self, *, dense: bool) -> dict[tuple[tuple[str, str], ...], _Year]:
-        """The latest publication's years by their chunk's content and metadata hashes.
+    def _published_years(
+        self, *, dense: bool, snapshot_hash: str | None
+    ) -> dict[tuple[tuple[str, str, str], ...], _Year]:
+        """A published year's content, metadata and raw digests for its ordered chunks.
 
         Equal bytes give equal logical content, so an unchanged chunk's year is taken as published
         when that publication used this algorithm and this Panel's mode (dense or per-session
         membership), whose byte checks it then passed; `_annual_content` rechecks the rest.
         """
-        marker = self._store.latest_marker()
+        marker = (
+            self._store.latest_marker()
+            if snapshot_hash is None
+            else self._store.marker_for_snapshot(snapshot_hash)
+        )
         if marker is None:
             return {}
         index = self.semantic_index(marker)
@@ -477,10 +497,15 @@ class PanelLogicalIdentityPublisher:
         sessions: dict[int, list[FeaturePanelLogicalSessionSemantic]] = {}
         for item in index.sessions:
             sessions.setdefault(item.session_date.year, []).append(item)
-        parts: dict[int, list[tuple[str, str]]] = {}
+        parts: dict[int, list[tuple[str, str, str]]] = {}
         for chunk in physical.physical_chunks:
-            parts.setdefault(chunk.year, []).append((chunk.legacy_chunk_hash, chunk.metadata_hash))
-        return {tuple(keys): (annual[year], tuple(sessions[year])) for year, keys in parts.items()}
+            parts.setdefault(chunk.year, []).append(
+                (chunk.legacy_chunk_hash, chunk.metadata_hash, chunk.raw_digest)
+            )
+        axis = content.listing_ids if dense else None
+        return {
+            tuple(keys): (annual[year], tuple(sessions[year]), axis) for year, keys in parts.items()
+        }
 
     def _build_derivation(
         self, *, manifest: Mapping[str, object], revision: PanelLogicalRevision
@@ -622,27 +647,30 @@ def _annual_content(
 ]:
     """A chunk's year: as published for unchanged bytes, rechecked against this Panel, or built."""
     if published is None or published[0].year != year:
+        columns = ["session_date", "listing_id", *factor_ids]
         return _build_annual_logical_content(
-            table=pa.concat_tables(pq.read_table(path) for path in paths).combine_chunks(),
+            table=pa.concat_tables(pq.read_table(path, columns=columns) for path in paths),
             year=year,
             factor_ids=factor_ids,
             expected_listing_ids=expected_listing_ids,
             membership_epochs=membership_epochs,
         )
-    annual, sessions = published
-    column = pa.concat_tables(pq.read_table(p, columns=["listing_id"]) for p in paths)["listing_id"]
+    annual, sessions, listing_ids = published
     if membership_epochs is None:
-        listing_ids = tuple(
-            str(value) for value in column.slice(0, sessions[0].row_count).to_pylist()
-        )
-        if expected_listing_ids is not None and listing_ids != expected_listing_ids:
+        if listing_ids is None or (
+            expected_listing_ids is not None and listing_ids != expected_listing_ids
+        ):
             raise ValueError("feature_panel.logical_content_mismatch")
         return annual, listing_ids, sessions
     if any(
         _member_count(membership_epochs, item.session_date) != item.row_count for item in sessions
     ):
         raise ValueError("feature_panel.logical_content_mismatch")
-    return annual, tuple(sorted({str(value) for value in pc.unique(column).to_pylist()})), sessions
+    axis: set[str] = set()
+    for path in paths:
+        column = pq.read_table(path, columns=["listing_id"])["listing_id"]
+        axis.update(str(value) for value in pc.unique(column).to_pylist())
+    return annual, tuple(sorted(axis)), sessions
 
 
 def _member_count(
@@ -672,7 +700,7 @@ def _build_annual_logical_content(
     tuple[FeaturePanelLogicalSessionSemantic, ...],
 ]:
     dates = table["session_date"]
-    listings = table["listing_id"].cast(pa.string()).combine_chunks()
+    listings = table["listing_id"].cast(pa.string())
     if dates.null_count or listings.null_count:
         raise ValueError("feature_panel.logical_content_mismatch")
     blocks = panel_session_blocks(dates)
@@ -704,35 +732,40 @@ def _build_annual_logical_content(
                 raise ValueError("feature_panel.logical_content_mismatch")
         listing_ids = tuple(sorted(pc.unique(listings).to_pylist()))
     key_hash = ordered_key_hash(table)
-    masks: list[np.ndarray] = []
-    bits: list[np.ndarray] = []
-    factor_digests: list[PanelLogicalFactorDigest] = []
+    # The annual column wire puts all validity bytes before any value bytes.
+    # Take those from the part slices first, without flattening the values.
+    factor_hashers = []
     for factor_id in factor_ids:
-        mask, column_bits = _column_mask_and_bits(table[factor_id])
-        masks.append(mask)
-        bits.append(column_bits)
-        factor_digests.append(
-            PanelLogicalFactorDigest(
-                factor_id=factor_id,
-                value_null_digest=_logical_column_digest(
-                    factor_id=factor_id,
-                    key_hash=key_hash,
-                    valid=mask,
-                    bits=column_bits,
-                ),
-            )
-        )
-    mask_matrix = np.column_stack(masks).astype(np.uint8, copy=False)
-    bits_matrix = np.column_stack(bits).astype("<u8", copy=False)
-    row_digests = memoryview(
-        _logical_row_digests(
-            dates.combine_chunks(),
-            listings,
-            canonical_hash(factor_ids).encode("ascii"),
-            mask_matrix,
-            bits_matrix,
-        )
+        digest = identity_blake3(b"PanelLogicalValueColumn\0")
+        digest.update(factor_id.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(key_hash.encode("ascii"))
+        digest.update(struct.pack(">Q", table.num_rows))
+        for array in table[factor_id].chunks:
+            digest.update(memoryview(_logical_validity(array)).cast("B"))
+        factor_hashers.append(digest)
+
+    # Both digests read each value lane from the same bounded slice. The row
+    # wire needs interleaved lanes only for the batch being hashed.
+    table = table.set_column(1, "listing_id", listings)
+    row_digests = bytearray()
+    axis = canonical_hash(factor_ids).encode("ascii")
+    for batch in table.to_batches(max_chunksize=_LOGICAL_ROW_HASH_BATCH_ROWS):
+        shape = (batch.num_rows, len(factor_ids))
+        valid = np.empty(shape, dtype=np.uint8)
+        bits = np.empty(shape, dtype="<u8")
+        session_values, listing_values, *factor_values = batch.columns
+        for index, (array, digest) in enumerate(zip(factor_values, factor_hashers, strict=True)):
+            column_valid, column_bits = _column_mask_and_bits(array)
+            valid[:, index] = column_valid
+            bits[:, index] = column_bits
+            digest.update(memoryview(column_bits).cast("B"))
+        row_digests.extend(_logical_row_digests(session_values, listing_values, axis, valid, bits))
+    factor_digests = tuple(
+        PanelLogicalFactorDigest(factor_id=factor_id, value_null_digest=tagged_blake3(digest))
+        for factor_id, digest in zip(factor_ids, factor_hashers, strict=True)
     )
+    row_bytes = memoryview(row_digests)
     session_semantics: list[FeaturePanelLogicalSessionSemantic] = []
     for session, start, stop in blocks:
         session_semantics.append(
@@ -740,7 +773,7 @@ def _build_annual_logical_content(
                 session_date=session,
                 row_count=stop - start,
                 ordered_logical_row_digest=_session_digest(
-                    session, row_digests[start * _ROW_DIGEST_BYTES : stop * _ROW_DIGEST_BYTES]
+                    session, row_bytes[start * _ROW_DIGEST_BYTES : stop * _ROW_DIGEST_BYTES]
                 ),
             )
         )
@@ -751,33 +784,30 @@ def _build_annual_logical_content(
         session_count=len(sessions),
         row_count=table.num_rows,
         ordered_key_hash=key_hash,
-        factor_digests=tuple(factor_digests),
+        factor_digests=factor_digests,
     )
     return annual, listing_ids, tuple(session_semantics)
 
 
-def _column_mask_and_bits(column: pa.ChunkedArray) -> tuple[np.ndarray, np.ndarray]:
-    array = column.combine_chunks()
+def _logical_validity(array: pa.Array) -> np.ndarray:
+    valid: np.ndarray
+    if not array.null_count:
+        valid = np.ones(len(array), dtype=np.bool_)
+    else:
+        valid = np.asarray(array.is_valid().to_numpy(zero_copy_only=False), dtype=np.bool_)
+    return valid
+
+
+def _column_mask_and_bits(array: pa.Array) -> tuple[np.ndarray, np.ndarray]:
     if not pa.types.is_floating(array.type):
         raise ValueError("logical Panel factor column is not floating point")
     values = np.asarray(array.to_numpy(zero_copy_only=False), dtype="<f8")
-    valid = np.asarray(array.is_valid().to_numpy(zero_copy_only=False), dtype=np.bool_)
-    bits = np.ascontiguousarray(values).view("<u8").copy()
-    bits[~valid] = 0
+    valid = _logical_validity(array)
+    bits = np.ascontiguousarray(values).view("<u8")
+    if array.null_count:
+        bits = bits.copy()
+        bits[~valid] = 0
     return valid, bits
-
-
-def _logical_column_digest(
-    *, factor_id: str, key_hash: str, valid: np.ndarray, bits: np.ndarray
-) -> str:
-    digest = identity_blake3(b"PanelLogicalValueColumn\0")
-    digest.update(factor_id.encode("utf-8"))
-    digest.update(b"\0")
-    digest.update(key_hash.encode("ascii"))
-    digest.update(struct.pack(">Q", len(bits)))
-    digest.update(np.ascontiguousarray(valid.astype(np.uint8)).tobytes())
-    digest.update(np.ascontiguousarray(bits.astype("<u8", copy=False)).tobytes())
-    return tagged_blake3(digest)
 
 
 def logical_session_digest(
@@ -851,6 +881,7 @@ def _physical_chunk(
     *,
     path: Path,
     raw_chunk: Mapping[str, object],
+    raw_digest: str,
     year: int,
     annual_hash: str,
     schema_hash: str,
@@ -866,7 +897,7 @@ def _physical_chunk(
         logical_annual_hash=annual_hash,
         legacy_chunk_hash=str(raw_chunk["chunk_hash"]),
         uri=str(raw_chunk["uri"]),
-        raw_digest=verified_file_digest(path),
+        raw_digest=raw_digest,
         byte_count=path.stat().st_size,
         row_count=int(str(raw_chunk["row_count"])),
         part=int(str(raw_chunk["part"])) if raw_chunk.get("part") else None,
@@ -884,9 +915,14 @@ __all__ = [
 ]
 
 
-def _parts_key(chunks: list[dict[str, object]]) -> tuple[tuple[str, str], ...]:
-    """A year's published key: its chunks' content and metadata hashes, in order."""
-    return tuple((str(item["chunk_hash"]), str(item["metadata_hash"])) for item in chunks)
+def _parts_key(
+    chunks: list[dict[str, object]], raw_digests: tuple[str, ...]
+) -> tuple[tuple[str, str, str], ...]:
+    """A year's key binds its parts' declared identities to their verified bytes, in order."""
+    return tuple(
+        (str(item["chunk_hash"]), str(item["metadata_hash"]), digest)
+        for item, digest in zip(chunks, raw_digests, strict=True)
+    )
 
 
 def _by_year(chunks: list[object]) -> dict[int, list[dict[str, object]]]:

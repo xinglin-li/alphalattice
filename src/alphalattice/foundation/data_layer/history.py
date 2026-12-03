@@ -39,6 +39,7 @@ from alphalattice.foundation.data_layer.history_carried_results import (
 )
 from alphalattice.foundation.data_layer.history_execution_outcomes import (
     execution_outcome_artifact_id,
+    execution_outcome_extent,
     read_execution_outcome,
     write_execution_outcome,
 )
@@ -193,6 +194,7 @@ __all__ = [
     "define",
     "definition_lineage",
     "execution_outcome_artifact_id",
+    "execution_outcome_extent",
     "fact",
     "finish",
     "flush",
