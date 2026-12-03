@@ -250,7 +250,10 @@ class RiskExperimentExecutor:
     The workspace inputs -- the published return surface, its reader, and the
     sector map -- are constructor state supplied by Host composition, because
     knowing where a workspace keeps them is exactly the concern this Desk module
-    should not acquire.
+    should not acquire. So is where the development build runs: `develop` runs
+    one with `RiskDevelopmentExecutor.execute`'s arguments, here by default, and
+    the Host's in the Task's own process, so its estimates' one-thread scope
+    never narrows a study beside it.
     """
 
     kind = RISK_EXPERIMENT_KIND
@@ -269,7 +272,10 @@ class RiskExperimentExecutor:
             tuple[tuple[CausalRiskReturnSurface, ...], ReturnSurfaceFreshnessProbe],
         ]
         | None = None,
+        develop: Callable[..., RiskDevelopmentExecution] | None = None,
     ) -> None:
+        """Bind the workspace's inputs, the catalog that compiles and computes, and where each
+        development build runs (`develop`)."""
         # A provider, not a surface. Choosing one at composition time meant the
         # choice was made before the authority existed -- so a workspace holding
         # more than one immutable surface either failed outright or silently
@@ -292,6 +298,7 @@ class RiskExperimentExecutor:
         self._cancel_requested: Callable[[], bool] | None = None
         self._reserve_output = reserve_output
         self._scope_provider = scope_provider
+        self._develop = develop
 
     def set_cancellation_check(self, requested: Callable[[], bool]) -> None:
         self._cancel_requested = requested
@@ -305,6 +312,8 @@ class RiskExperimentExecutor:
         output_workspace: Path,
         recorder: NumericalCallRecorder | None = None,
     ) -> DeskExecutionResult:
+        """Compile the sealed Program again, resolve every scope's inputs, then build each
+        scope's development surface (`develop`); one surface, or a series over the scopes."""
         envelope_document = document.get("experiment")
         if not isinstance(envelope_document, dict):
             raise AuthoringError("research_authoring.experiment_section_missing")
@@ -348,7 +357,8 @@ class RiskExperimentExecutor:
             raise AuthoringError("risk_research.series_formation_coverage_invalid")
         executions = []
         for input_binding, bounded_sessions, surface in inputs:
-            execution = RiskDevelopmentExecutor(estimators=self._estimators).execute(
+            develop = self._develop or RiskDevelopmentExecutor(estimators=self._estimators).execute
+            execution = develop(
                 binding=binding,
                 input_binding=input_binding,
                 admission=compiled.admission,

@@ -421,7 +421,10 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             fixed.setattr(execution, "runtime_machine_capacity", lambda: capacity)
             fixed.setattr(execution, "busy_logical_processors", lambda **_kw: next(busy))
             wider, narrower = (
-                SimpleNamespace(task_id=uuid4(), task_kind="factor_research") for _ in range(2)
+                SimpleNamespace(
+                    task_id=uuid4(), task_kind="factor_research", input=SimpleNamespace(payload={})
+                )
+                for _ in range(2)
             )
 
             def clock():

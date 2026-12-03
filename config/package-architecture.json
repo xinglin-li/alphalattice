@@ -894,6 +894,7 @@
     "alphalattice.investment.alpha_research.experiments.policies": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.alpha_research.experiments.verification": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.alpha_research.publication.artifacts": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.investment.alpha_research.scores.heterogeneous_product": "Defer the installed component recipes until a lifecycle study's readback names its lifecycle: about 25 ms at Host import otherwise.",
     "alphalattice.investment.alpha_research.scores.model_renewal": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.alpha_research.targets.standardization": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.application.availability": "Read unavailable Portfolio controls when rendering the declaration schema.",

@@ -196,6 +196,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.publication.finalization_ledger import (
     PortfolioFinalizationStore,
 )
+from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Timers, child_process, execution_port
@@ -1123,6 +1124,7 @@ class LocalPortfolioWebSession:
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
         )
         session.task_control_registry.overlapping = runs_beside_others
+        session.task_control_registry.beside = runs_beside
         session.task_control_registry.started = self.dispatcher.drive_waiting
         self.dispatcher.start()
         if self.residency_wake is not None:
@@ -1636,10 +1638,10 @@ def runs_beside_others(task: TaskRecord) -> bool:
     """Whether a Task may run beside others.
 
     A Risk or Factor study writes only its own folder, and an Evidence install only its
-    package. An Alpha study runs alone: its fold metrics are unscoped dot products over a
-    fold's rows, long enough that the BLAS splits their sums by the process's thread count,
-    which another Task's one-thread scope would narrow mid-run. A qualification reads the
-    studies of its family, so it runs alone too.
+    package. An Alpha study runs beside a Risk study only (`runs_beside`): its fold metrics are
+    unscoped dot products over a fold's rows, long enough that the BLAS splits their sums by the
+    process's thread count, which another Task's one-thread scope would narrow mid-run. A
+    qualification reads the studies of its family, so it runs alone too.
     """
     if task.task_kind == EVIDENCE_INSTALL_TASK_KIND:
         return True
@@ -1653,6 +1655,33 @@ def runs_beside_others(task: TaskRecord) -> bool:
         and plan.get("qualification_family") is None
         and plan.get("program", {}).get("kind") != ALPHA_EXPERIMENT_KIND
     )
+
+
+def runs_beside(task: TaskRecord, other: TaskRecord) -> bool:
+    """Whether two Tasks may run at once: each may run beside others, or one is an Alpha study
+    and the other a Risk study.
+
+    A Risk study computes in its own process (`risk_handoff.develop_risk_in_child`), so it opens
+    no thread scope in the Host. Two Alpha studies stay apart: one whose folds run in the Host
+    holds its numerical libraries at one thread there.
+    """
+    from alphalattice.investment.alpha_research.experiments.authoring import (  # lazy: admission
+        ALPHA_EXPERIMENT_KIND,
+    )
+
+    return (runs_beside_others(task) and runs_beside_others(other)) or {
+        _study_kind(task),
+        _study_kind(other),
+    } == {ALPHA_EXPERIMENT_KIND, RISK_EXPERIMENT_KIND}
+
+
+def _study_kind(task: TaskRecord) -> str | None:
+    """A study's kind, unless it is a qualification; None for any other Task."""
+    plan = task.input.payload.get("plan") if task.task_kind == STUDY_TASK_KIND else None
+    if not isinstance(plan, dict) or plan.get("qualification_family") is not None:
+        return None
+    kind = plan.get("program", {}).get("kind")
+    return kind if isinstance(kind, str) else None
 
 
 def build_evidence_review_application(

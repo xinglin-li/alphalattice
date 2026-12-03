@@ -14,6 +14,8 @@ from threading import Lock
 from typing import Any, BinaryIO
 from uuid import uuid4
 
+import psutil
+
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
@@ -84,6 +86,7 @@ from alphalattice.interface.local_application.thin_cli import (
     host_abort_path,
     host_ended,
 )
+from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
 from alphalattice.kernel.resources import (
@@ -92,6 +95,7 @@ from alphalattice.kernel.resources import (
     task_resource_lifetime,
     worker_width,
 )
+from alphalattice.kernel.telemetry import tree_reading
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
@@ -126,6 +130,34 @@ def _apply_task_reader_policy() -> int:
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
+
+
+_JOINING_STUDY_BYTES = 2 * 1024**3
+"""What a study starting beside a running one adds to the Host's tree, at most: at 518 listings
+on pc1 the tree held 6.9-7.1 GB of private bytes when the Alpha study would join the Risk study,
+and the pair peaked at 8.1-8.3 GB (1.2-1.4 GB more), the studies in series at 7.6 GB."""
+
+
+def _memory_refusal() -> str | None:
+    """Why memory admits no Task beside the ones running, or None.
+
+    Available memory must stay above the OS reserve, and the Host's tree must keep room within
+    its budget for what a study beside the running ones adds (`_JOINING_STUDY_BYTES`).
+    """
+    if resident_memory_pressure():
+        return "available memory is below the OS reserve"
+    budget = spawn.tree_memory("host").budget_bytes
+    held = tree_reading(psutil)["private_bytes"]
+    if budget is not None and held + _JOINING_STUDY_BYTES > budget:
+        return f"the Host's tree holds {held} of its {budget} bytes"
+    return None
+
+
+def _risk_study(task: TaskRecord) -> bool:
+    """Whether a Task is a Risk study, whose estimates and evaluations run at one thread in its
+    own process (`risk_handoff.develop_risk_in_child`)."""
+    plan = task.input.payload.get("plan")
+    return isinstance(plan, dict) and plan.get("program", {}).get("kind") == RISK_EXPERIMENT_KIND
 
 
 def _finish_task_readers() -> None:
@@ -361,8 +393,12 @@ class WorkspaceApplicationSession:
         """The CPU budget's cores this Task holds while it runs: its reads' threads and the work
         items it runs at once.
 
-        A Task that may run beside others takes its share of the budget over the running
-        places; the leases of the Tasks running at once stay within the budget (`TASK_LEASES`).
+        A Task that may run beside others takes its share of the budget over the running places.
+        A Risk study's share is one core, the width its computation runs at; an Alpha study that
+        starts beside Risk studies takes the cores they leave. The leases of the Tasks running at
+        once stay within the budget (`TASK_LEASES`), so a Task whose share does not fit, or that
+        memory admits no room beside the running ones for (`_memory_refusal`), waits for them: it
+        runs after them, as one running alone does, and its record names why.
         What it ran with is recorded beside it in the workspace's execution log; the reads give
         the same bytes at any count, and a Task's work items answer in their
         order whatever the width (`_WorkPool`).
@@ -371,7 +407,15 @@ class WorkspaceApplicationSession:
         store = CpuBudgetStore(self.workspace / "runtime")
         budget = store.read()
         places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
-        shares = places > 1 and self.task_control_registry.overlapping(task)
+        stamp = self.task_control_registry.turn_stamp()
+        others = sum(held != str(task.task_id) for held in stamp[: stamp.index("|")])
+        joining = others > 0
+        refused = _memory_refusal() if places > 1 and joining else None
+        shares = (
+            places > 1
+            and refused is None
+            and (joining or self.task_control_registry.overlapping(task))
+        )
         polite = task.task_kind == "workspace_preparation"
         automatic = budget.cpu_budget == "auto"
         machine = machine_load(sample_busy=(shares or polite) and automatic)
@@ -397,9 +441,17 @@ class WorkspaceApplicationSession:
             else min(budget.cpu_budget, machine.processors)
         )
         if shares:
-            cores = max(1, min(cores, ceiling // places))
-            workers = max(1, min(workers, ceiling // places))
+            if _risk_study(task):
+                room = 1
+            elif self.task_control_registry.overlapping(task):
+                room = ceiling // places
+            else:  # beside Risk studies only (`runs_beside`), each holding one core
+                room = ceiling - others
+            cores = max(1, min(cores, room))
+            workers = max(1, min(workers, room))
             reason += f"; its share of {places} running places"
+        if refused is not None:
+            reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
         if processor_ids:
             reason += f"; independent units share up to {workers} cores as load changes"
         with (

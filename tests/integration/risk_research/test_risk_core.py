@@ -37,6 +37,7 @@ from alphalattice.investment.risk_research.estimators.covariance import (
     numerical_environment_hash,
     risk_numerical_thread_policy,
 )
+from alphalattice.investment.risk_research.evaluation import formation
 from alphalattice.investment.risk_research.surfaces.artifacts import (
     HistoricalCovarianceReader,
     RiskArtifactError,
@@ -286,8 +287,8 @@ def test_covariance_axis_permutation_and_invalid_inputs() -> None:
 
 
 def test_risk_numerical_thread_policy_is_fixed_and_path_free(monkeypatch) -> None:
-    """requirement: the Risk estimate runs at its fixed thread limit, and a pool that escapes it
-    during the estimate is refused by name at the scope's exit."""
+    """requirement: the Risk estimate and a formation's evaluation run at its fixed thread limit,
+    and a pool that escapes it during the estimate is refused by name at the scope's exit."""
     returns = _returns()
     listing_ids = tuple(f"listing-{index:02d}" for index in range(returns.shape[1]))
     outputs = []
@@ -312,6 +313,27 @@ def test_risk_numerical_thread_policy_is_fixed_and_path_free(monkeypatch) -> Non
     assert environment["thread_limit"] == 1
     assert "filepath" not in str(environment)
     assert "site-packages" not in str(environment)
+    counts: list[int] = []  # an evaluation's sums and eigenvalues, under a wider process count
+    score = formation.gaussian_log_score_per_asset
+    monkeypatch.setattr(
+        formation,
+        "gaussian_log_score_per_asset",
+        lambda *args, **kwargs: (
+            counts.extend(int(pool["num_threads"]) for pool in threadpool_info())
+            or score(*args, **kwargs)
+        ),
+    )
+    with threadpool_limits(limits=3):
+        formation.evaluate_formation(
+            estimate=outputs[0],
+            next_session=date(2026, 1, 4),
+            next_return=returns[-1],
+            equal_weights=np.full(len(listing_ids), 1.0 / len(listing_ids)),
+            sector_weights=np.full(len(listing_ids), 1.0 / len(listing_ids)),
+            previous_matrix=outputs[1].matrix,
+            previous_maximum_eigenvalue=outputs[1].diagnostics.maximum_eigenvalue,
+        )
+    assert counts and max(counts) <= RISK_NUMERICAL_THREAD_LIMIT
     views = iter(([], [{"num_threads": 2}]))  # at entry within it; at exit, a pool loaded since
     owner = "alphalattice.investment.risk_research.estimators.covariance"
     monkeypatch.setattr(f"{owner}.numerical_thread_pools", lambda: next(views))

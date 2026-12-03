@@ -83,9 +83,11 @@ LOCAL_COMMANDS = (
     LocalCommand(
         ("strategy", "build"),
         "Run the research strategy's required Alpha and Risk studies on the "
-        "workspace's one input with their defaults, one at a time, then prepare and install the "
-        "strategy, following each Task to its end; the first stop is the answer.",
+        "workspace's one input with their defaults, the Risk study beside the next Alpha study "
+        "once its window is named, then prepare and install the strategy, following each Task "
+        "to its end; the first stop is the answer.",
         agent="strategy-build",
+        fields=(("--study", "study_task_ids"),),
     ),
     LocalCommand(
         ("strategy-book", "review"),

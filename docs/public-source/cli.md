@@ -245,6 +245,10 @@ failures to queue it appear in Task activity. Under an active Codex goal, wait i
 the turn instead: the goal's next turn starts before a queued notice is taken. A
 registration answering `local_client.codex_unreachable` means the Host cannot reach
 Codex (it runs inside the agent's sandbox), so no notice will come: wait inside the turn.
+A `strategy build` continuation carries one `--study` for each study the build
+started. That field belongs to the continuation, never a choice to make. When the
+allowance ends after the build's result, the answer keeps the result and lists the
+studies whose outcome it did not read in `outcomes_unread`, each with its STATUS read.
 
 Before following a Task the client prints its id and executable `read`, ahead
 of stage progress. If the tool window ends, send that read to resume the wait.

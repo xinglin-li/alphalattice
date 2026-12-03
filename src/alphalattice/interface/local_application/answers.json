@@ -2669,7 +2669,7 @@
     "name": "missing_components",
     "kind": "array",
     "required": true,
-    "meaning": "The required components no completed lifecycle study holds yet; each has its first step in `next_requests`."
+    "meaning": "The required components no completed lifecycle study holds yet, a calibrated one first (its study names the Risk window); each has its first step in `next_requests`."
    },
    {
     "name": "risk_windows",
@@ -4965,6 +4965,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The model lifecycle research receipt; lifecycle studies only."
+   },
+   {
+    "name": "model_lifecycle",
+    "kind": "object",
+    "required": false,
+    "meaning": "The lifecycle the study's receipt binds, named as its controls name it: `configuration` (`LIGHT` or `FULL`), its `seeds`, `refit_months`, `vintages`, `live_models`, `lifecycle_hash` and `claim`; lifecycle studies only."
    },
    {
     "name": "risk_input",

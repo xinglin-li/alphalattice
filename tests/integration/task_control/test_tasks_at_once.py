@@ -36,6 +36,7 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     resolve_task_control_database,
 )
+from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.evidence.alternative_evidence.runtime import execution
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
@@ -65,11 +66,19 @@ class _Study:
 
     command_kind = "factor_research"
 
-    def __init__(self, session: Any, salt: str, adapter: Any, waiting: Event | None = None):
+    def __init__(
+        self,
+        session: Any,
+        salt: str,
+        adapter: Any,
+        waiting: Event | None = None,
+        study: dict[str, Any] | None = None,
+    ):
         self.session, self.salt, self.adapter, self.waiting = session, salt, adapter, waiting
+        self.study = study
 
     def admit(self) -> CommandAdmission:
-        envelope, goal, plan = task_contract(salt=self.salt)
+        envelope, goal, plan = task_contract(salt=self.salt, study=self.study)
         task = self.session.task_control_registry.admit(
             input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW
         ).record
@@ -210,25 +219,86 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
             check_end(live, UUID(str(sent["task_id"])), training.task_kind)
 
 
+_KINDS = {"factor": "factor.screening-development", "risk": "risk.covariance-development"}
+_KINDS["alpha"] = "alpha.model-development"
+
+
+@pytest.mark.parametrize(
+    ("kinds", "at_once", "ends", "held"),
+    [
+        (("factor", "factor"), True, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("alpha", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("risk", "alpha"), True, ("SUCCEEDED", "RECOVERY_REQUIRED"), None),
+        (("risk", "alpha"), True, ("CANCELLED", "SUCCEEDED"), None),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), "os"),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 8_200_000_000),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 6_900_000_000),
+    ],
+    ids=[
+        "two-beside",
+        "risk-beside-alpha",
+        "alpha-after-alpha",
+        "one-fails",
+        "a-cancel",
+        "memory",
+        "memory-tree-full",
+        "memory-tree-room",
+    ],
+)
 def test_the_host_runs_two_studies_at_once_within_the_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    kinds,
+    at_once,
+    ends,
+    held,
 ) -> None:
-    """requirement: with two running places two Tasks that may run beside others run at once,
-    their leases within the CPU budget and the process's priority kept in the execution log."""
+    """requirement: two Tasks that may run beside each other (a Risk study beside an Alpha study,
+    never two Alpha studies) run at once within the CPU budget, one failing or cancelled leaves
+    the other to finish, and when memory admits none beside, the second runs after the first."""
+    from alphalattice.control.product_host.composition import application_session
+    from alphalattice.control.product_host.composition.local_web_session import runs_beside
+
+    case = request.node.callspec.id
+    if held == "os":
+        monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: True)
+    if isinstance(held, int):  # 8.2 GB held leaves no room in 10 GB; pc1's 6.9 GB leaves it
+        monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: False)
+        monkeypatch.setattr(application_session, "tree_reading", lambda _: {"private_bytes": held})
+        monkeypatch.setattr(
+            application_session.spawn,
+            "tree_memory",
+            lambda _kind: SimpleNamespace(budget_bytes=10_000_000_000),
+        )
     _places(tmp_path / "runtime", "2")
     execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
-    both, leased = Barrier(2, timeout=60), []
+    both, leased, order = Barrier(2, timeout=60), [], []
     load_samples: list[object] = []
 
     def sample_load(**kwargs):
         load_samples.append(kwargs)
         return 0.0
 
+    def study(task: Any) -> Any:  # a study Task, as the Host's hooks read one
+        return SimpleNamespace(task_kind="research_experiment", input=task.input)
+
     class Meeting(FixtureTaskAdapter):
         def execute_stage(self, *, task, execution, work_item):
+            salt = task.input.payload["salt"]
             if work_item.stage_id == "resolve_inputs":
                 leased.append(TASK_LEASES.current())
-                both.wait()  # each stage waits for the other Task's: they run at once
+                order.append(salt)
+                if at_once:
+                    both.wait()  # each stage waits for the other Task's: they run at once
+            elif ends[sent.index(task.task_id)] == "RECOVERY_REQUIRED":
+                raise RuntimeError("simulated process interruption")
+            elif ends[sent.index(task.task_id)] == "CANCELLED":
+                assert dispatcher.request_cancel(task.task_id)
+                return StageExecutionResult(StageDisposition.CANCELLED)
+            else:
+                order.append(f"{salt}:end")
             return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
     import platform
@@ -254,18 +324,20 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
 
         sys.addaudithook(audit)
         registry = session.task_control_registry
-        registry.overlapping = lambda _task: True
+        registry.overlapping = lambda task: runs_beside_others(study(task))
+        registry.beside = lambda first, second: runs_beside(study(first), study(second))
         dispatcher = LocalBackgroundDispatcher(
             registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
         )
         registry.started = dispatcher.drive_waiting
+        sent: list[Any] = []
         try:
-            sent = [
-                dispatcher.submit(_Study(session, s, Meeting())).task_id for s in ("one", "two")
-            ]
+            for index, kind in enumerate(kinds):
+                plan = {"program": {"kind": _KINDS[kind]}, "qualification_family": None}
+                command = _Study(session, f"{kind}-{index}", Meeting(), study=plan)
+                sent.append(dispatcher.submit(command).task_id)
             dispatcher.drain_for_tests()
-            for task_id in sent:
-                assert registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
+            assert [registry.task(task_id).lifecycle.value for task_id in sent] == list(ends)
         finally:
             watching[0] = False
             dispatcher.close()
@@ -280,11 +352,24 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     assert all(
         line["cpu_budget"] == 4 and line["machine"]["busy_processors"] is None for line in lines
     )
+    assert sorted(leased) == sorted(line["cores"] for line in lines)  # the fits' cores
+    if not at_once:  # the second starts once the first has ended, with the whole budget
+        first, second = (f"{kind}-{index}" for index, kind in enumerate(kinds))
+        assert order == [first, f"{first}:end", second, f"{second}:end"]
+        assert [line["running_beside"] for line in lines] == [0, 0]
+        assert ("memory admits none beside them: available memory" in lines[1]["reason"]) == (
+            case == "memory"
+        )
+        assert ("the Host's tree holds 8200000000" in lines[1]["reason"]) == (
+            case == "memory-tree-full"
+        )
+        return
     # Either task can observe the other after both have started; the barrier above
     # proves overlap, while each snapshot must stay within the two-place budget.
     assert sorted(line["running_beside"] for line in lines) in ([0, 1], [1, 1])
-    assert sorted(leased) == sorted(line["cores"] for line in lines)  # the fits' cores
     assert sum(line["cores"] for line in lines) <= lines[0]["cpu_ceiling"]
+    if "risk" in kinds:  # the Risk study's one core; the Alpha study beside it, the rest
+        assert sorted(line["cores"] for line in lines) == [1, 3]
     lowered = [
         line["running_beside"] > 0 for line in lines if "thread below_normal" in line["priority"]
     ]

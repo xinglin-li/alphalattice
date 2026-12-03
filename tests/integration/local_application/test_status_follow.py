@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -31,6 +32,12 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
+)
+from alphalattice.control.product_host.composition.research_experiments import (
+    lifecycle_study_answer,
+)
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceModelTrainingInput,
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -2511,6 +2518,44 @@ WINDOW = {"start": "2022-07-01", "end": "2026-09-03", "formation_history": {"sta
 """The window a calibrated study names, with the history a Risk study needs before it."""
 LAST = {"start": "2026-08-07", "end": "2026-09-04"}
 """A Risk template's default: the last formations only."""
+RAN = {"start": "2021-06-30", "end": "2026-09-04"}
+"""The sessions a Risk study ran over: the named window from its formation history."""
+
+
+def _lifecycle_study(component: str) -> dict[str, object]:
+    """A published lifecycle study's own readback fields, from the Host's readback function: a
+    light rule, as a study prepared by default binds it."""
+    from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
+        AlphaLifecycleResearchReceipt,
+    )
+    from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+    from alphalattice.investment.alpha_research.scores.product_lifecycle import (
+        AlphaModelLifecycleRecipe,
+    )
+
+    geometry = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
+    hashes = dict.fromkeys(("content_hash", "program_hash", "authority_hash"), "blake3:0")
+    receipt = AlphaLifecycleResearchReceipt.model_construct(
+        **hashes,
+        method_binding_hash="blake3:0",
+        component_recipe_hash=geometry.recipe_hash,
+        implementation_hash="blake3:0",
+        lifecycle=AlphaModelLifecycleRecipe.named(geometry, "LIGHT"),
+        model_sets=(),
+        projections=(),
+        projection_files=(),
+        formation_sessions=(),
+    )
+    source = ResearchWorkspaceModelTrainingInput.model_construct(
+        component_id=component,
+        input_binding_hash="blake3:0",
+        source_identity_hash="blake3:0",
+        authority_relative_path=f"artifacts/{component}",
+        authority_hash="blake3:0",
+    )
+    return lifecycle_study_answer(source, receipt)
 
 
 class _BuildHost:
@@ -2520,21 +2565,47 @@ class _BuildHost:
 
     timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
-    def __init__(self, workspace: Path, *, risk_template: bool = True, covers: bool = True):
+    def __init__(
+        self,
+        workspace: Path,
+        *,
+        risk_template: bool = True,
+        covers: bool = True,
+        missing: tuple[str, ...] = ("G2", "G6"),
+        done: frozenset[str] = frozenset(),
+        failing: frozenset[str] = frozenset(),
+        refused: frozenset[str] = frozenset(),
+    ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
-        self.covers = covers
-        self.done: set[str] = set()
+        self.covers, self.missing, self.failing = covers, missing, failing
+        self.refused = refused  # a study whose run is refused before any Task
+        self.done: set[str] = set(done)
         self.unfinished: set[str] = set()
+        self.admitted: list[tuple[str, frozenset[str]]] = []
+        self.wake_read = ""
 
     def controls(self) -> dict[str, Any]:
-        trained = {"t-train-G2", "t-train-G6"} <= self.done
-        alphas = {"t-alpha-G2", "t-alpha-G6"} <= self.done
-        covered = "t-risk" in self.done and self.covers
+        held = self.done - self.failing  # a failed study holds nothing
+        trained = {"t-train-G2", "t-train-G6"} <= held
+        alphas = {"t-alpha-G2", "t-alpha-G6"} <= held
+        covered = "t-risk" in held and self.covers
         step = "EXPERIMENT_CONTROLS" if trained else "MODEL_TRAINING_INPUT_PLAN"
         routes = {} if alphas else {f"component:{c}": c for c in ("G2", "G6")}
+        routes = {name: c for name, c in routes.items() if f"t-alpha-{c}" not in held}
         plan = {"alpha_task_ids": ["t-alpha-G2", "t-alpha-G6"], "risk_task_id": "t-risk"}
-        return {
-            "risk_windows": [WINDOW] if alphas else [],
+        return {  # the calibrated G6's study names the Risk window
+            "alpha_tasks": [  # each completed study, as the Host's experiment rows carry it
+                {"task_id": f"t-alpha-{c}", "component_recipe_id": c, "model_lifecycle": "LIGHT"}
+                for c in ("G2", "G6")
+                if f"t-alpha-{c}" in held
+            ],
+            "risk_tasks": [  # an earlier, unrelated Risk study among them once it completed
+                {"task_id": task, "sessions": RAN}
+                for task in ("t-old-risk", "t-risk")
+                if task in held
+            ],
+            "missing_components": [c for c in self.missing if f"t-alpha-{c}" not in held],
+            "risk_windows": [WINDOW] if "t-alpha-G6" in held else [],
             "next_requests": {
                 **{name: {"operation": step, "component_id": c} for name, c in routes.items()},
                 **({} if covered else {"risk": {"operation": "EXPERIMENT_CONTROLS"}}),
@@ -2546,10 +2617,15 @@ class _BuildHost:
         }
 
     def admit(self, task: str, *, exclusive: bool) -> dict[str, Any]:
+        if task in self.refused:
+            return {"status": "REFUSED", "failure_code": "research_experiments.replan_required"}
+        if task in self.failing and task in self.done:  # a failed study, reused
+            return {"status": "BLOCKED", "lifecycle": "BLOCKED", "task_id": task}
         if task in self.done:
             return {"status": "REUSED_EXACT", "task_id": None, "publication_task_id": task}
         if exclusive and self.unfinished:
             return {"status": "REFUSED", "failure_code": "finish_or_recover_existing_task"}
+        self.admitted.append((task, frozenset(self.unfinished)))
         self.unfinished.add(task)
         return {"status": "ADMITTED", "task_id": task}
 
@@ -2587,7 +2663,24 @@ class _BuildHost:
             case "STATUS":
                 self.unfinished.discard(document["task_id"])
                 self.done.add(document["task_id"])
-                return {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", **document}
+                ended = "BLOCKED" if document["task_id"] in self.failing else "SUCCEEDED"
+                kind = "research_experiment" if "-train-" not in document["task_id"] else "model"
+                return {"status": ended, "lifecycle": ended, "task_kind": kind, **document}
+            case "EXPERIMENT_READBACK" if document["task_id"] in self.done - self.failing:
+                task = document["task_id"]
+                component = task.removeprefix("t-alpha-") if task.startswith("t-alpha-") else None
+                experiment = {"kind": component or "risk", "sessions": LAST if component else RAN}
+                alpha = {"alpha": {"component_recipe_id": component}} if component else {}
+                return {
+                    "status": "EXPERIMENT_PUBLISHED",
+                    "document": {"experiment": experiment, **alpha},
+                    **(_lifecycle_study(component) if component else {}),
+                }
+            case "EXPERIMENT_READBACK":
+                return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
+            case "WAKE_REGISTER":
+                self.wake_read = document["wake_read"]
+                return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
                 return {
@@ -2608,59 +2701,177 @@ class _BuildHost:
         raise AssertionError(document)
 
 
-def _build(host: _BuildHost) -> dict[str, Any]:
-    args = SimpleNamespace(max_wait=None, notify=None, output=None)
+def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]:
+    args = SimpleNamespace(max_wait=None, notify=None, output=None, study_task_ids=studies)
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
 @pytest.mark.parametrize(
-    "case", ["complete", "flow-deadline", "receipt-deadline", "notify-deadline"]
+    "case",
+    [
+        "complete",
+        "risk-beside",
+        "resumed",
+        "flow-deadline",
+        "receipt-deadline",
+        "notify-deadline",
+        "terminal-deadline",
+        "all-carried",
+    ],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
     monkeypatch,
     case,
 ) -> None:
-    """requirement (fewer agent steps): one call trains, runs the Alpha and then the Risk study,
-    each admitted beside no unfinished Task as training's owner requires, then plans from the
-    filled declaration, prepares and installs, naming the book review next."""
-    if case != "complete":
+    """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
+    (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
+    installs, naming the book review next."""
+    if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
+        host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), done=frozenset(done))
+        walk = mock.Mock(side_effect=AssertionError("a readback walked an admission"))
+        for owner in (  # the Host's readback reads its receipt's rule, never an admission
+            "composition.research_workspace.resolve_workspace_model_lifecycle",
+            "research_authoring.lifecycle_handoff.resolve_workspace_model_lifecycle",
+        ):
+            monkeypatch.setattr(f"alphalattice.control.product_host.{owner}", walk)
+        answer = _build(host, ["t-alpha-G6", "t-risk", "t-alpha-G2"])
+        assert answer["status"] == "STRATEGY_INSTALLED"
+        assert [
+            (*(s[k] for k in ("task_id", "component_id", "kind", "sessions")), s["model_lifecycle"])
+            for s in answer["studies"]
+        ] == [
+            ("t-alpha-G2", "G2", "G2", LAST, _lifecycle_study("G2")["model_lifecycle"]),
+            ("t-alpha-G6", "G6", "G6", LAST, _lifecycle_study("G6")["model_lifecycle"]),
+            ("t-risk", None, "risk", RAN, None),
+        ]
+        assert answer["studies"][0]["model_lifecycle"]["configuration"] == "LIGHT"
+        assert not walk.called
+        assert {s["outcome"] for s in answer["studies"]} == {"OK"}
+        return
+    if case not in ("complete", "risk-beside", "resumed"):
         _check_strategy_flow_deadline(tmp_path, monkeypatch, case)
         return
-    answer = _build(_BuildHost(tmp_path / "workspace"))
+    # The controls list the calibrated G6 first in the risk-beside case; their requests stay in
+    # name order. A resumed build's G6 has ended, so the controls offer its Risk window at once.
+    missing = ("G2", "G6") if case == "complete" else ("G6", "G2")
+    done = frozenset({"t-train-G2", "t-train-G6", "t-alpha-G6"}) if case == "resumed" else None
+    host = _BuildHost(tmp_path / "workspace", missing=missing, done=done or frozenset())
+    answer = _build(host)
 
     assert answer["status"] == "STRATEGY_INSTALLED"
     assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
     assert "frozen book" in answer["detail"]
-    assert [s["task_id"] for s in answer["studies"]] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+    # The answer lists the studies this build started as before, whatever order they ran in, each
+    # with its outcome read from its Task; a resumed build's G6, an earlier call's, is not one.
+    studies = ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+    if done:
+        studies.remove("t-alpha-G6")
+    assert [(s["task_id"], s["outcome"]) for s in answer["studies"]] == [(t, "OK") for t in studies]
+    beside = {} if case == "complete" else {"t-alpha-G2": {"t-risk"}}
+    assert {task: set(running) for task, running in host.admitted if running} == beside
     assert answer["studies"][0]["model_lifecycle"] == "LIGHT"
     # The Risk study covers the named window from its formation history, not the default.
-    assert answer["studies"][2]["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
+    risk = next(s for s in answer["studies"] if s["task_id"] == "t-risk")
+    assert risk["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
     # Each installed package's book run is offered; the agent chooses.
     assert answer["next_action"] == "RUN_THE_BOOK"
     assert {"book:BAL", "book:G6"} <= set(answer["next_requests"])
 
 
 @pytest.mark.parametrize(
-    ("risk_template", "covers", "stopped_at", "risk"),
-    [(False, True, "study_controls", []), (True, False, "controls", [("t-risk", None)])],
+    ("case", "stopped_at", "risk"),
+    [
+        pytest.param("no-risk-template", "study_controls", [], id="no-risk-template"),
+        pytest.param("uncovered", "controls", [("t-risk", None, "OK")], id="uncovered"),
+        pytest.param("fails-beside-risk", "task", [("t-risk", None, "OK")], id="fails-beside-risk"),
+        pytest.param("fails-beside-risk-wake", "task", [], id="fails-beside-risk-wake"),
+        pytest.param("risk-blocked", "task", [], id="risk-blocked-starts-nothing-beside"),
+        pytest.param("refused-beside-risk-wake", "study", [], id="refused-beside-risk-wake"),
+    ],
 )
 def test_a_stopped_strategy_build_names_each_study_it_started_once(
-    tmp_path: Path, risk_template: bool, covers: bool, stopped_at: str, risk: list[Any]
+    tmp_path: Path, case: str, stopped_at: str, risk: list[Any]
 ) -> None:
-    """requirement (the guide's model disclosure): where a build stops, its answer keeps each
-    study it started once, with its model lifecycle, for the agent to tell the person."""
-    host = _BuildHost(tmp_path / "workspace", risk_template=risk_template, covers=covers)
+    """requirement (the guide's model disclosure): where a build stops, once the studies beside
+    it have ended, its answer keeps each study it started once, with its lifecycle and outcome."""
+    if case == "refused-beside-risk-wake":  # G2's run refused before any Task while Risk runs
+        host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), refused={"t-alpha-G2"})
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6"}
+        wake = ("thread", "rerun --study t-alpha-G6")
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=wake, receipt=lambda *_: None
+        )
+        assert client_module._built(chain, [])["status"] == "WAKE_REGISTERED"
+        carried = re.findall(r"--study (\S+)", host.wake_read)  # only Tasks the build admitted
+        assert carried == ["t-alpha-G6", "t-risk"]
+        host.request({"operation": "STATUS", "task_id": "t-risk"})  # Risk ends after the turn
+        rerun = _build(host, carried)  # G2's refusal comes again, through the stop
+        assert rerun["strategy_build"]["stopped_at"] == stopped_at
+        assert rerun["failure_code"] == "research_experiments.replan_required"
+        assert [(s["task_id"], s["outcome"]) for s in rerun["strategy_build"]["studies"]] == [
+            ("t-alpha-G6", "OK"),
+            ("t-risk", "OK"),
+        ]
+        return
+    fails, blocked = case.startswith("fails"), case == "risk-blocked"
+    host = _BuildHost(
+        tmp_path / "workspace",
+        risk_template=case != "no-risk-template",
+        covers=case != "uncovered",
+        missing=("G6", "G2") if fails or blocked else ("G2", "G6"),
+        failing=frozenset({"t-alpha-G2"} if fails else {"t-risk"} if blocked else ()),
+    )
+    if blocked:  # the Risk study's request returns its blocked Task: nothing starts beside it
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk"}
+        answer = _build(host)
+        assert answer["strategy_build"]["stopped_at"] == "task"
+        assert [(s["task_id"], s["outcome"]) for s in answer["strategy_build"]["studies"]] == [
+            ("t-risk", "REFUSED"),
+        ]
+        assert all(task != "t-alpha-G2" for task, _ in host.admitted)
+        return
+    if case.endswith("wake"):  # G6 ran in an earlier turn, whose wake carried it; G2 failed
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-alpha-G2", "t-old-risk"}
+        wake = ("thread", "rerun --study t-alpha-G6")
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=wake, receipt=lambda *_: None
+        )
+        studies: list[dict[str, Any]] = []
+        answer = {**client_module._built(chain, studies), "studies": studies}
+        assert answer["status"] == "WAKE_REGISTERED" and answer["task_id"] == "t-risk"
+        assert [(s["task_id"], s.get("outcome")) for s in studies] == [
+            ("t-risk", None),
+            ("t-alpha-G2", "REFUSED"),
+        ]
+        carried = re.findall(r"--study (\S+)", host.wake_read)  # the rerun the wake holds
+        assert carried == ["t-alpha-G6", "t-risk", "t-alpha-G2"]
+        host.request({"operation": "STATUS", "task_id": "t-risk"})  # Risk ends after the turn
+        rerun = _build(host, carried)  # no Risk offer is left; the older Risk study stays out
+        assert rerun["strategy_build"]["stopped_at"] == "task"
+        assert [(s["task_id"], s["outcome"]) for s in rerun["strategy_build"]["studies"]] == [
+            ("t-alpha-G2", "REFUSED"),
+            ("t-alpha-G6", "OK"),
+            ("t-risk", "OK"),
+        ]
+        with pytest.raises(client_module.LocalResearchClientError, match="request_invalid"):
+            _build(host, [*carried, "t-train-G2"])  # not a research experiment: fails closed
+        return
     answer = _build(host)
 
     assert answer["strategy_build"]["stopped_at"] == stopped_at
     studies = answer["strategy_build"]["studies"]
-    assert [(s["task_id"], s["model_lifecycle"]) for s in studies] == [
-        ("t-alpha-G2", "LIGHT"),
-        ("t-alpha-G6", "LIGHT"),
+    assert [(s["task_id"], s["model_lifecycle"], s.get("outcome")) for s in studies] == [
+        ("t-alpha-G2", "LIGHT", "REFUSED" if fails else "OK"),
+        ("t-alpha-G6", "LIGHT", "OK"),
         *risk,
     ]
+    if fails:  # G2 ran beside the Risk study, which ended before the build stopped
+        assert {task: set(running) for task, running in host.admitted if running} == {
+            "t-alpha-G2": {"t-risk"}
+        }
 
 
 def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
@@ -2688,6 +2899,26 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
         with pytest.raises(client_module.LocalResearchClientError, match="codex_queue_unavailable"):
             client_module._build_steps(host, args)
         assert waits == [0.75]
+        return
+    if case == "terminal-deadline":  # the install answers; the allowance ends before the reads
+
+        def installing(document, *, timeout=None):
+            nonlocal tick
+            answered = timed(document, timeout=timeout)
+            if document["operation"] == "RESEARCH_STRATEGY_INSTALL":
+                tick = 20.0
+            return answered
+
+        monkeypatch.setattr(host, "request", installing)
+        args = SimpleNamespace(max_wait=0.75, notify=None, output=None)
+        answer = client_module._build_steps(host, args)
+        assert answer["status"] == "STRATEGY_INSTALLED" and answer["next_action"] == "RUN_THE_BOOK"
+        assert answer["outcomes_unread"] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+        assert answer["next_requests"]["outcome:t-risk"] == {
+            "operation": "STATUS",
+            "task_id": "t-risk",
+        }
+        assert not any("outcome" in study for study in answer["studies"])
         return
 
     def receipt(*_):

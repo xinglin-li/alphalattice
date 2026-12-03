@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import combinations, starmap
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -93,7 +94,7 @@ _ACTIVE_TASKS = frozenset(
 _RUNNING_PLACE = _ACTIVE_TASKS - {TaskLifecycle.RECOVERY_REQUIRED}
 """The Tasks that hold a running place. A Task waiting for its recovery holds none: it
 waited for a person or a changed install while every Task behind it waited too. More than one
-holds a place only when each may run beside others (`overlapping`)."""
+holds a place only when each two of them may run beside each other (`beside`)."""
 _RUNNING_PLACE_SQL = ", ".join(f"'{lifecycle.value}'" for lifecycle in sorted(_RUNNING_PLACE))
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)  # the log keeps the registry clock in microseconds since
 _VERIFIED_RECORDS: BoundedMemo[str, TaskRecord] = BoundedMemo()
@@ -343,9 +344,13 @@ class DuckDbTaskControlRegistry:
         # Who submits a Task, as the Host's boundary read its request: provenance only.
         self._submitted_by = submitted_by or (lambda: None)
         # Which Tasks may hold a running place beside others, as the Host composes it: none by
-        # default, so one Task runs at a time; `started` is told each start, so a waiting Task
-        # that may run beside it is driven at once.
+        # default, so one Task runs at a time; `beside` pairs two, by default two that may each
+        # run beside others; `started` is told each start, so a waiting Task that may run beside
+        # it is driven at once.
         self.overlapping: Callable[[TaskRecord], bool] = lambda _task: False
+        self.beside: Callable[[TaskRecord, TaskRecord], bool] = lambda first, second: (
+            self.overlapping(first) and self.overlapping(second)
+        )
         self.started: Callable[[], None] = lambda: None
         if self.database_path.name != TASK_CONTROL_DATABASE_FILENAME:
             # A Task authority beside the real one is refused by name: none is read or written.
@@ -981,8 +986,8 @@ class DuckDbTaskControlRegistry:
         return tuple(self._read(operation))
 
     def _beside(self, connection, task: TaskRecord) -> bool:  # type: ignore[no-untyped-def]
-        """Whether no other Task holds a running place, or a place is free and every holder and
-        this Task may run beside others (`tasks_running`)."""
+        """Whether no other Task holds a running place, or a place is free and each two of the
+        holders and this Task may run beside each other (`tasks_running`)."""
         rows = connection.execute(
             "SELECT task_id, record_json FROM workspace_task WHERE workspace_id = ?"
             " AND task_id <> ? AND lifecycle IN (" + _RUNNING_PLACE_SQL + ")",
@@ -992,7 +997,8 @@ class DuckDbTaskControlRegistry:
             return True
         places, _reason = running_places(read_queue_setting(self.database_path.parent))
         holders = [self._verified_record(str(row[0]), row[1]) for row in rows]
-        return len(holders) < places and all(map(self.overlapping, [task, *holders]))
+        pairs = combinations([task, *holders], 2)
+        return len(holders) < places and all(starmap(self.beside, pairs))
 
     def restart_recovery(
         self,

@@ -19,6 +19,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
     number_deciding_closure,
     number_deciding_rule,
 )
+from alphalattice.control.product_host.research_authoring import risk_handoff
 from alphalattice.investment.risk_research.contracts import (
     CovarianceRecipe,
     default_covariance_recipe,
@@ -102,7 +103,8 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     real_risk_workspace: RealRiskWorkspace,
     tmp_path: Path,
 ) -> None:
-    """An authored recipe parameter reaches the real estimator."""
+    """An authored recipe parameter reaches the real estimator; the Host's build in the Task's
+    own process gives the bytes the build here gives."""
 
     authority, requested = _bounded_authority(real_risk_workspace, count=4)
     input_binding, bounded = resolve_development_input_binding(
@@ -136,6 +138,28 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     assert default.surface_hash != altered.surface_hash
     assert default.build.surface.diagnostics_hash != altered.build.surface.diagnostics_hash
     assert len(requested) == 4
+
+    develop = risk_handoff._developed_in_child(
+        real_risk_workspace.workspace, real_risk_workspace.artifact_root
+    )
+    child = develop(
+        binding=_binding(recipe_hash=_admission().recipe_hash),
+        input_binding=input_binding,
+        admission=_admission(),
+        return_surface=real_risk_workspace.return_surface,
+        return_reader=real_risk_workspace.return_reader,
+        bounded_sessions=bounded,
+        output_workspace=tmp_path / "child",
+        sector_by_listing_id=real_risk_workspace.sector_by_listing_id,
+        counter=NumericalCallCounter(),
+        cancel_requested=None,
+        reserve_output=None,
+    )
+    assert (child.surface_hash, child.build.surface.diagnostics_hash, child.estimate_calls) == (
+        default.surface_hash,
+        default.build.surface.diagnostics_hash,
+        default.estimate_calls,
+    )
 
 
 def _chunk_matrix_hashes(execution: RiskDevelopmentExecution) -> tuple[str, ...]:

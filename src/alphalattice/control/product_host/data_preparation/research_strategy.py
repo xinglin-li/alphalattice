@@ -399,7 +399,12 @@ class ResearchStrategyPreparation:
         required = sorted({v.component_id for recipe in recipes for v in recipe.components})
         alphas = [row for row in completed if row.get("component_recipe_id")]
         held = {row["component_recipe_id"] for row in alphas}
-        missing = [component for component in required if component not in held]
+        # A calibrated component's study first: it names the Risk window, so the Risk study
+        # runs beside the next component's. A client builds in this order.
+        missing = sorted(
+            (component for component in required if component not in held),
+            key=lambda component: not _calibrated(component),
+        )
         risks = [row for row in completed if row["kind"] == "risk.covariance-development"]
         # One completed study per component and one covering Risk study, on one input, are the
         # plan's only possible parents; the Risk study covers those parents' windows.

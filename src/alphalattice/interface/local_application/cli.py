@@ -575,6 +575,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         )
         for field in ("evidence_as_of", "preparation_binding_hash"):
             child.add_argument(flag(field), dest=field, help=command_table()["descriptions"][field])
+    elif (noun, verb) == ("strategy", "build"):
+        child.add_argument(
+            "--study",
+            dest="study_task_ids",
+            action="append",
+            metavar="TASK",
+            help="The continuation's, written by the build's own wake rerun, not a choice to "
+            "make: a study Task the build started before the wake, whose outcome the rerun reads.",
+        )
     elif (noun, verb) == ("review", "continue"):
         child.add_argument(
             "--dir",

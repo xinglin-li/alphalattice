@@ -74,6 +74,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     ResearchWorkspaceManifest,
     ResearchWorkspaceManifestHolder,
+    ResearchWorkspaceModelTrainingInput,
     held,
     read_research_workspace_manifest,
 )
@@ -177,6 +178,7 @@ from alphalattice.investment.alpha_research.experiments.mandate import AlphaRese
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     ModelLifecycle,
     lifecycle_implementation_hash,
+    model_lifecycle_of,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     KIND as PORTFOLIO_EXPERIMENT_KIND,
@@ -415,6 +417,36 @@ def refuse_authored_identity(section: Mapping[str, object]) -> None:
         raise AuthoringError("research_authoring.resolved_identity_authored:envelope_hash")
     if section.get("schema_id") != ENVELOPE_SCHEMA_ID:
         raise AuthoringError("research_authoring.schema_id_not_installed")
+
+
+def lifecycle_study_answer(
+    source: ResearchWorkspaceModelTrainingInput, receipt: AlphaLifecycleResearchReceipt
+) -> dict[str, object]:
+    """A published lifecycle study's own fields in its readback: its prepared source, its
+    research receipt and its lifecycle as the source's controls named it.
+
+    The lifecycle is read from the rule the receipt binds and the component's installed
+    geometry, never from an admission: a study's own component keeps the fast-rebound
+    component's geometry (`study_component`), so its light and full rules are that component's.
+    """
+    from ....investment.alpha_research.scores.heterogeneous_product import (  # lazy: on use
+        COMPONENT_IDS,
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+    from ..research_authoring.model_training import (  # lazy: lifecycle studies only
+        model_lifecycle_disclosure,
+    )
+
+    rule, component = receipt.lifecycle, source.component_id
+    geometry = component if component in COMPONENT_IDS else "G6_R0_FAST_REBOUND"
+    named = model_lifecycle_of(
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(geometry), rule.content_hash
+    )
+    return {
+        "model_training_source": source.model_dump(mode="json"),
+        "lifecycle_research": receipt.model_dump(mode="json"),
+        "model_lifecycle": model_lifecycle_disclosure(named or "FULL", rule),
+    }
 
 
 class ResearchExperimentApplication:
@@ -3745,8 +3777,7 @@ class ResearchExperimentApplication:
             return {
                 **shared,
                 "next_requests": next_requests,
-                "model_training_source": plan.model_training_source.model_dump(mode="json"),
-                "lifecycle_research": receipt.model_dump(mode="json"),
+                **lifecycle_study_answer(plan.model_training_source, receipt),
                 "execution_preview": plan.execution_preview,
                 "limitations": [
                     "LOCAL_MODEL_LIFECYCLE_RESEARCH_NOT_ORIGINAL_RESEARCH_RESULTS",
@@ -4731,6 +4762,9 @@ if TYPE_CHECKING:
     )
     from alphalattice.investment.alpha_research.experiments.development_evidence import (
         AlphaDevelopmentVerifiedGraph,
+    )
+    from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
+        AlphaLifecycleResearchReceipt,
     )
 
     from .operation_route_families import WorkspaceOperationCall
