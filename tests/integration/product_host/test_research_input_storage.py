@@ -991,6 +991,7 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchRequestDocument as Request,
     )
+    from tests._support.footprint_kinds import KINDS
 
     for name, payload in (
         ("blobs/body", b"body"),
@@ -1013,6 +1014,14 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
         "caches",
     )
     assert owner_for("data-root", "runtime/unknown.jsonl") is None
+    for scope, relative, category in KINDS:  # each kind a Daily, a review or a committee writes
+        assert (owner_for(scope, relative) or ("", "unclaimed"))[1] == category, relative
+    for scope, relative in (
+        ("workspace", "runtime/unknown.json"),
+        ("workspace", "notes/answer.json"),
+        ("data-root", "data/unknown/0.parquet"),
+    ):
+        assert owner_for(scope, relative) is None, relative
     measured = []
 
     def storage_status():
