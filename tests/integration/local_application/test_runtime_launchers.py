@@ -1453,6 +1453,49 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             assert json.loads(manifest.read_text("utf-8"))["data_root"] == str(selected.resolve())
             assert environment == {DATA_ROOT_ENV: str(selected.resolve())}
             assert "terminal_environment" in handoff["detail"]
+
+            from alphalattice.kernel.config import Change, override
+
+            def implicit_launch(command, **settings):
+                diagnostics = StringIO()
+                with (
+                    override(Change("implicit-launch", settings.get("env") or {})),
+                    redirect_stdout(StringIO()),
+                    contextlib.redirect_stderr(diagnostics),
+                ):
+                    status = entry.main(command[3:])
+                return subprocess.CompletedProcess(
+                    command, status, stderr=diagnostics.getvalue().encode()
+                )
+
+            with monkeypatch.context() as codex_start:
+                codex_start.setenv("CODEX_THREAD_ID", "test-codex-session")
+                codex_start.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+                codex_start.setattr(entry, "serve", web_launcher.main)
+                codex_start.setattr(subprocess, "run", implicit_launch)
+                selected.mkdir(exist_ok=True)
+                address = ["--workspace", str(fresh)]
+                assert entry.main([*address, "serve", "--detach", "--no-browser"]) == 2
+                explicit = json.loads(capsys.readouterr().out)
+                request_line = [*address, "activity", "list"]
+                assert entry.main(request_line) == 2
+                assert json.loads(capsys.readouterr().out) == explicit
+                codex_start.setattr(sys, "argv", ["alphalattice", *request_line])
+                assert entry.main() == 2
+                assert json.loads(capsys.readouterr().out) == explicit
+                assert explicit["workspace"] == str(fresh.resolve())
+                assert explicit["data_root"] == str(selected.resolve())
+                assert "--detach" not in explicit["terminal_command"]
+
+                assert (
+                    entry.main([*address, "serve", "--detach", "--no-browser", "--no-resident"])
+                    == 2
+                )
+                no_resident = json.loads(capsys.readouterr().out)
+                assert no_resident["terminal_command"] == [
+                    *explicit["terminal_command"],
+                    "--no-resident",
+                ]
         assert not list(tmp_path.glob("alphalattice-host-*.log"))
     assert spawns.fault_handlers and all(value == "1" for value in spawns.fault_handlers)
     assert spawns.spawned and all(child.poll() is not None for child in spawns.spawned)

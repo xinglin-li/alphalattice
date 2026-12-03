@@ -113,6 +113,9 @@ DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
 TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
+DETACHED_BREAKAWAY_DENIED: Final = "local_web.detached_breakaway_denied"
+HOST_START_REPLY_VARIABLE: Final = "ALPHALATTICE_HOST_START_REPLY"
+HOST_START_REPLY_PREFIX: Final = b"alphalattice-host-start: "
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
 # No input/output files, follows, launchers or Session binding work cross this operation.
@@ -678,6 +681,36 @@ def configured_residency() -> bool | None:
     return value == "1" if value in {"0", "1"} else None
 
 
+class HostStartRefusal(RuntimeError):
+    """The Host launcher supplied a typed refusal for the original CLI caller."""
+
+    def __init__(self, answer: dict[str, object]) -> None:
+        """Preserve the launcher's answer for both CLI adapters."""
+        self.answer = answer
+        super().__init__(DETACHED_BREAKAWAY_DENIED)
+
+
+def _read_host_start_refusal(diagnostics: bytes, workspace: Path, root: Path) -> None:
+    line = next(
+        (item for item in diagnostics.splitlines() if item.startswith(HOST_START_REPLY_PREFIX)),
+        None,
+    )
+    if line is None:
+        return
+    try:
+        answer = json.loads(line.removeprefix(HOST_START_REPLY_PREFIX))
+    except ValueError:
+        return
+    if (
+        isinstance(answer, dict)
+        and answer.get("status") == "REFUSED"
+        and answer.get("failure_code") == DETACHED_BREAKAWAY_DENIED
+        and answer.get("workspace") == str(workspace)
+        and answer.get("data_root") == str(root)
+    ):
+        raise HostStartRefusal(answer)
+
+
 def start_host(workspace: Path) -> bool:
     """Start the data root's Host detached for `workspace`, and return once it serves.
 
@@ -686,7 +719,8 @@ def start_host(workspace: Path) -> bool:
     deciding whether this workspace may have it. Only an initialized workspace starts a Host
     from a command, once in a console command's scope (`one_command`).
     """
-    attempts, attempt = _ATTEMPTS.get(), (data_root().resolve(), workspace)
+    root = data_root().resolve()
+    attempts, attempt = _ATTEMPTS.get(), (root, workspace)
     if not (workspace / MANIFEST_NAME).is_file() or configured_residency() is None:
         return False
     if attempts is not None:
@@ -703,18 +737,29 @@ def start_host(workspace: Path) -> bool:
         "--detach",
         "--no-browser",
     ]
+    config = process_config()
+    sessions = agent_session_values(config.public)
+    report = (
+        os.name == "nt" and bool(sessions["codex"].strip()) and not sessions["claude-code"].strip()
+    )
+    environment = config.child_environment() if report else None
+    if environment is not None:
+        environment[HOST_START_REPLY_VARIABLE] = "1"
     try:
         started = subprocess.run(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,  # the launch line carries the session's key
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if report else subprocess.DEVNULL,
+            env=environment,
             timeout=START_SECONDS,
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return False
+    if report and started.returncode == 2 and started.stderr:
+        _read_host_start_refusal(started.stderr, workspace, root)
     return started.returncode == 0
 
 
@@ -908,7 +953,7 @@ def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = N
             if selected.starts:
                 bind_data_root(selected.workspace)
         serving = _serving(selected)
-    except DataRootInvalid:
+    except (DataRootInvalid, HostStartRefusal):
         raise
     except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
         return None

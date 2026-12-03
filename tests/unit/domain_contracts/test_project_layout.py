@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -321,6 +322,53 @@ def test_the_workspace_data_root_is_resolved_before_use(
             assert refused.value.recorded == stored
         else:
             assert layout.resolve_workspace_data_root(stored) == (tmp_path / expected, rehome)
+
+
+@pytest.mark.proves("domain_contracts.workspace_data_root_respects_the_manifest")
+@pytest.mark.parametrize(
+    ("platform", "local", "profile", "given", "recorded", "expected", "offered"),
+    [
+        ("nt", None, "home", None, None, "home/AppData/Local/AlphaLattice", None),
+        ("nt", "local", "home", None, None, "local/AlphaLattice", None),
+        ("nt", "redirected", "home", None, None, None, "home/AppData/Local/AlphaLattice"),
+        ("nt", "redirected", None, None, None, None, None),
+        ("nt", "redirected", "home", "chosen", None, "chosen", None),
+        ("nt", "redirected", "home", None, "kept", "kept", None),
+        ("posix", "redirected", None, None, None, "xdg/alphalattice", None),
+    ],
+    ids=["unset", "normal", "redirected", "unknown-profile", "explicit", "recorded", "xdg"],
+)
+def test_an_unbound_workspace_requires_a_choice_for_redirected_windows_appdata(
+    tmp_path, monkeypatch, platform, local, profile, given, recorded, expected, offered
+):
+    """Resolve an unbound default before startup while respecting a deliberate root."""
+    from alphalattice.kernel.config import Change, override, port
+
+    monkeypatch.setattr(layout, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(port, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path / "home"))
+    (tmp_path / "kept").mkdir()
+    roots = {
+        "LOCALAPPDATA": (
+            str(tmp_path / "home/AppData/Local/Packages/Sandbox.fixture/AC")
+            if local == "redirected"
+            else str(tmp_path / local)
+            if local
+            else None
+        ),
+        "USERPROFILE": str(tmp_path / profile) if profile else None,
+        "XDG_DATA_HOME": str(tmp_path / "xdg"),
+        DATA_ROOT_ENV: str(tmp_path / given) if given else None,
+    }
+    stored = str(tmp_path / recorded) if recorded else None
+    with override(Change("data-root-test", roots)):
+        if expected is not None:
+            assert layout.resolve_workspace_data_root(stored) == (tmp_path / expected, False)
+        else:
+            with pytest.raises(layout.WorkspaceDataRootRefusal) as refused:
+                layout.resolve_workspace_data_root(stored)
+            assert refused.value.failure_code == "research_workspace.data_root_redirected"
+            assert refused.value.offered_data_root == (str(tmp_path / offered) if offered else None)
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")

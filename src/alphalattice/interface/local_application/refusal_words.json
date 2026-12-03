@@ -1049,6 +1049,11 @@
    "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
    "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
  },
+ "research_workspace.data_root_redirected": {
+   "message_id": "research_workspace.data_root_redirected.detail",
+   "detail": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
+   "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
+ },
  "research_workspace.data_root_missing": {
    "message_id": "research_workspace.data_root_missing.detail",
    "detail": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",

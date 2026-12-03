@@ -2138,6 +2138,8 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
             body["detail"] = detail.format(
                 root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
             )
+        if error.offered_data_root is not None:
+            body["offered_data_root"] = error.offered_data_root
         print(json.dumps(body))
         return 2
     finally:

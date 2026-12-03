@@ -27,7 +27,7 @@ At first use and any refusal naming a missing dependency, follow Open the worksp
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every specialist; no shell update or restart is needed. Portable examples use alphalattice as a placeholder. When serving from another shell, set ALPHALATTICE_SHELL to your specialists' shell: posix or powershell.
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use `run_in_terminal`; on Codex, use an available agent-driven Terminal panel. If detached start is refused, choose the first applicable `terminal_routes` offer. Apply `terminal_environment` if present, then run `terminal_command` there. Only without such a panel, give the person the same steps for their terminal and wait for their word. Escape and authenticated readiness still decide STARTED.
+On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.
 
 The app may ask the person to approve that one line.
 

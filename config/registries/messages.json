@@ -1427,6 +1427,15 @@
       },
       "description": "Names why serve refused a folder before any launch, with the workspaces that recover it."
     },
+    "host.start.breakaway_denied.codex": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Windows Job refused the detached start. Request approval for the offered foreground command through your host's approval-aware tool, if available. Otherwise give the command to the person for their terminal. Apply terminal_environment if present. When the offered Host is ready, retry any operation that triggered an implicit start for this workspace. For an explicit serve, the offered Host's readiness result completes startup.",
+        "zh-CN": "Windows Job 拒绝了独立启动。若当前宿主提供支持审批的命令工具，请通过该工具申请批准所给的前台命令。否则请把命令交给本人在自己的终端执行。若答复包含 terminal_environment，请先设置其中的环境变量。所给命令启动的宿主就绪后，仅重试本工作区中触发了隐式启动的操作。若原命令是显式 serve，则以该宿主的就绪结果完成启动。"
+      }
+    },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -1486,6 +1495,15 @@
       "words": {
         "en": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
         "zh-CN": "此工作区使用的数据根目录为 {root}。请从原命令中去掉 `--data-root` 及其参数值，再重试。"
+      }
+    },
+    "research_workspace.data_root_redirected.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
+        "zh-CN": "Windows 将此工作区的默认数据根目录重定向到了沙盒应用包中。请让本人选择数据保存位置，然后在原命令中加入 --data-root 和选定目录的绝对路径，再运行一次。"
       }
     },
     "research_workspace.data_root_missing.detail": {
@@ -1637,8 +1655,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Claude Code desktop, use the available Terminal panel through `run_in_terminal`; on Codex, use an available agent-driven Terminal panel in the same way. If detached start is refused, choose the first applicable `terminal_routes` offer and run `terminal_command` yourself there. Only without such a panel, give the person the same command for a terminal they own, then wait for their word. The Host cannot inspect your tools; its escape and authenticated readiness checks still decide STARTED.",
-        "zh-CN": "在 Claude Code 桌面应用中，通过 `run_in_terminal` 使用可用的 Terminal 面板；在 Codex 中，同样使用可由代理操作的面板。独立启动遭拒时，选择 `terminal_routes` 中首条适用路径，并自行在那里运行 `terminal_command`。只有没有这种面板时，才把同一命令交给本人在其持有的终端运行，然后等待本人的话。宿主 无法查看你的工具；能否返回 STARTED 仍由脱离约束和身份验证后的就绪检查决定。"
+        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
+        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。在 Codex 中，请通过已声明且可在沙盒外运行前台命令的工具申请批准。只有没有此类工具时，才把命令交给本人在自己的终端运行。若本人拒绝，请停止。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },

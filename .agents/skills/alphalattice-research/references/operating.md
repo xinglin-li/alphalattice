@@ -72,7 +72,7 @@ On macOS and Linux the interpreter is `bin/python`:
 
 When Claude Code startup returns `SERVE_FROM_A_PERSON_OWNED_TERMINAL` and no Terminal panel route applies, give the person its offered command once and wait for their word before continuing. This is separate from research network consent.
 
-For a new Host on Claude Code desktop, use its available `run_in_terminal` tool to probe the Terminal panel shell. Only a successful `ok: True, in_job: False` result permits declaring `ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for this serve invocation (set the environment variable for the launch, then remove it). Codex's panel capability is undeclared; never infer it from the host's name.
+For a new Host on Claude Code desktop, use its available `run_in_terminal` tool to probe the Terminal panel shell. Only a successful `ok: True, in_job: False` result permits declaring `ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for this serve invocation (set the environment variable for the launch, then remove it). For Codex, take the foreground recovery from the refused launch and use it only through a declared approval-aware command tool or the person's terminal.
 
 In the Claude Code desktop Terminal panel (never the command tool), run this Windows probe; a failed API call is not proof of escape:
 
@@ -81,7 +81,7 @@ uv run python -c "import ctypes; inside=ctypes.c_int(); ok=ctypes.WinDLL('kernel
 ```
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use `run_in_terminal`; on Codex, use an available agent-driven Terminal panel. If detached start is refused, choose the first applicable `terminal_routes` offer. Apply `terminal_environment` if present, then run `terminal_command` there. Only without such a panel, give the person the same steps for their terminal and wait for their word. Escape and authenticated readiness still decide STARTED.
+On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.
 
 The app may ask the person to approve that one line.
 

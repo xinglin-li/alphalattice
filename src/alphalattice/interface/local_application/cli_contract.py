@@ -1903,7 +1903,11 @@ def add_residency_options(parser: ArgumentParser) -> None:
 
 
 def terminal_serve_command(
-    workspace: Path | None, *, port: int = 0, new_research: bool = False
+    workspace: Path | None,
+    *,
+    port: int = 0,
+    new_research: bool = False,
+    foreground: bool = False,
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
@@ -1923,7 +1927,7 @@ def terminal_serve_command(
         "--port",
         str(port),
         "--no-browser",
-        "--detach",
+        *([] if foreground else ["--detach"]),
         *(["--new-research"] if new_research else []),
     ]
 

@@ -64,9 +64,11 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
 from alphalattice.interface.local_application.request_offers import join, shell
-from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.thin_cli import (
+    DETACHED_BREAKAWAY_DENIED,
     HOST_RESIDENT_INVALID,
+    HOST_START_REPLY_PREFIX,
+    HOST_START_REPLY_VARIABLE,
     configured_residency,
     connect_current_host,
     connection_path,
@@ -74,6 +76,7 @@ from alphalattice.interface.local_application.thin_cli import (
     matches_host_build,
     resident_host,
 )
+from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
@@ -212,6 +215,8 @@ def _refusal(
     cause: str | None = None,
     host_log: str | None = None,
     workspaces: list[str] | None = None,
+    launch_binding: dict[str, str] | None = None,
+    reply_to_parent: bool = False,
 ) -> int:
     """Print a launch's refusal as an answer: its code, its words and its way on."""
     answer: dict[str, object] = {
@@ -236,7 +241,12 @@ def _refusal(
         answer["host_log"] = host_log
     if workspaces is not None:
         answer["workspaces"] = workspaces
-    print(json.dumps(answer), flush=True)
+    line = json.dumps(answer | (launch_binding or {}))
+    if reply_to_parent:
+        # The implicit launcher reserves this diagnostic line for the typed refusal.
+        print(HOST_START_REPLY_PREFIX.decode("ascii") + line, file=sys.stderr, flush=True)  # noqa: TID251
+    else:
+        print(line, flush=True)
     return 2
 
 
@@ -387,6 +397,7 @@ def _detach(
     shell: `alphalattice host stop` stops the Host. The log sits in the temporary directory,
     since a new workspace must be empty until the Host initializes it.
     """
+    reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
     with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
         existing = connect_current_host(arguments.workspace.resolve(), READY_SECONDS)
         if existing is not None:
@@ -394,6 +405,9 @@ def _detach(
     descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
     os.close(descriptor)
     log_path, key = Path(name), secrets.token_urlsafe(32)
+    residency = ["--resident"] if getattr(arguments, "resident", False) else []
+    if getattr(arguments, "no_resident", False):
+        residency.append("--no-resident")
     command = [
         str(host_interpreter) if host_interpreter is not None else sys.executable,
         "-m",
@@ -403,8 +417,7 @@ def _detach(
         "--port",
         str(arguments.port),
         *(["--no-browser"] if arguments.no_browser else []),
-        *(["--resident"] if getattr(arguments, "resident", False) else []),
-        *(["--no-resident"] if getattr(arguments, "no_resident", False) else []),
+        *residency,
     ]
     reader, writer = os.pipe()
     try:
@@ -425,17 +438,29 @@ def _detach(
             f"{panel_host}.product-host.terminal-panel", {}
         )
         panel = os.name == "nt" and capability.get("availability") == "probed"
-        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
-        if sys.platform == "win32":
-            win32_error = error.winerror
-        else:
-            win32_error = None
+        session = agent_session(process_config().public)
+        codex = session is not None and session[0] == "codex"
+        message_id = "host.start.breakaway_denied"
+        if codex:
+            message_id += ".codex"
+        elif panel:
+            message_id += ".panel"
+        win32_error = error.winerror if sys.platform == "win32" else None
+        root = str(data_root().resolve())
         terminal_environment = None
         with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
             if recorded_data_root(arguments.workspace) is None:
-                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
+                terminal_environment = {DATA_ROOT_ENV: root}
+        routes = runtime_json("config/registries/refusals.json")["entries"][
+            DETACHED_BREAKAWAY_DENIED
+        ]
+        terminal = terminal_serve_command(
+            arguments.workspace, port=arguments.port, new_research=new_research, foreground=codex
+        )
+        if codex:
+            terminal.extend(residency)
         return _refusal(
-            "local_web.detached_breakaway_denied",
+            DETACHED_BREAKAWAY_DENIED,
             str(worded(message_id)),
             "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
             message_id=message_id,
@@ -445,16 +470,13 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=[
-                dict(route)
-                for route in runtime_json("config/registries/refusals.json")["entries"][
-                    "local_web.detached_breakaway_denied"
-                ]["terminal_routes"]
-            ],
-            terminal_command=terminal_serve_command(
-                arguments.workspace, port=arguments.port, new_research=new_research
-            ),
+            terminal_routes=routes["codex_terminal_routes" if codex else "terminal_routes"],
+            terminal_command=terminal,
             terminal_environment=terminal_environment,
+            launch_binding={"workspace": str(arguments.workspace.resolve()), "data_root": root}
+            if codex
+            else None,
+            reply_to_parent=reply_to_parent and codex,
         )
     except BaseException:
         os.close(reader)

@@ -250,11 +250,11 @@ def _require_data_root_log_schema(root: Path) -> None:
 def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
     recorded = recorded_data_root(workspace)
-    if recorded is None:
-        return
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=require_matching_override
     )
+    if recorded is None:
+        return
     if relocate:
         from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
 
@@ -309,6 +309,9 @@ def _run(argv: list[str] | None) -> int:
         )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
+    except thin_cli.HostStartRefusal as error:
+        print(json.dumps(error.answer), flush=True)
+        return 2
     except WorkspaceDataRootRefusal as error:
         from alphalattice.interface.local_application.cli import (  # lazy: named root refusal
             refuse_workspace_data_root,
