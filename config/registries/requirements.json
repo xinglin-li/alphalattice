@@ -1956,6 +1956,12 @@
       "layer": "integration",
       "seconds": 1
     },
+    "evaluation.in_place_upgrade_requires_terminal_task_evidence": {
+      "description": "An in-place upgrade refuses evidence of unfinished Tasks or missing Task record versions.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.launch_form_binds_its_owner": {
       "description": "A native run's launch form decides its process owner: an owned Job alone, or a named owner inside its bound checkout; another binding or an unknown form is refused by name before an owner exists.",
       "owner": "devtools.evaluation",
@@ -2032,6 +2038,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The native turn monitor imports subprocess and psutil, and the unit layer refuses a module that imports subprocess."
+    },
+    "evaluation.nightly_upgrade_preserves_published_book": {
+      "description": "The nightly upgrade selects the recorded release's root policy and proves an in-place book read only when its terminal Task records are unchanged.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "lower_layer": "The gate entry uses its process owner and writes a persisted summary. The test supplies controlled release and Host owners and starts no process.",
+      "seconds": 5
     },
     "evaluation.one_leg_serves_every_native_gate": {
       "description": "A finished native leg runs the upgrade axis over its own recorded grades without changing its state, takes the scenario's settled date, and names a scenario person's stop.",
