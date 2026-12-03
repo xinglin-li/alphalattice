@@ -22,9 +22,9 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
-from alphalattice.control.workspace_runtime.content_store import verified_source_proof
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.market_observation import (
@@ -63,6 +63,7 @@ from alphalattice.kernel.identity import (
 type FloatArray = NDArray[np.float64]
 _PREFIX = "playpen://data-operations/risk-returns/"
 _SCHEMA_ID = "causal-risk-open-return"
+_KIND = "risk_return"
 _READ_WINDOW_CACHE_CAP_BYTES = 64 * 1024 * 1024
 
 
@@ -88,6 +89,22 @@ def _schema() -> pa.Schema:
             pa.field("row_hash", pa.string(), nullable=False),
         ]
     )
+
+
+def carried_chunk_check(_workspace: Path, digest: str, profile: object, table: pa.Table) -> None:
+    """Refuse a carried Risk return chunk that carries a profile, as none is written for one, or
+    whose rows are not the ones `digest` names: each row's hash over its cells, and the chunk's
+    over its rows' (session, listing, row hash)."""
+    ordered = table.select(_schema().names).cast(_schema()).combine_chunks()
+    identities = pa.array(
+        canonical_row_hashes(ordered.drop_columns(["row_hash"])), type=pa.string()
+    )
+    if (
+        profile is not None
+        or not ordered.column("row_hash").combine_chunks().equals(identities)
+        or _chunk_identity(ordered) != digest
+    ):
+        raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
 
 
 class RiskReturnSurfaceError(ValueError):
@@ -120,7 +137,8 @@ class _CachedReturnWindow:
 
 
 class RiskReturnArtifactStore:
-    """Publish immutable Parquet chunks and one content-addressed manifest."""
+    """Admit return chunks to the catalog and publish one content-addressed manifest; a
+    chunk a 0.2.10 workspace keeps as Parquet is proved once and admitted."""
 
     def __init__(self, artifact_root: Path) -> None:
         """Bind Risk return publication and readback to the caller artifact root.
@@ -176,11 +194,10 @@ class RiskReturnArtifactStore:
         return f"{_PREFIX}manifests/{surface_hash}"
 
     def publish_chunk(self, table: pa.Table) -> CausalRiskReturnChunk:
-        """Publish sorted causal-return rows as an identity-addressed Parquet chunk.
+        """Admit sorted causal-return rows as one identity-addressed chunk in the catalog.
 
-        Identity binds schema and ordered formation/listing/row-hash tuples. Missing files are
-        written through a staged replacement; existing files are retained and checked against the
-        chunk metadata commitment.
+        Identity binds schema and ordered formation/listing/row-hash tuples. A chunk already
+        admitted, by this store or another, is held for this workspace and not written again.
 
         Args:
             table: Nonempty return rows sorted by formation and listing before publication.
@@ -189,32 +206,18 @@ class RiskReturnArtifactStore:
             Year, coverage, content/metadata identities and URI of the published chunk.
 
         Raises:
-            RiskReturnSurfaceError: Rows are empty or existing chunk metadata fails verification.
+            RiskReturnSurfaceError: Rows are empty.
         """
-        ordered = table.combine_chunks().sort_by(
-            [("formation_session", "ascending"), ("listing_id", "ascending")]
+        ordered = (
+            table.select(_schema().names)
+            .cast(_schema())
+            .combine_chunks()
+            .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
         )
         if ordered.num_rows == 0:
             raise RiskReturnSurfaceError("risk_research.return_chunk_empty")
         content_hash = _chunk_identity(ordered)
-        metadata = {
-            b"alphalattice.snapshot_kind": b"CausalRiskReturnChunk",
-            b"alphalattice.chunk_hash": content_hash.encode(),
-        }
-        target = self._chunk_path(content_hash)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        if not target.exists():
-            pq.write_table(ordered.replace_schema_metadata(metadata), staged, compression="zstd")
-            os.replace(staged, target)
-        staged.unlink(missing_ok=True)
-        parquet = pq.ParquetFile(target)
-        actual = parquet.schema_arrow.metadata or {}
-        if actual.get(b"alphalattice.chunk_hash") != content_hash.encode():
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        metadata_hash = canonical_hash(
-            {key.decode(): value.decode() for key, value in actual.items()}
-        )
+        history.write_surface_chunk(_KIND, content_hash, ordered)
         sessions = ordered.column("formation_session")
         return CausalRiskReturnChunk(
             year=sessions[0].as_py().year,
@@ -222,7 +225,12 @@ class RiskReturnArtifactStore:
             first_formation_session=sessions[0].as_py(),
             last_formation_session=sessions[-1].as_py(),
             content_hash=content_hash,
-            metadata_hash=metadata_hash,
+            metadata_hash=canonical_hash(  # over the metadata its 0.2.10 Parquet file carried
+                {
+                    "alphalattice.snapshot_kind": "CausalRiskReturnChunk",
+                    "alphalattice.chunk_hash": content_hash,
+                }
+            ),
             uri=self.chunk_uri(content_hash),
         )
 
@@ -280,10 +288,10 @@ class RiskReturnArtifactStore:
         )
 
     def verify_closure(self, surface_hash: str) -> RiskReturnClosure:
-        """Open the manifest and validate every immutable Parquet child."""
+        """Open the manifest and admit every chunk it names (`admit`)."""
         surface = self._closure_surface(surface_hash)
         for chunk in surface.chunks:
-            self.resolve_chunk(chunk)
+            self.admit(chunk)
         return self._closure(surface)
 
     def _closure_surface(self, surface_hash: str) -> CausalRiskReturnSurface:
@@ -330,77 +338,81 @@ class RiskReturnArtifactStore:
                 return surface
         return None
 
-    def resolve_chunk(self, chunk: CausalRiskReturnChunk) -> Path:
-        """Verify chunk URI, metadata, row content identities and declared coverage.
+    def _uri(self, chunk: CausalRiskReturnChunk) -> None:
+        if chunk.uri != self.chunk_uri(chunk.content_hash):
+            raise RiskReturnSurfaceError("risk_research.return_chunk_uri_invalid")
 
-        The proof is a fact of the chunk file's content (`verified_source_proof`): kept through
-        the trust record while the file's stamp holds, so a later read in any process takes it
-        without reading the rows; a changed file, and full proof (LAWS.md EV2), prove it again.
+    def admit(self, chunk: CausalRiskReturnChunk) -> None:
+        """Hold the chunk for the Host's workspace, admitting it first when a 0.2.10 workspace
+        keeps it as Parquet (`read_chunk`)."""
+        self._uri(chunk)
+        if not history.hold_surface_chunk(_KIND, chunk.content_hash):
+            self.read_chunk(chunk, ["formation_session"])
 
-        Args:
-            chunk: Declared yearly return chunk to resolve and verify.
+    def read_chunk(
+        self, chunk: CausalRiskReturnChunk, columns: list[str] | None = None
+    ) -> pa.Table:
+        """The chunk's rows from the catalog, in formation and listing order.
 
-        Returns:
-            Local Parquet path after metadata, reconstructed row/chunk hashes and coverage checks.
+        A chunk no artifact names is one a 0.2.10 workspace keeps as Parquet under this store:
+        it is proved once (`_stored`) and, in a Host, admitted under the same identity, so every
+        later read, under this name or another, takes the catalog's rows.
 
         Raises:
             RiskReturnSurfaceError: URI, schema, metadata, row identity, session type/count/bounds
                 or year differs from the declaration.
         """
-        if chunk.uri != self.chunk_uri(chunk.content_hash):
-            raise RiskReturnSurfaceError("risk_research.return_chunk_uri_invalid")
-        target = self._chunk_path(chunk.content_hash)
-        declared = (
-            chunk.content_hash,
-            chunk.metadata_hash,
-            chunk.row_count,
-            chunk.first_formation_session.isoformat(),
-            chunk.last_formation_session.isoformat(),
-            chunk.year,
+        self._uri(chunk)
+        table = history.surface_rows(
+            _KIND, chunk.content_hash, chunk.row_count, lambda: self._stored(chunk), columns
         )
-        with verified_source_proof(("risk-return-chunk-proof-v1", *declared), (target,)) as due:
-            if due:  # its bytes read once through the trust record, which keeps their digest
-                try:
-                    content, _ = verified_bytes(target)
-                    table = pq.read_table(
-                        pa.BufferReader(content), columns=_schema().names
-                    ).combine_chunks()
-                except Exception as error:
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
-                metadata = table.schema.metadata or {}
-                if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-                metadata_hash = canonical_hash(
-                    {key.decode(): value.decode() for key, value in metadata.items()}
-                )
-                if metadata_hash != chunk.metadata_hash:
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
-                ordered = table.sort_by(
-                    [("formation_session", "ascending"), ("listing_id", "ascending")]
-                )
-                if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-                # Every row's identity re-derived from its cells -- the hash the
-                # publisher sealed, computed from the columns rather than from one
-                # Python object per row -- then the chunk's identity from the sequence
-                # of (session, listing, row hash) the publisher hashed.
-                recorded = ordered.column("row_hash")
-                identities = pa.array(
-                    canonical_row_hashes(ordered.drop_columns(["row_hash"])), type=pa.string()
-                )
-                if not recorded.combine_chunks().equals(identities):
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-                sessions = ordered.column("formation_session")
-                if not pa.types.is_date(sessions.type) or sessions.null_count:
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-                if (
-                    _chunk_identity(ordered) != chunk.content_hash
-                    or sessions[0].as_py() != chunk.first_formation_session
-                    or sessions[-1].as_py() != chunk.last_formation_session
-                    or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
-                ):
-                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        return target
+        if table.num_rows != chunk.row_count:
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        return table.cast(pa.schema([_schema().field(name) for name in table.column_names]))
+
+    def _stored(self, chunk: CausalRiskReturnChunk) -> pa.Table:
+        """Prove a chunk a 0.2.10 workspace keeps as Parquet: its metadata, every row's identity,
+        the chunk's identity and its declared coverage."""
+        target = self._chunk_path(chunk.content_hash)
+        try:
+            content, _ = verified_bytes(target)
+            table = pq.read_table(
+                pa.BufferReader(content), columns=_schema().names
+            ).combine_chunks()
+        except Exception as error:
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
+        metadata = table.schema.metadata or {}
+        if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        metadata_hash = canonical_hash(
+            {key.decode(): value.decode() for key, value in metadata.items()}
+        )
+        if metadata_hash != chunk.metadata_hash:
+            raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
+        ordered = table.sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
+        if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        # Every row's identity re-derived from its cells -- the hash the
+        # publisher sealed, computed from the columns rather than from one
+        # Python object per row -- then the chunk's identity from the sequence
+        # of (session, listing, row hash) the publisher hashed.
+        recorded = ordered.column("row_hash")
+        identities = pa.array(
+            canonical_row_hashes(ordered.drop_columns(["row_hash"])), type=pa.string()
+        )
+        if not recorded.combine_chunks().equals(identities):
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        sessions = ordered.column("formation_session")
+        if not pa.types.is_date(sessions.type) or sessions.null_count:
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        if (
+            _chunk_identity(ordered) != chunk.content_hash
+            or sessions[0].as_py() != chunk.first_formation_session
+            or sessions[-1].as_py() != chunk.last_formation_session
+            or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
+        ):
+            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        return ordered.replace_schema_metadata(None)
 
 
 def derive_risk_return_rows(
@@ -774,36 +786,30 @@ class CausalRiskReturnReader:
             artifact_root: Caller root containing the persisted causal-return store.
         """
         self.artifacts = RiskReturnArtifactStore(artifact_root)
-        self._verified_chunks: dict[str, tuple[CausalRiskReturnChunk, Path]] = {}
+        self._admitted: dict[str, CausalRiskReturnChunk] = {}
         self._available_cache: tuple[str, tuple[date, ...]] | None = None
         self._window_cache: _CachedReturnWindow | None = None
 
     def verify_closure(self, surface_hash: str) -> RiskReturnClosure:
-        """The store's closure verification, through this reader's once-per-chunk proof.
-
-        The execution that publishes or selects a surface proves its closure
-        and then reads its windows; proved through the store and again through
-        the reader, every chunk was verified twice per run. Proved here, the
-        reads that follow reuse the same proof for the life of this reader --
-        one execution -- and a new reader proves again.
-        """
+        """The store's closure verification: every chunk admitted, once per reader."""
         surface = self.artifacts._closure_surface(surface_hash)
         for chunk in surface.chunks:
-            self._resolve_chunk(chunk)
+            self._admit(chunk)
         return self.artifacts._closure(surface)
 
-    def _resolve_chunk(self, chunk: CausalRiskReturnChunk) -> Path:
-        # Return chunks are immutable content-addressed artifacts. One reader
-        # certifies each chunk once, then reuses that result for its execution.
-        cached = self._verified_chunks.get(chunk.content_hash)
+    def _admit(self, chunk: CausalRiskReturnChunk) -> None:
+        # One digest names one chunk for the life of this reader -- one execution.
+        cached = self._admitted.get(chunk.content_hash)
         if cached is not None:
-            cached_chunk, path = cached
-            if cached_chunk != chunk or not path.is_file():
+            if cached != chunk:
                 raise RiskReturnSurfaceError("risk_research.return_chunk_identity_conflict")
-            return path
-        path = self.artifacts.resolve_chunk(chunk)
-        self._verified_chunks[chunk.content_hash] = (chunk, path)
-        return path
+            return
+        self.artifacts.admit(chunk)
+        self._admitted[chunk.content_hash] = chunk
+
+    def _read(self, chunk: CausalRiskReturnChunk, columns: list[str]) -> pa.Table:
+        self._admit(chunk)
+        return self.artifacts.read_chunk(chunk, columns)
 
     def available_sessions(self, surface: CausalRiskReturnSurface) -> tuple[date, ...]:
         """Read the sorted unique formation axis from verified chunks and cache by surface identity.
@@ -822,7 +828,7 @@ class CausalRiskReturnReader:
             return self._available_cache[1]
         sessions: set[date] = set()
         for chunk in surface.chunks:
-            table = pq.read_table(self._resolve_chunk(chunk), columns=["formation_session"])
+            table = self._read(chunk, ["formation_session"])
             sessions.update(pc.unique(table.column("formation_session")).to_pylist())
         sessions.update(end for item in surface.omissions or () for _start, end in item.pairs)
         ordered = tuple(sorted(sessions))
@@ -881,24 +887,23 @@ class CausalRiskReturnReader:
                 matrix.setflags(write=False)
         if matrix is None:
             # A complete axis from verified chunks already names every stored session.
-            filters = (
-                None
-                if self._available_cache == (surface.surface_hash, formation_sessions)
-                else [("formation_session", "in", list(formation_sessions))]
-            )
+            complete = self._available_cache == (surface.surface_hash, formation_sessions)
+            wanted = pa.array(formation_sessions, type=pa.date32())
             chunks = tuple(
                 chunk
                 for chunk in surface.chunks
                 if chunk.first_formation_session <= formation_sessions[-1]
                 and chunk.last_formation_session >= formation_sessions[0]
             )
-            tables = tuple(
-                pq.read_table(
-                    self._resolve_chunk(chunk),
-                    columns=["formation_session", "listing_id", "open_total_return_log"],
-                    filters=filters,
-                )
+            read = (
+                self._read(chunk, ["formation_session", "listing_id", "open_total_return_log"])
                 for chunk in chunks
+            )
+            tables = tuple(
+                table
+                if complete
+                else table.filter(pc.is_in(table["formation_session"], value_set=wanted))
+                for table in read
             )
             if not tables:
                 raise RiskReturnSurfaceError("risk_research.return_read_empty")

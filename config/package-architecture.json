@@ -803,6 +803,8 @@
     "alphalattice.evidence.alternative_evidence.runtime.policy": "Read the installed Evidence policy when composing its review.",
     "alphalattice.evidence.alternative_evidence.runtime.task_adapter": "Compose or recover an admitted Evidence document Task.",
     "alphalattice.foundation.causal_outcomes.execution.artifacts": "Check the carried series only when its copied outcome is read.",
+    "alphalattice.capabilities.portfolio_inputs.tradability.surface": "Check a carried tradability chunk only when a workspace copy holds one.",
+    "alphalattice.investment.risk_research.surfaces.returns": "Check a carried Risk return chunk only when a workspace copy holds one.",
     "alphalattice.interface.local_application.read_views": "Render the command-line projection when the Evidence command is invoked.",
     "alphalattice.investment.portfolio_strategy_lab.application.candidate_freeze": "Freeze a verified completed Portfolio candidate only on that operation.",
     "alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger": "Read the Portfolio ledger on a request that carries a saved series or report.",

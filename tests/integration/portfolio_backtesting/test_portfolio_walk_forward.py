@@ -24,6 +24,7 @@ from alphalattice.investment.portfolio_strategy_lab.contracts import (
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import keep_session_mark, surface_history
 
 PLAYPEN_ROOT = resolve_playpen_root(Path(__file__))
 PLAYPEN_SRC = PLAYPEN_ROOT / "src"
@@ -1608,7 +1609,8 @@ def _publish_marks(root: Path, *, sessions: tuple[date, ...], prices: dict, **ov
 
 
 def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: Path) -> None:
-    """The mark surface publishes reads and reverifies every block."""
+    """The mark surface publishes, reads, and reverifies every block a 0.2.10 workspace keeps
+    as Parquet each time a reader outside a Host opens it."""
 
     import pyarrow.parquet as pq
 
@@ -1627,14 +1629,17 @@ def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: P
 
     policy = resolve_session_mark_availability()
     sessions = (date(2024, 1, 2), date(2024, 1, 3))
-    store, surface = _publish_marks(
-        tmp_path,
-        sessions=sessions,
-        prices={
-            "AAA": ((100.0, 110.0), (110.0, 110.0)),
-            "BBB": ((50.0, 50.0), (50.0, 55.0)),
-        },
-    )
+    with surface_history(tmp_path / "v0210"):
+        store, surface = _publish_marks(
+            tmp_path,
+            sessions=sessions,
+            prices={
+                "AAA": ((100.0, 110.0), (110.0, 110.0)),
+                "BBB": ((50.0, 50.0), (50.0, 55.0)),
+            },
+        )
+        for kept in surface.chunks:
+            keep_session_mark(tmp_path, kept)
 
     assert surface.availability_policy_id == policy.policy_id
     assert surface.availability_policy_hash == policy.policy_hash
@@ -1713,7 +1718,7 @@ def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: P
         )
         return str(canonical_hash({name: row[name] for name in columns}))
 
-    path = store.resolve_chunk(chunk)
+    path = store.root / "chunks" / f"{blake3_filename(chunk.content_hash)}.parquet"  # kept
     original = pq.read_table(path)
     schema = original.schema.remove_metadata()
     metadata = original.schema.metadata
@@ -1810,6 +1815,7 @@ def test_the_mark_surface_publishes_reads_and_reverifies_every_block(tmp_path: P
     assert store.read_marks(reloaded, sessions=sessions, listing_ids=("AAA", "BBB")) == marks
 
 
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_the_mark_is_admitted_as_a_decision_input_at_its_owners(tmp_path: Path) -> None:
     """The mark is admitted as a decision input at its owners."""
 

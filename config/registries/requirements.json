@@ -808,6 +808,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_kept_surface_chunk_is_proved_once": {
+      "description": "If a surface chunk a 0.2.10 workspace keeps were proved again under each name, or admitted after its rows changed, an upgrade would repay proofs or carry unnamed rows.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Publishing a chunk admits its rows to the Host catalog, which needs an open history with its SQLite log and DuckDB lake."
+    },
     "data_layer.a_lake_scan_holds_files_by_thread": {
       "description": "A DuckDB session over the lake scans a table of many small Parquet files holding open about one file per thread, never one per file, so a process stays within macOS's default 256 descriptors however many files admissions leave.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3389,6 +3396,13 @@
       "seconds": 1,
       "retired": "2026-11-27: the key reads declared input versions, the resolved as-of and the contract version, not the catalog snapshot, proved by plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog"
     },
+    "portfolio_inputs.tradability_chunk_identity_has_one_owner": {
+      "description": "If a tradability chunk's content hash were derived apart from its owner's identity function, a reader would accept rows under an identity their publisher never sealed.",
+      "owner": "alphalattice.capabilities.portfolio_inputs",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Publishing a chunk admits its rows to the Host catalog, which needs an open history with its SQLite log and DuckDB lake."
+    },
     "portfolio_strategy_lab.a_book_drafted_from_a_study_holds_its_own_model": {
       "description": "If a study's book held another model's recipe, or evidence for a study's component were admitted without its own recipe, a second strategy would run on a model nobody chose.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -3867,11 +3881,19 @@
       "layer": "contract",
       "seconds": 10
     },
+    "risk_research.return_chunk_admitted_once_per_reader": {
+      "description": "If a Risk return reader admitted a chunk again for each window it reads, every study would repay that chunk's catalog lookup or proof per window.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Publishing a chunk admits its rows to the Host catalog, which needs an open history with its SQLite log and DuckDB lake."
+    },
     "risk_research.return_manifest_named_once": {
       "description": "If a strategy's inputs wrote again the risk task's return manifest it takes with the chunks, every run would store the manifest twice.",
       "owner": "alphalattice.investment.risk_research",
-      "layer": "unit",
-      "seconds": 1
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The store's module opens the data layer's history, whose SQLite log the unit layer admits no dependency on."
     },
     "sector_research.every_declared_method_keeps_the_adapter_contract": {
       "description": "Every Sector method the entry points declare loads to an adapter with a BLAKE3 binding whose one frozen recipe a catalog seals.",

@@ -30,6 +30,11 @@
 "count": 1,
 "description": "Bound the Host's full shutdown allowance at thirty seconds while retaining its lease for unfinished work."
 },
+"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_RUN_ROWS::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "A tradability build admits its chunks to the catalog in runs of at least this many rows: one commit per run, with memory bounded by the run."
+},
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_READ_BATCH_ROWS::65536": {
 "class": "LIMIT",
 "count": 1,
@@ -1298,9 +1303,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::publish_chunk::21": {
+"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_chunk_identity::21": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "A tradability chunk holds at most twenty-one formation sessions, the builder's chunk length."
 },
 "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::source::-2": {
 "class": "METHOD",

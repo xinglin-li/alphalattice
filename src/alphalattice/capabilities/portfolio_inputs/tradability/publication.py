@@ -367,7 +367,7 @@ class CurrentTradabilityDataService:
         ):
             raise CurrentTradabilityBoundaryError("data_tradability.current_lineage_invalid")
         for chunk in (*decision.chunks, *execution.chunks):
-            self.store.resolve_chunk(chunk)
+            self.store.admit(chunk)
         return CurrentTradabilityLineage(
             decision=decision,
             execution=execution,

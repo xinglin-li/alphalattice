@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import os
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from pyarrow import compute as pc
 
@@ -39,8 +42,23 @@ from alphalattice.capabilities.portfolio_inputs.tradability.surface import (
     _TradabilityBuildInputs,
     decision_eligible_at_close,
 )
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.publication.session_marks import (
+    SessionMarkArtifactStore,
+    SessionMarkError,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.investment.risk_research.surfaces.returns import (
+    RiskReturnArtifactStore,
+    RiskReturnSurfaceError,
+)
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import (
+    keep_risk_return,
+    keep_session_mark,
+    keep_tradability,
+    surface_history,
+)
 
 _H = fixture_digest("Portfolio inputs a")
 
@@ -266,6 +284,7 @@ def test_current_tradability_reuse_binds_schedule_and_source_watermark() -> None
 
 
 @pytest.mark.parametrize("historical_coverage", [False, True])
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_market_only_tradability_has_identical_outputs_to_the_risk_projection(
     tmp_path, historical_coverage
 ):
@@ -333,12 +352,11 @@ def test_market_only_tradability_has_identical_outputs_to_the_risk_projection(
     assert len(requested) == 2
 
 
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     tmp_path: Path,
 ) -> None:
     """A built surface states every row as the cell rule states it."""
-
-    import pyarrow.parquet as pq
 
     from alphalattice.capabilities.portfolio_inputs.tradability import surface
 
@@ -410,7 +428,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
         ("EXECUTION", published.execution.chunks),
     ):
         for chunk in chunks:
-            for row in pq.read_table(builder.artifacts.resolve_chunk(chunk)).to_pylist():
+            for row in builder.artifacts.read_chunk(chunk).to_pylist():
                 formation = row["formation_session"]
                 execution = sessions[positions[formation] + 1]
                 if kind == "DECISION":
@@ -434,7 +452,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     statuses = {
         (row["listing_id"], row["formation_session"]): row["reason_code"]
         for chunk in published.decision.chunks
-        for row in pq.read_table(builder.artifacts.resolve_chunk(chunk)).to_pylist()
+        for row in builder.artifacts.read_chunk(chunk).to_pylist()
     }
     assert statuses[("A", formations[0])] == "CAUSAL_MARKET_DATA_COMPLETE"
     assert statuses[("B", formations[0])] == "ADV20_HISTORY_INCOMPLETE"
@@ -442,40 +460,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     assert published.execution.execution_status_counts.get("NO_OFFICIAL_OPEN") == 1
 
 
-def test_chunk_identity_has_one_owner_and_payload_tamper_fails(tmp_path: Path) -> None:
-    table = pa.table(
-        {
-            "formation_session": [date(2026, 8, 10)],
-            "intended_execution_session": [date(2026, 8, 11)],
-            "listing_id": ["A"],
-            "decision_status": ["PLANNED_ORDER_ELIGIBLE"],
-            "reason_code": ["CAUSAL_MARKET_DATA_COMPLETE"],
-            "causal_adv20": [1000.0],
-            "observed_through": [date(2026, 8, 10)],
-            "source_row_hash": [_H],
-            "row_hash": [_H],
-        },
-        schema=_decision_schema(),
-    )
-    store = TradabilityArtifactStore(tmp_path)
-    chunk = store.publish_chunk(surface_kind="DECISION", table=table)
-    identity = tradability_chunk_identity(
-        surface_kind=chunk.surface_kind,
-        formation_sessions=chunk.formation_sessions,
-        row_count=chunk.row_count,
-        payload_digest=chunk.payload_digest,
-        metadata_hash=chunk.metadata_hash,
-    )
-    assert chunk == TradabilitySurfaceChunk.model_validate(chunk.model_dump())
-    assert canonical_hash(identity) == chunk.content_hash
-    path = store.resolve_chunk(chunk)
-    content = bytearray(path.read_bytes())
-    content[len(content) // 2] ^= 1
-    path.write_bytes(content)
-    with pytest.raises(TradabilitySurfaceError, match="chunk_tampered"):
-        store.resolve_chunk(chunk)
-
-
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_public_readback_filters_owner_chunks_into_exact_matrices(tmp_path: Path) -> None:
     sessions = (date(2026, 8, 10), date(2026, 8, 11))
     execution_sessions = (date(2026, 8, 11), date(2026, 8, 12))
@@ -576,6 +561,7 @@ def test_public_readback_filters_owner_chunks_into_exact_matrices(tmp_path: Path
     assert adv20 == pytest.approx(np.array([[100.0, 200.0], [300.0, 400.0]]))
 
 
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_current_tradability_reuses_lineage_across_publish_times(
     tmp_path: Path,
 ) -> None:
@@ -686,3 +672,151 @@ def test_current_tradability_reuses_lineage_across_publish_times(
     )
     assert exact.action == "REUSED_EXACT"
     assert exact.pointer == first.pointer
+
+
+def _surface_chunk(kind: str, root: Path):
+    """One chunk of `kind` published under `root`, its store, and the column a tamper changes."""
+    first = date(2026, 1, 2)
+    if kind == "risk_return":
+        rows = []
+        for index, day in enumerate((first, first + timedelta(days=1))):
+            row = {
+                "formation_session": day,
+                "return_start_session": day - timedelta(days=1),
+                "listing_id": "listing-a",
+                "symbol": "AAA",
+                "open_total_return_log": 0.01 * (index + 1),
+                "entry_source_row_hash": canonical_hash((index, "entry")),
+                "exit_source_row_hash": canonical_hash((index, "exit")),
+                "action_set_hash": fixture_digest("0"),
+            }
+            rows.append({**row, "row_hash": canonical_hash(row)})
+        store = RiskReturnArtifactStore(root)
+        return store, store.publish_chunk(pa.Table.from_pylist(rows)), "open_total_return_log"
+    if kind == "tradability":
+        decision = TradabilityArtifactStore(root)
+        row = {
+            "formation_session": first,
+            "intended_execution_session": first + timedelta(days=1),
+            "listing_id": "listing-a",
+            "decision_status": "PLANNED_ORDER_ELIGIBLE",
+            "reason_code": "CAUSAL_MARKET_DATA_COMPLETE",
+            "causal_adv20": 1000.0,
+            "observed_through": first,
+            "source_row_hash": fixture_digest("s"),
+            "row_hash": fixture_digest("r"),
+        }
+        # As the builder makes it: the owner's declared schema, the payload's bytes its identity.
+        fields = [
+            pa.field(name, kind, nullable=name == "causal_adv20")
+            for name, kind in (
+                ("formation_session", pa.date32()),
+                ("intended_execution_session", pa.date32()),
+                ("listing_id", pa.string()),
+                ("decision_status", pa.string()),
+                ("reason_code", pa.string()),
+                ("causal_adv20", pa.float64()),
+                ("observed_through", pa.date32()),
+                ("source_row_hash", pa.string()),
+                ("row_hash", pa.string()),
+            )
+        ]
+        table = pa.Table.from_pylist([row], schema=pa.schema(fields))
+        chunk = decision.publish_chunk(surface_kind="DECISION", table=table)
+        identity = tradability_chunk_identity(  # the identity has one owner: the chunk's own
+            surface_kind=chunk.surface_kind,
+            formation_sessions=chunk.formation_sessions,
+            row_count=chunk.row_count,
+            payload_digest=chunk.payload_digest,
+            metadata_hash=chunk.metadata_hash,
+        )
+        assert canonical_hash(identity) == chunk.content_hash
+        assert chunk == TradabilitySurfaceChunk.model_validate(chunk.model_dump())
+        return decision, chunk, "causal_adv20"
+    marks = SessionMarkArtifactStore(root)
+    row = {
+        "session_date": first,
+        "listing_id": "listing-a",
+        "intraday_simple_return": 101.0 / 100.0 - 1.0,
+        "open_split_adjusted": 100.0,
+        "close_split_adjusted": 101.0,
+        "action_set_hash": fixture_digest("x"),
+    }
+    return marks, marks.publish_chunk(pa.Table.from_pylist([row])), "intraday_simple_return"
+
+
+_KEEP = {
+    "risk_return": keep_risk_return,
+    "tradability": keep_tradability,
+    "session_mark": keep_session_mark,
+}
+_REFUSED = {
+    "risk_return": (RiskReturnSurfaceError, "return_chunk_tampered"),
+    "tradability": (TradabilitySurfaceError, "chunk_tampered"),
+    "session_mark": (SessionMarkError, "session_mark_chunk_tampered"),
+}
+_TABLE = {
+    "risk_return": "risk_return",
+    "tradability": "tradability_decision",
+    "session_mark": "session_mark",
+}
+
+
+@pytest.mark.proves("data_layer.a_kept_surface_chunk_is_proved_once")
+@pytest.mark.proves("portfolio_inputs.tradability_chunk_identity_has_one_owner")
+@pytest.mark.parametrize("kind", ["risk_return", "tradability", "session_mark"])
+def test_a_0210_surface_chunk_is_proved_once_whatever_its_names(kind: str, tmp_path: Path) -> None:
+    """requirement: a surface chunk a 0.2.10 workspace keeps as Parquet is read on a catalog made
+    before its table with no recovery, proved and admitted once whatever its names, and refused
+    by name when a value changed under its preserved footer or no file holds it."""
+    sealed, second, tampered = (tmp_path / name / "artifacts" for name in ("a", "b", "c"))
+    with surface_history(tmp_path / "v0210"):
+        store, chunk, column = _surface_chunk(kind, sealed)
+        kept = _KEEP[kind](sealed, chunk)
+        rows = store.read_chunk(chunk)
+    named = second / kept.relative_to(sealed)
+    named.parent.mkdir(parents=True)
+    os.link(kept, named)  # the second name 0.2.10 gave the same body
+    table = pq.read_table(kept)
+    first = pa.array([table.column(column)[0].as_py() + 0.25], type=pa.float64())
+    changed = table.set_column(  # the first row's value moves; the footer is kept
+        table.schema.get_field_index(column),
+        table.schema.field(column),
+        pa.concat_arrays([first, table.column(column).combine_chunks()[1:]]),
+    )
+    (tampered / kept.relative_to(sealed)).parent.mkdir(parents=True)
+    pq.write_table(changed, tampered / kept.relative_to(sealed), compression="zstd")
+
+    upgraded = tmp_path / "upgraded"
+    with surface_history(upgraded):
+        error, code = _REFUSED[kind]
+        with pytest.raises(error, match=code):
+            type(store)(tampered).read_chunk(chunk)
+        with pytest.raises(error, match=code):  # a body neither the catalog nor a file holds
+            type(store)(tmp_path / "nowhere" / "artifacts").read_chunk(chunk)
+
+        def full(staged_bytes: int) -> None:
+            raise OSError(f"no room for {staged_bytes} bytes")
+
+        with pytest.raises(OSError, match="no room"):  # a refused admission names nothing
+            history.write_surface_chunk(_TABLE[kind], chunk.content_hash, rows, capacity=full)
+        assert history.read_surface_chunk(_TABLE[kind], chunk.content_hash) is None
+        assert type(store)(sealed).read_chunk(chunk).equals(rows)
+        named.unlink()  # its bytes are never read again: the catalog's rows answer the name
+        named.write_bytes(b"not the chunk")
+        assert type(store)(second).read_chunk(chunk).equals(rows)
+        admitted = history.read_surface_chunk(_TABLE[kind], chunk.content_hash)
+        assert admitted is not None and admitted.num_rows == chunk.row_count
+        other = f"second-{uuid4().hex[:12]}"  # a second 0.2.10 workspace naming the same body
+        history.open_history(other, "second", tmp_path / "second-workspace")
+        try:
+            assert type(store)(second).read_chunk(chunk).equals(rows)
+            holds = history.holding().read(
+                "SELECT count(*) FROM live_ref r JOIN artifact a USING (artifact_id)"
+                " WHERE a.content_digest = ? AND r.root_kind = 'workspace' AND r.root_id = ?",
+                (chunk.content_hash, other),
+            )
+            assert holds[0][0] == 1  # its read holds the chunk, so the first's removal keeps it
+        finally:
+            history.release_history()
+    assert kept.is_file()  # the move deletes nothing a 0.2.10 workspace keeps

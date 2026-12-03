@@ -238,8 +238,30 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
 
         portfolio_ledger.carried_holding_check(workspace, digest, profile, table)
 
+    def risk_return(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....investment.risk_research.surfaces import returns  # lazy: a copied chunk
+
+        returns.carried_chunk_check(workspace, digest, profile, table)
+
+    def tradability(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....capabilities.portfolio_inputs.tradability import surface  # lazy: a copied chunk
+
+        surface.carried_chunk_check(workspace, digest, profile, table)
+
+    def session_mark(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....foundation.market_data_ops.publication import session_marks  # lazy: copied
+
+        session_marks.carried_chunk_check(workspace, digest, profile, table)
+
     return {
         "execution_outcome": execution_outcome,
+        "risk_return": risk_return,
+        "tradability_decision": tradability,
+        "tradability_execution": tradability,
+        "session_mark": session_mark,
         "portfolio_benchmark": portfolio_benchmark,
         "portfolio_execution_series": portfolio_execution_series,
         "portfolio_report_holding": portfolio_report_holding,

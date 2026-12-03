@@ -147,6 +147,14 @@ from alphalattice.foundation.data_layer.history_startup import (
     move_carried,
     open_history,
 )
+from alphalattice.foundation.data_layer.history_surfaces import (
+    SURFACE_KINDS,
+    hold_surface_chunk,
+    read_surface_chunk,
+    surface_rows,
+    write_surface_chunk,
+    write_surface_chunks,
+)
 from alphalattice.foundation.data_layer.history_validation import (
     read_validation_receipts,
     record_validation_claim,
@@ -168,6 +176,7 @@ __all__ = [
     "OTLP_ENDPOINT_ENV",
     "OTLP_TRACES_ENDPOINT_ENV",
     "STEPS",
+    "SURFACE_KINDS",
     "AlphaDevelopmentMeasures",
     "AlphaParts",
     "admit_removal",
@@ -201,6 +210,7 @@ __all__ = [
     "goal_trace",
     "held",
     "hold_research_input",
+    "hold_surface_chunk",
     "holding",
     "hypothesis_goal",
     "index_references",
@@ -231,6 +241,7 @@ __all__ = [
     "read_portfolio_result",
     "read_sector_result",
     "read_sql",
+    "read_surface_chunk",
     "read_validation_receipts",
     "reading_session",
     "recall_experiences",
@@ -259,6 +270,7 @@ __all__ = [
     "selection",
     "step",
     "store",
+    "surface_rows",
     "trace_carrier",
     "traced",
     "unplaced_agent_telemetry",
@@ -272,5 +284,7 @@ __all__ = [
     "write_execution_outcome",
     "write_portfolio_result",
     "write_sector_results",
+    "write_surface_chunk",
+    "write_surface_chunks",
     "write_validation_receipts",
 ]

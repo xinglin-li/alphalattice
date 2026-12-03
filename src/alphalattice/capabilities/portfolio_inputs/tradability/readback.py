@@ -8,7 +8,6 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
 
@@ -84,7 +83,7 @@ def read_tradability_matrices(
         selected = [
             chunk for chunk in chunks if requested_sessions.intersection(chunk.formation_sessions)
         ]
-        return [pq.read_table(store.resolve_chunk(chunk)) for chunk in selected]
+        return [store.read_chunk(chunk) for chunk in selected]
 
     decision_table = pa.concat_tables(tables_for(decision.chunks)).filter(
         pc.is_in(

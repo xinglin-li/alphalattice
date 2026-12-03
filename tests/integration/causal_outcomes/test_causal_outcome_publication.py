@@ -50,6 +50,7 @@ from tests.researcher_methodology_surface.real_workspace import (
 )
 
 
+@pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
 def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, monkeypatch):
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,

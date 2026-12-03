@@ -49,6 +49,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     SealedResearchProgram,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import keep_risk_return, surface_history
 
 
 def _authority():
@@ -125,7 +126,9 @@ def test_risk_series_computes_each_scope_once_and_verifies_every_child(tmp_path,
                     action_set_hash=fixture_digest("0"),
                 )
                 rows.append({**row, "row_hash": canonical_hash(row)})
-        chunk = input_store.publish_chunk(pa.Table.from_pylist(rows))
+        with surface_history(tmp_path / f"v0210-{len(ids)}"):  # read outside a Host
+            chunk = input_store.publish_chunk(pa.Table.from_pylist(rows))
+            keep_risk_return(tmp_path / "input", chunk)
         epoch = seal_contract(
             RiskUniverseEpoch,
             "epoch_hash",
@@ -203,7 +206,9 @@ def test_risk_series_computes_each_scope_once_and_verifies_every_child(tmp_path,
     # Missing the second scope's realized next session must refuse before even
     # the valid first scope computes. The input writer's finite rules stay intact.
     second = surfaces[scopes[1].ordered_listing_ids]
-    incomplete_chunk = input_store.publish_chunk(pa.Table.from_pylist(rows[:-2]))
+    with surface_history(tmp_path / "v0210-incomplete"):
+        incomplete_chunk = input_store.publish_chunk(pa.Table.from_pylist(rows[:-2]))
+        keep_risk_return(tmp_path / "input", incomplete_chunk)
     incomplete = seal_contract(
         CausalRiskReturnSurface,
         "surface_hash",
@@ -335,7 +340,9 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
                 action_set_hash=fixture_digest("0"),
             )
             rows.append({**row, "row_hash": canonical_hash(row)})
-    chunk = input_store.publish_chunk(pa.Table.from_pylist(rows))
+    with surface_history(root / "v0210"):  # a 0.2.10 workspace's file, read outside a Host
+        chunk = input_store.publish_chunk(pa.Table.from_pylist(rows))
+        keep_risk_return(root / "input", chunk)
     epoch = seal_contract(
         RiskUniverseEpoch,
         "epoch_hash",

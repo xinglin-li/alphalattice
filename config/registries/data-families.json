@@ -2117,7 +2117,7 @@
       "summary": "published mark chunks and manifests",
       "class": "derived",
       "tier": 4,
-      "home": "catalog results.series",
+      "home": "catalog results.session_mark and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -2192,10 +2192,10 @@
       ]
     },
     "tradability": {
-      "summary": "tradability Parquet chunks and their JSON authorities",
+      "summary": "tradability chunks (catalog rows; Parquet in a 0.2.10 workspace) and their JSON authorities",
       "class": "derived",
       "tier": 4,
-      "home": "catalog derived rows, a cache keyed by input digest in log cache_entry",
+      "home": "catalog results.tradability_decision and results.tradability_execution; log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -2207,7 +2207,8 @@
       "writers": [
         "portfolio_inputs.tradability.publication:CurrentTradabilityDataService",
         "portfolio_inputs.tradability.surface:HistoricalTradabilityBuilder",
-        "portfolio_inputs.tradability.surface:TradabilityArtifactStore"
+        "portfolio_inputs.tradability.surface:TradabilityArtifactStore",
+        "portfolio_inputs.tradability.surface:_chunk_identity"
       ],
       "readers": [
         "portfolio_inputs.tradability.readback",
@@ -2612,10 +2613,10 @@
       "readers": []
     },
     "risk-returns": {
-      "summary": "Risk return Parquet chunks and their manifest",
+      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace) and their manifest",
       "class": "derived",
       "tier": 4,
-      "home": "catalog derived rows, a cache keyed by input digest",
+      "home": "catalog results.risk_return and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
