@@ -27,8 +27,7 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
-    integrity_blake3,
-    tagged_blake3,
+    cro_review_register_hash,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     OpenIssueState,
@@ -164,8 +163,7 @@ def _day(moment: datetime) -> date:
 
 
 def _digest(entry: _Register) -> str:
-    content = json.dumps(entry.model_dump(mode="json", exclude={"digest"}), sort_keys=True)
-    return tagged_blake3(integrity_blake3(content.encode("utf-8")))
+    return cro_review_register_hash(entry.model_dump(mode="json", exclude={"digest"}))
 
 
 def _fold(

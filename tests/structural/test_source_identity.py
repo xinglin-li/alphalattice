@@ -5,8 +5,10 @@ import importlib
 import json
 import sys
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -1307,6 +1309,61 @@ def test_a_schema_hash_binds_the_structure_and_never_the_prose() -> None:
     ]
     for value, expected in golden:
         assert canonical_hash(value) == expected
+
+
+@pytest.mark.proves("identity.recorded_json_wires_are_stable")
+def test_kernel_encoding_retains_recorded_json_digests() -> None:
+    """Previously recorded JSON values keep their digests through the kernel owner."""
+    from alphalattice.kernel.identity import (
+        blake3_digest,
+        canonical_hash,
+        canonical_json,
+        cro_review_register_hash,
+        provider_adjusted_close_wire_hash,
+        sec_campaign_line_hash,
+    )
+
+    unicode_name = "\u682a"
+    document = {"kind": "Manifest", "name": unicode_name, "n": -0.0}
+    utf8 = {"kind": "retained", "reason": unicode_name, "at": date(2026, 1, 2)}
+    publication = [{"listing_id": unicode_name, "provider": "sample", "date": "2026-01-02"}]
+    rebase = {"listing_id": unicode_name, "observed_at": datetime(2026, 1, 2, tzinfo=UTC)}
+    campaign = {"kind": "OBSERVATION", "previous": "prior", "name": unicode_name}
+    cases = (
+        ("metadata", canonical_hash({"label": unicode_name, "unit": "USD"}),
+         "2d3c5d502832b41e32a643c296eb2c2bb3f4ddb4b0ca4c15f5ba296bc409f5f5"),
+        ("market publication", canonical_hash(publication),
+         "598b98a5f0e23b787239ab654dd8fe28ef3a9d97e7a7242c3b818511b7ce66e9"),
+        ("rebase receipt", canonical_hash(rebase),
+         "4d601beee6c6f69d629e77594ceef586bfe9b21b00bb9e7ca5e96547067a0960"),
+        ("escaped file seal", canonical_hash(document),
+         "4b3ab6456c61c99e85ac02bd9e333b8f9a49840454480172d794f93e759d72af"),
+        ("UTF-8 file seal", blake3_digest(canonical_json(document, ensure_ascii=False).encode()),
+         "d863f626622fc5dc39dbb2320419c6885d91a2f0c64e47e55babd6723f5cd06d"),
+        ("UTF-8 identity", canonical_hash(utf8, ensure_ascii=False),
+         "7781d516ef88e9d52ed7a9c86e67b13f02c7dfcc364009ac6827357fb1e4b202"),
+        ("CRO register", cro_review_register_hash({"entry": unicode_name, "ok": True}),
+         "0442a38df730c01f608429d52ea745df428281487bcbc1f91d18507a54f7d543"),
+        ("SEC chain", sec_campaign_line_hash("prior", campaign),
+         "6b43683cd445970b3971fcb1681ab85b509df59fdf802ede8f31f34a0806f391"),
+    )  # fmt: skip
+    for name, actual, recorded in cases:
+        assert actual == f"blake3:{recorded}", name
+
+    for value, recorded in (
+        (1e-7, "82cad03c2ef2be4fe03d80e17a807ea7dca172d7e6d088eb648f0f1a5cf804fb"),
+        (float("inf"), "ce05d9e42ca416eb4bdd92d4379142368c0230cddf156a2b0efd330f67f02826"),
+    ):
+        points = [
+            SimpleNamespace(
+                listing_id=unicode_name,
+                provider='p"q',
+                session_date=date(2026, 1, day),
+                adjusted_close=close,
+            )
+            for day, close in ((5, value), (2, -0.0))
+        ]
+        assert provider_adjusted_close_wire_hash(points) == f"blake3:{recorded}"
 
 
 # Raw schemas below are display-only; hashes use the kernel schema_structure (SH).

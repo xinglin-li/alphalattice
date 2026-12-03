@@ -33,7 +33,6 @@ from alphalattice.kernel.identity import (
     blake3_digest,
     blake3_filename,
     blake3_from_filename,
-    identity_blake3,
     integrity_blake3,
     is_blake3,
     tagged_blake3,
@@ -60,8 +59,7 @@ def _metadata_hash(source: Path | Mapping[bytes, bytes]) -> str:
     normalized = {
         key.decode("utf-8"): value.decode("utf-8") for key, value in sorted(metadata.items())
     }
-    payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-    return tagged_blake3(integrity_blake3(payload.encode("utf-8")))
+    return canonical_hash(normalized)
 
 
 def _matches_binding_digest(payload: Mapping[str, object], field: str, expected: object) -> bool:
@@ -386,9 +384,7 @@ class ArtifactResolver:
             raise ValueError("feature panel manifest hash does not match its payload")
         target = self._feature_panel_manifest_path(snapshot_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             existing = self._load_feature_panel_manifest(target, snapshot_hash)
@@ -423,9 +419,7 @@ class ArtifactResolver:
             identity, "index_hash", index_hash
         ):
             raise ValueError("feature panel semantic index identity is invalid")
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._feature_panel_semantic_index_path(index_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -480,9 +474,7 @@ class ArtifactResolver:
         self._require_hash(binding_hash)
         if not _matches_binding_digest(payload, "binding_hash", binding_hash):
             raise ValueError("panel preprocessing binding identity is invalid")
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_preprocessing_binding_path(binding_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -557,9 +549,7 @@ class ArtifactResolver:
             != evidence_hash
         ):
             raise ValueError("panel clipping evidence identity is invalid")
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_clipping_evidence_path(evidence_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -651,9 +641,7 @@ class ArtifactResolver:
             != record_hash
         ):
             raise ValueError("panel clip observation identity is invalid")
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_clip_observation_path(receipt_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -815,9 +803,7 @@ class ArtifactResolver:
                 raise ValueError("panel preprocessing marker contradicts the sealed method")
             marker_hash = str(existing["marker_hash"])
         else:
-            marker_bytes = json.dumps(
-                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-            ).encode("utf-8")
+            marker_bytes = canonical_json(payload, ensure_ascii=False).encode("utf-8")
             target.parent.mkdir(parents=True, exist_ok=True)
             staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
             staged.write_bytes(marker_bytes)
@@ -921,9 +907,7 @@ class ArtifactResolver:
         if chained != chain_hash:
             raise ValueError("adjusted-return revision chain is invalid")
 
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._adjusted_return_revision_path(chain_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -1068,14 +1052,9 @@ class ArtifactResolver:
             "kind": "FeaturePanelSnapshotLifecycleProjection",
             "snapshots": sorted(normalized, key=lambda item: str(item["snapshot_hash"])),
         }
-        serialized_identity = json.dumps(
-            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
-        projection_hash = tagged_blake3(identity_blake3(serialized_identity))
+        projection_hash = canonical_hash(identity, ensure_ascii=False)
         payload = {**identity, "projection_hash": projection_hash}
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._feature_panel_lifecycle_path()
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
@@ -1283,10 +1262,7 @@ class ArtifactResolver:
         claimed_hash = payload.get("projection_hash")
         identity = dict(payload)
         identity.pop("projection_hash", None)
-        encoded = json.dumps(
-            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
-        actual_hash = tagged_blake3(identity_blake3(encoded))
+        actual_hash = canonical_hash(identity, ensure_ascii=False)
         if claimed_hash != actual_hash:
             raise ValueError("feature panel lifecycle projection hash is invalid")
         return payload

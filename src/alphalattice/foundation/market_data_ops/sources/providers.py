@@ -7,7 +7,6 @@ with deterministic AlphaLattice-owned code.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -32,7 +31,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     validate_split_adjusted_history,
 )
 from alphalattice.kernel.egress import EgressRefusal, HttpSource, require_network, yahoo_session
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash
 
 YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "actions": True,
@@ -40,11 +39,7 @@ YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "repair": True,
     "split_integrity": "action-aligned-open-ratio-and-unexplained-fivefold-discontinuity",
 }
-YFINANCE_PRICE_POLICY_HASH = tagged_blake3(
-    identity_blake3(
-        json.dumps(YFINANCE_PRICE_POLICY, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    )
-)
+YFINANCE_PRICE_POLICY_HASH = canonical_hash(YFINANCE_PRICE_POLICY)
 
 
 DEFERRED_PROVIDER_CODES = (
@@ -734,11 +729,7 @@ class YFinanceMarketDataProvider:
             provider_symbol=provider_symbol,
             sector_name=normalized["sector"],
             sector_key=normalized["sectorKey"],
-            payload_hash=tagged_blake3(
-                identity_blake3(
-                    json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                )
-            ),
+            payload_hash=canonical_hash(normalized),
         )
 
 

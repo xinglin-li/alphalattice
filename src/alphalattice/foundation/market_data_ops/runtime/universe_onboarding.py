@@ -7,7 +7,6 @@ research manifest, and leaves user-selected research as a later task.
 
 from __future__ import annotations
 
-import json
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -70,7 +69,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import execution_port
-from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
 DEFAULT_HYDRATION_WORKERS: Final = 6
@@ -1446,9 +1445,7 @@ class CurrentUniverseOnboarding:
             "maximum_jitter_seconds": 30,
             "degradation": "halve_to_one",
         }
-        policy_hash = tagged_blake3(
-            identity_blake3(json.dumps(policy, sort_keys=True, separators=(",", ":")).encode())
-        )
+        policy_hash = canonical_hash(policy)
         retry_after = settled_at + timedelta(seconds=backoff_seconds + jitter_seconds)
         retry_parts = (
             self.onboarding_id,
@@ -2068,17 +2065,14 @@ class CurrentUniverseOnboarding:
             }
             for admission in self.store.current_universe_quality_admissions(self.onboarding_id)
         ]
-        encoded = json.dumps(
+        return canonical_hash(
             {
                 "listing_outcomes": listing_outcomes,
                 "quality_admissions": quality_admissions,
                 "retained_listing_ids_revalidated": sorted(self.retained_listing_ids),
             },
             ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
         )
-        return tagged_blake3(identity_blake3(encoded.encode("utf-8")))
 
     def _outcome(
         self,

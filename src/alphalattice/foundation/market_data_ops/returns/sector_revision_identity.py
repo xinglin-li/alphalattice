@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash
 
 
 def sector_revision_hash(
@@ -33,18 +32,14 @@ def sector_revision_hash(
         }
         for item in sorted(observations, key=lambda row: str(row["listing_id"]))
     )
-    payload = json.dumps(
+    return canonical_hash(
         {
             "source": "YAHOO_CURRENT_SECTOR",
             "manifest": manifest_revision,
             "items": safe_records,
         },
         ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
     )
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
 
 
 __all__ = ["sector_revision_hash"]

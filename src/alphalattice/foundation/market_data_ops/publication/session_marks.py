@@ -20,7 +20,6 @@ set by construction, and the ratio cannot straddle an adjustment boundary.
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
@@ -39,7 +38,6 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_row_lists,
     canonical_row_hashes,
 )
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
     project_research_series,
@@ -49,8 +47,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
-    identity_blake3,
-    tagged_blake3,
+    canonical_hash,
 )
 
 _HASH = BLAKE3_PATTERN
@@ -391,12 +388,7 @@ def _chunk_identity(ordered: pa.Table, identities: pa.Array) -> str:
 
 
 def _metadata_identity(metadata: Mapping[bytes, bytes]) -> str:
-    serialized = json.dumps(
-        {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
-    return tagged_blake3(identity_blake3(serialized))
+    return canonical_hash({key.decode(): value.decode() for key, value in metadata.items()})
 
 
 class SessionMarkArtifactStore:

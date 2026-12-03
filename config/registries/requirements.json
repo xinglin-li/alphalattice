@@ -2340,6 +2340,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "identity.recorded_json_wires_are_stable": {
+      "description": "The kernel's recorded JSON formats preserve exact digests across Unicode, numeric spelling, and the named register and ledger formats.",
+      "owner": "alphalattice.kernel.identity",
+      "layer": "unit",
+      "seconds": 1
+    },
     "knowledge.a_new_authority_takes_the_int8_recipe": {
       "description": "If a new Evidence authority did not take the int8 recipe, or an installed one lost its own recipe on a rebind, first use stays slow or old indexes stop matching.",
       "owner": "alphalattice.capabilities.knowledge",

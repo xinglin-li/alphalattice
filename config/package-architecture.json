@@ -1243,22 +1243,6 @@
       "count": 2,
       "reason": "shipped resources checked against the package's declared digests: a release boundary"
     },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.publish_chunk::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.publish_json::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.resolve_chunk::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.resolve_chunk::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
     "src/alphalattice/control/guanyin/tasks/supervision.py::IncidentStore.put::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
@@ -1339,69 +1323,25 @@
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._load_feature_panel_lifecycle_projection::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._load_feature_panel_lifecycle_projection::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
       "count": 2,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_lifecycle_projection::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_lifecycle_projection::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_manifest::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::file-verification": {
       "count": 1,
@@ -1410,10 +1350,6 @@
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::_metadata_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/control/workspace_runtime/content_store.py::ContentAddressedStore.load_document::file-verification": {
       "count": 1,
@@ -1434,10 +1370,6 @@
     "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_verify_table_view::file-verification": {
       "count": 1,
       "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/sources/campaign.py::_line_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::source_object_bytes::file-verification": {
       "count": 2,
@@ -1475,14 +1407,6 @@
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_chunk::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_json::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1515,77 +1439,13 @@
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/foundation/feature_engine/panels/materialization_identity.py::_canonical_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::_metadata_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/foundation/feature_engine/panels/retention_residue.py::PanelRetentionResidueOwner._publish_receipt::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/foundation/market_data_ops/publication/projection.py::<module>::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/publication/projection.py::action_set_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/publication/projection.py::provider_adjusted_close_evidence_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::_metadata_identity::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/returns/sector_revision_identity.py::sector_revision_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/runtime/remediation.py::canonical_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::CurrentUniverseOnboarding._defer_hydration::canonical-json": {
-      "count": 2,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::CurrentUniverseOnboarding._quality_admission_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/sources/manifest.py::_canonical_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/sources/providers.py::<module>::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/sources/providers.py::YFinanceMarketDataProvider.fetch_current_sector::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/sources/universe.py::_canonical_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/rebase.py::RawBarRebase.receipt_hash::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
     "src/alphalattice/interface/local_application/client.py::<module>::digest-tag": {
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/interface/local_application/native_bridge.py::_digest::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._frozen_payload_with_identity::file-verification": {
       "count": 1,
@@ -1611,26 +1471,6 @@
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
     },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_chunk::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_chunk::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_manifest::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.resolve_chunk::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.resolve_chunk::file-verification": {
-      "count": 1,
-      "reason": "the chunk's metadata digest re-derived inside its proof, which the trust record keeps as a fact of the chunk file while its stamp holds (verified_source_proof)"
-    },
     "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.publish::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1638,10 +1478,6 @@
     "src/alphalattice/oversight/chief_risk_officer/publication/portfolio_review.py::PortfolioReviewPublicationService._write_register::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/oversight/chief_risk_officer/publication/portfolio_review.py::_digest::canonical-json": {
-      "count": 1,
-      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
     },
     "src/alphalattice/protocols/actor_execution/projections.py::<module>::digest-tag": {
       "count": 1,

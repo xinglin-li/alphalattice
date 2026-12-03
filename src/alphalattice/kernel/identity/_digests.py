@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Buffer
+from collections.abc import Buffer, Iterable, Mapping
+from datetime import date
 from hashlib import sha256 as _sha256
+from math import isfinite
 from os import PathLike
 from typing import BinaryIO, Final, Protocol, Self
 
@@ -125,6 +127,8 @@ _CANONICAL_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), def
 _UTF8_CANONICAL_ENCODER = json.JSONEncoder(
     ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
 )
+_SPACED_JSON_ENCODER = json.JSONEncoder(sort_keys=True)
+_ADJUSTED_CLOSE_JSON_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"))
 
 
 def canonical_json(value: object, *, ensure_ascii: bool = True) -> str:
@@ -137,9 +141,73 @@ def canonical_json(value: object, *, ensure_ascii: bool = True) -> str:
     return (_CANONICAL_ENCODER if ensure_ascii else _UTF8_CANONICAL_ENCODER).encode(value)
 
 
-def canonical_hash(value: object) -> str:
-    """Hash canonical JSON-safe contract content, never a payload or local path."""
-    return tagged_blake3(identity_blake3(canonical_json(value).encode("utf-8")))
+def canonical_hash(value: object, *, ensure_ascii: bool = True) -> str:
+    """Hash canonical contract content, with the recorded ASCII or unescaped UTF-8 wire."""
+    return tagged_blake3(
+        identity_blake3(canonical_json(value, ensure_ascii=ensure_ascii).encode("utf-8"))
+    )
+
+
+def cro_review_register_hash(payload: Mapping[str, object]) -> str:
+    """Hash a CRO register entry without its digest field, keeping the recorded JSON spaces."""
+    return blake3_digest(_SPACED_JSON_ENCODER.encode(payload).encode("utf-8"))
+
+
+def sec_campaign_line_hash(previous: str, payload: Mapping[str, object]) -> str:
+    """Hash a SEC campaign line without its digest field, with a previous-digest prefix."""
+    body = _SPACED_JSON_ENCODER.encode(payload)
+    return blake3_digest((previous + body).encode("utf-8"))
+
+
+class _AdjustedCloseWirePoint(Protocol):
+    @property
+    def listing_id(self) -> str: ...
+
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def session_date(self) -> date: ...
+
+    @property
+    def adjusted_close(self) -> float: ...
+
+
+def provider_adjusted_close_wire_hash(points: Iterable[_AdjustedCloseWirePoint]) -> str:
+    """Hash adjusted-close evidence in session order with its recorded JSON spelling.
+
+    Finite floats use the same spelling as the encoder without building a dict per point.
+    """
+    ordered = sorted(points, key=lambda item: item.session_date)
+    if not all(
+        type(item.adjusted_close) is float and isfinite(item.adjusted_close) for item in ordered
+    ):
+        text = _ADJUSTED_CLOSE_JSON_ENCODER.encode(
+            [
+                {
+                    "listing_id": item.listing_id,
+                    "provider": item.provider,
+                    "session_date": item.session_date.isoformat(),
+                    "adjusted_close": item.adjusted_close,
+                }
+                for item in ordered
+            ]
+        )
+    else:
+        names = {
+            key: json.dumps(key)
+            for key in {value for item in ordered for value in (item.listing_id, item.provider)}
+        }
+        text = (
+            "["
+            + ",".join(
+                f'{{"adjusted_close":{item.adjusted_close!r},"listing_id":{names[item.listing_id]},'
+                f'"provider":{names[item.provider]},"session_date":"{item.session_date.isoformat()}"}}'
+                for item in ordered
+            )
+            + "]"
+        )
+    return blake3_digest(text.encode("utf-8"))
 
 
 # Integrity envelopes use the same canonical representation as identity records.

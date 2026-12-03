@@ -444,9 +444,7 @@ class _ExecutionOutcomeArtifactStore:
         self, *, category: str, payload: Mapping[str, object], identity_field: str
     ) -> ArtifactDescriptor:
         value = str(payload[identity_field])
-        content = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        content = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         path = self._json_path(category, value)
         if path.exists() and path.read_bytes() != content:
             raise ValueError("causal execution identity was reused with different bytes")
@@ -478,9 +476,7 @@ class _ExecutionOutcomeArtifactStore:
             "alphalattice.chunk_hash": content_hash,
             "alphalattice.split": split,
         }
-        metadata_hash = tagged_blake3(
-            integrity_blake3(json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode())
-        )
+        metadata_hash = canonical_hash(metadata)
         dates = ordered.column("formation_session")
         first, last = dates[0].as_py(), dates[-1].as_py()
         return CausalExecutionOutcomeChunk(

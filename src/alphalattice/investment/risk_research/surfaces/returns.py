@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_row_lists,
     canonical_row_hashes,
 )
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import verified_source_proof
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -213,11 +212,9 @@ class RiskReturnArtifactStore:
         actual = parquet.schema_arrow.metadata or {}
         if actual.get(b"alphalattice.chunk_hash") != content_hash.encode():
             raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        serialized_metadata = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(actual.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
+        metadata_hash = canonical_hash(
+            {key.decode(): value.decode() for key, value in actual.items()}
+        )
         sessions = ordered.column("formation_session")
         return CausalRiskReturnChunk(
             year=sessions[0].as_py().year,
@@ -225,7 +222,7 @@ class RiskReturnArtifactStore:
             first_formation_session=sessions[0].as_py(),
             last_formation_session=sessions[-1].as_py(),
             content_hash=content_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized_metadata)),
+            metadata_hash=metadata_hash,
             uri=self.chunk_uri(content_hash),
         )
 
@@ -245,9 +242,7 @@ class RiskReturnArtifactStore:
         Raises:
             RiskReturnSurfaceError: An existing manifest at that identity contains different bytes.
         """
-        content = json.dumps(
-            surface.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
-        ).encode()
+        content = canonical_json(surface.model_dump(mode="json")).encode("utf-8")
         target = self._manifest_path(surface.surface_hash)
         if target.exists() and target.read_bytes() != content:
             raise RiskReturnSurfaceError("risk_research.return_surface_identity_reused")
@@ -375,12 +370,10 @@ class RiskReturnArtifactStore:
                 metadata = table.schema.metadata or {}
                 if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
                     raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-                serialized = json.dumps(
-                    {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ).encode()
-                if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
+                metadata_hash = canonical_hash(
+                    {key.decode(): value.decode() for key, value in metadata.items()}
+                )
+                if metadata_hash != chunk.metadata_hash:
                     raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
                 ordered = table.sort_by(
                     [("formation_session", "ascending"), ("listing_id", "ascending")]

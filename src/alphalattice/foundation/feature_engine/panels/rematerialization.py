@@ -62,7 +62,7 @@ from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross
     allows_missing_source_rows,
     panel_ordered_members_identity,
 )
-from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import blake3_filename, canonical_hash
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -1023,8 +1023,7 @@ def _metadata_hash(path: Path) -> str:
     normalized = {
         key.decode("utf-8"): value.decode("utf-8") for key, value in sorted(metadata.items())
     }
-    payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return canonical_hash(normalized)
 
 
 def recipe_sector_history(

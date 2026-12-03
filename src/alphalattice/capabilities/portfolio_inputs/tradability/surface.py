@@ -270,12 +270,9 @@ class TradabilityArtifactStore:
         pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
         content = buffer.getvalue().to_pybytes()
         payload_digest = tagged_blake3(integrity_blake3(content))
-        serialized_metadata = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        metadata_hash = tagged_blake3(integrity_blake3(serialized_metadata))
+        metadata_hash = canonical_hash(
+            {key.decode(): value.decode() for key, value in metadata.items()}
+        )
         content_hash = canonical_hash(
             tradability_chunk_identity(
                 surface_kind=surface_kind,
@@ -327,12 +324,10 @@ class TradabilityArtifactStore:
             raise TradabilitySurfaceError("data_tradability.chunk_tampered")
         parquet = pq.ParquetFile(path)
         metadata = parquet.schema_arrow.metadata or {}
-        serialized = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
+        metadata_hash = canonical_hash(
+            {key.decode(): value.decode() for key, value in metadata.items()}
+        )
+        if metadata_hash != chunk.metadata_hash:
             raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
         if parquet.metadata.num_rows != chunk.row_count:
             raise TradabilitySurfaceError("data_tradability.chunk_row_count_invalid")
@@ -365,7 +360,7 @@ class TradabilityArtifactStore:
         identity.pop(identity_field)
         if canonical_hash(identity) != content_hash:
             raise TradabilitySurfaceError("data_tradability.json_identity_invalid")
-        content = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+        content = canonical_json(payload).encode("utf-8")
         target = self._path(category, content_hash, "json")
         if target.exists() and target.read_bytes() != content:
             raise TradabilitySurfaceError("data_tradability.json_identity_reused")

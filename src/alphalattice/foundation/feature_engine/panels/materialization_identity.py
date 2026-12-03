@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -83,10 +83,7 @@ def feature_materialization_coverage(
 
 
 def _canonical_hash(value: object) -> str:
-    payload = json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-    )
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return canonical_hash(value, ensure_ascii=False)
 
 
 def feature_materialization_receipt_hash(

@@ -11,6 +11,7 @@ from ._digests import (
     canonical_json,
     change_blake3,
     change_xxh3_128_hex,
+    cro_review_register_hash,
     identity_blake3,
     integrity_blake3,
     integrity_blake3_canonical,
@@ -21,6 +22,8 @@ from ._digests import (
     integrity_sha256_model_release,
     is_blake3,
     legacy_host_endpoint_sha256,
+    provider_adjusted_close_wire_hash,
+    sec_campaign_line_hash,
     tagged_blake3,
 )
 from .file_facts import (
@@ -62,6 +65,7 @@ __all__ = [
     "canonical_json",
     "change_blake3",
     "change_xxh3_128_hex",
+    "cro_review_register_hash",
     "file_stamp",
     "fold_file",
     "handle_stamp",
@@ -76,10 +80,12 @@ __all__ = [
     "integrity_sha256_model_release",
     "is_blake3",
     "legacy_host_endpoint_sha256",
+    "provider_adjusted_close_wire_hash",
     "record_sealed",
     "seal_kept",
     "seal_read",
     "sealed_pack_proofs",
+    "sec_campaign_line_hash",
     "tagged_blake3",
     "whole_digest",
 ]

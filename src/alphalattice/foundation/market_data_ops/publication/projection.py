@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
@@ -22,26 +21,20 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     RawDailyBar,
 )
 from alphalattice.kernel.identity import (
-    canonical_json,
+    canonical_hash,
     identity_blake3,
-    integrity_blake3,
+    provider_adjusted_close_wire_hash,
     tagged_blake3,
 )
 
 DailyPriceBasis = Literal["unadjusted", "split_adjusted"]
 _RAW_BAR_FIELDS: Final = tuple(item.name for item in fields(RawDailyBar))
 
-ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = tagged_blake3(
-    identity_blake3(
-        json.dumps(
-            {
-                "comparison": "provider-backward-action-adjustment",
-                "threshold_bps": 5.0,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    )
+ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = canonical_hash(
+    {
+        "comparison": "provider-backward-action-adjustment",
+        "threshold_bps": 5.0,
+    }
 )
 
 
@@ -99,11 +92,12 @@ class ProviderAdjustedRatioDiagnostic:
 
 
 def _canonical_hash(value: object) -> str:
-    return tagged_blake3(identity_blake3(canonical_json(value, ensure_ascii=False).encode("utf-8")))
+    """Hash the market projection's retained UTF-8 identities."""
+    return canonical_hash(value, ensure_ascii=False)
 
 
 def _plain_number(value: object) -> str | None:
-    """How `_canonical_hash` spells a finite float or an int; None for anything else."""
+    """How canonical JSON spells a finite float or an int; None for anything else."""
     if type(value) is float:
         return repr(value) if math.isfinite(value) else None
     if type(value) is int:
@@ -249,7 +243,7 @@ def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
         actions: Corporate action events to bind into one set.
 
     Returns:
-        SHA-256 digest of the sorted action payload.
+        Tagged BLAKE3 digest of the sorted action payload.
 
     """
     payload = [
@@ -273,53 +267,14 @@ def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
             ),
         )
     ]
-    return tagged_blake3(
-        identity_blake3(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    )
+    return canonical_hash(payload)
 
 
 def provider_adjusted_close_evidence_hash(
     points: Iterable[ProviderAdjustedClosePoint],
 ) -> str:
-    """Hash an audit-only adjusted-close observation without persisting its rows.
-
-    A float point's object is spelled as the encoder writes it (sorted keys, ``repr`` numbers,
-    ASCII-escaped strings), so the payload is built directly; any other value is encoded by
-    `json.dumps` itself.
-    """
-    ordered = sorted(points, key=lambda item: item.session_date)
-    if not all(
-        type(item.adjusted_close) is float and math.isfinite(item.adjusted_close)
-        for item in ordered
-    ):
-        text = json.dumps(
-            [
-                {
-                    "listing_id": item.listing_id,
-                    "provider": item.provider,
-                    "session_date": item.session_date.isoformat(),
-                    "adjusted_close": item.adjusted_close,
-                }
-                for item in ordered
-            ],
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    else:
-        names = {
-            key: json.dumps(key)
-            for key in {value for item in ordered for value in (item.listing_id, item.provider)}
-        }
-        text = (
-            "["
-            + ",".join(
-                f'{{"adjusted_close":{item.adjusted_close!r},"listing_id":{names[item.listing_id]},'
-                f'"provider":{names[item.provider]},"session_date":"{item.session_date.isoformat()}"}}'
-                for item in ordered
-            )
-            + "]"
-        )
-    return tagged_blake3(integrity_blake3(text.encode("utf-8")))
+    """Hash audit-only adjusted-close observations without persisting their rows."""
+    return provider_adjusted_close_wire_hash(points)
 
 
 def _action_factors(

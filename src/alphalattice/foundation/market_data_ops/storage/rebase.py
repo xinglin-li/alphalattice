@@ -10,7 +10,6 @@ rebased value is the same float wherever it is read.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -26,7 +25,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
-from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash
 
 PRICES = ("open", "high", "low", "close")
 """The bar fields a rebase scales by its price factor; volume takes its volume factor."""
@@ -69,8 +68,7 @@ class RawBarRebase:
         The fields are declared by name, so a new field is a new identity by intent.
         """
         declared = {name: getattr(self, name) for name in _RECEIPT}
-        payload = json.dumps(declared, sort_keys=True, separators=(",", ":"), default=str)
-        return tagged_blake3(integrity_blake3(payload.encode("utf-8")))
+        return canonical_hash(declared)
 
     def price(self, value: float) -> float:
         """A stored price after it."""
