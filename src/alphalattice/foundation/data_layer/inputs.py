@@ -131,7 +131,7 @@ def kept(
     manifest and every member's body present (none collected)."""
     try:
         place = _reading_place(read, binding_hash, holder, door)
-        _listed(root, read, binding_hash, place, door=door)
+        _listed(root, read, binding_hash, place, door=door if place != holder else None)
     except DataError:
         return False
     return True
@@ -504,8 +504,8 @@ def view(
     reader the log does not know reads a door's binding through the door its own folder carries
     (`door`), and its view is made there, never in another workspace's folder."""
     place = _reading_place(read, binding_hash, holder, door)
-    copied = door if door is not None and place is not None else None  # a reader's folder's door
-    door = (door or _door(read, place)) if place is not None else None
+    copied = door if place not in (None, holder) else None  # a reader's folder's door, verified
+    door = (copied or _door(read, place)) if place is not None else None
     folder = (door or root) / VIEWS.parent / holder / VIEWS.name  # a door mirrors the root
     binding_name = blake3_filename(binding_hash)
     if copied is None and (folder / binding_name).is_dir():
@@ -718,12 +718,13 @@ def _reading_place(
     workspace on another volume than the data root), else the data root. A reader the log does
     not know as a workspace (none, or a copy before its Host opens it) reads the data root while
     that keeps the binding, else the door whose manifest body it reaches: through `door`, the
-    copy of a door its folder carries, when named."""
+    copy of a door its folder carries, when named. So does a known workspace whose own door does
+    not keep it (a copy of a folder on another volume, opened by its Host) when `door` is named."""
     digest = _manifest_digest(read, binding_hash)
     places = [p for _a, state, p in _bodies(read, INPUT, digest or "") if state == "present"]
     if holder is not None and holder in places:
         return holder
-    if None in places or (holder is not None and _door(read, holder) is not None):
+    if None in places or (holder is not None and door is None and _door(read, holder)):
         return None
     doors = (place for place in places if place is not None)
     return next((p for p in doors if _body(Path(), read, INPUT, str(digest), p, door=door)), None)

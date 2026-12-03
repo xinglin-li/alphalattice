@@ -206,6 +206,18 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
             with pytest.raises(DataError) as wrong:
                 history.research_input_root(binding, copy)
             assert wrong.value.failure.code == "data_layer.input_invalid", copy.name
+        # A copy its Host has opened: known on the log, its own door keeping nothing, it reads
+        # the door its folder carries, verified as an unknown copy's; a linked door is refused.
+        known = shutil.copytree(unknown, tmp_path / "known")
+        history.workspace_on_log(known, "known", "known")
+        assert history.research_input_kept(binding, known)
+        seen = history.research_input_root(binding, known)
+        assert seen.is_relative_to(known) and _tree(seen / name) == files
+        history.workspace_on_log(linked[0], "linked", "linked")
+        assert not history.research_input_kept(binding, linked[0])
+        with pytest.raises(DataError) as wrong:
+            history.research_input_root(binding, linked[0])
+        assert wrong.value.failure.code == "data_layer.input_invalid"
         assert _tree(outside) == kept_outside
         shutil.rmtree(tmp_path / "w1")  # the person deletes the first workspace's folder
         assert _tree(views["w2"] / name) == files

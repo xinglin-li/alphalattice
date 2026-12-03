@@ -26,14 +26,13 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
     """The `research-inputs/` folder the door reads a binding from for `workspace`: its kept view
     on this data root (data_layer.inputs). A binding this root does not keep is refused by name:
     no read falls back to another store. A workspace the log does not know shares the view `-`,
-    as it has no selection."""
+    as it has no selection; either reads the door its folder carries where its own does not keep
+    the binding."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     with _array_reader() as (root, read):
-        holder = _workspace_id(read, workspace)
-        if holder is not None:
-            return inputs.view(root, read, binding_hash, holder)
-        return inputs.view(root, read, binding_hash, "-", door=workspace / inputs.DOOR)
+        holder = _workspace_id(read, workspace) or "-"
+        return inputs.view(root, read, binding_hash, holder, door=workspace / inputs.DOOR)
 
 
 def research_input_workspace(holder: Path) -> Path | None:
@@ -50,7 +49,7 @@ def research_input_kept(binding_hash: str, workspace: Path | None = None) -> boo
 
     with _array_reader() as (root, read):
         holder = _workspace_id(read, workspace) if workspace is not None else None
-        door = workspace / inputs.DOOR if workspace is not None and holder is None else None
+        door = workspace / inputs.DOOR if workspace is not None else None
         return inputs.kept(root, read, binding_hash, holder, door=door)
 
 
