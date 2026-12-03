@@ -5884,8 +5884,7 @@ class PortfolioResearchOperations:
             else str(explicit_strategy)
         )
         package = self._package(strategy_package_id)
-        for fixed in package.controls.frozen:
-            request.setdefault(fixed.control_id, fixed.frozen_display)
+        request = package.request_controls(request)
         default_mode = (
             self.workspace_manifest.default_score_source_mode
             if explicit_strategy is None
@@ -5897,6 +5896,7 @@ class PortfolioResearchOperations:
             request,
             default_strategy_package_id=package.strategy_id,
             default_score_source_mode=default_mode,
+            tranche_controls=package.uses_tranche_controls,
         )
 
     def _package(self, strategy_package_id: str | None) -> FrozenStrategyPackage:

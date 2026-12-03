@@ -482,7 +482,7 @@ def test_a_research_installation_holds_a_persons_activation() -> None:
 
 
 def _drafted(
-    workspace: Path, name: str
+    workspace: Path, name: str, *, selected_book: Any = None
 ) -> tuple[LifecyclePortfolioAuthority, ResearchWorkspaceArtifact]:
     """A sealed lifecycle authority for one promoted study's own component, and its binding."""
     from datetime import date
@@ -563,6 +563,7 @@ def _drafted(
         curve_hash=digest,
         latest_calibration_hash=digest,
         unavailable_return_policy="require_complete",
+        selected_book=selected_book,
     )
     root = f"artifacts/research-strategy-inputs/{name}"
     PortfolioResearchArtifactStore(workspace / root).publish(
@@ -582,6 +583,7 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
     study retires it for good or is refused while it is active, each reader reads its own
     authority once, and the single slot reads as one element keeping its digest."""
     from datetime import date
+    from uuid import UUID
 
     from alphalattice.control.product_host.composition import portfolio_result_context
     from alphalattice.investment.portfolio_strategy_lab.policies import lifecycle_research
@@ -592,7 +594,7 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
 
     # This holder checks publication and projection. The packages' numerical lanes are
     # verified elsewhere, so build their real frozen declarations from the seeded authorities.
-    def installed(*, artifacts, research_strategies=None):
+    def installed(*, artifacts, research_strategies=None, workspace=None):
         from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
             frozen_book_package,
         )
@@ -606,6 +608,7 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
                 recipe=recipe,
                 evidence_identity_hash=authority.authority_hash,
                 study=authority.components[0].component_recipe,
+                selected_book=authority.selected_book,
             )
             packages.append(SimpleNamespace(package=package))
         return tuple(packages)
@@ -752,3 +755,38 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
         (v.strategy_id, v.status) for v in single.research_installations()
     )
     assert legacy_id.startswith("RESEARCH_") and legacy_status == "INSTALLED"
+
+    from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+        PortfolioBookSelection,
+        SelectedPortfolioBook,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
+        TrancheBookRecipe,
+    )
+
+    chosen = TrancheBookRecipe.create(top_k=24, exit_rank=52, tranches=4, weight_rule="ew")
+    book = SelectedPortfolioBook(
+        selection=PortfolioBookSelection(task_id=UUID(int=7), receipt_hash=fixture_digest("book")),
+        executor_id=chosen.policy_id,
+        policy=chosen,
+        input_binding_hash=fixture_digest("selected"),
+        alpha_task_id=UUID(int=8),
+        alpha_program_hash=fixture_digest("portfolio alpha"),
+        risk_task_id=UUID(int=9),
+        risk_program_hash=fixture_digest("portfolio risk"),
+        risk_surface_hash=None,
+    )
+    selected, selected_binding = _drafted(tmp_path, "selected", selected_book=book)
+    installed_selection = install(selected, selected_binding)
+    same_selection = install(selected, selected_binding)
+    assert same_selection["status"] == "REUSED_EXACT"
+    for field in ("strategy_package_ids", "authority_hash", "book_weight_rules", "portfolio_book"):
+        assert same_selection[field] == installed_selection[field]
+    (package_id,) = installed_selection["strategy_package_ids"]
+    assert installed_selection["book_weight_rules"] == {package_id: "ew"}
+    assert (
+        lifecycle_research.lifecycle_authority(tmp_path / selected_binding.relative_path)[
+            1
+        ].selected_book
+        == book
+    )

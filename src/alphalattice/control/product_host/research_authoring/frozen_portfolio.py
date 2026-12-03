@@ -67,6 +67,10 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
     read_lifecycle_admission,
     read_lifecycle_projection,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+    PortfolioBookRequest,
+    SelectedPortfolioBook,
+)
 from alphalattice.investment.portfolio_strategy_lab.inputs.shared_lanes import outcome_returns
 from alphalattice.investment.portfolio_strategy_lab.policies.buffered_rank_return import (
     complete_matured_rank_curve,
@@ -117,6 +121,9 @@ class FrozenPortfolioPreparationRequest(BaseModel):  # type: ignore[misc]
         "require_complete"
     )
     top_k: Literal[35] = 35
+    portfolio_book: PortfolioBookRequest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def local_research_economic_schedule(
@@ -229,6 +236,7 @@ def prepare_frozen_portfolio_authority(
     implementation_hash: str,
     observed_at: datetime,
     cancelled: Callable[[], bool] = lambda: False,
+    selected_book: SelectedPortfolioBook | None = None,
 ) -> LifecyclePortfolioAuthority:
     """Prove parents and materialize small numeric lanes; no fit, book or activation.
 
@@ -377,7 +385,7 @@ def prepare_frozen_portfolio_authority(
         scores=view,
         schedule=schedule,
         cancellation=cancelled,
-        spec=request,
+        spec=request if selected_book is None else selected_book,
         capacity=lambda amount: require_storage_capacity(workspace, additional_bytes=amount),
         local_qa=LocalQAOutcomeRows(qa, qa_rows),
     )
@@ -403,6 +411,12 @@ def prepare_frozen_portfolio_authority(
         or risk.get("input_binding_hash") != request.input_binding_hash
     ):
         raise ValueError("frozen_portfolio.risk_input_mismatch")
+    sizing_risk_relative = None
+    if selected_book is not None and selected_book.risk_surface_hash is not None:
+        if risk["risk_surface"]["surface_hash"] != selected_book.risk_surface_hash:
+            raise ValueError("research_strategy.portfolio_risk_authority_retired")
+        evidence = confined(workspace, str(risk["document"]["experiment"]["output_workspace"]))
+        sizing_risk_relative = evidence.relative_to(workspace).as_posix()
     source_root, returns = risk_return_surface(workspace, risk)
     return_hash = str(risk["risk_input"]["return_surface_hash"])
     source_returns = RiskReturnArtifactStore(source_root)
@@ -494,12 +508,26 @@ def prepare_frozen_portfolio_authority(
         sector_map_hash=sector.map_hash,
         curve_hash=lane(curve, "<f8"),
         latest_calibration_hash=lane(latest, "<i8"),
-        unavailable_return_policy=request.unavailable_return_policy,
+        unavailable_return_policy=(
+            request.unavailable_return_policy
+            if selected_book is None
+            else selected_book.unavailable_return_policy
+        ),
         data_exclusions=market.data_exclusions,
+        selected_book=selected_book,
+        sizing_risk_relative=sizing_risk_relative,
     )
     store.publish(category=CATEGORY, value=authority, identity_field="authority_hash")
     path = store.root / CATEGORY / f"{blake3_filename(authority.authority_hash)}.json"
     for recipe in recipes:
-        source_owner = LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
+        source_owner = (
+            LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
+            if selected_book is None
+            else LifecycleResearchScoreSource.drafted(
+                manifest_path=path, strategy_id=recipe.strategy_id, workspace=workspace
+            )
+        )
+        if source_owner is None:
+            raise ValueError("research_strategy.portfolio_parent_mismatch")
         source_owner.verify()
     return authority

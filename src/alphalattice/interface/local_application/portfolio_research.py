@@ -1140,6 +1140,7 @@ class LocalPortfolioResearchService:
             strategy_package_id=spec.strategy_package_id,
             score_source_mode=spec.score_source_mode,
             top_k=spec.top_k,
+            tranche_controls=spec.tranche_controls,
             tranches=spec.tranches,
             exit_rank=spec.exit_rank,
             weight_rule=spec.weight_rule,
@@ -1673,6 +1674,7 @@ def spec_from_document(
     *,
     default_strategy_package_id: str = WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
     default_score_source_mode: ScoreSourceMode = "HISTORICAL_ARRAY_REPLAY",
+    tranche_controls: bool = True,
 ) -> PortfolioResearchSpec:
     """Rebuild a request from exported or entered values. The round trip's half.
 
@@ -1734,6 +1736,7 @@ def spec_from_document(
             supplied[key] = read(value)
     return PortfolioResearchSpec.create(
         **supplied,
+        tranche_controls=tranche_controls,
         strategy_package_id=strategy_package_id,
         score_source_mode=score_source_mode,  # type: ignore[arg-type]
         study_start=_date("study_start"),

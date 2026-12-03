@@ -390,7 +390,9 @@ class StrategyActivation:
             (v for v in FROZEN_RESEARCH_BOOK_RECIPES if v.strategy_id == package_id), None
         )
         source = (
-            LifecycleResearchScoreSource.drafted(manifest_path=path, strategy_id=package_id)
+            LifecycleResearchScoreSource.drafted(
+                manifest_path=path, strategy_id=package_id, workspace=self.workspace
+            )
             if recipe is None
             else LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
         )
@@ -420,6 +422,8 @@ class StrategyActivation:
         ):
             raise ValueError("strategy_activation.book_package_moved")
         source = self._research_source(durable.selected_strategy_package_id, artifact)
+        if source.manifest.selected_book is not None:
+            raise ValueError("strategy_activation.selected_portfolio_forward_authority_required")
         recipe = source.recipe
         result_hash = self.book_result_hash(task_id)
         if result_hash is None:

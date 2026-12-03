@@ -196,6 +196,8 @@ class PackageFrozenControl(_Contract):
     kind: Literal["PackageFrozenControl"] = "PackageFrozenControl"
     control_id: str = Field(min_length=1)
     frozen_display: str = Field(min_length=1)
+    request_applies: bool = Field(default=True, exclude_if=lambda value: value)
+    """Whether sizing reads this control from the typed request."""
     refusal_code: str = Field(min_length=1)
     """Raised when a request moves this control anyway.
 
@@ -389,8 +391,30 @@ class FrozenStrategyPackage(_Contract):
         """
         for control in self.controls.frozen:
             selected = values.get(control.control_id)
-            if selected is not None and selected != control.frozen_display:
+            if (
+                control.request_applies
+                and selected is not None
+                and selected != control.frozen_display
+            ):
                 raise StrategyPackageError(control.refusal_code)
+
+    @property
+    def uses_tranche_controls(self) -> bool:
+        """Whether the package can consume the request's tranche controls."""
+        exit_rank = self.controls.frozen_control("exit_rank")
+        return exit_rank is None or exit_rank.request_applies
+
+    def request_controls(self, document: Mapping[str, object]) -> dict[str, object]:
+        """Supply the package's frozen request controls before the spec is compiled."""
+        request = dict(document)
+        for control in self.controls.frozen:
+            if control.request_applies:
+                value = request.get(control.control_id)
+                if value is None or not str(value).strip():
+                    request[control.control_id] = control.frozen_display
+            else:
+                request.pop(control.control_id, None)
+        return request
 
     def score_source(self, mode: ScoreSourceMode) -> ScoreSourceCapability:
         """Resolve one score-source capability declared by this package.
@@ -681,6 +705,8 @@ class ScoreSupport:
     lookback.
     """
     shared_artifacts: SharedPortfolioArtifactBinding | None = None
+    catalog_selection_width: int | None = None
+    """The installed catalog policy's name count when it has no tranche exit rank."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -895,6 +921,8 @@ class InstalledPackageBinding:
 
     def admit_request(self, *, spec: PortfolioResearchSpec) -> None:
         """Refuse a request the package's control surface does not admit."""
+        if spec.tranche_controls != self._package.uses_tranche_controls:
+            raise StrategyPackageError("portfolio_application.package_policy_binding_invalid")
         self._package.admit_control_values(control_values_of(spec))
         if self._package.policy_binding == "REQUEST_SELECTED" and (
             spec.weight_rule not in ADMITTED_WEIGHT_RULES

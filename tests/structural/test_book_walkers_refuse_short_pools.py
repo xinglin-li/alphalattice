@@ -34,6 +34,9 @@ WALKERS = {
 NOT_WALKERS = {
     "src/alphalattice/capabilities/portfolio_backtesting/segments.py": "the walk itself",
     "src/alphalattice/capabilities/portfolio_backtesting/engine.py": "the walk itself",
+    f"{PACKAGE}/evaluation/walk_forward.py": (
+        "the catalog component factory, opened after the component owner checks its pool"
+    ),
     f"{PACKAGE}/policies/tranche_book.py": "the tranche selection rule's owner",
     f"{PACKAGE}/research_loop/paired_alpha_portfolio.py": (
         "the panel-methodology route no Host operation reaches (V1); it retires with the "

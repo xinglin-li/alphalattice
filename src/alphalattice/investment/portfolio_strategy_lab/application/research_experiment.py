@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self
+from uuid import UUID
 
 import numpy as np
 import numpy.typing as npt
@@ -64,9 +65,12 @@ from alphalattice.investment.portfolio_strategy_lab.policies.catalog import (
     build_public_portfolio_policy_catalog,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
-    PortfolioPolicyRecipe,
+    PortfolioPolicyAdapter,
 )
-from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
+from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
+    TrancheBookRecipe,
+    TrancheWeightRule,
+)
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioPublicationError,
     PortfolioResearchArtifactStore,
@@ -111,8 +115,8 @@ TRANCHE_FIELDS = ("top_k", "tranches", "exit_rank", "weight_rule")
 """The tranche book's own fields, which a declared policy replaces."""
 
 
-class PortfolioExperimentSpec(_Contract):
-    """Declare an Alpha-linked development book, optional Risk route and return-gap policy.
+class _PortfolioConstruction[Weight: TrancheWeightRule](_Contract):
+    """Declare an Alpha-linked book, optional Risk route and return-gap policy.
 
     The tranche book declares names, sleeves, exit rank, sizing and per-side costs. An installed
     policy can replace the tranche route with explicit linked Risk authority. Data-quality
@@ -132,11 +136,7 @@ class PortfolioExperimentSpec(_Contract):
     exit_rank: Annotated[
         int, Field(description="The score rank past which the tranche book sells a held name.")
     ] = 70
-    weight_rule: Literal["ew", "iv1", "iv2"] = Field(
-        default="ew",
-        description="How the tranche book weighs its names: `ew` equally; `iv1` by inverse "
-        "volatility and `iv2` by inverse variance, from the Risk study `risk_task_id` names.",
-    )
+    weight_rule: Weight
     cost_bps_per_side: str = Field(
         default="5", description="The cost of each side of a trade, in basis points."
     )
@@ -194,7 +194,7 @@ class PortfolioExperimentSpec(_Contract):
         )
 
     @property
-    def book(self) -> PortfolioPolicyRecipe:
+    def book(self) -> TrancheBookRecipe | PortfolioPolicySpec:
         """The policy the book runs: the declared catalog policy, else the tranche book."""
         return self.recipe if self.policy is None else self.policy
 
@@ -229,6 +229,16 @@ class PortfolioExperimentSpec(_Contract):
             for name in TRANCHE_FIELDS:
                 values.pop(name, None)
         return values
+
+
+class PortfolioExperimentSpec(_PortfolioConstruction[Literal["ew", "iv1", "iv2"]]):
+    """The construction fields a development study reads."""
+
+    weight_rule: Literal["ew", "iv1", "iv2"] = Field(
+        default="ew",
+        description="How the tranche book weighs its names: `ew` equally; `iv1` by inverse "
+        "volatility and `iv2` by inverse variance, from the Risk study `risk_task_id` names.",
+    )
 
 
 class PortfolioExperimentSource(_Contract):
@@ -693,6 +703,59 @@ class PortfolioReplaySegment(_Contract):
         return self
 
 
+class PortfolioBookSelection(_Contract):
+    """A strategy's reference to one published Portfolio construction recipe."""
+
+    task_id: UUID
+    receipt_hash: str = Field(pattern=_HASH)
+
+
+class PortfolioBookDraft(_PortfolioConstruction[TrancheWeightRule]):
+    """An explicitly selected construction declaration, sealed by the strategy handoff."""
+
+    weight_rule: TrancheWeightRule = "ew"
+
+
+type PortfolioBookRequest = PortfolioBookSelection | PortfolioBookDraft
+
+
+class SelectedPortfolioBook(_Contract):
+    """The construction and promoted study authorities bound into a strategy plan."""
+
+    selection: PortfolioBookRequest
+    executor_id: str
+    policy: TrancheBookRecipe | PortfolioPolicySpec
+    input_binding_hash: str = Field(pattern=_HASH)
+    alpha_task_id: UUID
+    alpha_program_hash: str = Field(pattern=_HASH)
+    risk_task_id: UUID | None
+    risk_program_hash: str | None = Field(pattern=_HASH)
+    risk_surface_hash: str | None = Field(pattern=_HASH)
+    unavailable_return_policy: Literal["require_complete", "quarantine_listings"] = (
+        "require_complete"
+    )
+
+    @property
+    def top_k(self) -> int:
+        """The capacity bound is the selected policy's own selection width."""
+        return self.policy.top_k
+
+    def installed_policy(self) -> PortfolioPolicyAdapter:
+        """Resolve the executor the selected study names, without substituting a policy."""
+        catalog = (
+            build_public_portfolio_policy_catalog()
+            if isinstance(self.policy, TrancheBookRecipe)
+            else build_installed_portfolio_policy_catalog()
+        )
+        if self.executor_id not in catalog.policy_ids:
+            raise AuthoringError(
+                f"research_strategy.portfolio_executor_unregistered:{self.executor_id}"
+            )
+        if self.executor_id != self.policy.policy_id:
+            raise AuthoringError("research_strategy.portfolio_executor_mismatch")
+        return catalog.resolve(self.policy)
+
+
 class PortfolioReplayReceipt(_Contract):
     """Bind replay segments and economics to exact source, method and market authority.
 
@@ -717,6 +780,29 @@ class PortfolioReplayReceipt(_Contract):
         default=(), exclude_if=lambda v: not v
     )
     receipt_hash: str = Field(pattern=_HASH)
+
+    def selected_book(self, selection: PortfolioBookSelection) -> SelectedPortfolioBook:
+        """Carry this receipt's actual policy and parents into a strategy plan."""
+        if self.receipt_hash != selection.receipt_hash:
+            raise AuthoringError("research_strategy.portfolio_selection_mismatch")
+        adapter = self.method_identity.get("adapter")
+        executor_id = adapter.get("policy_id") if isinstance(adapter, dict) else None
+        if not isinstance(executor_id, str):
+            raise AuthoringError("research_strategy.portfolio_executor_unregistered")
+        return SelectedPortfolioBook(
+            selection=selection,
+            executor_id=executor_id,
+            policy=self.spec.book,
+            input_binding_hash=self.source.input_binding_hash,
+            alpha_task_id=UUID(self.source.alpha_task_id),
+            alpha_program_hash=self.source.alpha_program_hash,
+            risk_task_id=(
+                None if self.source.risk_task_id is None else UUID(self.source.risk_task_id)
+            ),
+            risk_program_hash=self.source.risk_program_hash,
+            risk_surface_hash=self.source.risk_surface_hash,
+            unavailable_return_policy=self.spec.unavailable_return_policy,
+        )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:

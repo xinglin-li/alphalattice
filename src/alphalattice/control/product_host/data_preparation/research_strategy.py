@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Self
 from uuid import UUID, uuid7
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
@@ -72,6 +72,18 @@ from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     LocalBackgroundDispatcher,
+)
+from alphalattice.investment.alpha_research.scores.study_component import study_component_id
+from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+    KIND as PORTFOLIO_KIND,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+    TRANCHE_FIELDS,
+    PortfolioBookDraft,
+    PortfolioBookRequest,
+    PortfolioExperimentSpec,
+    PortfolioReplayReceipt,
+    SelectedPortfolioBook,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     InstalledPackageBinding,
@@ -177,7 +189,10 @@ def _books(authority: LifecyclePortfolioAuthority) -> tuple[FrozenHistoricalBook
     return FROZEN_RESEARCH_BOOK_RECIPES if drafted is None else (drafted,)
 
 
-def _served(packages: tuple[InstalledPackageBinding, ...]) -> dict[str, object]:
+def _served(
+    packages: tuple[InstalledPackageBinding, ...],
+    selected_book: SelectedPortfolioBook | None = None,
+) -> dict[str, object]:
     """What an installation serves at once: each package's whole-support book, the book whose
     review its activation reads."""
     return {
@@ -189,8 +204,14 @@ def _served(packages: tuple[InstalledPackageBinding, ...]) -> dict[str, object]:
             if control.control_id == "weight_rule"
         },
         "detail": (
-            "An installed strategy uses its frozen book's sizing. "
-            "A Portfolio draft's weighting is a study result and cannot be installed yet."
+            "This strategy uses the selected Portfolio book's sizing."
+            if selected_book is not None
+            else "This strategy uses its frozen book's sizing."
+        ),
+        **(
+            {"portfolio_book": selected_book.model_dump(mode="json")}
+            if selected_book is not None
+            else {}
         ),
         "next_action": "READ_THE_PACKAGE_CONTROLS",
         "next_requests": {
@@ -218,6 +239,9 @@ class ResearchStrategyPlan(BaseModel):  # type: ignore[misc]
     workspace_manifest_hash: str
     request: FrozenPortfolioPreparationRequest
     implementation_hash: str
+    selected_book: SelectedPortfolioBook | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     artifact_root_relative: str | None = Field(
         default=None,
         pattern=r"^artifacts/research-strategy-inputs/blake3-[0-9a-f]{64}$",
@@ -253,6 +277,10 @@ class ResearchStrategyPlan(BaseModel):  # type: ignore[misc]
         """
         if self.plan_hash != canonical_hash(self.model_dump(mode="json", exclude={"plan_hash"})):
             raise ValueError("research_strategy.plan_invalid")
+        if (None if self.selected_book is None else self.selected_book.selection) != (
+            self.request.portfolio_book
+        ):
+            raise ValueError("research_strategy.portfolio_selection_mismatch")
         return self
 
 
@@ -610,6 +638,178 @@ class ResearchStrategyPreparation:
             or f"artifacts/research-strategy-inputs/{blake3_filename(plan.plan_hash)}",
         )
 
+    def _selected_book(
+        self,
+        selection: PortfolioBookRequest,
+        rows: dict[str, dict[str, Any]],
+    ) -> SelectedPortfolioBook:
+        if isinstance(selection, PortfolioBookDraft):
+            return self._selected_draft(selection, rows)
+        row = rows.get(str(selection.task_id), {})
+        if (
+            row.get("lifecycle") != "SUCCEEDED"
+            or row.get("research_lane") != "PROMOTION"
+            or row.get("kind") != PORTFOLIO_KIND
+        ):
+            raise ValueError(
+                f"research_strategy.portfolio_selection_unavailable:{selection.task_id}"
+            )
+        published = self.read_experiment(selection.task_id)
+        if published.get("status") != "EXPERIMENT_PUBLISHED" or "receipt" not in published:
+            raise ValueError(
+                f"research_strategy.portfolio_selection_unavailable:{selection.task_id}"
+            )
+        receipt = PortfolioReplayReceipt.model_validate(published["receipt"])
+        book: SelectedPortfolioBook = receipt.selected_book(selection)
+        self._require_book_parents(book, rows)
+        return book
+
+    def _selected_draft(
+        self, draft: PortfolioBookDraft, rows: dict[str, dict[str, Any]]
+    ) -> SelectedPortfolioBook:
+        """Seal the chosen declaration over the promoted authorities the draft names."""
+        if draft.policy is not None and any(
+            getattr(draft, name) != PortfolioExperimentSpec.model_fields[name].default
+            for name in TRANCHE_FIELDS
+        ):
+            raise ValueError("portfolio_research.policy_book_conflict")
+        alpha_id = UUID(draft.alpha_task_id)
+        risk_id = None if draft.risk_task_id is None else UUID(draft.risk_task_id)
+        alpha = self._promoted_book_parent(
+            rows,
+            alpha_id,
+            "alpha.model-development",
+            "research_strategy.portfolio_alpha_authority_retired",
+        )
+        candidate_study = self.read_experiment(alpha_id)
+        if candidate_study.get("status") != "EXPERIMENT_PUBLISHED" or not any(
+            candidate.get("candidate_id") == draft.candidate_id
+            for candidate in candidate_study.get("result", {}).get("candidates", ())
+        ):
+            raise ValueError("research_strategy.portfolio_candidate_unavailable")
+        book = draft.book
+        sizing_reads_risk = draft.policy is not None or draft.weight_rule != "ew"
+        surface_hash = None
+        risk_program_hash = None
+        if sizing_reads_risk and risk_id is None:
+            raise ValueError("portfolio_research.risk_study_required")
+        if risk_id is not None:
+            risk = self._promoted_book_parent(
+                rows,
+                risk_id,
+                "risk.covariance-development",
+                "research_strategy.portfolio_risk_authority_retired",
+            )
+            if risk.get("input_binding_hash") != alpha.get("input_binding_hash"):
+                raise ValueError("research_strategy.portfolio_parent_mismatch")
+            risk_program_hash = risk["program_hash"]
+            if sizing_reads_risk:
+                risk_body = self.read_experiment(risk_id)
+                surface = risk_body.get("risk_surface")
+                if (
+                    risk_body.get("status") != "EXPERIMENT_PUBLISHED"
+                    or not isinstance(surface, dict)
+                    or surface.get("scope_surfaces")
+                    or not surface.get("surface_hash")
+                ):
+                    raise ValueError(
+                        f"research_strategy.portfolio_risk_authority_retired:{risk_id}"
+                    )
+                surface_hash = surface["surface_hash"]
+        return SelectedPortfolioBook(
+            selection=draft,
+            executor_id=book.policy_id,
+            policy=book,
+            input_binding_hash=alpha["input_binding_hash"],
+            alpha_task_id=alpha_id,
+            alpha_program_hash=alpha["program_hash"],
+            risk_task_id=risk_id,
+            risk_program_hash=risk_program_hash,
+            risk_surface_hash=surface_hash,
+            unavailable_return_policy=draft.unavailable_return_policy,
+        )
+
+    @staticmethod
+    def _promoted_book_parent(
+        rows: dict[str, dict[str, Any]], task_id: UUID, kind: str, refusal: str
+    ) -> dict[str, Any]:
+        row = rows.get(str(task_id), {})
+        if (
+            row.get("kind") != kind
+            or row.get("lifecycle") != "SUCCEEDED"
+            or row.get("research_lane") != "PROMOTION"
+        ):
+            raise ValueError(f"{refusal}:{task_id}")
+        return row
+
+    def _book_preparation(
+        self, book: SelectedPortfolioBook, rows: dict[str, dict[str, Any]]
+    ) -> dict[str, object]:
+        component = study_component_id(book.alpha_program_hash)
+        completed = [
+            row
+            for row in rows.values()
+            if row.get("lifecycle") == "SUCCEEDED"
+            and row.get("research_lane") == "PROMOTION"
+            and row.get("input_binding_hash") == book.input_binding_hash
+        ]
+        parents = [row for row in completed if row.get("component_recipe_id") == component]
+        if len(parents) != 1:
+            code = "research_strategy.portfolio_lifecycle_parent_required"
+            return {
+                "status": "REFUSED",
+                "failure_code": code,
+                **refusal_words(code),
+                "component_id": component,
+                "portfolio_book": book.selection.model_dump(mode="json"),
+                "next_requests": self._component_routes([component], book.input_binding_hash),
+            }
+        if book.risk_task_id is None:
+            risks = [row for row in completed if row.get("kind") == "risk.covariance-development"]
+            windows, covering = self._covering(risks, parents)
+            if request := self._declaration([parents], covering, windows):
+                return {**request, "portfolio_book": book.selection.model_dump(mode="json")}
+            code = "research_strategy.portfolio_risk_parent_required"
+            return {
+                "status": "REFUSED",
+                "failure_code": code,
+                **refusal_words(code),
+                "risk_windows": windows,
+                "portfolio_book": book.selection.model_dump(mode="json"),
+                "next_requests": {"risk": self._risk_route(book.input_binding_hash)},
+            }
+        return {
+            "input_binding_hash": book.input_binding_hash,
+            "alpha_task_ids": [parents[0]["task_id"]],
+            "risk_task_id": str(book.risk_task_id),
+            "portfolio_book": book.selection.model_dump(mode="json"),
+        }
+
+    @staticmethod
+    def _require_book_parents(book: SelectedPortfolioBook, rows: dict[str, dict[str, Any]]) -> None:
+        for kind, task_id, program_hash, refusal in (
+            (
+                "alpha.model-development",
+                book.alpha_task_id,
+                book.alpha_program_hash,
+                "research_strategy.portfolio_alpha_authority_retired",
+            ),
+            (
+                "risk.covariance-development",
+                book.risk_task_id,
+                book.risk_program_hash,
+                "research_strategy.portfolio_risk_authority_retired",
+            ),
+        ):
+            if task_id is None:
+                continue
+            row = ResearchStrategyPreparation._promoted_book_parent(rows, task_id, kind, refusal)
+            if (
+                row.get("program_hash") != program_hash
+                or row.get("input_binding_hash") != book.input_binding_hash
+            ):
+                raise ValueError(f"{refusal}:{task_id}")
+
     def plan(self, document: dict[str, Any]) -> dict[str, object]:
         """Require exact promoted parents and matured support before preparation.
 
@@ -628,8 +828,41 @@ class ResearchStrategyPreparation:
                 studies, or one lifecycle study of a promoted study's own component.
         """
         require_no_pending_cleanup(self.session.workspace)
-        request = FrozenPortfolioPreparationRequest.model_validate(document)
+        selection_only = set(document) == {"portfolio_book"}
+        request = (
+            None if selection_only else FrozenPortfolioPreparationRequest.model_validate(document)
+        )
         rows = {row["task_id"]: row for row in self.list_experiments()["experiments"]}
+        selected_book = None
+        if selection_only or (request is not None and request.portfolio_book is not None):
+            selection = (
+                TypeAdapter(PortfolioBookRequest).validate_python(document["portfolio_book"])
+                if request is None
+                else request.portfolio_book
+            )
+            assert selection is not None
+            selected_book = self._selected_book(selection, rows)
+            if request is None:
+                document = self._book_preparation(selected_book, rows)
+                if document.get("status") == "REFUSED":
+                    return document
+                request = FrozenPortfolioPreparationRequest.model_validate(document)
+        assert request is not None
+        if selected_book is not None:
+            if selected_book.input_binding_hash != request.input_binding_hash or (
+                selected_book.risk_task_id is not None
+                and selected_book.risk_task_id != request.risk_task_id
+            ):
+                raise ValueError("research_strategy.portfolio_parent_mismatch")
+            if selected_book.risk_task_id is None:
+                risk = rows.get(str(request.risk_task_id), {})
+                selected_book = selected_book.model_copy(
+                    update={
+                        "risk_task_id": request.risk_task_id,
+                        "risk_program_hash": risk.get("program_hash"),
+                    }
+                )
+                self._require_book_parents(selected_book, rows)
         if len(set(request.alpha_task_ids)) != len(request.alpha_task_ids):
             raise ValueError("research_strategy.duplicate_parent")
         for task_id in (*request.alpha_task_ids, request.risk_task_id):
@@ -645,6 +878,10 @@ class ResearchStrategyPreparation:
         }
         selected = [rows[str(task)].get("component_recipe_id") for task in request.alpha_task_ids]
         drafted = len(selected) == 1 and _is_study(selected[0])
+        if selected_book is not None and (
+            not drafted or study_component_id(selected_book.alpha_program_hash) != selected[0]
+        ):
+            raise ValueError("research_strategy.portfolio_parent_mismatch")
         if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or rows[
             str(request.risk_task_id)
         ]["kind"] != "risk.covariance-development":
@@ -720,6 +957,7 @@ class ResearchStrategyPreparation:
             ),
             request=request,
             implementation_hash=implementation_hash(),
+            selected_book=selected_book,
             artifact_root_relative=output_root,
         )
         self.last_plan = planned
@@ -935,6 +1173,7 @@ class ResearchStrategyPreparation:
                     self.session.task_control_registry.task(task.task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
                 ),
+                **({"selected_book": plan.selected_book} if plan.selected_book else {}),
             )
             return StageExecutionResult(
                 StageDisposition.READY,
@@ -975,6 +1214,7 @@ class ResearchStrategyPreparation:
         if (
             value.preparation_request_hash != canonical_hash(plan.request.model_dump(mode="json"))
             or value.preparation_implementation_hash != plan.implementation_hash
+            or value.selected_book != plan.selected_book
         ):
             raise ValueError("research_strategy.evidence_binding_mismatch")
         path = (
@@ -983,7 +1223,18 @@ class ResearchStrategyPreparation:
             / f"{blake3_filename(value.authority_hash)}.json"
         )
         for recipe in _books(value):
-            LifecycleResearchScoreSource(manifest_path=path, recipe=recipe).verify()
+            source = (
+                LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
+                if value.selected_book is None
+                else LifecycleResearchScoreSource.drafted(
+                    manifest_path=path,
+                    strategy_id=recipe.strategy_id,
+                    workspace=self.session.workspace,
+                )
+            )
+            if source is None:
+                raise ValueError("research_strategy.portfolio_parent_mismatch")
+            source.verify()
         return value
 
     def verify_stage(
@@ -1097,6 +1348,9 @@ class ResearchStrategyPreparation:
                 raise ValueError("research_strategy.full_local_qa_outcomes_required")
             plan = self._of(task)
             rows = {row["task_id"]: row for row in self.list_experiments()["experiments"]}
+            if plan.selected_book is not None:
+                plan.selected_book.installed_policy()
+                self._require_book_parents(plan.selected_book, rows)
             for parent in (*plan.request.alpha_task_ids, plan.request.risk_task_id):
                 _require_promoted(rows.get(str(parent), {}))
             store = PortfolioResearchArtifactStore(self._root(plan))
@@ -1222,7 +1476,9 @@ class ResearchStrategyPreparation:
             install_frozen_strategies(
                 artifacts={},
                 research_strategies={strategy_id: self.session.workspace / binding.relative_path},
-            )
+                **({"workspace": self.session.workspace} if authority.selected_book else {}),
+            ),
+            authority.selected_book,
         )
         if same is not None:
             admit_research_workspace(self.session.workspace)

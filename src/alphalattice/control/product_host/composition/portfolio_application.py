@@ -225,11 +225,7 @@ class PortfolioResearchApplication:
                 "portfolio_application.study_window_session_absent:"
                 + ",".join(value.isoformat() for value in missing_sessions)
             )
-        ceiling = min(spec.exit_rank_band()[1], authorities.eligible_count)
-        if spec.exit_rank > ceiling:
-            raise PortfolioResearchCompositionError(
-                f"portfolio_application.exit_rank_exceeds_eligible_count:{spec.exit_rank}>{ceiling}"
-            )
+        authorities.require_listing_support(spec, authorities.eligible_count)
         cached = self.ledger.find_planned_result(
             spec_hash=spec.spec_hash, authorities_hash=authorities.authorities_hash
         )

@@ -7,9 +7,10 @@ actual market lanes here; the ordinary Portfolio resolver/executor consumes them
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 from uuid import UUID
 
 import numpy as np
@@ -36,6 +37,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
 )
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     PortfolioDataExclusion,
+    SelectedPortfolioBook,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     ALLOCATION_BASIS_POINTS_TOTAL,
@@ -46,15 +48,37 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
     StrategyComponentResolution,
     StrategyPackageError,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
+    ComponentBookFactory,
+    TrancheBookComponent,
+    TrancheFormationInputs,
+)
+from alphalattice.investment.portfolio_strategy_lab.campaign.authority import (
+    ResolvedStageSixCovariance,
+    load_stage_six_covariance,
+)
+from alphalattice.investment.portfolio_strategy_lab.contracts import PortfolioScoreMode
+from alphalattice.investment.portfolio_strategy_lab.evaluation.walk_forward import (
+    CatalogPolicyBook,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.catalog import PortfolioPolicyCatalog
+from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
+    CausalRankReturnCurveSlice,
+)
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
     FrozenHistoricalComponentRecipe,
+    _score_receipt,
     resolve_frozen_book_components,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
+
+if TYPE_CHECKING:
+    from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioBacktestWorkspace
 
 CATEGORY = "lifecycle-research-authorities"
 LANES = "lifecycle-research-lanes"
@@ -208,6 +232,10 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
     qa_outcome: LocalQAOutcomeBinding | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    selected_book: SelectedPortfolioBook | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    sizing_risk_relative: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authority_hash: str = Field(pattern=_HASH)
 
     @classmethod
@@ -278,6 +306,17 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
             or any(end > qa.through for end in self.holding_end_sessions)
         ):
             raise StrategyPackageError("portfolio_application.local_qa_outcome_axis_mismatch")
+        book = self.selected_book
+        if (book is None and self.sizing_risk_relative is not None) or (
+            book is not None
+            and (
+                book.input_binding_hash != self.input_binding_hash
+                or len(self.components) != 1
+                or self.components[0].component_recipe is None
+                or (self.sizing_risk_relative is None) != (book.risk_surface_hash is None)
+            )
+        ):
+            raise StrategyPackageError("portfolio_application.selected_book_authority_invalid")
         return self
 
 
@@ -359,7 +398,9 @@ class LifecycleResearchScoreSource:
         self._admit(*lifecycle_authority(manifest_path), recipe)
 
     @classmethod
-    def drafted(cls, *, manifest_path: Path, strategy_id: str) -> Self | None:
+    def drafted(
+        cls, *, manifest_path: Path, strategy_id: str, workspace: Path | None = None
+    ) -> Self | None:
         """A strategy drafted from a study: its authority read once, its book drafted from it.
 
         Args:
@@ -374,7 +415,7 @@ class LifecycleResearchScoreSource:
         if book is None:
             return None
         source = cls.__new__(cls)
-        source._admit(store, manifest, book)
+        source._admit(store, manifest, book, workspace=workspace)
         return source
 
     def _admit(
@@ -382,8 +423,11 @@ class LifecycleResearchScoreSource:
         store: PortfolioResearchArtifactStore,
         manifest: LifecyclePortfolioAuthority,
         recipe: FrozenHistoricalBookRecipe,
+        *,
+        workspace: Path | None = None,
     ) -> None:
         self.store, self.manifest, self.recipe = store, manifest, recipe
+        self._workspace = workspace
         self._components = {v.component_id: v for v in self.manifest.components}
         if any(v.component_id not in self._components for v in recipe.components):
             raise StrategyPackageError("portfolio_application.lifecycle_component_absent")
@@ -399,6 +443,20 @@ class LifecycleResearchScoreSource:
         ):
             raise StrategyPackageError("portfolio_application.lifecycle_interior_score_gap")
         self.ordered_listing_ids = self.manifest.ordered_listing_ids
+        book = manifest.selected_book
+        if (
+            book is not None
+            and isinstance(book.policy, TrancheBookRecipe)
+            and book.policy.consumes_mu
+        ):
+            rows = self._rows(manifest.formation_sessions)
+            latest = self._lane(
+                manifest.latest_calibration_hash, (len(manifest.formation_sessions),), "<i8"
+            )
+            first = next((i for i, row in enumerate(rows) if latest[row] >= 0), len(rows))
+            self.formation_sessions = self.formation_sessions[first:]
+            if not self.formation_sessions:
+                raise StrategyPackageError("portfolio_application.selected_book_curve_unavailable")
 
     @property
     def evidence_identity_hash(self) -> str:
@@ -454,6 +512,7 @@ class LifecycleResearchScoreSource:
         """
         del spec
         self._verify_manifest()
+        book = self.manifest.selected_book
         return ScoreSupport(
             owner_id="local_lifecycle_research",
             lane="VERIFIED_LOCAL_LIFECYCLE_SCORES",
@@ -461,6 +520,11 @@ class LifecycleResearchScoreSource:
             formation_sessions=self.formation_sessions,
             ordered_listing_ids=self.ordered_listing_ids,
             frozen_shared_market_source=self,
+            catalog_selection_width=(
+                book.top_k
+                if book is not None and not isinstance(book.policy, TrancheBookRecipe)
+                else None
+            ),
             shared_artifacts=SharedPortfolioArtifactBinding(
                 artifact_root=self.store.root.parent,
                 risk_return_surface_hash=self.manifest.risk_return_surface_hash,
@@ -500,9 +564,17 @@ class LifecycleResearchScoreSource:
         curve = self._lane(self.manifest.curve_hash, (count, 20))
         latest = self._lane(self.manifest.latest_calibration_hash, (count,), "<i8")
         rows = self._rows(self.manifest.formation_sessions)
-        if any(c.weight_rule == "mu.iv0" for c in self.recipe.components):
+        book = self.manifest.selected_book
+        uses_selected_curve = (
+            book is not None
+            and isinstance(book.policy, TrancheBookRecipe)
+            and book.policy.consumes_mu
+        )
+        if uses_selected_curve or (
+            book is None and any(c.weight_rule == "mu.iv0" for c in self.recipe.components)
+        ):
             for local, row in enumerate(rows):
-                if local < self.recipe.sizing_activation_formation:
+                if book is None and local < self.recipe.sizing_activation_formation:
                     continue
                 last = int(latest[row])
                 if (
@@ -572,6 +644,11 @@ class LifecycleResearchScoreSource:
                 component.scores_hash,
                 (len(component.formation_sessions), len(self.ordered_listing_ids)),
             )[self._rows(component.formation_sessions)]
+        if self.manifest.selected_book is not None:
+            component_id = self.recipe.components[0].component_id
+            return self._resolve_selected_book(
+                self.manifest.selected_book, component_id, scores[component_id], shared
+            )
         rows = self._rows(self.manifest.formation_sessions)
         return resolve_frozen_book_components(
             recipe=self.recipe,
@@ -589,3 +666,132 @@ class LifecycleResearchScoreSource:
                 "<i8",
             )[rows],
         )
+
+    def _sizing_risk(self, book: SelectedPortfolioBook) -> ResolvedStageSixCovariance:
+        relative = self.manifest.sizing_risk_relative
+        workspace = self._workspace
+        if relative is None or workspace is None or book.risk_surface_hash is None:
+            raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+        root = (workspace / relative).resolve()
+        if not root.is_relative_to(workspace.resolve()):
+            raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+        lane = load_stage_six_covariance(evidence_root=root, surface_hash=book.risk_surface_hash)
+        if not set(self.formation_sessions) <= set(lane.formation_sessions) or not set(
+            self.ordered_listing_ids
+        ) <= set(lane.ordered_listing_ids):
+            raise StrategyPackageError("portfolio_application.selected_book_risk_axis_incomplete")
+        return lane
+
+    def verify_selected_risk(self) -> None:
+        """Check the selected sizing surface at installation, before publishing the package."""
+        book = self.manifest.selected_book
+        if book is not None and book.risk_surface_hash is not None:
+            self._sizing_risk(book)
+
+    def _resolve_selected_book(
+        self,
+        book: SelectedPortfolioBook,
+        component_id: str,
+        scores: FloatArray,
+        shared: SharedPortfolioInputs,
+    ) -> StrategyComponentResolution:
+        adapter = book.installed_policy()
+        workspace = shared.workspace
+        policy = book.policy
+        eligible = shared.decision_eligible & np.isfinite(scores)
+        component: ComponentBookFactory
+        if isinstance(policy, TrancheBookRecipe):
+            risk = (
+                self._sizing_risk(book).allocation_projections(
+                    sessions=self.formation_sessions, listing_ids=self.ordered_listing_ids
+                )
+                if policy.consumes_risk
+                else (None,) * len(self.formation_sessions)
+            )
+            curves = self._selected_curves() if policy.consumes_mu else (None,) * len(risk)
+            component = TrancheBookComponent(
+                component_id=component_id,
+                allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
+                recipe=policy,
+                formations=tuple(
+                    TrancheFormationInputs(
+                        formation_session=session,
+                        scores=scores[i],
+                        decision_eligible=eligible[i],
+                        risk_allocation=projection,
+                        causal_rank_return_curve=curve,
+                    )
+                    for i, (session, projection, curve) in enumerate(
+                        zip(self.formation_sessions, risk, curves, strict=True)
+                    )
+                ),
+                ordered_listing_ids=self.ordered_listing_ids,
+                sector_exposure_matrix=workspace.sector_exposure_matrix,
+                equal_weight_sector_exposure=workspace.equal_weight_sector_exposure,
+                attribution_required=False,
+            )
+        else:
+            covariance = self._sizing_risk(book)
+            component = CatalogPolicyBook(
+                component_id=component_id,
+                allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
+                candidate_id=component_id,
+                policy=policy,
+                policies=PortfolioPolicyCatalog((adapter,)),
+                workspace=_SelectedPolicyInputs(workspace, component_id, scores, eligible),
+                covariance_for=lambda sessions: covariance.covariance_lane(
+                    sessions=sessions, listing_ids=self.ordered_listing_ids
+                ),
+                covariance_surface_hash=covariance.surface_hash,
+                top_k=policy.top_k,
+            )
+        return StrategyComponentResolution(
+            components=(component,),
+            score_receipt_hashes=tuple(
+                _score_receipt(
+                    authority_hash=self.evidence_identity_hash,
+                    strategy_id=self.recipe.strategy_id,
+                    session=session,
+                    rows=(scores[i],),
+                )
+                for i, session in enumerate(self.formation_sessions)
+            ),
+        )
+
+    def _selected_curves(self) -> tuple[CausalRankReturnCurveSlice, ...]:
+        manifest = self.manifest
+        count = len(manifest.formation_sessions)
+        curves = self._lane(manifest.curve_hash, (count, 20))
+        latest = self._lane(manifest.latest_calibration_hash, (count,), "<i8")
+        return tuple(
+            CausalRankReturnCurveSlice(
+                formation_index=i,
+                formation_session=session,
+                bucket_means=curves[row],
+                bucket_support_counts=(0,) * 20,
+                admitted_formation_count=int(latest[row]) + 1,
+                disposition="AVAILABLE",
+                curve_hash=manifest.curve_hash,
+            )
+            for i, (session, row) in enumerate(
+                zip(self.formation_sessions, self._rows(manifest.formation_sessions), strict=True)
+            )
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _SelectedPolicyInputs:
+    """Present one installed score lane to the same catalog decision provider as the study."""
+
+    workspace: PortfolioBacktestWorkspace
+    component_id: str
+    score_values: FloatArray
+    decision_eligible: npt.NDArray[np.bool_]
+    covariances: None = None
+
+    @property
+    def scores(self) -> dict[tuple[str, PortfolioScoreMode], FloatArray]:
+        return {(self.component_id, PortfolioScoreMode.STOCK_ONLY): self.score_values}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.workspace, name)

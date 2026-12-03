@@ -73,6 +73,7 @@ from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
     PortfolioPolicyRecipe,
+    policy_recipe_hash,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.minimum_variance import (
     MinimumVarianceDevelopmentRecipe,
@@ -546,14 +547,6 @@ def _readonly(values: npt.NDArray[Any], *, dtype: np.dtype[Any]) -> npt.NDArray[
     return result
 
 
-def _recipe_hash(policy: PortfolioPolicyRecipe) -> str:
-    existing = getattr(policy, "recipe_hash", None)
-    if isinstance(existing, str):
-        return existing
-    dump = cast(Any, policy).model_dump(mode="json")
-    return str(canonical_hash(dump))
-
-
 def _workspace(
     *,
     inputs: PairedAlphaPortfolioInputs,
@@ -946,7 +939,7 @@ def _execute_trial(
         if supported_gross.size
         else 0.0
     )
-    recipe_hash = _recipe_hash(policy)
+    recipe_hash = policy_recipe_hash(policy)
     admission_hash: str | None = None
     admission_kind: Literal["NOT_APPLICABLE", "DIMENSIONLESS_SCORE_UTILITY_IDENTITY_BOUND"] = (
         "NOT_APPLICABLE"

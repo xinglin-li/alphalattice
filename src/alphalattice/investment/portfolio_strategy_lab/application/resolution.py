@@ -165,6 +165,22 @@ class ResolvedPortfolioAuthorities:
     sector_history_hash: str | None = None
     """The Sector history's identity while a reclassification is in force over the book's
     listings; None otherwise, so every Program before one is what it was."""
+    catalog_selection_width: int | None = None
+
+    def require_listing_support(self, spec: PortfolioResearchSpec, eligible_count: int) -> None:
+        """Admit the chosen book's name requirement against verified support."""
+        required = self.catalog_selection_width
+        if required is not None:
+            if required > eligible_count:
+                raise PortfolioResearchCompositionError(
+                    f"portfolio_application.policy_top_k_exceeds_eligible_count:{required}>{eligible_count}"
+                )
+            return
+        ceiling = min(spec.exit_rank_band()[1], eligible_count)
+        if spec.exit_rank > ceiling:
+            raise PortfolioResearchCompositionError(
+                f"portfolio_application.exit_rank_exceeds_eligible_count:{spec.exit_rank}>{ceiling}"
+            )
 
     def __post_init__(self) -> None:
         """Require exact common support and nonempty admitted listing/source authority.
@@ -395,12 +411,7 @@ class PortfolioResearchCompiler:
         continued_from_state_hash: str | None,
     ) -> PortfolioExecutionProgram:
 
-        eligible_count = len(listings)
-        ceiling = min(spec.exit_rank_band()[1], eligible_count)
-        if spec.exit_rank > ceiling:
-            raise PortfolioResearchCompositionError(
-                f"portfolio_application.exit_rank_exceeds_eligible_count:{spec.exit_rank}>{ceiling}"
-            )
+        authorities.require_listing_support(spec, len(listings))
         policy = authorities.policy_identity
         return PortfolioExecutionProgram.create(
             holdings_spec_hash=spec.holdings_spec_hash,
@@ -1274,6 +1285,7 @@ class StrategyPortfolioResolver:
                 installed_source_hash=selected.source_identity_hash
             ),
             sector_history_hash=shared.sector_history_hash,
+            catalog_selection_width=support.catalog_selection_width,
         )
 
     def resolve(

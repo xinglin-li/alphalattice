@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Literal, Protocol, cast
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import TYPE_CHECKING, Literal, Protocol, cast
+
+import numpy as np
 
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     BoolArray,
@@ -38,6 +43,11 @@ from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
     PortfolioPolicyRecipe,
 )
 
+if TYPE_CHECKING:
+    from alphalattice.investment.portfolio_strategy_lab.campaign.authority import (
+        CampaignValidatedCovarianceLane,
+    )
+
 
 class PortfolioWalkForwardWorkspace(PortfolioBacktestWorkspace, Protocol):
     @property
@@ -67,6 +77,9 @@ class PortfolioPolicyDecisionProvider:
         record_targets: bool = False,
         covariance_offset: int = 0,
         previous_target_weights: FloatArray | None = None,
+        schedule_offset: int = 0,
+        covariance_for: Callable[[tuple[date, ...]], CampaignValidatedCovarianceLane] | None = None,
+        covariance_surface_hash: str | None = None,
     ) -> None:
         self.workspace = workspace
         self.covariance_offset = covariance_offset
@@ -76,6 +89,12 @@ class PortfolioPolicyDecisionProvider:
         one segment's at a time names where they start, so no formation reads another's.
         """
         self.policy = policy
+        self.schedule_offset = schedule_offset
+        self._covariance_for = covariance_for
+        self._covariance_surface_hash = covariance_surface_hash
+        self._projected_covariance: CampaignValidatedCovarianceLane | None = None
+        self.consumed_score_projection_hashes: tuple[str, ...] = ()
+        self.consumed_risk_projection_hashes: tuple[str, ...] = ()
         self.policies = policies or build_installed_portfolio_policy_catalog()
         self.adapter = self.policies.resolve(policy)
         self.adapter_binding = self.adapter.describe_adapter_binding()
@@ -172,6 +191,31 @@ class PortfolioPolicyDecisionProvider:
         """The last intended target, which a later segment's provider starts from."""
         return self._previous_target
 
+    @property
+    def formation_sessions(self) -> tuple[date, ...]:
+        """The formation axis this policy's workspace supplies."""
+        return tuple(self.workspace.formation_sessions)
+
+    @property
+    def sleeve_state(self) -> FloatArray | None:
+        """A catalog policy carries its last intended target as one book."""
+        return None if self._previous_target is None else self._previous_target[None, :]
+
+    @property
+    def target_weights_by_formation(self) -> tuple[FloatArray, ...]:
+        """The policy's intended book for each formation."""
+        return tuple(self.recorded_targets)
+
+    @property
+    def uncapped_targets_by_formation(self) -> tuple[FloatArray, ...]:
+        """Catalog policies constrain the target within their own decision."""
+        return self.target_weights_by_formation
+
+    @property
+    def aggregate_cap_binding_counts(self) -> tuple[int, ...]:
+        """The catalog policy applies no separate sleeve aggregation cap."""
+        return (0,) * len(self.recorded_targets)
+
     def _consume_optimizer_construction_count(self) -> int:
         """Attach a preconstructed campaign resource to exactly one formation."""
 
@@ -231,8 +275,23 @@ class PortfolioPolicyDecisionProvider:
             if exposure.ndim == 3:
                 exposure = exposure[formation_index]
             covariance = None
+            validation = getattr(self.workspace, "covariance_validation", None)
             if self.adapter_binding.requires_risk_forecast:
                 covariances = self.workspace.covariances
+                if self._covariance_for is not None:
+                    lane = self._projected_covariance
+                    if lane is None or not (
+                        self.covariance_offset
+                        <= formation_index
+                        < self.covariance_offset + len(lane.values)
+                    ):
+                        self.covariance_offset = formation_index
+                        stop = formation_index + 21
+                        lane = self._covariance_for(self.formation_sessions[formation_index:stop])
+                        self._projected_covariance = lane
+                        if self._covariance_surface_hash is not None:
+                            self.consumed_risk_projection_hashes = (self._covariance_surface_hash,)
+                    covariances, validation = lane.values, lane
                 if covariances is None:
                     raise PortfolioWalkForwardError(
                         "portfolio_strategy_lab.risk_forecast_covariance_not_provided"
@@ -259,7 +318,7 @@ class PortfolioPolicyDecisionProvider:
                 inputs=BoundPolicyDecisionInput(
                     scores=self.score_matrix[formation_index],
                     covariance=covariance,
-                    covariance_validation=getattr(self.workspace, "covariance_validation", None),
+                    covariance_validation=validation,
                     decision_eligible=self.workspace.decision_eligible[formation_index],
                     reference_weights=reference_weights,
                     sector_exposure_matrix=exposure,
@@ -295,7 +354,69 @@ class PortfolioPolicyDecisionProvider:
         return decision
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogPolicyBook:
+    """One component book executed by a registered catalog policy."""
+
+    component_id: str
+    allocation_basis_points: int
+    candidate_id: str
+    policy: PortfolioPolicyRecipe
+    policies: PortfolioPolicyCatalog
+    workspace: PortfolioWalkForwardWorkspace
+    covariance_for: Callable[[tuple[date, ...]], CampaignValidatedCovarianceLane]
+    covariance_surface_hash: str
+    top_k: int
+
+    @property
+    def sleeve_rows(self) -> int:
+        """A catalog policy carries one intended target lane."""
+        return 1
+
+    @property
+    def formation_sessions(self) -> tuple[date, ...]:
+        """The workspace's formation axis in source order."""
+        return tuple(self.workspace.formation_sessions)
+
+    def first_short_formation(self, walked: int) -> date | None:
+        """Refuse a book that would start a policy with too few scored names."""
+        scores = self.workspace.scores[(self.candidate_id, PortfolioScoreMode.STOCK_ONLY)][:walked]
+        eligible = self.workspace.decision_eligible[:walked]
+        return next(
+            (
+                day
+                for day, available in zip(
+                    self.formation_sessions[:walked],
+                    np.count_nonzero(eligible & np.isfinite(scores), axis=1),
+                    strict=True,
+                )
+                if available < self.top_k
+            ),
+            None,
+        )
+
+    def build(
+        self, *, initial_sleeve_weights: FloatArray | None, schedule_offset: int
+    ) -> PortfolioPolicyDecisionProvider:
+        """Open the same catalog executor the Portfolio study used."""
+        return PortfolioPolicyDecisionProvider(
+            workspace=self.workspace,
+            candidate_id=self.candidate_id,
+            score_mode=PortfolioScoreMode.STOCK_ONLY,
+            policy=self.policy,
+            policies=self.policies,
+            record_targets=True,
+            previous_target_weights=(
+                None if initial_sleeve_weights is None else initial_sleeve_weights[0]
+            ),
+            schedule_offset=schedule_offset,
+            covariance_for=self.covariance_for,
+            covariance_surface_hash=self.covariance_surface_hash,
+        )
+
+
 __all__ = [
+    "CatalogPolicyBook",
     "PortfolioWalkForwardError",
     "PortfolioWalkForwardResult",
     "PortfolioWalkForwardSegmentResult",

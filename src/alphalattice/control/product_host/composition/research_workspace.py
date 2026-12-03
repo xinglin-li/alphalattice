@@ -859,7 +859,10 @@ def resolve_workspace_model_lifecycle(
 
 
 def install_frozen_strategies(
-    *, artifacts: Mapping[str, Path], research_strategies: Mapping[str, Path] | None = None
+    *,
+    artifacts: Mapping[str, Path],
+    research_strategies: Mapping[str, Path] | None = None,
+    workspace: Path | None = None,
 ) -> tuple[InstalledPackageBinding, ...]:
     """Resolve an installed catalog through the existing strategy admission owner."""
     from ....investment.portfolio_strategy_lab.policies import (  # lazy: installed artifacts
@@ -867,7 +870,7 @@ def install_frozen_strategies(
     )
 
     return installed_strategies.install_frozen_strategies(
-        artifacts=artifacts, research_strategies=research_strategies
+        artifacts=artifacts, research_strategies=research_strategies, workspace=workspace
     )
 
 
@@ -902,7 +905,9 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
     )
 
     try:
-        bindings = install_frozen_strategies(artifacts=artifacts, research_strategies=strategies)
+        bindings = install_frozen_strategies(
+            artifacts=artifacts, research_strategies=strategies, workspace=root
+        )
         catalog = strategy_package.InstalledFrozenStrategyCatalog(
             bindings, default_strategy_id=manifest.default_strategy_package_id
         )

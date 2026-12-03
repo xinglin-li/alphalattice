@@ -1807,6 +1807,96 @@
         "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
       }
     },
+    "research_strategy.portfolio_lifecycle_parent_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Prepare one lifecycle study for the selected book's Alpha component. Follow the offered training or lifecycle request, then plan with the same book selection.",
+        "zh-CN": "请为所选组合的 Alpha 组件准备一项生命周期研究。按返回的训练或生命周期请求操作，再使用同一组合选择制定计划。"
+      }
+    },
+    "research_strategy.portfolio_risk_parent_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Select a completed, promoted Risk covariance study on the same input that covers the offered formation window.",
+        "zh-CN": "请选择在同一输入上已完成、已晋级且覆盖所示建仓窗口的风险协方差研究。"
+      }
+    },
+    "research_strategy.portfolio_executor_unregistered.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book whose construction executor is installed in this Host.",
+        "zh-CN": "请选择构建执行器已安装在此主机上的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_executor_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the selected Portfolio book again and choose the published construction recipe.",
+        "zh-CN": "请重新读取所选 Portfolio 组合，并选择已发布的构建方案。"
+      }
+    },
+    "research_strategy.portfolio_alpha_authority_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book linked to an available, completed and promoted Alpha study.",
+        "zh-CN": "请选择关联到可用、已完成且已晋级的 Alpha 研究的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_risk_authority_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book linked to an available, completed and promoted Risk study.",
+        "zh-CN": "请选择关联到可用、已完成且已晋级的风险研究的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_selection_unavailable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the Portfolio studies and choose a completed, promoted result.",
+        "zh-CN": "请读取 Portfolio 研究并选择已完成且已晋级的结果。"
+      }
+    },
+    "research_strategy.portfolio_selection_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the chosen Portfolio study again and follow its current installation request.",
+        "zh-CN": "请重新读取所选 Portfolio 研究，并按其当前的安装请求操作。"
+      }
+    },
+    "research_strategy.portfolio_parent_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use the selected Portfolio book with its own promoted Alpha study and linked Risk study.",
+        "zh-CN": "请使用所选 Portfolio 组合自身已晋级的 Alpha 研究和关联的风险研究。"
+      }
+    },
+    "research_strategy.portfolio_candidate_unavailable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the promoted Alpha study and choose one of its published candidates.",
+        "zh-CN": "请读取已晋级的 Alpha 研究，并从中选择一个已发布的候选。"
+      }
+    },
     "research_strategy.parent_kind_or_component_mismatch.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

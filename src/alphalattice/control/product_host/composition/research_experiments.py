@@ -3667,6 +3667,21 @@ class ResearchExperimentApplication:
                 **shared,
                 "next_requests": {
                     **next_requests,
+                    **(
+                        {
+                            "install_selected_book": {
+                                "operation": "RESEARCH_STRATEGY_PLAN",
+                                "experiment_document": {
+                                    "portfolio_book": {
+                                        "task_id": str(task_id),
+                                        "receipt_hash": receipt.receipt_hash,
+                                    }
+                                },
+                            }
+                        }
+                        if shared["research_lane"] == "PROMOTION"
+                        else {}
+                    ),
                     "export": {
                         "operation": "EXPERIMENT_EXPORT",
                         "task_id": str(task_id),

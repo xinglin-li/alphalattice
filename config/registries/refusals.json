@@ -580,6 +580,86 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Selected Risk inputs lack the required return sessions before the first formation; the offered longer-history inputs remain the way on."
 },
+"research_strategy.portfolio_alpha_authority_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Alpha study no longer supplies a promoted program on this input."
+},
+"research_strategy.portfolio_candidate_unavailable": {
+"owner": "research_strategy",
+"category": "NOT_FOUND",
+"classification_note": "The selected candidate is absent from the published Alpha study."
+},
+"research_strategy.portfolio_executor_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected recipe and registered executor identities disagree."
+},
+"research_strategy.portfolio_executor_unregistered": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The executor named by the selected recipe is unavailable in the installed catalog."
+},
+"research_strategy.portfolio_lifecycle_parent_required": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Alpha study needs a promoted lifecycle result on the same input."
+},
+"research_strategy.portfolio_parent_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected recipe and preparation bind different Alpha or Risk authorities."
+},
+"research_strategy.portfolio_risk_authority_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Risk study no longer supplies a promoted surface on this input."
+},
+"research_strategy.portfolio_risk_parent_required": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected book needs a promoted Risk study for its lifecycle preparation."
+},
+"research_strategy.portfolio_selection_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Portfolio receipt or declaration does not match the sealed preparation."
+},
+"research_strategy.portfolio_selection_unavailable": {
+"owner": "research_strategy",
+"category": "NOT_FOUND",
+"classification_note": "The selected published Portfolio study is unavailable for installation."
+},
+"portfolio_application.selected_book_authority_invalid": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The sealed Portfolio selection disagrees with its prepared lifecycle or Risk bindings."
+},
+"portfolio_application.selected_book_curve_unavailable": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "No formation has the mature rank-return curve the selected sizing requires."
+},
+"portfolio_application.selected_book_risk_axis_incomplete": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Risk surface lacks support for the book's formation and listing axes."
+},
+"portfolio_application.selected_book_risk_unavailable": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing surface is missing or outside the workspace."
+},
+"portfolio_application.policy_top_k_exceeds_eligible_count": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The registered policy cannot choose its declared number of names from the eligible scored pool."
+},
+"strategy_activation.selected_portfolio_forward_authority_required": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A selected Portfolio book needs a forward sizing authority before it can activate."
+},
 "research_update.input_source_access_not_admitted": {
 "owner": "research_update",
 "category": "PERMISSION_DENIED",

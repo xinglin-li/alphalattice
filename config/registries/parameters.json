@@ -1,5 +1,20 @@
 {
 "entries": {
+"src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
+"class": "LIMIT",
+"count": 1,
+"description": "Read at most one existing book-walk segment of covariance formations at a time."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/policies/lifecycle_research.py::bucket_support_counts::20": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the sealed rank-return curve's twenty buckets for each sizing formation."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/policies/lifecycle_research.py::curves::20": {
+"class": "METHOD",
+"count": 1,
+"description": "Read the sealed rank-return lane on its recorded twenty-bucket axis."
+},
 "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::max_chunksize::8192": {
 "class": "LIMIT",
 "count": 1,
