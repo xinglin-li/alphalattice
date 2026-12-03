@@ -45,6 +45,10 @@ def _hash(value: object) -> str:
 FAILURE_CODE_MAX_LENGTH = 120
 """The longest failure code a Task or work item records."""
 
+STALE_HEARTBEAT_SECONDS = 30.0
+"""How long an executing Task may go unseen, by `runner.task_last_seen`'s age, before its
+liveness reads as not recent; the heartbeat wait's lease fires at the same age."""
+
 
 def failure_code_from(error: BaseException) -> str:
     """The code a stage records for a refusal it caught, fitted to the contract.
@@ -1016,6 +1020,7 @@ class TaskReplan(ContractModel):
 
 __all__ = [
     "FAILURE_CODE_MAX_LENGTH",
+    "STALE_HEARTBEAT_SECONDS",
     "ResearchGoal",
     "ResearchPlan",
     "StageFailureCause",

@@ -1268,7 +1268,7 @@
     },
     "src/alphalattice/control/product_host/composition/task_recovery.py::_liveness::heartbeat-age": {
       "count": 2,
-      "reason": "the operational signal's own age beside task_last_seen's, and the stale threshold restated beside the runner's; both go with Task liveness's remnants"
+      "reason": "the operational signal's own age beside task_last_seen's, and task_last_seen's age compared against task_control's one stale threshold"
     },
     "src/alphalattice/control/product_host/composition/verification_sweep.py::StudyVerificationSweep._seal::unrecorded-seal": {
       "count": 1,
@@ -1333,10 +1333,6 @@
     "src/alphalattice/control/task_control/registry.py::DuckDbTaskControlRegistry._project::heartbeat-age": {
       "count": 1,
       "reason": "a Task's last activity taken as the later of two times beside task_last_seen; read through the owner with Task liveness's remnants"
-    },
-    "src/alphalattice/control/task_control/registry.py::DuckDbTaskControlRegistry.stale_active_tasks::heartbeat-age": {
-      "count": 1,
-      "reason": "a durable-only staleness rule beside task_last_seen that no product code calls; deleted with Task liveness's remnants"
     },
     "src/alphalattice/control/task_control/runner.py::TaskHeartbeatReader._read_store::connect": {
       "count": 1,

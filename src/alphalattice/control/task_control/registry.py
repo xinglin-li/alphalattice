@@ -2632,32 +2632,6 @@ class DuckDbTaskControlRegistry:
             projections.append(projection)
         return TaskProjectionBatch(tuple(projections), tuple(refused_task_ids))
 
-    def stale_active_tasks(
-        self, *, observed_at: datetime, threshold: timedelta = timedelta(seconds=30)
-    ) -> tuple[TaskRecord, ...]:
-        """Find active tasks whose recorded business heartbeat exceeds the age threshold.
-
-        Args:
-            observed_at: Aware operational clock supplied by the caller.
-            threshold: Positive business-heartbeat age threshold.
-
-        Returns:
-            Active task records with a latest execution older than the threshold.
-
-        Raises:
-            ValueError: The age threshold is not positive.
-        """
-        if threshold <= timedelta():
-            raise ValueError("stale task threshold must be positive")
-        values: list[TaskRecord] = []
-        for task in self.tasks():
-            if task.lifecycle not in _ACTIVE_TASKS or task.latest_execution_id is None:
-                continue
-            execution = self.execution(task.latest_execution_id)
-            if observed_at - execution.last_heartbeat_at > threshold:
-                values.append(task)
-        return tuple(values)
-
 
 __all__ = [
     "TASK_CONTROL_DATABASE_FILENAME",

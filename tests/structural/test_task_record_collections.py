@@ -83,11 +83,7 @@ STRICT_READERS = {
         "readback reusable prepare admit _step _planned _audit_parent _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
-    "control/task_control/registry.py": (
-        "DuckDbTaskControlRegistry",
-        "active_task stale_active_tasks",
-    ),
-    "control/task_control/runner.py": ("TaskControlRunner", "stale_active_tasks"),
+    "control/task_control/registry.py": ("DuckDbTaskControlRegistry", "active_task"),
     "evidence/alternative_evidence/runtime/task_adapter.py": (
         "AlternativeEvidenceDocumentTaskAdapter",
         "_carried_index completed_unit run_tasks prepared_receipts",

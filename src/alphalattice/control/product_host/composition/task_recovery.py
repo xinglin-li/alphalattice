@@ -59,6 +59,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
+    STALE_HEARTBEAT_SECONDS,
     StageFailureCause,
     TaskExecution,
     TaskHeartbeatSignal,
@@ -86,12 +87,6 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN
-
-STALE_HEARTBEAT_SECONDS = 30.0
-"""The runner's own stale-execution threshold (`TaskControlRunner.stale_active_tasks`), reused,
-not re-decided. Liveness is read the way that owner reads it: the later of the durable Task
-Control timestamp (a stage boundary) and the runner's operational heartbeat for the same
-execution, the latter through the read-only `TaskHeartbeatReader` over the runner's sidecar."""
 
 _TERMINAL = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED})
 CANCELLATION_REPLAN = (
@@ -1341,7 +1336,6 @@ RecoverableKinds = Callable[[], frozenset[str]]
 __all__ = [
     "CANCELLATION_PENDING",
     "CANCELLATION_REPLAN",
-    "STALE_HEARTBEAT_SECONDS",
     "LivenessFact",
     "PermittedAction",
     "PreservedStage",

@@ -32,6 +32,7 @@ from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename
 
 from .contracts import (
+    STALE_HEARTBEAT_SECONDS,
     TaskExecution,
     TaskHeartbeatSignal,
     TaskLifecycle,
@@ -648,10 +649,6 @@ def _verify_import(
     return list(registry._read(read))
 
 
-HEARTBEAT_LEASE_SECONDS = 30.0
-"""The runner's existing default stale threshold; readers may still ask for another threshold."""
-
-
 def read_heartbeat(path: Path, execution_id: object) -> TaskHeartbeatSignal | None:
     """Read the runner's latest working signal or its retained wait evidence."""
     key = str(path.resolve()), str(execution_id)
@@ -765,7 +762,7 @@ def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
                 "task_id": str(signal.task_id),
                 "kind": "time",
                 "purpose": "task.heartbeat",
-                "fires_us": observed_us + int(HEARTBEAT_LEASE_SECONDS * 1_000_000),
+                "fires_us": observed_us + int(STALE_HEARTBEAT_SECONDS * 1_000_000),
                 "match": {"source": source, "signal": signal.model_dump(mode="json")},
             },
             workspace=row[0],

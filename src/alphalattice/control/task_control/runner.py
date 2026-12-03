@@ -835,44 +835,6 @@ class TaskControlRunner:
         """Read the latest operational signal without changing Task lifecycle."""
         return self._heartbeat_store.read(execution_id)
 
-    def stale_active_tasks(self, *, threshold_seconds: float = 30.0) -> tuple[TaskRecord, ...]:
-        """Compare active execution age against the latest business or operational heartbeat.
-
-        Args:
-            threshold_seconds: Positive age threshold for business/operational heartbeat comparison.
-
-        Returns:
-            Active tasks whose latest available heartbeat exceeds the threshold.
-
-        Raises:
-            ValueError: The age threshold is not positive.
-        """
-        if threshold_seconds <= 0:
-            raise ValueError("stale task threshold must be positive")
-        now = self._now()
-        stale: list[TaskRecord] = []
-        for task in self.registry.tasks():
-            if (
-                task.lifecycle
-                not in {
-                    TaskLifecycle.RUNNING,
-                    TaskLifecycle.DEFERRED,
-                    TaskLifecycle.REVIEW_PENDING,
-                    TaskLifecycle.CANCEL_REQUESTED,
-                    TaskLifecycle.RECOVERY_REQUIRED,
-                }
-                or task.latest_execution_id is None
-            ):
-                continue
-            execution = self.registry.execution(task.latest_execution_id)
-            signal = self._heartbeat_store.read(execution.execution_id)
-            seen = task_last_seen(
-                execution.last_heartbeat_at, signal.observed_at if signal else None, now
-            )
-            if seen is not None and seen.age_seconds > threshold_seconds:
-                stale.append(task)
-        return tuple(stale)
-
     def _adapter(self, task: TaskRecord) -> TaskDomainAdapter:
         try:
             return self.adapters[task.task_kind]

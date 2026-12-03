@@ -369,11 +369,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "DuckDbTaskControlRegistry.reconcile_after_writer_acquisition.operation",
         "CANCEL_REQUESTED,RUNNING",
     ): EXECUTING,
-    (
-        "control/task_control/runner.py",
-        "TaskControlRunner.stale_active_tasks",
-        "CANCEL_REQUESTED,DEFERRED,RECOVERY_REQUIRED,REVIEW_PENDING,RUNNING",
-    ): "started and unended, whose liveness the runner judges",
     ("control/task_control/runner.py", "TaskControlRunner._step", "CANCEL_REQUESTED,RUNNING"): (
         "the runner steps on while executing"
     ),
