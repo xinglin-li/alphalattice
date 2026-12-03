@@ -78,6 +78,7 @@ from alphalattice.interface.local_application.host_lookup import failure_with_ho
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
+    analyst_bundle_requests,
     read_resumed,
     review_prepared,
     select_preparation,
@@ -1770,6 +1771,7 @@ _IMPORTANT: Final = frozenset(
         "required_actions",
         "review",
         "review_status",
+        "remaining_bundles",
         "recommendation",
         "summary",
         "readout",
@@ -2745,11 +2747,7 @@ class _Chain:
 
     def bundles(self, current: dict[str, Any], root: Path) -> list[dict[str, Any]] | dict[str, Any]:
         """Validate and continue the prepared review's exact Analyst collection."""
-        requests = {
-            name: request
-            for name, request in offered_requests(current).items()
-            if name.startswith("analyst_bundle") and isinstance(request, dict)
-        }
+        requests = analyst_bundle_requests(current)
         units = {
             name: name.removeprefix("analyst_bundle").lstrip("_") or "book" for name in requests
         }
@@ -2831,8 +2829,10 @@ def _next_output(output: str | Path) -> Path:
 
 def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Follow a book or date's Evidence offers to Analyst bundles, ending at the first stop."""
+    root = Path(args.bundle_root).resolve()
+    _bundle_output(root, {})
     chain = _chain(client, args, "book_review")
-    return _reviewed(chain, args, str(args.strategy_package_id), Path(args.bundle_root).resolve())
+    return _reviewed(chain, args, str(args.strategy_package_id), root)
 
 
 def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
@@ -2897,27 +2897,28 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
             join([*_entry_of(client), *_rerun(args, continuation=continuation)], shell()),
         )
     prepared = chain.send("evidence", prepare)
-    pending = outcome_of(prepared) == "PENDING"
+    pending_preparation = outcome_of(prepared) == "PENDING" and prepared.get("disposition") not in {
+        "NOTHING_NEW",
+        "NOTHING_FILED",
+    }
     if (ended := chain.followed("evidence", prepared)) is not None:
         return ended
-    if pending and chain.followed_answer is not None:
+    if pending_preparation and chain.followed_answer is not None:
         prepared = chain.followed_answer
     current = prepared
-    if not resuming and pending:
-        current = chain.send("evidence_prepared", prepare)
-        pending = outcome_of(current) == "PENDING"
-        if (ended := chain.followed("evidence_prepared", current)) is not None:
-            return ended
-        if pending:
-            prepared = chain.followed_answer or prepared
-    resuming = resuming or pending
-    if resuming:
-        # Read the followed Task's packets. Preparing again can admit a new run
-        # when the Task succeeded with some units still failed.
-        prepared, current, stopped = read_resumed(chain, prepared, prepare, preview_request, False)
+    if resuming or pending_preparation:
+        # A status read proves the Task ended. Read its current offers without admitting again.
+        current, stopped = read_resumed(chain, prepared, preview_request)
         if stopped is not None:
             return stopped
-        preview = current
+        if resuming:
+            preview = current
+        else:
+            current = {
+                "disposition": "REUSED_EXACT",
+                "evidence_as_of": prepared.get("evidence_as_of") or preview.get("evidence_as_of"),
+                "next_requests": current["next_requests"],
+            }
     return review_prepared(
         chain,
         root=root,
@@ -2956,6 +2957,7 @@ def _review_published(
     or its report) and, given ``--package``, the activation offer."""
     result: dict[str, Any] = {
         "status": "REVIEW_PUBLISHED",
+        "remaining_bundles": 0,
         "receipts": receipts,
         "evidence": {
             key: evidence.get(key)
@@ -3024,6 +3026,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         if pending := reads.get("pending_analyst_reads"):
             return {
                 "status": "ANALYST_READS",
+                "remaining_bundles": pending["person_questions"][0]["analyst_reads_bundles"],
                 "next_action": "ASK_THE_PERSON_ONCE",
                 "detail": REVIEW_DETAIL["ASK_THE_PERSON_ONCE"],
                 "steps": chain.steps,
@@ -3088,37 +3091,40 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     evidence = chain.send("evidence", book)
     if roles == {"CRO"}:
         return _review_published(chain, args, evidence, receipts)
+    remaining = len(analyst_bundle_requests(evidence))
     dossier_request = chain.offered(evidence, "dossier")
     if dossier_request is None:
         collection = root.parent if folders == [root] else root
         if (collection / BUNDLE_WORKSPACE).is_file():
             bundles = chain.bundles(evidence, collection)
             if isinstance(bundles, dict):
-                return bundles
+                return {**bundles, "remaining_bundles": remaining}
             if bundles:
                 actions = analyst_bundle_actions(chain, bundles, collection)
                 if "next_action" not in actions:
-                    return actions
+                    return {**actions, "remaining_bundles": remaining}
                 return {
                     "status": "BOOK_REVIEW_READY",
+                    "remaining_bundles": remaining,
                     "receipts": receipts,
                     "analyst_bundles": bundles,
                     "steps": chain.steps,
                     **actions,
                 }
-        return chain.stop("evidence", evidence)
+        return chain.stop("evidence", {**evidence, "remaining_bundles": remaining})
     dossier = chain.send("dossier", dossier_request)
     cro_request = offered_requests(dossier).get("cro_bundle")
     if not isinstance(cro_request, dict):
-        return chain.stop("dossier", dossier)
+        return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
     if getattr(args, "cro_root", None) is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
     written = _cro_bundle(chain, cro_request, Path(args.cro_root).resolve())
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
-        return chain.stop("cro_bundle", written)
+        return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})
     return {
         "status": "CRO_BUNDLE_READY",
+        "remaining_bundles": remaining,
         "receipts": receipts,
         "dossier": {
             key: dossier.get(key)
@@ -3451,6 +3457,7 @@ def _booked(
     chain.followed_answer = None
     if (ended := chain.followed("update", run)) is not None:
         return ended
+    _bundle_output(root, {})
     return _reviewed(chain, args, package, root)
 
 

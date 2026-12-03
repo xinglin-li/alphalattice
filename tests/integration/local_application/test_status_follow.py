@@ -16,7 +16,7 @@ from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 from unittest import mock
 from uuid import uuid4
 
@@ -1259,6 +1259,9 @@ class _ScriptedHost:
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg", "lookback": 20}
                 return {"status": "ADMITTED", "disposition": "ADMITTED", "task_id": "t-book"}
+            case "STATUS" if document.get("task_id") == "t-evidence" and self.second_pending:
+                self.second_pending = False
+                return {**document, "status": "RUNNING", "lifecycle": "RUNNING"}
             case "STATUS":
                 return {
                     "status": "SUCCEEDED",
@@ -1324,7 +1327,7 @@ class _ScriptedHost:
                             "bundle_directory": None,
                             **book,
                         }
-                        for unit in ("u1", "u2")
+                        for unit in (() if self.empty else ("u1", "u2"))
                     }
                 return {
                     "status": "EVIDENCE_PREPARATION_READY",
@@ -1356,14 +1359,10 @@ class _ScriptedHost:
             case "EVIDENCE_PREPARE" if not self.prepares:
                 self.prepares += 1
                 self.prepared_request = document
-                return {"status": "ADMITTED", "task_id": "t-evidence", "lifecycle": "QUEUED"}
-            case "EVIDENCE_PREPARE" if self.second_pending and self.prepares == 1:
-                assert document == self.prepared_request
-                self.second_pending = False
                 return {
-                    "status": "JOINED",
+                    "status": "ADMITTED",
                     "task_id": "t-evidence",
-                    "lifecycle": "RUNNING",
+                    "lifecycle": "QUEUED",
                     "next_requests": {"resume": {"operation": "STATUS", "task_id": "t-evidence"}},
                 }
             case "EVIDENCE_PREPARE" | "EVIDENCE_CRO":
@@ -1417,7 +1416,19 @@ def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
 
 @pytest.mark.parametrize(
     "preparation",
-    ["ready", "pending-again", "pending-at-cap", "closed-output", "oversized", "no-bundles"],
+    [
+        "ready",
+        "pending-again",
+        "pending-at-cap",
+        "closed-output",
+        "oversized",
+        "no-bundles",
+        "occupied",
+        "stale-folder",
+        "consent-absent",
+        "superseded",
+        "carry-forward",
+    ],
 )
 def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preparation: str
@@ -1426,15 +1437,84 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     answers offer, in their order, following each Task to its end, and returns every Analyst
     bundle written with its answer path and submit command; each step stays a command."""
     host = _ScriptedHost(tmp_path / "workspace")
-    (tmp_path / "analysts").mkdir()
-    marker = tmp_path / "analysts" / "kept"
-    marker.write_bytes(b"kept")
-    with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
-        client_module._review_steps(host, _review_args(marker.parent))  # type: ignore[arg-type]
-    assert marker.read_bytes() == b"kept"
-    assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
-    marker.unlink()
-    host = _ScriptedHost(tmp_path / "workspace")
+    review_client = cast(client_module.LocalResearchClient, host)
+    root = tmp_path / "analysts"
+    root.mkdir()
+    args = _review_args(root, "t-update" if preparation == "carry-forward" else None)
+    if preparation in {"occupied", "stale-folder"}:
+        marker = root / "kept"
+        if preparation == "stale-folder":
+            (root / "workspace.json").write_text(
+                json.dumps({"workspace": str(host.workspace.resolve())}) + "\n",
+                encoding="utf-8",
+            )
+            marker = root / "analyst-u1" / "README.md"
+            marker.parent.mkdir()
+        marker.write_bytes(b"kept")
+        with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
+            client_module._review_steps(review_client, args)
+        assert marker.read_bytes() == b"kept"
+        assert host.sent == []
+        return
+    if preparation in {"consent-absent", "superseded", "carry-forward"}:
+        consent = "evidence_review.explicit_sec_network_consent_required"
+        superseded = "alternative_evidence.preparation_superseded"
+        request = host.request
+
+        def boundary(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+            operation = document["operation"]
+            if preparation == "carry-forward" and operation == "EVIDENCE_PREPARE":
+                host.sent.append(document)
+                return {
+                    "disposition": "NOTHING_NEW",
+                    "task_id": "t-carry",
+                    "lifecycle": "QUEUED",
+                }
+            body = request(document, timeout=timeout)
+            if preparation == "consent-absent" and operation == "EVIDENCE_PREVIEW":
+                return {
+                    "status": "EVIDENCE_PREREQUISITES_MISSING",
+                    "failure_code": consent,
+                    "source_ways": {"official": {"command": "evidence-consent set --per-issuer 3"}},
+                }
+            if preparation == "superseded" and host.prepared_request is not None:
+                if operation == "EVIDENCE_PREVIEW":
+                    body["resumable_preparation"]["task_id"] = "replacement-task"
+                if operation == "EVIDENCE_PREPARE" and body["status"] == "REUSED_EXACT":
+                    body["task_id"] = "replacement-task"
+            return body
+
+        monkeypatch.setattr(host, "request", boundary)
+        if preparation == "consent-absent":
+            args.evidence_as_of = "2026-10-12T12:01:00+00:00"
+            args.preparation_binding_hash = "c" * 64
+        answer = client_module._review_steps(review_client, args)
+        if preparation == "carry-forward":
+            assert answer["status"] == "EVIDENCE_PREPARED", answer
+            assert answer["evidence"]["status"] == "NOTHING_NEW"
+            assert answer["analyst_bundles"] == []
+            assert answer["next_requests"]["review"] == {
+                "operation": "EVIDENCE_CRO",
+                "update_task_id": "t-update",
+                **PUBLICATION,
+            }
+            assert any(
+                doc["operation"] == "STATUS" and doc["task_id"] == "t-carry" for doc in host.sent
+            )
+            assert host.previews == 1
+        else:
+            assert answer.get("failure_code") == (
+                consent if preparation == "consent-absent" else superseded
+            )
+        if preparation == "consent-absent":
+            assert (
+                answer["source_ways"]["official"]["command"]
+                == "evidence-consent set --per-issuer 3"
+            )
+            assert host.prepares == 0
+        assert not list(root.iterdir())
+        assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
+        return
     host.second_pending = preparation.startswith("pending-")
     if preparation == "oversized":
         host.bundle_text = "x" * 196_608
@@ -1449,7 +1529,12 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
             body = request(document, timeout=timeout)
             if document.get("task_id") == "t-evidence" and not host.second_pending:
                 tick = client_module.WAIT_CEILING
-                return {**body, "status": "RUNNING", "lifecycle": "RUNNING", "next_requests": {}}
+                return {
+                    **body,
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "next_requests": {"resume": {"operation": "STATUS", "task_id": "t-evidence"}},
+                }
             return body
 
         monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: tick))
@@ -1478,7 +1563,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
                 pipe = ClosingPipe()
                 output.setattr(client_module.sys, "stdout", pipe)
                 output.setattr(client_module.sys, "stderr", pipe)
-            answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+            answer = client_module._review_steps(review_client, args)
     except BrokenPipeError:
         pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
@@ -1490,7 +1575,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert answer["next_requests"] == {
             "resume": {"operation": "STATUS", "task_id": "t-evidence"}
         }
-        assert answer["book_review"]["stopped_at"] == "evidence_prepared"
+        assert answer["book_review"]["stopped_at"] == "evidence"
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
     if preparation == "no-bundles":
@@ -1511,7 +1596,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert answer["evidence"].get("failed_units") == [host.failure]
     if preparation == "pending-again":
         assert answer["evidence"]["evidence_as_of"] == "2026-10-12T12:01:00+00:00"
-        assert answer["evidence"]["coverage"] is None
+        assert answer["evidence"]["coverage"] == {"unit_count": 2}
 
     # regression (a daily asked in its own words): two bundles ask the coded question first.
     assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
@@ -1533,18 +1618,13 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "evidence",
         "evidence_task",
         "evidence_prepared",
-        *(
-            ["evidence_prepared_task", "evidence_prepared"]
-            if preparation == "pending-again"
-            else []
-        ),
         "analyst_bundle",
         "analyst_bundle",
         "analyst_reads",
     ]
-    # The second pending Task is read by its exact offers, without preparing a third time.
-    assert host.previews == (2 if preparation == "pending-again" else 1)
-    assert sum(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent) == 2
+    # The Task is followed to completion and its exact offers are read without another prepare.
+    assert host.previews == 2
+    assert sum(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent) == 1
     assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
     for bundle in answer["analyst_bundles"]:
         folder = Path(bundle["bundle_directory"])
@@ -1562,14 +1642,14 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "review": {"operation": "EVIDENCE_CRO", "result_hash": "b" * 64}
     }
     set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
-    for _ in range(2):  # the person's answer stands for later reviews within its count
-        repeated = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    for index in range(2):  # the person's answer stands for later reviews within its count
+        repeated = client_module._review_steps(host, _review_args(tmp_path / f"repeat-{index}"))
         assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
         assert repeated["next_action"] == "DISPATCH_ANALYSTS"
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
-    here = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    here = client_module._review_steps(host, _review_args(tmp_path / "in-session"))
     assert here["detail"] == REVIEW_DETAIL[here["next_action"]]
     assert here["next_action"] == "READ_EACH_BUNDLE_HERE"
     request, seen = host.request, []
@@ -1583,7 +1663,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         return result
 
     host.request = moved
-    changed = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    changed = client_module._review_steps(host, _review_args(tmp_path / "moved"))
     assert changed["book_review"]["stopped_at"] == "evidence_prepared" and host.prepares == 1
     host.request = request
     assert {d["task_id"] for d in host.sent if d["operation"] == "STATUS"} == {
@@ -1591,15 +1671,19 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "t-evidence",
     }
     (folder / "answer.json").write_bytes(b"{}\n")
-    resume = _review_args(tmp_path / "analysts")
+    resume = _review_args(tmp_path / "resumed")
     resume.evidence_as_of = host.prepared_request["evidence_as_of"]
     resume.preparation_binding_hash = host.prepared_request["preparation_binding_hash"]
     host.prerequisites = False
-    stopped = client_module._review_steps(host, _review_args(folder.parent))
+    stopped = client_module._review_steps(host, _review_args(tmp_path / "prerequisite-missing"))
     assert stopped["book_review"]["stopped_at"] == "evidence_preview"
     host.prerequisites = True
     before_resume = len(host.sent)
-    assert client_module._review_steps(host, resume)["analyst_bundles"] == answer["analyst_bundles"]
+    resumed = client_module._review_steps(host, resume)
+    assert resumed["evidence"]["prepared_task_id"] == answer["evidence"]["prepared_task_id"]
+    assert [bundle["files"] for bundle in resumed["analyst_bundles"]] == [
+        bundle["files"] for bundle in answer["analyst_bundles"]
+    ]
     assert not any(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent[before_resume:])
     assert (folder / "answer.json").read_bytes() == b"{}\n"
     empty = _ScriptedHost(tmp_path / "workspace")
@@ -1842,6 +1926,8 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
 
     if partial:
         assert (root / "analyst-u2" / "README.md").is_file()
+        assert answer.get("remaining_bundles") == 1
+        assert client_module.compact_display(answer)["data"].get("remaining_bundles") == 1
         assert (answer["status"], answer["next_action"]) == (
             "BOOK_REVIEW_READY",
             "READ_EACH_BUNDLE_HERE",
@@ -1857,6 +1943,8 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
         return
 
     assert answer["status"] == "CRO_BUNDLE_READY" and answer["next_action"] == "DISPATCH_CRO"
+    assert answer.get("remaining_bundles") == 0
+    assert client_module.compact_display(answer)["data"].get("remaining_bundles") == 0
     # The second answer met a full queue: the first publication was followed, then it was sent.
     assert sum(d["operation"] == "AGENT_ANSWER_SUBMIT" for d in host.sent) == 3
     assert [receipt["task_id"] for receipt in answer["receipts"]] == [
@@ -2245,7 +2333,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         {"flow": "RUN_FORWARD", "strategy_package_id": "pkg-2", "status": "NO_BOOK_YET"},
     ]
     woken = _first_use(
-        host, bundle_root=tmp_path / "analysts", strategy_package_id="pkg", update_task_id="u"
+        host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="u"
     )
     assert woken["status"] == "BOOK_REVIEW_READY", woken
     again = {d["operation"] for d in host.sent[sent_before:]}

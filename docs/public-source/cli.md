@@ -205,6 +205,8 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 
 ## How a review's Analysts are read
 
+Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing. Use `review continue` on the directory that already holds the bundles. Its `remaining_bundles` field counts Analyst bundles still offered, including zero when the CRO's turn begins.
+
 When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. If a review continues while that choice is pending, `review continue` returns the same question and relay command. Relay an answer already given before continuing. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
 
 ## Waits, document limits and units

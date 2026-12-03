@@ -350,8 +350,8 @@ alphalattice review continue --dir "<out>/analysts" --cro-dir "<out>/cro"
 alphalattice review continue --dir "<out>/<cro-folder>"
 ```
 
-Bundle outputs accept new/empty directories or matching output from the same review;
-rerun with that directory after a stop. Unrelated files are refused and never overwritten.
+Start with a new or empty Analyst directory. Use `review continue` for an
+existing collection. Unrelated files stay untouched.
 `<cro-folder>` is the CRO's folder the reply names (`cro_bundle.bundle_directory`): `cro`,
 or `cro/retry-N` when `<out>/cro` holds an earlier attempt's bundle.
 The first reads that update's published positions, bound by their publication,

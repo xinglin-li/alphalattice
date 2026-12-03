@@ -6,7 +6,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from alphalattice.interface.local_application.cli_contract import offered_requests, outcome_of
+from alphalattice.interface.local_application.cli_contract import (
+    offered_requests,
+    outcome_of,
+    refusal_words,
+)
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
 
@@ -17,6 +21,8 @@ def select_preparation(
     if any(captured.values()) and not all(captured.values()):
         raise LocalResearchClientError("local_client.request_invalid")
     preview = chain.send("evidence_preview", request)
+    if outcome_of(preview) == "REFUSED":
+        return preview, None
     resume = chain.offered(preview, "resume")
     if any(captured.values()):
         retained = preview.get("resumable_preparation") or {}
@@ -46,19 +52,24 @@ def select_preparation(
 def read_resumed(
     chain: Any,
     prepared: dict[str, Any],
-    prepare: dict[str, Any],
     request: dict[str, Any],
-    pending: bool,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Read a resumed Task and only its own prepared-unit offers."""
-    if pending:
-        prepared = chain.send("evidence_status", prepare)
-        if outcome_of(prepared) != "OK":
-            return prepared, {}, chain.stop("evidence", prepared)
     current = chain.send("evidence_prepared", request)
+    if outcome_of(current) == "REFUSED":
+        return current, chain.stop("evidence_prepared", current)
     retained = current.get("resumable_preparation")
     if not isinstance(retained, dict) or retained.get("task_id") != prepared.get("task_id"):
-        return prepared, current, chain.stop("evidence_prepared", current)
+        code = "alternative_evidence.preparation_superseded"
+        return current, chain.stop(
+            "evidence_prepared",
+            {
+                "status": "REFUSED",
+                "failure_code": code,
+                **refusal_words(code),
+                "next_requests": {"preview": request},
+            },
+        )
     current["next_requests"] = {
         name: offer
         for name, offer in offered_requests(current).items()
@@ -68,8 +79,8 @@ def read_resumed(
     if prepared.get("units_failed") and not any(
         name.startswith("analyst_bundle") for name in current["next_requests"]
     ):
-        return prepared, current, chain.stop("evidence", prepared)
-    return prepared, current, None
+        return current, chain.stop("evidence", prepared)
+    return current, None
 
 
 def review_evidence_view(
@@ -112,6 +123,15 @@ REVIEW_DETAIL = {
     "state.",
 }
 """The review answer's instruction for each next action, so the two never disagree."""
+
+
+def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The unanswered Analyst bundle offers in the review the Host just read."""
+    return {
+        name: request
+        for name, request in offered_requests(evidence).items()
+        if name.startswith("analyst_bundle") and isinstance(request, dict)
+    }
 
 
 def analyst_bundle_actions(
