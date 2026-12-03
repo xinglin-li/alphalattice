@@ -42,8 +42,15 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
+from alphalattice.evidence.live_evidence.online_sources import (
+    LayoutMemo,
+    admit_parse_memo,
+    layout_size,
+    use_unit_layouts,
+)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest, is_blake3
+from alphalattice.kernel.resources import TaskResource
 from alphalattice.protocols.actor_execution import ActorKind, ActorSubmissionBinding
 from alphalattice.protocols.actor_execution.answers import AnswerProblem
 
@@ -552,6 +559,9 @@ class UnitAuthority:
     obligation: AlternativeEvidenceResearchObligation
 
 
+_UNIT_LAYOUT_BYTES = 25_165_824
+
+
 class AlternativeEvidenceDocumentTaskAdapter:
     """Execute and verify document-intelligence Tasks against sealed evidence."""
 
@@ -574,6 +584,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         """The service's clock, against which a live acquisition's deadline is
         judged while it runs -- the same clock that stamps the Task."""
         self._runs: dict[str, AlternativeEvidenceCoverageRun] = {}
+        self._unit_layouts: dict[tuple[UUID, str], tuple[LayoutMemo, TaskResource]] = {}
         self._carried_runs: dict[str, list[AlternativeEvidenceCoverageRun]] | None = None
         """Coverage runs by hash: sealed, content-addressed, read once."""
         self._task_registry: tuple[UUID, SecIssuerRegistrySnapshot] | None = None
@@ -680,13 +691,50 @@ class AlternativeEvidenceDocumentTaskAdapter:
 
         del execution
         rank = self._rank(task, work_item.stage_id)
-        stage = split_unit_stage(work_item.stage_id)[1]
+        unit_id, stage = split_unit_stage(work_item.stage_id)
         if rank > 0 and stage == SELECT:
             self._after_the_first_unit(task)
         # One stage at a time holds the runtime's shared state; a stage gives it
         # up only where it touches none (`EvidenceWriter`).
         with self.runtime.writer.held(rank=rank):
+            if unit_id is None or stage not in {ACQUIRE, "canonicalize_documents"}:
+                return self._execute_stage(task, work_item)
+            return self._execute_with_layouts(task, work_item, unit_id=unit_id, stage=stage)
+
+    def _execute_with_layouts(
+        self, task: TaskRecord, work_item: WorkItemDefinition, *, unit_id: str, stage: str
+    ) -> StageExecutionResult:
+        key = (task.task_id, unit_id)
+        held = self._unit_layouts.pop(key, None)
+        if stage == ACQUIRE:
+            if held is not None:
+                held[1].close()
+
+            def discard() -> None:
+                self._unit_layouts.pop(key, None)
+
+            held = admit_parse_memo(_UNIT_LAYOUT_BYTES, layout_size, on_close=discard)
+        if held is None:
             return self._execute_stage(task, work_item)
+        memo, reservation = held
+        keep = False
+        try:
+            with use_unit_layouts(memo):
+                result = self._execute_stage(task, work_item)
+            keep = (
+                stage == ACQUIRE
+                and bool(memo)
+                and any(
+                    item.evidence_kind == "alternative_evidence_source_document_set"
+                    for item in result.evidence
+                )
+            )
+            if keep:
+                self._unit_layouts[key] = held
+            return result
+        finally:
+            if not keep:
+                reservation.close()
 
     def _after_the_first_unit(self, task: TaskRecord) -> None:
         """A later unit's model work waits until the book's first unit is

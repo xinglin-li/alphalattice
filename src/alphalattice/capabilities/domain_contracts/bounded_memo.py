@@ -33,6 +33,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         cache_id: str | None = None,
         retained_size_estimate: Callable[[K, V], int] | None = None,
         owner_lifetime: bool = False,
+        byte_capacity: int | None = None,
     ) -> None:
         """Retained bytes (estimate) measure owner representation, never Host commit.
 
@@ -43,6 +44,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         self._lock = RLock()
         self.cache_id, self._retained_size_estimate = cache_id, retained_size_estimate
         self._instance_ref = uuid4().hex if cache_id is not None else ""
+        self._byte_capacity = byte_capacity
         self._sizes: dict[K, int | None] = {}
         self._retained = self._unknown = self._sequence = 0
         self._task_resource: TaskResource | None = None
@@ -127,7 +129,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         with self._lock:
             self._values[key] = value
             self._values.move_to_end(key)
-            if self.cache_id is not None:
+            if self.cache_id is not None or self._byte_capacity is not None:
                 self._forget_size(key)
                 try:
                     size = (
@@ -138,11 +140,16 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
                     size = size if type(size) is int and size >= 0 else None
                 except Exception:
                     size = None
+                if self._byte_capacity is not None and (size is None or size > self._byte_capacity):
+                    del self._values[key]
+                    return
                 self._sizes[key] = size
                 self._unknown += int(size is None)
                 self._retained += size or 0
             evicted = 0
-            while len(self._values) > self.capacity:
+            while len(self._values) > self.capacity or (
+                self._byte_capacity is not None and self._retained > self._byte_capacity
+            ):
                 old, _ = self._values.popitem(last=False)
                 self._forget_size(old)
                 evicted += 1

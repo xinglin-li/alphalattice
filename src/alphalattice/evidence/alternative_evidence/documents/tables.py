@@ -23,14 +23,15 @@ session read, never as an ordinary canonical span.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from alphalattice.evidence.live_evidence.online_sources import (
     CANONICAL_EXTRACTION_RULES_ID,
     NOT_CARRIED_PLACEHOLDER,
-    Row,
     TableCarryPolicy,
     TableLines,
+    TableRows,
     not_carried_tables,
     table_lines,
 )
@@ -241,7 +242,7 @@ class TableViewError(ValueError):
     """
 
 
-def view_refusal(tables: tuple[list[Row], ...], placeholder: TablePlaceholder) -> str | None:
+def view_refusal(tables: Sequence[TableRows], placeholder: TablePlaceholder) -> str | None:
     """Return a stable refusal code when a table cannot be viewed.
 
     Why the placeholder's table could not become a view -- the refusal
@@ -279,7 +280,26 @@ def render_table_view(
     is always delivered, and a row alone larger than the ceiling is bounded
     at a word with the omission named.
     """
-    tables = not_carried_tables(original, policy)
+    return render_table_page(
+        not_carried_tables(original, policy),
+        parent_source_content_hash=parent_source_content_hash,
+        placeholder=placeholder,
+        text=text,
+        rows_from=rows_from,
+        byte_ceiling=byte_ceiling,
+    )
+
+
+def render_table_page(
+    tables: Sequence[TableRows],
+    *,
+    parent_source_content_hash: str,
+    placeholder: TablePlaceholder,
+    text: str,
+    rows_from: int,
+    byte_ceiling: int,
+) -> TableView:
+    """Render the page from the already parsed original, under the same checks."""
     if placeholder.ordinal > len(tables):
         raise TableViewError(
             "alternative_evidence.table_view_correspondence_unproved: the original's "

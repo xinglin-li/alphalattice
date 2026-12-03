@@ -31,7 +31,11 @@ from pathlib import Path
 from sys import _getframe
 from typing import Any, Protocol, Self
 
-from alphalattice.kernel.resources import TaskResource, register_task_resource
+from alphalattice.kernel.resources import (
+    TaskResource,
+    active_task_resources,
+    register_task_resource,
+)
 from alphalattice.kernel.telemetry import label, private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
@@ -42,6 +46,7 @@ from .linux_scope import LinuxScope, enable_child_subreaper, is_host_observer
 from .linux_scope import attach as attach_linux_scope
 from .linux_scope import available as linux_scope_available
 from .linux_scope import own_group as linux_scope_group
+from .linux_scope import own_memory_bytes as linux_memory_bytes
 from .linux_scope import release_limit as release_linux_limit
 from .linux_scope import start as start_linux_scope
 from .linux_scope import worker_scope as linux_worker_scope
@@ -79,6 +84,9 @@ class TreeMemory:
         self.peak_bytes = 0
         self.breached = False
         self.unproved: str | None = None
+        self._reserve_lock = threading.Lock()
+        self._reserved_bytes = 0
+        self.read_bytes: Callable[[], int | None] | None = None
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
@@ -87,6 +95,28 @@ class TreeMemory:
     def enforce(self) -> bool:
         """A tree with no declared budget only observes, regardless of mode."""
         return self.mode == "enforce" and self.budget_bytes is not None
+
+    def reserve(
+        self, additional_bytes: int, *, on_close: Callable[[], None]
+    ) -> TaskResource | None:
+        """Admit a disposable Task buffer against its serving tree's budget."""
+        if not active_task_resources() or self.read_bytes is None or self.budget_bytes is None:
+            return None
+        with self._reserve_lock:
+            try:
+                held = self.read_bytes()
+            except (OSError, RuntimeError, ValueError):
+                return None
+            if held is None or held + self._reserved_bytes + additional_bytes > self.budget_bytes:
+                return None
+            self._reserved_bytes += additional_bytes
+
+        def returned() -> None:
+            on_close()
+            with self._reserve_lock:
+                self._reserved_bytes -= additional_bytes
+
+        return register_task_resource("host-tree-memory", returned, settle_on_success=returned)
 
     def unprove(self, reason: str) -> None:
         """Observe a budget whose native enforcement could not be proved, naming why."""
@@ -1007,6 +1037,15 @@ def held_memory() -> dict[str, object] | None:
     return {"mode": _HELD[-1].mode, "unproved": _HELD[-1].unproved} if _HELD else None
 
 
+def reserve_host_tree_memory(
+    additional_bytes: int, *, on_close: Callable[[], None]
+) -> TaskResource | None:
+    """Admit an optional buffer through the serving Host's own tree."""
+    if _HELD and _HELD[-1].kind == "host":
+        return _HELD[-1].reserve(additional_bytes, on_close=on_close)
+    return None
+
+
 def _cgroup_admits() -> bool:
     """A new tree takes the cgroup path only while its Host did not fail to prove one."""
     return not (_HELD and _HELD[-1].unproved) and linux_scope_available()
@@ -1026,6 +1065,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
                 job.close()
                 raise
             try:
+                memory.read_bytes = job._job_memory
                 yield
             finally:
                 job.finish_memory()
@@ -1038,6 +1078,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
             with _observed_host(processes, memory):
                 yield
     finally:
+        memory.read_bytes = None
         _HELD.remove(memory)
 
 
@@ -1057,6 +1098,7 @@ def _observed_host(processes: ProcessObservations, memory: TreeMemory) -> Iterat
         _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=start", memory.kind)
         yield
         return
+    memory.read_bytes = watch._sample
     try:
         yield
     finally:
@@ -1121,6 +1163,7 @@ def _supervised_linux_host(processes: ProcessObservations, memory: TreeMemory) -
                 if owner.poll(_OBSERVER_READY_SECONDS):
                     answer = owner.recv_bytes()
             if answer == b"ready":
+                memory.read_bytes = linux_memory_bytes
                 try:
                     yield
                 finally:
@@ -1795,6 +1838,13 @@ class _ExtendedLimits(ctypes.Structure):
     ]
 
 
+class _JobMemoryUsage(ctypes.Structure):
+    _fields_ = [
+        ("JobMemory", ctypes.c_uint64),
+        ("PeakJobMemoryUsed", ctypes.c_uint64),
+    ]
+
+
 class _Accounting(ctypes.Structure):
     _fields_ = [
         ("TotalUserTime", ctypes.c_longlong),
@@ -2000,6 +2050,14 @@ class ChildJob:
         reserve, self._memory_reserve = self._memory_reserve, None
         if reserve is not None:
             self.kernel.VirtualFree(reserve, 0, 0x8000)  # MEM_RELEASE
+
+    def _job_memory(self) -> int:
+        value = _JobMemoryUsage()
+        if not self.kernel.QueryInformationJobObject(
+            self.handle, 28, ctypes.byref(value), ctypes.sizeof(value), None
+        ):  # JobObjectMemoryUsageInformation
+            raise OSError("spawn.job_memory_unavailable: read current")
+        return int(value.JobMemory)
 
     def _job_peak(self) -> int:
         value = _ExtendedLimits()

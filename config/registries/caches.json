@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
+      "owner": "alphalattice.evidence.live_evidence",
+      "defined_by": [
+        "src/alphalattice/evidence/live_evidence/online_sources.py::_LAYOUTS"
+      ],
+      "definition_line": 116,
+      "key": "Exact immutable filing bytes within one Evidence unit",
+      "dependency_coverage": "The filing bytes and installed inline-XBRL and layout normalization",
+      "invalidation_rule": "Canonicalization completes, acquisition produces no source set, or Task resources settle",
+      "size_bound": "24 MiB",
+      "bound_scope": "One Evidence unit, admitted against the serving Host tree budget",
+      "eviction": "Least recently used at capacity; cleared at scope exit",
+      "safe_to_drop": "Yes. Normalize the verified filing again before applying the reader's table policy.",
+      "location": {
+        "scope": "Evidence unit",
+        "path_expression": "In-memory _LAYOUTS while extracting or canonicalizing the unit"
+      },
+      "description": "Retains normalized layout bytes only after Markdown extraction succeeds."
+    },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FILE_OBSERVATIONS::request-file-observations": {
       "owner": "alphalattice.control.workspace_runtime",
       "defined_by": [

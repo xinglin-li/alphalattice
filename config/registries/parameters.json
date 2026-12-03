@@ -2175,6 +2175,21 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/evidence/alternative_evidence/retrieval/session.py::_TABLE_PARSE_BYTES::8388608": {
+"class": "LIMIT",
+"count": 1,
+"description": "Charge at most eight MiB of retained immutable table rows to the Host for a retrieval session."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_UNIT_LAYOUT_BYTES::25165824": {
+"class": "LIMIT",
+"count": 1,
+"description": "Charge at most twenty-four MiB of immutable layout-normalized bytes to the Host for one Evidence unit."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::PARSE_MEMO_ENTRY_BYTES::256": {
+"class": "LIMIT",
+"count": 1,
+"description": "Account for mapping overhead in addition to the retained immutable object sizes of an Evidence parse memo entry."
+},
 "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::MAXIMUM_MATTER_READS::16": {
 "class": "LIMIT",
 "count": 1

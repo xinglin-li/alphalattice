@@ -335,6 +335,15 @@ def _assert_pool_retains_escaped_child(ready):
             marks=pytest.mark.skipif(sys.platform != "linux", reason="Linux Host cgroup observer"),
         ),
         pytest.param(
+            100,
+            "windows-live-admission",
+            (90, 70),
+            False,
+            False,
+            "",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting"),
+        ),
+        pytest.param(
             None,
             "cancel-retired-pool",
             (),
@@ -358,6 +367,7 @@ def _assert_pool_retains_escaped_child(ready):
         "darwin-aggregate",
         "linux-aggregate",
         "host-observer-observe",
+        "windows-live-admission",
         "cancel-retired-pool",
     ),
 )
@@ -365,6 +375,9 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
     budget, mode, members, limit_event, stops, report, caplog, tmp_path, monkeypatch
 ):
     """A tree charge includes all members, and an OS limit event can deny an allocation."""
+    if mode == "windows-live-admission":
+        _assert_windows_live_admission(budget, members, monkeypatch)
+        return
     if mode == "cancel":
         _assert_cancelled_tree_exits()
         if sys.platform in {"win32", "darwin"}:
@@ -919,6 +932,49 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
     assert raised.value.winerror == 0
     assert unconfirmed in raised.value.__notes__[0]
     assert events == ["kill", "reap", "close pipe", "close process"]
+
+
+def _assert_windows_live_admission(budget, members, monkeypatch):
+    """A Windows Host can admit a buffer after its Job has released memory."""
+    peak, released = members
+    live = peak
+    readable = True
+
+    def query(_handle, kind, output, size, _returned):
+        if kind == 9:
+            output._obj.PeakJobMemoryUsed = peak
+            return True
+        assert (kind, size) == (28, 16)
+        output._obj.JobMemory = live
+        output._obj.PeakJobMemoryUsed = peak
+        return readable
+
+    job = object.__new__(execution_spawn.ChildJob)
+    job.handle = 1
+    job.kernel = SimpleNamespace(QueryInformationJobObject=query)
+    job.assign = lambda _process: None
+    job.finish_memory = lambda: None
+    monkeypatch.setattr(execution_spawn, "ChildJob", lambda **_kwargs: job)
+
+    returned = []
+    memory = execution_spawn.TreeMemory("host", budget, "observe")
+    lease = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with (
+        execution_spawn.current_tree(psutil, memory),
+        use_resource_lease(lease),
+        task_resource_lifetime(strict=True),
+    ):
+        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        live = released
+        assert job._job_peak() == peak
+        reservation = execution_spawn.reserve_host_tree_memory(
+            24, on_close=lambda: returned.append(True)
+        )
+        assert reservation is not None
+        reservation.close()
+        readable = False
+        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+    assert returned == [True]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

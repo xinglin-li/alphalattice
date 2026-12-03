@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:678672c4f8e5dc582d959b96b376083dfa3185e8d47ab967f83e58412a65fbee",
+   "successor": "blake3:890130363fc7a503c378e80b904a68032c5759cf70f4c63ae1e883594ce67507",
+   "change": "Evidence preparation reuses verified filing parses",
+   "reason": "Evidence now parses each verified SEC filing once per session and shares its layout once per unit, about 15 seconds faster at full scale; the three Evidence roles move only through their source fingerprints, and every disposition, citation value, source reference, canonical content reference and resolved span of the 66 stages is equal, with the same 11 units and 175 requests"
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:eff603f5e6a874bcee540bc2f2c83d37fdf0d152dcc51015684cf04c081c8df7",
+   "successor": "blake3:9fe8609302373b6629a138f590fc9e9245f8a934674415d50b9ac216b9e36a07",
+   "change": "Evidence preparation reuses verified filing parses",
+   "reason": "Evidence now parses each verified SEC filing once per session and shares its layout once per unit, about 15 seconds faster at full scale; the three Evidence roles move only through their source fingerprints, and every disposition, citation value, source reference, canonical content reference and resolved span of the 66 stages is equal, with the same 11 units and 175 requests"
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:4cf60167a44c97ac63f8680ebe891164a46cb37a0d615efb2ddfe59471129d2b",
+   "successor": "blake3:2bff780231091ef1ddbbd892b79821c5cf6dc180136e959da7835e7dd5a864db",
+   "change": "Evidence preparation reuses verified filing parses",
+   "reason": "Evidence now parses each verified SEC filing once per session and shares its layout once per unit, about 15 seconds faster at full scale; the three Evidence roles move only through their source fingerprints, and every disposition, citation value, source reference, canonical content reference and resolved span of the 66 stages is equal, with the same 11 units and 175 requests"
+  }
+ ]
+}

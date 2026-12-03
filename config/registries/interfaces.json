@@ -5669,6 +5669,7 @@
         "domain_contracts",
         "execution",
         "feature_engine",
+        "live_evidence",
         "local_application",
         "market_data_ops",
         "observation_runtime",
