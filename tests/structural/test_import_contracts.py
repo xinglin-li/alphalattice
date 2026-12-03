@@ -15,6 +15,7 @@ from devtools.architecture.structural import (
     OwnerBypass,
     PackageArchitectureRegistry,
     _owner_sites,
+    bypass_kinds,
     discover_module_dependencies,
     discover_package_dependencies,
     grown_bypasses,
@@ -763,6 +764,274 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         {},
     ),
 }
+_REPAIRS = {  # each held owner's repair, as its refusal names it
+    "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
+    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "heartbeat-age": "read a Task's age through task_control.runner.task_last_seen",
+    "attach-file": "read the database through the instance workspace_runtime.database keeps",
+    "held-log": "read the Host log through one reader the log keeps per process, not per call",
+    "loopback-contact": "reach the Host through the contact owner, local_application.thin_cli",
+}
+_HELD_REFUSED = (  # (kind, form, the site's line, a module's source whose `keep` holds the site)
+    (
+        "lake-file",
+        "parquet",
+        3,
+        "import pyarrow.parquet as pq\ndef keep(t):\n    pq.write_table(t, 'x')\n",
+    ),
+    (
+        "lake-file",
+        "ipc",
+        3,
+        "import pyarrow as pa\ndef keep(s, t):\n    pa.ipc.new_file(s, t.schema)\n",
+    ),
+    (
+        "lake-file",
+        "from-import",
+        3,
+        "from pyarrow.parquet import read_table\ndef keep():\n    read_table('x')\n",
+    ),
+    ("lake-file", "frame-method", 2, "def keep(frame):\n    frame.to_parquet('x')\n"),
+    (
+        "lake-file",
+        "sql-text",
+        2,
+        "def keep(c, p):\n    c.execute(f\"SELECT * FROM read_parquet('{p}')\")\n",
+    ),
+    (
+        "lake-file",
+        "dynamic-name",
+        3,
+        "import pyarrow as pa\ndef keep(name):\n    getattr(pa, name)\n",
+    ),
+    (
+        "lake-file",
+        "named-import",
+        3,
+        "from importlib import import_module\ndef keep():\n    import_module('pyarrow.ipc')\n",
+    ),
+    ("npz", "load", 3, "import numpy as np\ndef keep(p):\n    np.load(p)\n"),
+    ("npz", "from-import", 3, "from numpy import savez\ndef keep(s, a):\n    savez(s, a=a)\n"),
+    (
+        "heartbeat-age",
+        "age",
+        2,
+        "def keep(e, now, limit):\n    return now - e.last_heartbeat_at > limit\n",
+    ),
+    (
+        "heartbeat-age",
+        "bound-name",
+        3,
+        "def keep(e, o):\n    at = e.last_heartbeat_at\n    return max(at, o)\n",
+    ),
+    (
+        "attach-file",
+        "file",
+        2,
+        "def keep(c, p):\n    c.execute(f\"ATTACH '{p}' AS w (READ_ONLY)\")\n",
+    ),
+    (
+        "attach-file",
+        "parameter",
+        2,
+        "def keep(c, uri):\n    c.execute('ATTACH DATABASE ? AS log', (uri,))\n",
+    ),
+    (
+        "held-log",
+        "imported",
+        3,
+        "from alphalattice.foundation.data_layer.log import attach\ndef keep(r):\n    attach(r)\n",
+    ),
+    (
+        "held-log",
+        "its-module",
+        3,
+        "from alphalattice.foundation.data_layer import log\ndef keep(r):\n    log.attach(r)\n",
+    ),
+    (
+        "loopback-contact",
+        "connection",
+        3,
+        "import http.client\ndef keep(port):\n    http.client.HTTPConnection('127.0.0.1', port)\n",
+    ),
+    (
+        "lake-file",
+        "imported-reader",
+        3,
+        "from pandas import read_parquet\ndef keep():\n    read_parquet('x')\n",
+    ),
+    (
+        "lake-file",
+        "literal-getattr",
+        2,
+        "def keep(frame):\n    getattr(frame, 'to_parquet')('x')\n",
+    ),
+    (
+        "attach-file",
+        "local-statement-shadowing-a-module-constant",
+        4,
+        "sql = 'SELECT 1'\ndef keep(c, p):\n    sql = f\"ATTACH '{p}' AS w\"\n    c.execute(sql)\n",
+    ),
+    (
+        "attach-file",
+        "local-statement-by-concatenation",
+        3,
+        'def keep(c, p):\n    sql = "ATTACH \'" + p + "\' AS w"\n    c.execute(sql)\n',
+    ),
+    (
+        "attach-file",
+        "local-statement-by-a-conditional",
+        3,
+        "def keep(c, a):\n    sql = \"ATTACH 'w.db' AS w\" if a else 'SELECT 1'\n"
+        "    c.execute(sql)\n",
+    ),
+    (
+        "attach-file",
+        "statement-name-bound-more-than-once",
+        4,
+        "def keep(c, p):\n    sql = 'SELECT 1'\n    sql = statement_for(p)\n    c.execute(sql)\n",
+    ),
+    (
+        "attach-file",
+        "memory-not-the-target",
+        2,
+        "def keep(c):\n    c.execute(\"ATTACH 'w.db' AS w -- ':memory:'\")\n",
+    ),
+    (
+        "heartbeat-age",
+        "signal-read",
+        4,
+        "def keep(r, now):\n    signal = read_heartbeat(r)\n"
+        "    at = signal.observed_at\n    return now - at\n",
+    ),
+    (
+        "heartbeat-age",
+        "typed-signal",
+        2,
+        "def keep(signal: TaskHeartbeatSignal, now):\n    return now - signal.observed_at\n",
+    ),
+)
+_HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a lookalike
+    (
+        "lake-file",
+        _STORE,
+        "def keep(frame, name):\n    getattr(frame, name)\n    frame.to_csv('x')\n",
+    ),
+    (
+        "attach-file",
+        _STORE,
+        "def keep(c, name):\n    sql = f\"ATTACH ':memory:' AS {name}\"\n    c.execute(sql)\n",
+    ),
+    ("heartbeat-age", _STORE, "def keep(receipt, now):\n    return now - receipt.observed_at\n"),
+    (
+        "lake-file",
+        "alphalattice.foundation.data_layer.kept_files",
+        "import pyarrow.parquet as pq\ndef keep(t):\n    pq.write_table(t, 'x')\n",
+    ),
+    (
+        "lake-file",
+        "alphalattice.control.task_control.plugin_guard",
+        "import pyarrow.parquet as pq\ndef read_slice(p):\n    return pq.read_table(p)\n",
+    ),
+    (
+        "lake-file",
+        _STORE,
+        "import pyarrow as pa\nfrom importlib import import_module\ndef keep(w):\n"
+        "    getattr(pa, f'int{w}')()\n    import_module('pyarrow').table({})\n",
+    ),
+    (
+        "npz",
+        "alphalattice.foundation.data_layer.arrays",
+        "import numpy as np\ndef keep(p):\n    np.load(p)\n",
+    ),
+    (
+        "npz",
+        "alphalattice.foundation.data_layer.knowledge",
+        "import numpy as np\nclass NumpyVectorIndex:\n"
+        "    def _load(self, p):\n        np.load(p)\n",
+    ),
+    ("npz", _STORE, "import numpy as np\ndef keep(p):\n    np.loadtxt(p)\n"),
+    (
+        "heartbeat-age",
+        "alphalattice.control.task_control.runner",
+        "def keep(e, o):\n    return max(e.last_heartbeat_at, o)\n",
+    ),
+    (
+        "heartbeat-age",
+        _STORE,
+        "def keep(e, f):\n    return e.last_heartbeat_at == f.last_heartbeat_at\n",
+    ),
+    (
+        "attach-file",
+        "alphalattice.control.workspace_runtime.database",
+        "def keep(c, p):\n    c.execute(f\"ATTACH '{p}' AS w\")\n",
+    ),
+    (
+        "attach-file",
+        _STORE,
+        "def keep(c, name):\n    c.execute(f\"ATTACH ':memory:' AS {name}\")\n",
+    ),
+    (
+        "held-log",
+        _STORE,
+        "from alphalattice.kernel.execution.linux_scope import attach\n"
+        "def keep(pid):\n    attach(pid)\n",
+    ),
+    (
+        "loopback-contact",
+        "alphalattice.interface.local_application.thin_cli",
+        "import http.client\ndef keep(port):\n    http.client.HTTPConnection('127.0.0.1', port)\n",
+    ),
+    (
+        "loopback-contact",
+        "alphalattice.control.product_host.composition.saved_object_readback",
+        "import http.client\ndef _request(port):\n"
+        "    http.client.HTTPConnection('127.0.0.1', port)\n",
+    ),
+    (
+        "loopback-contact",
+        _STORE,
+        "import http.client\ndef keep(e):\n    return isinstance(e, http.client.HTTPException)\n",
+    ),
+)
+
+
+def _held_cases() -> dict[str, tuple[str, str, list[str], dict[str, int]]]:
+    """Each held kind's table: every form refused by name, its owner, lawful row and lookalike
+    passing, and its first form named once (held) and twice (stale: a removed site lowers it)."""
+    cases: dict[str, tuple[str, str, list[str], dict[str, int]]] = {}
+    for kind, form, line, source in _HELD_REFUSED:
+        refusal = f"{_STORE}:{line}: owner-bypass {kind} keep; {_REPAIRS[kind]}"
+        cases[f"a-new-{kind}-{form}-is-refused"] = (_STORE, source, [refusal], {})
+        unit = f"src/alphalattice/control/high/store.py::keep::{kind}"
+        if f"a-{kind}-named-site-passes" not in cases:
+            cases[f"a-{kind}-named-site-passes"] = (_STORE, source, [], {unit: 1})
+            stale = [f"stale-owner-bypass {unit}"]  # a removed site must lower the count
+            cases[f"a-{kind}-removed-site-must-lower-the-count"] = (
+                _STORE,
+                source,
+                stale,
+                {unit: 2},
+            )
+    for index, (kind, module, source) in enumerate(_HELD_PASSING):
+        cases[f"a-{kind}-owner-lawful-row-or-lookalike-passes-{index}"] = (module, source, [], {})
+    log = "alphalattice.foundation.data_layer"
+    cases["a-relative-import-of-the-log-reader-is-refused"] = (
+        f"{log}.reading",
+        "from .log import attach\ndef keep(r):\n    attach(r)\n",
+        [f"{log}.reading:3: owner-bypass held-log keep; {_REPAIRS['held-log']}"],
+        {},
+    )
+    cases["the-log-modules-own-per-call-open-is-refused"] = (
+        f"{log}.log",
+        "def attach(r):\n    return r\ndef keep(r):\n    attach(r)\n",
+        [f"{log}.log:4: owner-bypass held-log keep; {_REPAIRS['held-log']}"],
+        {},
+    )
+    return cases
+
+
+OWNER_BYPASS_CASES.update(_held_cases())
 
 
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")
@@ -776,7 +1045,7 @@ def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refus
     transaction or memory reading outside its owner is refused by kind, scope and repair; its
     owner's form and a named unit pass, and a named unit with no site left is stale."""
     rows = {key: OwnerBypass(count=count, reason="fixture") for key, count in named.items()}
-    found = owner_bypass_refusals({module: _owner_sites(source.encode("utf-8"))}, rows)
+    found = owner_bypass_refusals({module: _owner_sites(source.encode("utf-8"), module)}, rows)
     assert sorted(found) == refusals
 
 
@@ -791,6 +1060,30 @@ def test_a_named_bypass_only_shrinks() -> None:
     assert grown_bypasses({unit: row}, {unit: 2}) == []
     assert grown_bypasses({unit: {**row, "count": 2}}, {unit: 1}) == grown
     assert grown_bypasses({unit: row}, {}) == grown
+
+
+@pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")
+def test_a_kind_the_parent_did_not_scan_holds_its_first_list() -> None:
+    """A unit of a kind the target's guard did not scan is the first list and passes; once the
+    target scans the kind, a new unit is a new bypass, also at zero rows. The kinds are read from
+    the guard's own `_BYPASS_REPAIRS`, and an unreadable guard admits no first list."""
+    unit = "src/alphalattice/control/high/store.py::keep::lake-file"
+    row = {"count": 1, "reason": "fixture"}
+    grown = [f"owner-bypass: a named bypass grew {unit}"]
+    assert grown_bypasses({unit: row}, {}, frozenset({"connect"})) == []
+    assert grown_bypasses({unit: row}, {}, frozenset({"connect", "lake-file"})) == grown
+    assert grown_bypasses({unit: row}, {}) == grown
+    guard = '_BYPASS_REPAIRS: Final = {"connect": "x", "transaction": "y"}\n'
+    assert bypass_kinds(guard) == {"connect", "transaction"}
+    for partial in (  # read whole or not at all: each hides kinds a subset would omit
+        "_BYPASS_REPAIRS = build()\n",
+        "def broken(:\n",
+        '_BYPASS_REPAIRS = {"connect": "x", **MORE}\n',
+        '_BYPASS_REPAIRS = {"connect": "x", KIND: "y"}\n',
+        '_BYPASS_REPAIRS = {"connect": "x"}\n_BYPASS_REPAIRS["transaction"] = "y"\n',
+        '_BYPASS_REPAIRS = {"connect": "x"}\n_BYPASS_REPAIRS.update(MORE)\n',
+    ):
+        assert bypass_kinds(partial) is None
 
 
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")

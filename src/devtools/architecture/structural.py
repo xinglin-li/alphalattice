@@ -1853,9 +1853,101 @@ _MEMORY_READS = frozenset(
     }
 )
 _TRANSACTION_WORD = re.compile(r"\s*(BEGIN|COMMIT|ROLLBACK)\b", re.IGNORECASE)
+_ATTACH_WORD = re.compile(r"\s*ATTACH\b", re.IGNORECASE)
+_MEMORY_ATTACH = re.compile(  # an ATTACH whose target is the in-memory database itself
+    r"\s*ATTACH\s+(?:DATABASE\s+)?(?:IF\s+NOT\s+EXISTS\s+)?':memory:'(?=\s|$)", re.IGNORECASE
+)
+_OWNED_NAMES: Final[Mapping[str, tuple[str, ...]]] = {
+    # Each kind's owned modules and names, matched on a reference resolved through the imports
+    "lake-file": ("pyarrow.parquet", "pyarrow.ipc", "pyarrow.feather", "pyarrow.dataset"),
+    "npz": ("numpy.load", "numpy.save", "numpy.savez", "numpy.savez_compressed"),
+    "held-log": ("alphalattice.foundation.data_layer.log.attach",),
+    "loopback-contact": (
+        "http.client.HTTPConnection",
+        "http.client.HTTPSConnection",
+        "urllib.request.urlopen",
+    ),
+}
+_LAKE_METHODS = frozenset(
+    {  # pandas', polars' and DuckDB's own file readers and writers, on any receiver
+        "read_parquet",
+        "to_parquet",
+        "write_parquet",
+        "scan_parquet",
+        "sink_parquet",
+        "read_ipc",
+        "write_ipc",
+        "scan_ipc",
+        "sink_ipc",
+        "read_feather",
+        "to_feather",
+    }
+)
+_LAKE_SQL = re.compile(
+    r"\b(read_parquet|parquet_scan|parquet_metadata|parquet_schema)\s*\(|\bFORMAT\s*\(?\s*'?parquet",
+    re.IGNORECASE,
+)
+_LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
+    "lake-file": {
+        **{
+            f"alphalattice.control.product_host.storage.backup::{unit}": "the backup's archive"
+            " of a workspace table, a copy format that leaves the live data, and its restore"
+            for unit in ("_export_table", "_export_rows", "WorkspaceBackups._restore_task_control")
+        },
+        **{
+            f"alphalattice.control.task_control.{unit}": "the plugin child's file protocol: a"
+            " confined child exchanges Arrow files and holds no lake handle"
+            for unit in (
+                "plugin_staging::write_arrow_output",
+                "plugin_staging::read_arrow_output",
+                "plugin_staging::write_slice",
+                "plugin_staging::read_slice_arrays",
+                "plugin_staging::read_slice_column",
+                "plugin_guard::read_slice",
+            )
+        },
+        **{
+            f"alphalattice.control.workspace_runtime.content_store::{unit}": "the content"
+            " store's packed-column body, the array door's own"
+            for unit in ("ContentAddressedStore.publish_columns", "ContentAddressedStore._columns")
+        },
+    },
+    "npz": {
+        f"alphalattice.foundation.data_layer.knowledge::{unit}": "the Recall matrix's own npz:"
+        " derived, stamp-checked and rebuilt from the log when its stamp differs"
+        for unit in ("NumpyVectorIndex._load", "NumpyVectorIndex._write")
+    },
+    "loopback-contact": {
+        "alphalattice.control.product_host.composition.saved_object_readback::_request": (
+            "the saved-object replay's own served session on an isolated copy, bound to the tool"
+        ),
+    },
+}
+"""Each kind's lawful sites outside its owner, by unit, with why each stays."""
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
     "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
+    "lake-file": frozenset(
+        {"alphalattice.foundation.data_layer.*", *_LAWFUL_BYPASSES["lake-file"]}
+    ),
+    "npz": frozenset(
+        {
+            "alphalattice.foundation.data_layer.arrays",  # the array door
+            "alphalattice.control.workspace_runtime.content_store",  # its proved decodes
+            *_LAWFUL_BYPASSES["npz"],
+        }
+    ),
+    "heartbeat-age": frozenset({"alphalattice.control.task_control.runner"}),  # task_last_seen
+    "attach-file": frozenset(
+        {
+            "alphalattice.control.workspace_runtime.database",  # the kept workspace instance
+            "alphalattice.foundation.data_layer.*",
+        }
+    ),
+    "held-log": frozenset(),  # no held reader yet: every per-call open is named
+    "loopback-contact": frozenset(
+        {"alphalattice.interface.local_application.thin_cli", *_LAWFUL_BYPASSES["loopback-contact"]}
+    ),
     "connect": frozenset(
         {
             "alphalattice.control.workspace_runtime.reader_threads",  # the workspace DuckDB
@@ -1893,6 +1985,12 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
     "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
+    "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
+    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "heartbeat-age": "read a Task's age through task_control.runner.task_last_seen",
+    "attach-file": "read the database through the instance workspace_runtime.database keeps",
+    "held-log": "read the Host log through one reader the log keeps per process, not per call",
+    "loopback-contact": "reach the Host through the contact owner, local_application.thin_cli",
 }
 _CATALOG_WRITES = frozenset({("INSERT", "INTO"), ("DELETE", "FROM"), ("MERGE", "INTO")})
 _BYTE_DIGESTS = frozenset(
@@ -1991,7 +2089,7 @@ def import_contract_violations(
             this,
             "owner-sites " + qualified,
             source.encode("utf-8"),
-            _owner_sites,
+            partial(_owner_sites, module=qualified),
             lambda value: isinstance(value, list) and all(len(row) == 3 for row in value),
         )
 
@@ -2088,7 +2186,12 @@ def owner_bypass_refusals(
             continue
         path = f"src/{qualified.replace('.', '/')}.py"
         for line, kind, scope in rows:
-            if module in _BYPASS_OWNERS[kind] or f"{module}::{scope}" in _BYPASS_OWNERS[kind]:
+            owners = _BYPASS_OWNERS[kind]
+            if (
+                module in owners
+                or f"{module}::{scope}" in owners
+                or any(module.startswith(o[:-1]) for o in owners if o.endswith(".*"))
+            ):
                 continue
             key = f"{path}::{scope}::{kind}"
             if left[key] < 1:
@@ -2111,16 +2214,61 @@ def vacated_bypasses(named: Iterable[str], present: Collection[str]) -> list[str
 
 
 def grown_bypasses(
-    named: Mapping[str, Mapping[str, Any]], before: Mapping[str, int] | None
+    named: Mapping[str, Mapping[str, Any]],
+    before: Mapping[str, int] | None,
+    scanned: Collection[str] | None = None,
 ) -> list[str]:
     """Each named bypass above its parent's count (``before``, each unit's count, carried across
     moves): a named bypass only shrinks, so a new unit or a higher count is a new bypass. A parent
-    that names none holds the first list."""
+    that names none holds the first list, and so does a kind the parent's guard did not scan
+    (``scanned``, its kinds; None: every kind this guard scans)."""
+    known = _BYPASS_REPAIRS.keys() if scanned is None else scanned
     return [
         f"owner-bypass: a named bypass grew {key}"
         for key, row in named.items()
-        if before is not None and row["count"] > before.get(key, 0)
+        if before is not None
+        and key.rpartition("::")[2] in known
+        and row["count"] > before.get(key, 0)
     ]
+
+
+def bypass_kinds(source: str) -> frozenset[str] | None:
+    """The bypass kinds a version of this module's source scans (its ``_BYPASS_REPAIRS`` keys),
+    read only when one assignment of a dict whose every key is a string literal holds them all;
+    None otherwise (an unpacked or computed key, a second write), which a caller reads as every
+    kind."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    named = "_BYPASS_REPAIRS"
+    writes = [  # every statement or call that could set its keys
+        node
+        for node in ast.walk(tree)
+        if (
+            (isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign))
+            and any(
+                (isinstance(t, ast.Name) and t.id == named)
+                or (isinstance(t, ast.Subscript) and ast.unparse(t.value) == named)
+                for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            )
+        )
+        or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"update", "setdefault", "__setitem__", "__ior__"}
+            and ast.unparse(node.func.value) == named
+        )
+    ]
+    if len(writes) != 1 or not isinstance(writes[0], ast.Assign | ast.AnnAssign):
+        return None
+    value = writes[0].value
+    if not isinstance(value, ast.Dict):
+        return None
+    keys = [k.value if isinstance(k, ast.Constant) else None for k in value.keys]
+    if not keys or not all(isinstance(k, str) for k in keys):
+        return None  # an unpacked or computed key: read whole or not at all
+    return frozenset(k for k in keys if isinstance(k, str))
 
 
 def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
@@ -2207,7 +2355,7 @@ def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
     return sites
 
 
-def _owner_sites(data: bytes) -> list[list[Any]]:
+def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
     name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
@@ -2224,18 +2372,50 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
     ``rollback()`` with no argument on a receiver the module runs SQL on (``execute``, ``sql`` or
     ``query``), the engines' method forms. ``memory-read``: a call of a per-process memory
     reading (psutil's ``memory_info`` or ``memory_full_info``, ``resource.getrusage``,
-    ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver."""
+    ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver.
+
+    ``lake-file``, ``npz``, ``held-log`` and ``loopback-contact``: a reference to a name the kind
+    owns (``_OWNED_NAMES``), resolved through the module's imports (relative ones and its own
+    top-level names by ``module``, its qualified name) and ``getattr`` with a literal name, or
+    named to ``importlib.import_module``; a reference to a module above an owned name (``pyarrow``
+    passed whole) is a site too, since its use cannot be classified. ``lake-file`` also takes a
+    file method of ``_LAKE_METHODS`` on any receiver and SQL text that reads or writes Parquet.
+    ``heartbeat-age``: a subtraction, an ordering comparison or a ``max`` or ``min`` that reads
+    ``last_heartbeat_at`` or an operational ``TaskHeartbeatSignal``'s ``observed_at``, directly
+    or through a name bound to it. ``attach-file``: an ATTACH statement run as ``transaction``
+    reads one, unless its target is ``':memory:'``, or a statement held in a name its innermost
+    binding scope binds to SQL text and also otherwise (``heads``), which cannot be read and
+    fails closed. Its limit: a statement that reaches ``execute`` only through a parameter or a
+    call's result is not seen here; the SQL owner's runtime check holds that path."""
     tree = ast.parse(data.decode("utf-8"))
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
-    bindings: dict[str, str] = {}
+    home = module.removesuffix(".__init__")
+    bindings: dict[str, str] = {
+        node.name: f"{home}.{node.name}"  # the module's own top-level functions and classes
+        for node in (tree.body if home else ())
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    }
     for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.partition(".")[0]
                 bindings[alias.asname or root] = alias.name if alias.asname else root
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            bindings.update({a.asname or a.name: f"{node.module}.{a.name}" for a in node.names})
+        elif isinstance(node, ast.ImportFrom) and (node.module or node.level):
+            base = node.module or ""
+            if node.level:  # relative: resolved against this module's package
+                if not module:
+                    continue
+                package = module.rsplit(".", node.level)[0]
+                base = f"{package}.{base}" if base else package
+            bindings.update({a.asname or a.name: f"{base}.{a.name}" for a in node.names})
+    signal_readers = {  # the module's functions that return an operational Task heartbeat
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.returns is not None
+        and "TaskHeartbeatSignal" in ast.unparse(node.returns)
+    }
     docstrings = {
         id(node.value)
         for node in nodes
@@ -2275,17 +2455,21 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
             for part in node.values
         )
 
-    constants = {  # the module's string constants, by name
-        target.id: node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        and isinstance(node.value, ast.Constant)
-        and isinstance(node.value.value, str)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Name)
-    }
+    def binding(name: str, where: str) -> tuple[str, list[ast.AST | None]] | None:
+        """The innermost scope that binds a name, as Python resolves it from ``where`` (a class
+        body's names are not seen from its functions), and its bindings there; None if unbound."""
+        parts = [] if where == "<module>" else where.split(".")
+        enclosing = [".".join(parts[:i]) for i in range(len(parts) - 1, 0, -1)]
+        chain = [where, *(s for s in enclosing if s not in classes), "<module>"]
+        return next(((s, found) for s in chain if (found := binds.get(s, {}).get(name))), None)
 
-    def heads(node: ast.AST) -> list[str]:  # each literal text a statement can begin with
+    def heads(
+        node: ast.AST, where: str, seen: frozenset[tuple[str, str]] = frozenset()
+    ) -> list[str | None]:
+        """Each literal text a statement can begin with. A statement held in a name is read
+        from the name's innermost binding scope: one binding is read as a direct argument is;
+        a name bound more than once is None (unclassified) when any binding yields a head. A
+        name bound only by a parameter or a call's result yields none, as a call does not."""
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return [node.value]
         if isinstance(node, ast.JoinedStr):
@@ -2294,17 +2478,23 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
                 return [first.value]
             return []
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            return heads(node.left)
+            return heads(node.left, where, seen)
         if isinstance(node, ast.IfExp):
-            return heads(node.body) + heads(node.orelse)
-        if isinstance(node, ast.Name) and node.id in constants:
-            return [constants[node.id]]
+            return heads(node.body, where, seen) + heads(node.orelse, where, seen)
+        if isinstance(node, ast.Name) and (bound := binding(node.id, where)) is not None:
+            home, found = bound
+            held = seen | {(node.id, home)}  # a binding that reads its own name ends here
+            if (node.id, home) in seen:
+                return []
+            readings = [[] if value is None else heads(value, home, held) for value in found]
+            if len(found) == 1:
+                return readings[0]
+            return [None] if any(readings) else []
         return []
 
-    def transacts(node: ast.Call, local: Mapping[str, list[ast.AST]]) -> bool:
+    def runs(node: ast.Call, local: Mapping[str, list[ast.AST]], where: str) -> list[str | None]:
+        """The literal heads of the statement a call runs; none when it runs no SQL."""
         statements = [*node.args[:1], *(k.value for k in node.keywords if k.arg == "query")]
-        if not statements:
-            return False
         func = node.func  # a method that runs its SQL: execute, and DuckDB's sql and query
         executes = isinstance(func, ast.Attribute) and func.attr in _RUNS_SQL
         if isinstance(func, ast.Name):  # a name bound to one of them (run = lake.execute)
@@ -2312,8 +2502,104 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
                 isinstance(value, ast.Attribute) and value.attr in _RUNS_SQL
                 for value in local.get(func.id, ())
             )
-        return executes and any(
-            _TRANSACTION_WORD.match(head) for statement in statements for head in heads(statement)
+        if not executes:
+            return []
+        return [head for statement in statements for head in heads(statement, where)]
+
+    def transacts(node: ast.Call, local: Mapping[str, list[ast.AST]], where: str) -> bool:
+        return any(
+            head is not None and _TRANSACTION_WORD.match(head) for head in runs(node, local, where)
+        )
+
+    def attaches(node: ast.Call, local: Mapping[str, list[ast.AST]], where: str) -> bool:
+        return any(  # an unclassified statement fails closed
+            head is None or (_ATTACH_WORD.match(head) and not _MEMORY_ATTACH.match(head))
+            for head in runs(node, local, where)
+        )
+
+    def reference(node: ast.AST) -> str | None:  # the dotted name a load resolves to
+        if isinstance(node, ast.Name):
+            return bindings.get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = reference(node.value)
+            return None if base is None else f"{base}.{node.attr}"
+        literal = _argument(node, 1, "name") if isinstance(node, ast.Call) else None
+        if called(node) == "getattr" and literal is not None:  # a name not written whole: "?"
+            base = reference(getattr(node, "args", [None])[0])
+            spelled = text(literal)
+            if spelled is None or "{" in spelled:  # its literal head, then the unknown rest
+                spelled = (spelled or "").partition("{")[0] + "?"
+            return None if base is None else f"{base}.{spelled}"
+        named = _argument(node, 0, "name") if isinstance(node, ast.Call) else None
+        if (
+            isinstance(node, ast.Call)
+            and resolved(node) in {"importlib.import_module", "__import__"}
+            and isinstance(named, ast.Constant)
+            and isinstance(named.value, str)
+        ):
+            return named.value
+        return None
+
+    def part(node: ast.AST) -> bool:  # a part of a longer reference, counted with it
+        parent = parents.get(node)
+        return (isinstance(parent, ast.Attribute) and parent.value is node) or (
+            isinstance(parent, ast.Call) and called(parent) == "getattr" and node in parent.args[:1]
+        )
+
+    def owned(node: ast.AST) -> str | None:  # the kind of an owned reference, if it is one
+        if not isinstance(getattr(node, "ctx", ast.Load()), ast.Load) or part(node):
+            return None
+        name = reference(node)
+        reach = name[:-1] if name and name.endswith("?") else None  # what a dynamic name begins
+        for kind, targets in _OWNED_NAMES.items():
+            if name is not None and any(  # an owned name, or one a dynamic name may reach
+                name == t or name.startswith(t + ".") or (reach is not None and t.startswith(reach))
+                for t in targets
+            ):
+                return kind
+        spelled = member(node)
+        if (
+            spelled is not None
+            and any(  # a file method, or one a dynamic name may begin
+                spelled == m
+                or (len(spelled) > 1 and spelled[-1] == "?" and m.startswith(spelled[:-1]))
+                for m in _LAKE_METHODS
+            )
+        ):
+            return "lake-file"
+        return None
+
+    def member(node: ast.AST) -> str | None:  # the last name an access spells, on any receiver
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Name) and bindings.get(node.id, "").startswith(home + "."):
+            return None  # the module's own function, whose body holds its sites
+        if isinstance(node, ast.Name) and node.id in bindings:
+            return bindings[node.id].rpartition(".")[2]  # an imported name
+        literal = _argument(node, 1, "name") if isinstance(node, ast.Call) else None
+        if called(node) == "getattr" and literal is not None:
+            spelled = text(literal)
+            if spelled is None or "{" in spelled:
+                return (spelled or "").partition("{")[0] + "?"
+            return spelled
+        return None
+
+    def beat(node: ast.AST) -> bool:  # a read of a Task's recorded heartbeat time
+        literal = _argument(node, 1, "name") if isinstance(node, ast.Call) else None
+        return (isinstance(node, ast.Attribute) and node.attr == "last_heartbeat_at") or (
+            called(node) == "getattr"
+            and isinstance(literal, ast.Constant)
+            and literal.value == "last_heartbeat_at"
+        )
+
+    def ages(node: ast.AST) -> bool:  # an arithmetic, ordering or choice a time can take part in
+        return (
+            (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub))
+            or (
+                isinstance(node, ast.Compare)
+                and any(isinstance(o, ast.Lt | ast.LtE | ast.Gt | ast.GtE) for o in node.ops)
+            )
+            or (isinstance(node, ast.Call) and called(node) in {"max", "min"})
         )
 
     runs_sql = {  # each receiver the module runs SQL on, as spelled
@@ -2337,6 +2623,31 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
     bodies: dict[str, list[ast.AST]] = {}  # each function's, class's or the module's own code
     for node in nodes:
         bodies.setdefault(scope(node), []).append(node)
+    classes = {  # each class body's scope, which its functions do not read names from
+        f"{scope(n)}.{n.name}".removeprefix("<module>.")
+        for n in nodes
+        if isinstance(n, ast.ClassDef)
+    }
+    binds: dict[str, dict[str, list[ast.AST | None]]] = {}  # each scope's bindings, by name
+    for where, body in bodies.items():
+        names = binds.setdefault(where, {})
+        for n in body:
+            parent = parents.get(n)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                if isinstance(parent, ast.AnnAssign) and parent.value is None:
+                    continue  # an annotation alone binds nothing
+                assigned = (isinstance(parent, ast.Assign) and n in parent.targets) or (
+                    isinstance(parent, ast.AnnAssign | ast.NamedExpr) and parent.target is n
+                )
+                names.setdefault(n.id, []).append(
+                    getattr(parent, "value", None) if assigned else None
+                )
+            elif isinstance(n, ast.arg):  # bound by no literal: a parameter, an import, a def
+                names.setdefault(n.arg, []).append(None)
+            elif isinstance(n, ast.alias):
+                names.setdefault((n.asname or n.name).partition(".")[0], []).append(None)
+            elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                names.setdefault(n.name, []).append(None)
     sites: list[list[Any]] = []
     for own, body in bodies.items():
         values: dict[str, list[ast.AST]] = {}  # each local name's assigned values
@@ -2375,17 +2686,60 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
         for n in body:
             if isinstance(n, ast.Call) and resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
                 sites.append([n.lineno, "connect", own])
-            if isinstance(n, ast.Call) and (transacts(n, values) or ends(n)):
+            if isinstance(n, ast.Call) and (transacts(n, values, own) or ends(n)):
                 sites.append([n.lineno, "transaction", own])
             if isinstance(n, ast.Call) and called(n) in _MEMORY_READS:
                 sites.append([n.lineno, "memory-read", own])
+            if isinstance(n, ast.Call) and attaches(n, values, own):
+                sites.append([n.lineno, "attach-file", own])
+            if (kind := owned(n)) is not None:
+                sites.append([_line(n), kind, own])
             spelled = text(n)
             if spelled is None or id(n) in docstrings or not _inside_text(n, parents):
                 continue
             if "blake3:" in spelled:
                 sites.append([_line(n), "digest-tag", own])
+            if _LAKE_SQL.search(spelled):
+                sites.append([_line(n), "lake-file", own])
             if _catalog_target(spelled, values, text):
                 sites.append([_line(n), "catalog-write", own])
+
+        typed: set[str] = {  # the scope's names declared an operational Task heartbeat
+            n.arg if isinstance(n, ast.arg) else ast.unparse(n.target)
+            for n in body
+            if isinstance(n, ast.arg | ast.AnnAssign)
+            and n.annotation is not None
+            and "TaskHeartbeatSignal" in ast.unparse(n.annotation)
+        }
+
+        def signal(c: ast.AST, named: set[str] = typed) -> bool:  # an operational heartbeat
+            if isinstance(c, ast.Name):
+                return c.id in named
+            return isinstance(c, ast.Call) and (
+                called(c) in signal_readers
+                or called(c) == "read_heartbeat"
+                or "TaskHeartbeatSignal" in resolved(c)
+            )
+
+        signals = carried(signal, values) | typed
+
+        def beat_here(c: ast.AST, held: set[str] = signals) -> bool:  # a heartbeat time read
+            return beat(c) or (
+                isinstance(c, ast.Attribute)
+                and c.attr == "observed_at"
+                and holds(c.value, signal, held)
+            )
+
+        beats = carried(beat_here, values)
+
+        def aged(c: ast.AST, held: set[str] = beats) -> bool:
+            return ages(c) and holds(c, beat_here, held)
+
+        sites.extend(  # the outermost age a Task's heartbeat time takes part in, once
+            [_line(n), "heartbeat-age", own]
+            for n in body
+            if aged(n) and not _within(n, parents, aged)
+        )
 
         def dumps(c: ast.AST) -> bool:
             return isinstance(c, ast.Call) and resolved(c) == "json.dumps"

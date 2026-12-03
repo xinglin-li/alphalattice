@@ -30,6 +30,7 @@ from devtools.architecture.nouns import definitions, owner_of
 from devtools.architecture.structural import (
     ImportHygiene,
     PackageArchitectureRegistry,
+    bypass_kinds,
     data_family_violations,
     discover_persistence_sites,
     discover_table_writes,
@@ -1392,14 +1393,17 @@ def census_check(
     # commits correct its first list, and develop's rows only fall.
     target = inputs.merge_base("HEAD")
     basis = target + ":" if target is not None else "HEAD:"
-    held = inputs.view([basis + architecture]).get(basis + architecture, "{}")
-    parent = json.loads(held).get("owner_bypasses")
+    guard = "src/devtools/architecture/structural.py"
+    held = inputs.view([basis + architecture, basis + guard])
+    parent = json.loads(held.get(basis + architecture, "{}")).get("owner_bypasses")
     out.extend(
         grown_bypasses(
             data[architecture].get("owner_bypasses", {}),
             None
             if parent is None
             else moved_allowances({k: r["count"] for k, r in parent.items()}, pairing),
+            # a kind the target's guard did not scan holds its first list; unread, none does
+            bypass_kinds(held[basis + guard]) if basis + guard in held else None,
         )
     )
     if "HEAD:" + baseline not in blobs and base["source_sha"] != inputs.objects["HEAD"]:
