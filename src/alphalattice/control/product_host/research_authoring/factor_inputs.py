@@ -1048,14 +1048,7 @@ def _seal_factor_inputs(
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]
     index_stat = index.stat() if index_hash is not None else None
-    source_proofs = None
-    if os.name == "nt":
-        ordered = tuple(dict.fromkeys(sources.values()))
-        with storage.outside(*ordered):
-            source_proofs = _read_file_proofs(ordered)
-        source_digests = _proved_digests(source_proofs)
-    else:
-        source_digests = file_digests(sources.values())
+    source_digests = file_digests(sources.values())
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]
     if index_hash is not None:
@@ -1118,25 +1111,18 @@ def _seal_factor_inputs(
     kept = history.research_input_kept(bundle.binding_hash, workspace)
     needs_logical = include_alpha_handoff and not has_logical_files
     if kept and not needs_logical:
-        if source_proofs is not None:
-            with storage.outside(*source_proofs):
-                if not _file_proofs_match_paths(source_proofs):
-                    raise AuthoringError("research_experiment.source_changed_during_binding")
         read_factor_bundle(workspace, bundle.binding_hash)
     else:
         MarketDataRepository(source).load_universe_manifest_revision(universe)
         links_available = False
-        if os.name != "nt":
-            with staging_directory(parent) as probe:
-                first = Path(probe) / "first"
-                first.write_bytes(b"")
-                try:
-                    os.link(first, Path(probe) / "second")
-                    links_available = True
-                except OSError:
-                    pass
-        # A Windows hard link can change live ChangeTime before the final proof.
-        stage_input = _copy_input_bytes if os.name == "nt" else _copy_input
+        with staging_directory(parent) as probe:
+            first = Path(probe) / "first"
+            first.write_bytes(b"")
+            try:
+                os.link(first, Path(probe) / "second")
+                links_available = True
+            except OSError:
+                pass
         required = sum(
             0
             if links_available and item.suffix == ".parquet" and item.is_relative_to(workspace)
@@ -1151,7 +1137,7 @@ def _seal_factor_inputs(
                 src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                stage_input(workspace, src, target)
+                _copy_input(workspace, src, target)
                 if include_alpha_handoff and src in panel_chunks:
                     pending_chunks[target] = expected
                 elif file_digest(target) != expected:
@@ -1214,22 +1200,16 @@ def _seal_factor_inputs(
                 )
             if (source / "market-data.duckdb.wal").exists():
                 raise AuthoringError("research_experiment.source_changed_during_binding")
-            if source_proofs is not None:
-                # One named Windows stamp per input, after staging, against the
-                # version the worker observed on both sides of the digest.
-                with storage.outside(*source_proofs):
-                    sources_match = _file_proofs_match_paths(source_proofs)
-            else:
-                # The private selection index's copied bytes already proved their digest.
-                live_sources = tuple(
-                    (sources[name], expected)
-                    for name, expected in files
-                    if snapshot is None or name != "market-data.duckdb"
-                )
-                final_digests = file_digests(path for path, _ in live_sources)
-                sources_match = all(
-                    final_digests[path] == expected for path, expected in live_sources
-                )
+            # Each live source against the digest proved before staging, read through the
+            # verification center: a link's new change time costs a fresh read, never a copy.
+            # The private selection index's copied bytes already proved their digest.
+            live_sources = tuple(
+                (sources[name], expected)
+                for name, expected in files
+                if snapshot is None or name != "market-data.duckdb"
+            )
+            final_digests = file_digests(path for path, _ in live_sources)
+            sources_match = all(final_digests[path] == expected for path, expected in live_sources)
             if not sources_match:
                 raise AuthoringError("research_experiment.source_changed_during_binding")
             require_storage_capacity(workspace, additional_bytes=0)

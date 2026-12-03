@@ -26,8 +26,12 @@ from alphalattice.control.workspace_runtime.paths import (
     resolve_workspace_root,
 )
 from alphalattice.control.workspace_runtime.verified_facts import (
+    record_model_file_seal,
     record_sealed_file,
+    record_written_model_file_seal,
+    verified_bytes,
     verified_file_digest,
+    verified_model_file_seal,
 )
 from alphalattice.kernel.identity import (
     blake3_digest,
@@ -1060,6 +1064,9 @@ class ArtifactResolver:
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         staged.write_bytes(serialized)
         os.replace(staged, target)
+        record_written_model_file_seal(
+            target, ArtifactResolver, "projection_hash", projection_hash, serialized
+        )
         self._load_feature_panel_lifecycle_projection()
         return projection_hash
 
@@ -1256,15 +1263,23 @@ class ArtifactResolver:
         path = self._feature_panel_lifecycle_path()
         if not path.is_file():
             raise FileNotFoundError("feature panel lifecycle projection is missing")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        body, content = verified_bytes(path)
+        payload = json.loads(body)
         if not isinstance(payload, dict):
             raise ValueError("feature panel lifecycle projection is invalid")
-        claimed_hash = payload.get("projection_hash")
-        identity = dict(payload)
-        identity.pop("projection_hash", None)
-        actual_hash = canonical_hash(identity, ensure_ascii=False)
-        if claimed_hash != actual_hash:
-            raise ValueError("feature panel lifecycle projection hash is invalid")
+        claimed_hash = str(payload.get("projection_hash"))
+        # The writer's seal names these exact bytes; other bytes re-prove their identity once.
+        with verified_model_file_seal(
+            path, ArtifactResolver, "projection_hash", claimed_hash, content
+        ) as sealed:
+            if not sealed:
+                identity = dict(payload)
+                identity.pop("projection_hash", None)
+                if claimed_hash != canonical_hash(identity, ensure_ascii=False):
+                    raise ValueError("feature panel lifecycle projection hash is invalid")
+                record_model_file_seal(
+                    path, ArtifactResolver, "projection_hash", claimed_hash, content
+                )
         return payload
 
     @staticmethod

@@ -632,6 +632,13 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         [],
         {},
     ),
+    "a-placement-that-records-its-model-seal-passes": (
+        _STORE,
+        _RECORDS + "import os\ndef put(staged, path, body):\n    os.replace(staged, path)\n"
+        "    record_written_model_file_seal(path, M, 'f', blake3_digest(body), body)\n",
+        [],
+        {},
+    ),
     "one-seal-covers-only-its-own-placement": (
         _STORE,
         _RECORDS + "import os\ndef put(a, b, first, second, body):\n    os.replace(a, first)\n"

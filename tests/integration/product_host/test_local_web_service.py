@@ -2652,6 +2652,8 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     inputs: Path, tmp_path: Path, monkeypatch
 ):
     """Binding refuses corrupt or changed inputs."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     from alphalattice.control.product_host.research_authoring import factor_inputs as owner
 
@@ -2682,7 +2684,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    staged_copy = "_copy_input_bytes" if os.name == "nt" else "_copy_input"
+    staged_copy = "_copy_input"
     copy_input = getattr(owner, staged_copy)
     original_bytes = lifecycle.read_bytes()
     original_stat = lifecycle.stat()
@@ -2700,6 +2702,35 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     finally:
         lifecycle.write_bytes(original_bytes)
         monkeypatch.setattr(owner, staged_copy, copy_input)
+    assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
+    # A workspace-owned source: _copy_input stages its sealed Parquet chunks by link on every
+    # platform. A chunk's shared body changed once it is linked: the binding refuses it.
+    owned = workspace / "owned-source"
+    shutil.copytree(source, owned)
+    linked: list[Path] = []
+
+    def change_linked_chunk(workspace_, src, target):
+        copy_input(workspace_, src, target)
+        if linked or "feature-panel" not in src.as_posix() or not target.samefile(src):
+            return
+        linked.append(target)
+        table, before = pq.read_table(src), src.stat()
+        column = next(i for i, f in enumerate(table.schema) if pa.types.is_floating(f.type))
+        values = table.column(column).to_pylist()
+        values[0] = 1.0 if values[0] is None else values[0] + 1.0
+        changed = pa.BufferOutputStream()
+        pq.write_table(table.set_column(column, table.field(column), pa.array(values)), changed)
+        src.write_bytes(changed.getvalue().to_pybytes())  # in place: the link sees it
+        os.utime(src, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    monkeypatch.setattr(owner, staged_copy, change_linked_chunk)
+    try:
+        with pytest.raises(AuthoringError, match="source_changed_during_binding"):
+            bind_factor_inputs(**{**bind, "source": owned})
+    finally:
+        monkeypatch.setattr(owner, staged_copy, copy_input)
+        shutil.rmtree(owned)
+    assert linked  # the real staging linked the chunk it then refused
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.

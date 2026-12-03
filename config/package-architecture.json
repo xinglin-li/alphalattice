@@ -1299,10 +1299,6 @@
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
     },
-    "src/alphalattice/control/product_host/storage/plan_previews.py::PreviewRegistry._seal::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
     "src/alphalattice/control/product_host/storage/retention.py::BoundedStorageRetentionOwner._publish::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"

@@ -1907,7 +1907,9 @@ _BYTE_DIGESTS = frozenset(
         "whole_digest",
     }
 )
-_SEAL_RECORDS = frozenset({"record_sealed", "record_sealed_file", "written"})
+_SEAL_RECORDS = frozenset(
+    {"record_sealed", "record_sealed_file", "record_written_model_file_seal", "written"}
+)
 """The trust record's writer ports; ``verified_file_digest`` and ``record_file_fact`` record only
 when called with ``written``."""
 
