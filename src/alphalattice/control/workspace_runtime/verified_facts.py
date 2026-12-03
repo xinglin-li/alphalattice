@@ -18,6 +18,8 @@
 - A **file fact** binds a value derived from a file's bytes to its kind and the file's
   BLAKE3 digest. xxh3 indexes the complete canonical key; a hit compares that key. It is kept
   beside the digests in `runtime/verified-files.jsonl`, or for the process.
+- A **stored body** is proved against its recorded digest and size from the bytes held by the
+  read. Its proof is counted for the current stage and is never kept for a later read.
 
 A missing fact only costs the full computation: the records are rebuildable caches, and a
 store that predates the year-fact table holds none until its first writer creates it.
@@ -28,6 +30,8 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
+import zlib
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, suppress
@@ -36,7 +40,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
-from typing import BinaryIO, TextIO, cast
+from typing import BinaryIO, Final, Literal, TextIO, cast
 
 import duckdb
 
@@ -61,6 +65,7 @@ from alphalattice.kernel.identity import (
     Stamp,
     TrustEntry,
     bind_sealed,
+    blake3_hex,
     change_xxh3_128_hex,
     integrity_blake3,
     integrity_blake3_path,
@@ -72,6 +77,11 @@ from alphalattice.kernel.identity import (
 FILE_FACTS = Path("runtime") / "verified-files.jsonl"
 FILE_TRUST = Path("runtime") / "file-trust.jsonl"
 FILE_TRUST_SCRUB = Path("runtime") / "file-trust-scrub.json"
+WORLD_OBJECT: Final = b"alphalattice-source-object world 1\n"
+"""A locator for a raw, BLAKE3-addressed body held by the World store."""
+SOURCE_OBJECT_ZLIB: Final = b"alphalattice-source-object zlib 1\n"
+"""One zlib stream whose declared size and digest describe its decoded body."""
+_WORLD_DIGEST = re.compile(rb"[0-9a-f]{64}")
 _SCRUB_STARTED = '"scrub-start-v1"'
 _SCRUB_CHECKED = '"scrub-checked-v1"'
 _SCRUB_DISCARDED = '"scrub-discard-v1"'
@@ -949,6 +959,68 @@ def verified_file_digest(
                     return integrity_blake3_path(path)
             return whole_digest(handle, kept)
     return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle, kept=kept)[0]
+
+
+@contextmanager
+def _body_proof_span() -> Iterator[None]:
+    """Keep counting failures on either side of the proof out of the read."""
+    measurement = None
+    with suppress(Exception):
+        candidate = span("verify", "body_digest")
+        candidate.__enter__()
+        measurement = candidate
+    try:
+        yield
+    finally:
+        if measurement is not None:
+            with suppress(Exception):
+                measurement.__exit__(None, None, None)
+
+
+def verified_body(
+    stored: bytes,
+    digest: str | None,
+    *,
+    form: Literal["raw", "world", "zlib"],
+    size: int | None = None,
+    read_world: Callable[[str], bytes] | None = None,
+    tagged: bool = True,
+) -> bytes | None:
+    """Prove the caller's stored bytes once and return the verified body, or None on mismatch.
+
+    A World locator supplies its own hex digest and resolves through the caller's reader. A
+    zlib source expands within its recorded size. Other digests are tagged unless the World
+    catalog supplies bare hex. Some records carry only a digest. Every call proves anew.
+    """
+    if form == "world":
+        if read_world is None or not stored.startswith(WORLD_OBJECT):
+            return None
+        match = _WORLD_DIGEST.fullmatch(stored, len(WORLD_OBJECT))
+        if match is None:
+            return None
+        key = match[0].decode("ascii")
+        stored = read_world(key)
+        if digest is not None and (not is_blake3(digest) or blake3_hex(digest) != key):
+            return None
+        digest, tagged = key, False
+    elif form == "zlib":
+        if size is None or size < 0 or not stored.startswith(SOURCE_OBJECT_ZLIB):
+            return None
+        expander = zlib.decompressobj()
+        try:
+            stored = expander.decompress(memoryview(stored)[len(SOURCE_OBJECT_ZLIB) :], size + 1)
+        except zlib.error:
+            return None
+        if not expander.eof or expander.unused_data:
+            return None
+    elif form != "raw":
+        raise ValueError(f"verification.body_form_unknown: {form}")
+    if digest is None or (size is not None and len(stored) != size):
+        return None
+    with _body_proof_span():
+        hashed = integrity_blake3(stored)
+    actual = tagged_blake3(hashed) if tagged else hashed.hexdigest()
+    return stored if actual == digest else None
 
 
 def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:

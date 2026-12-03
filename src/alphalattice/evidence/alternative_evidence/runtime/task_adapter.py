@@ -42,6 +42,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
+from alphalattice.control.workspace_runtime.verified_facts import verified_body
 from alphalattice.evidence.live_evidence.online_sources import (
     LayoutMemo,
     admit_parse_memo,
@@ -49,7 +50,7 @@ from alphalattice.evidence.live_evidence.online_sources import (
     use_unit_layouts,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest, is_blake3
+from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 from alphalattice.kernel.resources import TaskResource
 from alphalattice.protocols.actor_execution import ActorKind, ActorSubmissionBinding
 from alphalattice.protocols.actor_execution.answers import AnswerProblem
@@ -510,7 +511,7 @@ def _verify_table_view(
     if (
         content_digest != binding.parent_source_content_hash
         or media_type != binding.parent_media_type
-        or blake3_digest(content) != content_digest
+        or verified_body(content, content_digest, form="raw") is None
     ):
         raise ValueError("alternative_evidence.brief_table_view_original_mismatch")
     try:

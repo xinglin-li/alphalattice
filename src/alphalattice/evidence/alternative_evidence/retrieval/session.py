@@ -11,6 +11,7 @@ from sys import getsizeof
 from typing import Any, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.control.workspace_runtime.verified_facts import verified_body
 from alphalattice.evidence.live_evidence.online_sources import (
     PARSE_MEMO_ENTRY_BYTES,
     TableCell,
@@ -812,7 +813,7 @@ class AlternativeEvidenceRetrievalSession:
                 "alternative_evidence.table_view_original_unavailable" for _ in placeholders
             )
         content, content_digest, _media_type = original
-        if blake3_digest(content) != content_digest:
+        if verified_body(content, content_digest, form="raw") is None:
             raise ValueError("alternative_evidence.table_view_original_tampered")
         tables = self._original_tables(
             content, content_digest, source_name=reference.source_name, form=reference.document_type
@@ -914,7 +915,7 @@ class AlternativeEvidenceRetrievalSession:
                     f"original behind {reference.semantic_handle}"
                 )
             content, content_digest, media_type = original
-            if blake3_digest(content) != content_digest:
+            if verified_body(content, content_digest, form="raw") is None:
                 raise ValueError("alternative_evidence.table_view_original_tampered")
             if media_type != "text/html":
                 raise TableViewError(

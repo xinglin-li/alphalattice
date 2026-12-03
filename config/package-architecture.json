@@ -1403,54 +1403,6 @@
       "count": 1,
       "reason": "a document read by its content name and proved in full against it, the store's full proof (EV2)"
     },
-    "src/alphalattice/evidence/alternative_evidence/documents/library.py::EvidenceLibrary.read_revision::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::AlternativeEvidenceRetrievalSession._read_table_views::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::AlternativeEvidenceRetrievalSession._table_view_refusals::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_verify_table_view::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::source_object_bytes::file-verification": {
-      "count": 2,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world.py::_import_original::file-verification": {
-      "count": 2,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world.py::carry_originals::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world.py::original_locator_bodies::file-verification": {
-      "count": 2,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::body::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::exact::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::locator_body::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
-    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::workspace_body::file-verification": {
-      "count": 1,
-      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"

@@ -10,7 +10,6 @@ the workspace's own source-object store answers, as 0.2.7 did.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
@@ -18,10 +17,11 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import WORLD_OBJECT, verified_body
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_blake3
+from alphalattice.kernel.identity import identity_blake3
 
 from ..sources.contracts import (
     AcquiredEvidenceDocument,
@@ -29,33 +29,32 @@ from ..sources.contracts import (
     source_object_bytes,
 )
 
-WORLD_OBJECT: Final = b"alphalattice-source-object world 1\n"
-"""A source address pointing at its BLAKE3-addressed body in the machine data root."""
-
 
 def workspace_body(
     path: Path, reference: AcquiredEvidenceDocumentReference, *, root: Path | None = None
 ) -> bytes:
     """Read the original object or its world locator at the sealed BLAKE3 address."""
     stored = path.read_bytes()
-    if stored.startswith(WORLD_OBJECT) and (
-        len(stored) != reference.content_bytes or blake3_digest(stored) != reference.content_digest
-    ):
-        if root is None:
-            port = serving()
-            root = data_root() if port is None else port.root
-        stored = locator_body(stored, root)
-    return source_object_bytes(stored, reference.content_digest, reference.content_bytes)
+    digest, size = reference.content_digest, reference.content_bytes
+    if not stored.startswith(WORLD_OBJECT):
+        return source_object_bytes(stored, digest, size)
+    original = verified_body(stored, digest, form="raw", size=size)  # type: bytes | None
+    if original is not None:
+        return original
+    if root is None:
+        port = serving()
+        root = data_root() if port is None else port.root
+    return locator_body(stored, root, digest=digest, size=size)
 
 
-def locator_body(locator: bytes, root: Path) -> bytes:
+def locator_body(
+    locator: bytes, root: Path, *, digest: str | None = None, size: int | None = None
+) -> bytes:
     """Read the world body at a locator and verify its content address."""
-    key = locator[len(WORLD_OBJECT) :]
-    if not locator.startswith(WORLD_OBJECT) or re.fullmatch(rb"[0-9a-f]{64}", key) is None:
-        raise ValueError("alternative_evidence.source_object_tampered")
-    digest = key.decode("ascii")
-    body = _blob(root / "blobs" / digest)
-    if integrity_blake3(body).hexdigest() != digest:
+    body = verified_body(
+        locator, digest, form="world", size=size, read_world=lambda key: _blob(root / "blobs" / key)
+    )  # type: bytes | None
+    if body is None:
         raise ValueError("alternative_evidence.source_object_tampered")
     return body
 
@@ -126,7 +125,7 @@ def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
         )
     digest, byte_count = row
     content = _blob(port.root / "blobs" / digest)
-    if len(content) != byte_count or integrity_blake3(content).hexdigest() != digest:
+    if verified_body(content, digest, form="raw", size=byte_count, tagged=False) is None:
         raise DataError(
             f"world evidence body {doc_id}@{version_id} differs from its digest",
             code="alternative_evidence.source_object_tampered",
@@ -190,7 +189,12 @@ def body(
     held = False
     for digest, known in versions(port, (reference,), as_of)[0] if found is None else found:
         content = _blob(port.root / "blobs" / digest)
-        if blake3_digest(content) != reference.content_digest:
+        if (
+            verified_body(
+                content, reference.content_digest, form="raw", size=reference.content_bytes
+            )
+            is None
+        ):
             continue  # another version's body, of the same length
         if known:
             return Served(content, True)

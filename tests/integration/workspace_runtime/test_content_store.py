@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import threading
+import zlib
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
@@ -2126,9 +2127,56 @@ def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
     return facts.verified_file_digest(target)
 
 
+def _stored_body_forms(facts, _target, _clock, _tmp_path, monkeypatch) -> str:
+    content = b"one"
+    key = blake3(content).hexdigest()
+    reads = []
+
+    def read_world(address):
+        reads.append(address)
+        return content
+
+    world = b"alphalattice-source-object world 1\n" + key.encode("ascii")
+    zlib_header = b"alphalattice-source-object zlib 1\n"
+    cases = (
+        ("raw", content, _ONE, len(content), content, 1),
+        ("world", world, _ONE, len(content), content, 1),
+        ("zlib", zlib_header + zlib.compress(content), _ONE, len(content), content, 1),
+        ("raw", content, _TWO, len(content), None, 1),
+        ("raw", content, _ONE, len(content) + 1, None, 0),
+        ("raw", b"two", _ONE, len(content), None, 1),
+        ("world", world + b"x", _ONE, len(content), None, 0),
+        ("zlib", zlib_header + b"bad stream", _ONE, len(content), None, 0),
+    )
+    for form, stored, digest, size, expected, hashes in cases:
+        with collect() as timing:
+            body = facts.verified_body(stored, digest, size=size, form=form, read_world=read_world)
+        assert body == expected
+        if form != "zlib":
+            assert body is expected
+        counted = sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest")
+        assert counted == hashes
+    with (
+        collect() as timing,
+        pytest.raises(ValueError, match=r"verification\.body_form_unknown: unnamed"),
+    ):
+        facts.verified_body(content, _ONE, size=len(content), form="unnamed")
+    assert all(row["detail"] != "body_digest" for row in timing.rows())
+    assert reads == [key]
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("counting unavailable")
+
+    with collect() as timing:
+        monkeypatch.setattr(timing, "add", unavailable)
+        assert facts.verified_body(content, _ONE, size=len(content), form="raw") is content
+    return _ONE
+
+
 # Each input, the trust record's hashes it costs (a writer's hash of the file it renamed into
 # place included, and backup's single BLAKE3 proof) and the digest its last read gives.
 _TRUST_TABLE = {
+    "stored body forms": (_stored_body_forms, 0, _ONE),
     "write then read": (_write_then_read, 1, _ONE),
     "a request reads the same file twice": (
         partial(_request_file_observations, form="repeat"),
