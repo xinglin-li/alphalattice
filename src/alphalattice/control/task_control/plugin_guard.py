@@ -54,6 +54,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
+from alphalattice.kernel.telemetry import MemoryPeak, lifetime_peak_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
@@ -560,42 +561,6 @@ def _lower_to_low_integrity() -> None:
         kernel.CloseHandle(token)
 
 
-def _peak_bytes() -> int:
-    if sys.platform == "win32":
-
-        class Counters(ctypes.Structure):
-            _fields_ = [
-                ("cb", ctypes.c_uint32),
-                ("PageFaultCount", ctypes.c_uint32),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("rest", ctypes.c_size_t * 7),
-            ]
-
-        kernel = ctypes.WinDLL("kernel32")
-        kernel.GetCurrentProcess.restype = ctypes.c_void_p
-        kernel.K32GetProcessMemoryInfo.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-        ]
-        counters = Counters(cb=ctypes.sizeof(Counters))
-        if not kernel.K32GetProcessMemoryInfo(
-            kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-        ):
-            raise ctypes.WinError()
-        return int(counters.PeakWorkingSetSize)
-    if sys.platform == "linux":
-        # Its own image's peak: Linux keeps ru_maxrss across exec, so there it would carry the
-        # resident size of the process this child was forked from, its launcher's.
-        with open("/proc/self/status", "rb") as status:
-            fields = {key: value for key, _, value in (line.partition(b":") for line in status)}
-        return int(fields[b"VmHWM"].split()[0]) * 1024
-    import resource  # lazy: POSIX only
-
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return int(peak if sys.platform == "darwin" else peak * 1024)
-
-
 def install(
     guard: Guard,
     add: Callable[[Callable[[str, tuple[Any, ...]], None]], None] = sys.addaudithook,
@@ -657,12 +622,14 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if hold:
         open(os.path.join(staging, HOME, STARTED), "x").close()  # a mark, no data
     started = time.perf_counter()
+    sampled = MemoryPeak()  # its private bytes while the plugin runs, the one meter's quantity
     try:
         context = ExecutionContext.model_validate_json(
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        output = getattr(importlib.import_module(module), function)(given, context)
+        with sampled:
+            output = getattr(importlib.import_module(module), function)(given, context)
         if not guard.refusals:
             with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
                 json.dump(output, answer, sort_keys=True, allow_nan=False)
@@ -676,7 +643,9 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": _peak_bytes()}
+    # Joined with its lifetime peak where its platform keeps one (Windows, macOS; not Linux).
+    peak = max(sampled.bytes, lifetime_peak_bytes() or 0)
+    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": peak}
 
 
 def main() -> int:

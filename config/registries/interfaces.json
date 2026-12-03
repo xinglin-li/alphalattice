@@ -5795,7 +5795,12 @@
     },
     "port:telemetry": {
       "conformance_suite": [],
-      "consumers": [],
+      "consumers": [
+        "execution",
+        "observation_runtime",
+        "product_host",
+        "task_control"
+      ],
       "description": "Instrumentation and exporter boundary through the kernel telemetry port.",
       "implementations": [
         "alphalattice.kernel.telemetry"

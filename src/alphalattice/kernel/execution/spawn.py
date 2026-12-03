@@ -32,6 +32,7 @@ from sys import _getframe
 from typing import Any, Protocol, Self
 
 from alphalattice.kernel.resources import TaskResource, register_task_resource
+from alphalattice.kernel.telemetry import private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -720,15 +721,15 @@ class _PosixMemoryWatch:
             _, descendants = self.lineage.members(self.processes.process_iter())
             live.extend(member for member in descendants if member not in live)
             self.lineage.remember(descendants)
+        if self.memory is None:
+            return 0
         used = 0
-        if self.memory is not None:
-            for member in live:
-                with suppress(self.processes.NoSuchProcess, ProcessLookupError):
-                    used += (
-                        self.lineage.physical_footprint(member.pid)
-                        if self.lineage is not None
-                        else int(member.memory_full_info().uss)
-                    )
+        for member in live:
+            held = private_bytes(member.pid)
+            # an exited or zombie member drops out; a live one must read
+            if held is None and member.is_running() and _running(member, self.processes):
+                raise OSError(f"spawn.tree_memory_unreadable: pid {member.pid}")
+            used += held or 0
         return used
 
     def _watch(self) -> None:

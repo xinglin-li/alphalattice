@@ -502,6 +502,10 @@ _TRANSACTION = (
     f"{_STORE}:{{}}: owner-bypass transaction write; run it inside kernel.storage.transaction,"
     " which begins, commits and rolls back"
 )
+_MEMORY_READ = (
+    f"{_STORE}:{{}}: owner-bypass memory-read read; read private bytes through"
+    " kernel.telemetry (private_bytes or MemoryPeak)"
+)
 OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the registry names)
     "a-new-sqlite-connect-is-refused": (
         _STORE,
@@ -728,6 +732,23 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         [],
         {},
     ),
+    **{
+        f"a-memory-read-{form}": (_STORE, source, [_MEMORY_READ.format(line)], {})
+        for form, source, line in (
+            ("psutil", "import psutil\ndef read():\n    psutil.Process().memory_info()\n", 3),
+            ("psutil-full", "def read(process):\n    return process.memory_full_info().uss\n", 2),
+            ("getrusage", "import resource\ndef read():\n    resource.getrusage(0)\n", 3),
+            ("imported", "from resource import getrusage\ndef read():\n    getrusage(0)\n", 3),
+            ("windows", "def read(k, h, c):\n    k.K32GetProcessMemoryInfo(h, c, 80)\n", 2),
+            ("darwin", "def read(lib, pid, u):\n    lib.proc_pid_rusage(pid, 4, u)\n", 2),
+        )
+    },
+    "the-meter-reads-memory-and-a-lookalike-passes": (
+        "alphalattice.kernel.telemetry.meter",
+        "def read(k, h, c):\n    k.K32GetProcessMemoryInfo(h, c, 80)\n    return k.memory_info\n",
+        [],
+        {},
+    ),
     "a-transaction-owner-and-a-lookalike-pass": (
         "alphalattice.kernel.storage.transactions",
         "def transaction(c):\n    c.execute('BEGIN')\n    c.execute('COMMITTED_READS')\n",
@@ -744,9 +765,9 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
     ids=list(OWNER_BYPASS_CASES),
 )
 def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refusals, named):
-    """A connection, digest tag, canonical JSON, file verification, placement, catalog write or
-    transaction statement outside its owner is refused by kind, scope and repair; its owner's own
-    form and a named unit pass, and a named unit with no site left is stale."""
+    """A connection, digest tag, canonical JSON, file verification, placement, catalog write,
+    transaction or memory reading outside its owner is refused by kind, scope and repair; its
+    owner's form and a named unit pass, and a named unit with no site left is stale."""
     rows = {key: OwnerBypass(count=count, reason="fixture") for key, count in named.items()}
     found = owner_bypass_refusals({module: _owner_sites(source.encode("utf-8"))}, rows)
     assert sorted(found) == refusals

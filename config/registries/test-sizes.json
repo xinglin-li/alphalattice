@@ -2777,6 +2777,14 @@
       "until": "2026-11-18",
       "class": "unstable",
       "since": "2026-11-16"
+    },
+    {
+      "node": "tests/integration/task_control/test_plugin_child.py::test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name",
+      "owner": "tests.task_control",
+      "reason": "In an observed Windows environment, a process at medium integrity cannot set a mandatory integrity label (SetNamedSecurityInfoW answers access denied), so the guarded child's staging cannot be labelled; other Windows and macOS environments run it. Review by its date.",
+      "until": "2026-12-06",
+      "class": "environment",
+      "since": "2026-12-02"
     }
   ],
   "mandatory": [

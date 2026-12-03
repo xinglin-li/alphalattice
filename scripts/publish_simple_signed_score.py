@@ -41,9 +41,6 @@ PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLAYPEN_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # noqa: E402
-    peak_rss_bytes,
-)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (  # noqa: E402
     AlphaDevelopmentArtifactStore,
@@ -72,6 +69,7 @@ from alphalattice.investment.risk_research.experiments.development_artifacts imp
 from alphalattice.investment.risk_research.surfaces.artifacts import (  # noqa: E402
     RiskArtifactStore,
 )
+from alphalattice.kernel.telemetry import lifetime_peak_bytes  # noqa: E402
 
 
 def _emit(stage: str, started: float, **values: object) -> None:
@@ -147,7 +145,7 @@ def main(argv: tuple[str, ...] | None = None) -> int:
             binding_hash=arguments.binding_hash,
             disposition=resolved.disposition,
             rederived=resolved.rederived,
-            peak_rss_bytes=peak_rss_bytes(),
+            peak_rss_bytes=lifetime_peak_bytes() or 0,
         )
         return 0 if resolved.rederived else 5
 
@@ -218,7 +216,7 @@ def main(argv: tuple[str, ...] | None = None) -> int:
         feature_formula=binding.feature_formula,
         feature_methodology_identity=binding.feature_methodology_identity,
         strategy_scope=binding.strategy_scope,
-        peak_rss_bytes=peak_rss_bytes(),
+        peak_rss_bytes=lifetime_peak_bytes() or 0,
         provider_calls=0,
         holdout_access_count=0,
         pointer_mutation_count=0,

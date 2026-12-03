@@ -1842,9 +1842,20 @@ _TRANSACTION_OWNERS: Final = frozenset(
 _RUNS_SQL = frozenset({"execute", "sql", "query"})
 _TRANSACTION_METHODS = frozenset({"begin", "commit", "rollback"})
 """The engines' method forms of a transaction statement: DuckDB's and SQLite's take no argument."""
+_MEMORY_READS = frozenset(
+    {  # psutil's, POSIX's and the native per-process memory readings
+        "memory_info",
+        "memory_full_info",
+        "getrusage",
+        "GetProcessMemoryInfo",
+        "K32GetProcessMemoryInfo",
+        "proc_pid_rusage",
+    }
+)
 _TRANSACTION_WORD = re.compile(r"\s*(BEGIN|COMMIT|ROLLBACK)\b", re.IGNORECASE)
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
+    "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
     "connect": frozenset(
         {
             "alphalattice.control.workspace_runtime.reader_threads",  # the workspace DuckDB
@@ -1881,6 +1892,7 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "unrecorded-seal": "record the placed file's digest with record_sealed",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
+    "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
 }
 _CATALOG_WRITES = frozenset({("INSERT", "INTO"), ("DELETE", "FROM"), ("MERGE", "INTO")})
 _BYTE_DIGESTS = frozenset(
@@ -2208,7 +2220,9 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
     ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
     conditional, or a module constant holding one; or a ``begin()``, ``commit()`` or
     ``rollback()`` with no argument on a receiver the module runs SQL on (``execute``, ``sql`` or
-    ``query``), the engines' method forms."""
+    ``query``), the engines' method forms. ``memory-read``: a call of a per-process memory
+    reading (psutil's ``memory_info`` or ``memory_full_info``, ``resource.getrusage``,
+    ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver."""
     tree = ast.parse(data.decode("utf-8"))
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
@@ -2361,6 +2375,8 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
                 sites.append([n.lineno, "connect", own])
             if isinstance(n, ast.Call) and (transacts(n, values) or ends(n)):
                 sites.append([n.lineno, "transaction", own])
+            if isinstance(n, ast.Call) and called(n) in _MEMORY_READS:
+                sites.append([n.lineno, "memory-read", own])
             spelled = text(n)
             if spelled is None or id(n) in docstrings or not _inside_text(n, parents):
                 continue

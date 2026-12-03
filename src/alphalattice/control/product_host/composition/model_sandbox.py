@@ -21,16 +21,15 @@ import io
 import json
 import os
 import shutil
-import threading
 import time
 from pathlib import Path
 from typing import Any, cast
 
-import psutil
 import yaml  # type: ignore[import-untyped]
 
 from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.telemetry import MemoryPeak
 
 from .saved_object_readback import carry_copy, copy_workspace, probe
 
@@ -61,29 +60,6 @@ def _probe(copy: Path, work: Path, out: Path) -> dict[tuple[str, str, str], str]
         shutil.rmtree(harvest, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
     return _verdicts(out)
-
-
-class _Peak:
-    """The process's resident memory at its highest while a study runs, sampled."""
-
-    def __init__(self) -> None:
-        self._process = psutil.Process()
-        self.bytes = self._process.memory_info().rss
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._sample, daemon=True)
-
-    def _sample(self) -> None:
-        while not self._stop.wait(0.2):
-            self.bytes = max(self.bytes, self._process.memory_info().rss)
-
-    def __enter__(self) -> _Peak:
-        self._thread.start()
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self._stop.set()
-        self._thread.join()
-        self.bytes = max(self.bytes, self._process.memory_info().rss)
 
 
 def _operate(session: Any, document: dict[str, Any]) -> dict[str, Any]:
@@ -158,7 +134,7 @@ def _run_study(copy: Path, model_id: str, study: Path | None) -> tuple[str, floa
         if plan.get("status") != "PLANNED":
             raise ValueError(f"model_sandbox.study_refused:{plan.get('failure_code')}")
         started = time.perf_counter()
-        with _Peak() as peak:
+        with MemoryPeak() as peak:
             sent = _operate(
                 session, {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan["plan_hash"]}
             )

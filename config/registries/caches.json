@@ -4142,6 +4142,46 @@
       },
       "source_commit": "469ee7d0f13fd56f1e7151dc97f0c69e0158fba7",
       "description": "Keeps each published market selection's bodies as this process read them from the catalog, so a fresh database instance of any file holding the same selection fills its in-memory copy without attaching or reading the catalog again."
+    },
+    "src/alphalattice/kernel/telemetry/meter.py::_kernel32::windows-memory-counters-library": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_kernel32"
+      ],
+      "definition_line": 56,
+      "key": "Unit key: the process's one loaded library",
+      "dependency_coverage": "None: Windows' kernel32 with the memory meter's calls typed, fixed for the process",
+      "invalidation_rule": "Process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "Yes: the next reading loads the library again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _kernel32 in meter"
+      },
+      "source_commit": "7d96fb1694d1d04e9a4a26e739056c753ee1b43e",
+      "description": "Keeps Windows' kernel32, its memory-counter calls typed, for the memory meter's readings in one process."
+    },
+    "src/alphalattice/kernel/telemetry/meter.py::_proc_pid_rusage::macos-process-usage-call": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_proc_pid_rusage"
+      ],
+      "definition_line": 73,
+      "key": "Unit key: the process's one loaded library",
+      "dependency_coverage": "None: macOS' libproc proc_pid_rusage with its argument types, fixed for the process",
+      "invalidation_rule": "Process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "Yes: the next reading loads the library again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _proc_pid_rusage in meter"
+      },
+      "source_commit": "7d96fb1694d1d04e9a4a26e739056c753ee1b43e",
+      "description": "Keeps macOS' proc_pid_rusage, typed, for the memory meter's footprint readings in one process."
     }
   }
 }

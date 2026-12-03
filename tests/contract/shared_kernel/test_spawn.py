@@ -395,15 +395,14 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
                 is_running=lambda: True,
                 status=lambda: psutil.STATUS_RUNNING,
                 children=lambda *, recursive: (),
-                memory_info=lambda amount=amount: SimpleNamespace(rss=amount + 200),
-                memory_full_info=lambda amount=amount: SimpleNamespace(uss=amount),
             )
-            for pid, amount in members_by_pid.items()
+            for pid in members_by_pid
         ]
+        # Each member is charged its private bytes, read by the one meter.
+        monkeypatch.setattr(execution_spawn, "private_bytes", members_by_pid.__getitem__)
         ancestry = SimpleNamespace(
             remember=lambda _members: None,
             members=lambda _candidates: (False, processes),
-            physical_footprint=members_by_pid.__getitem__,
         )
         watch = object.__new__(execution_spawn._PosixMemoryWatch)
         watch._lock = threading.RLock()
@@ -416,6 +415,13 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
             processes[1].children = lambda **_: pytest.fail("repeated the recursive tree scan")
         observed = watch._sample()
         assert observed == sum(members), f"{observed} == {sum(members)}"
+        # A live member whose private bytes cannot be read fails the watch; an exited one drops out.
+        monkeypatch.setattr(execution_spawn, "private_bytes", lambda pid: None)
+        with pytest.raises(OSError, match=r"spawn\.tree_memory_unreadable: pid 1"):
+            watch._sample()
+        for process in processes:
+            process.is_running = lambda: False
+        assert watch._sample_owned() == 0
         return
     if mode == "cancel-retired-pool":
         if sys.platform == "linux":

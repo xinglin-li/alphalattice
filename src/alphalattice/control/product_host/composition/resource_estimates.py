@@ -27,8 +27,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import psutil
-
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     available_work_memory_bytes,
 )
@@ -42,6 +40,7 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.telemetry import private_bytes
 
 MEMORY_INSUFFICIENT = "execution.memory_insufficient"
 _HOLDING_MEMORY = frozenset({TaskLifecycle.RUNNING, TaskLifecycle.CANCEL_REQUESTED})
@@ -308,7 +307,7 @@ class ResourceGate:
         others = [self._by_task[held] for held in older if held in self._by_task]
         unreached = sum(self.estimate(*other)["peak_memory_bytes"] for other in others)
         if unreached:
-            unreached = max(0, unreached - psutil.Process().memory_info().rss)
+            unreached = max(0, unreached - (private_bytes() or 0))
         if available is None or available >= estimate["peak_memory_bytes"] + unreached:
             return None
         return MEMORY_INSUFFICIENT

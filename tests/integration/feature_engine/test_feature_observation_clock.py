@@ -1093,12 +1093,8 @@ def test_process_resource_monitor_reports_a_time_aligned_live_child_tree(
     finally:
         usage = monitor.finish()
 
-    observed = psutil.Process().memory_info().rss
-    measured = process_metrics.current_rss_bytes()
-    if sys.platform == "darwin":
-        assert measured == 0  # the existing /proc-based reader is unavailable here
-    else:
-        assert abs(measured - observed) < 4 * 1024 * 1024
+    # The one meter reads private bytes on every platform, macOS included (it read 0 there before).
+    assert usage.peak_rss_bytes > 0
     cpu = psutil.Process().cpu_times()
     assert abs(process_metrics.process_cpu_seconds() - cpu.user - cpu.system) < 0.25
     with monkeypatch.context() as patched:

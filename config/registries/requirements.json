@@ -2123,6 +2123,7 @@
       "seconds": 1,
       "lower_layer": "It runs a real heartbeat thread through the installed execution port, which imports the platform's native process owner."
     },
+
     "execution.orders_tasks_within_the_grant": {
       "description": "Execution starts interactive work before queued background work, starts only the granted width, and terminates a cancelled, timed out or broken execution by name.",
       "lower_layer": "The assertion coordinates actual Task work and saturation in the existing Task Control holder across concurrent executions.",
@@ -4129,6 +4130,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Only the integrated runner and registry can prove the actual last receipt stays unpublished when execution or recovery leaks a resource."
+    },
+    "telemetry.memory_is_read_as_one_private_quantity": {
+      "description": "The meter reads a process's private bytes on every platform, None for one gone, and a lifetime or block peak.",
+      "owner": "alphalattice.kernel.telemetry",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It reads the operating system's own memory counters through its native library, which a unit test may not load."
     },
     "testing.a_golden_builds_only_where_declared": {
       "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",
