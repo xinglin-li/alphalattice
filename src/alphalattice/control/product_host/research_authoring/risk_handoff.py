@@ -53,6 +53,9 @@ from alphalattice.investment.risk_research.estimators.catalog import (
 from alphalattice.investment.risk_research.estimators.domains import COVARIANCE_RECIPE_SCHEMA_ID
 from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.investment.risk_research.experiments.development import RiskDevelopmentCancelled
+from alphalattice.investment.risk_research.experiments.development_artifacts import (
+    admit_kept_covariance,
+)
 from alphalattice.investment.risk_research.experiments.formation_selection import (
     FormationSelectionPolicy,
     eligible_formation_sessions,
@@ -547,6 +550,9 @@ def _developed_in_child(
             if failure.type_name == RiskDevelopmentCancelled.__name__:
                 raise RiskDevelopmentCancelled(str(failure)) from None
             raise
+        # The child holds no history, so it kept its chunks; it has answered, so it writes no
+        # more. A stopped or refused build's chunks stay kept, for its resume or the upgrade.
+        admit_kept_covariance(arguments["output_workspace"])
         return answer
 
     return develop

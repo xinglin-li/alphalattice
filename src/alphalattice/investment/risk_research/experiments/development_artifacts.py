@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal, Self
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -45,6 +46,7 @@ from alphalattice.investment.risk_research.experiments.contracts import (
 )
 from alphalattice.investment.risk_research.surfaces.artifacts import (
     CovarianceChunkLease,
+    FloatArray,
     RiskArtifactError,
     RiskArtifactStore,
 )
@@ -389,6 +391,19 @@ def _legacy_covariance_chunks(
         if key not in seen and path.is_file():
             seen.add(key)
             yield store, chunk, axis
+
+
+def admit_kept_covariance(folder: Path) -> None:
+    """Admit in the Host each chunk a writer outside it kept under `folder` as its packed file,
+    then remove the file: the Host holds it as a chunk it wrote, so no upgrade finds it. Outside
+    a Host, the file stays, as the writer's own (`publish_covariance_chunk`)."""
+    if not history.recording():
+        return
+    for store, chunk, axis in list(_legacy_covariance_chunks(folder)):
+        target = store.chunk_path(chunk)  # its length and digest proved
+        packed: FloatArray = np.frombuffer(target.read_bytes(), dtype="<f8")
+        store.admit_covariance(chunk, axis, packed.reshape(chunk.matrix_count, -1))
+        target.unlink()
 
 
 def carry_risk_covariance(
