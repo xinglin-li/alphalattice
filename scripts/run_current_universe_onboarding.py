@@ -33,6 +33,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import
     CurrentUniverseMaintenance,
 )
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (  # noqa: E402
+    DEFAULT_HYDRATION_WORKERS,
     CurrentUniverseOnboarding,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (  # noqa: E402
@@ -108,7 +109,7 @@ def _parser() -> argparse.ArgumentParser:
         help="optional number of complete listing units to advance before returning safely",
     )
     parser.add_argument("--hydration-chunk-size", type=int, default=25)
-    parser.add_argument("--hydration-workers", type=int, default=2)
+    parser.add_argument("--hydration-workers", type=int, default=DEFAULT_HYDRATION_WORKERS)
     return parser
 
 

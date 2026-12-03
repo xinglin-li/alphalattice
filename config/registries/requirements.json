@@ -2816,6 +2816,13 @@
       "layer": "contract",
       "seconds": 20
     },
+    "market_data_ops.history_download_refills_under_the_provider_limit": {
+      "description": "History downloads refill around slow calls, halve the next width on a provider limit, and leave other listings eligible when one listing fails.",
+      "lower_layer": "The next attempt reads the width and failed listing states from the actual onboarding store.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 12
+    },
     "market_data_ops.hydration_provider_conformance": {
       "description": "Every one-response history provider returns the daily port's own rows with in-window actions, adjusted closes and repaired sessions that name only those rows.",
       "owner": "alphalattice.foundation.market_data_ops",

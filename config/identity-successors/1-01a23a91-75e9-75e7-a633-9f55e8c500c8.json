@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:bc88366a7b97e2034797526b5697e1b905077ed9809bdb88baeeedfa3c09444f",
+   "successor": "blake3:33e903fdcf3585942c23aacebc851c424ba72ac701f611024c84f36ead2593b2",
+   "change": "Stream history downloads with bounded provider concurrency",
+   "reason": "The history download refills its free slots and starts a provider cooldown when the refusal settles; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families (carried across composition on 4231ab99c52bf68d91ee1f5ad0482a9771320064)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7ad637fe50a083b598905eeeb3a18cb34d7312524ccae510fde99977c2ae7133",
+   "successor": "blake3:75cb2d62b34b16a4af5539d26fe1859a38c9e5c4ce24f849eb0251d1764cfcf9",
+   "change": "Stream history downloads with bounded provider concurrency",
+   "reason": "The history download refills its free slots and starts a provider cooldown when the refusal settles; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families (carried across composition on 4231ab99c52bf68d91ee1f5ad0482a9771320064)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:0ef543c224d09ddcc7be4bf0b139af79474d91c359b12aa70824094fc8febcfa",
+   "successor": "blake3:1b28d12e5ebfa9896581fbcd42558814a50e81a7ee850f5931eb5c7239ca94ab",
+   "change": "Stream history downloads with bounded provider concurrency",
+   "reason": "The history download refills its free slots and starts a provider cooldown when the refusal settles; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families (carried across composition on 4231ab99c52bf68d91ee1f5ad0482a9771320064)"
+  }
+ ]
+}

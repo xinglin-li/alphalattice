@@ -4609,9 +4609,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::hydration_workers::2": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::DEFAULT_HYDRATION_WORKERS::6": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "Limits concurrent history downloads before any provider deferral lowers the width."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::jitter_seconds::16": {
 "class": "LIMIT",

@@ -52,7 +52,6 @@
     "src/alphalattice/foundation/feature_engine/publication/snapshots.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/feature_engine/runtime/service.py::call-without-timeout": 1,
     "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::call-without-timeout": 2,
-    "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::call-without-timeout": 1,
     "src/alphalattice/interface/local_application/dispatcher.py::swallowed-in-loop": 1,
     "src/alphalattice/interface/local_application/failure_codes.py::swallowed-in-loop": 1,
     "src/alphalattice/interface/local_application/native_setup.py::swallowed-in-loop": 1,
