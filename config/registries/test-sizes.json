@@ -2057,6 +2057,13 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations, stops for its audit after binding its own working membership, and resumes on it.",
+      "admitted": "2026-12-03: measured 145 s on a Windows host, over the Medium limit; returns to Medium when measured under 60 s",
+      "size_contract": "nightly_only"
+    },
+    {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_portfolio_draft_offers_only_risk_choices_its_reader_admits*",
       "owner": "tests.researcher_methodology_surface",
       "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: historical maximum 310.792 s, over the 60 s Medium limit; returns to Medium when a candidate or nightly measurement shows it under 60 s.",
@@ -2128,6 +2135,11 @@
     }
   ],
   "budget_admissions": [
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "value": 900,
+      "admitted": "2026-12-03: registered nightly-only beside its own-move siblings; the real road's audit stop and resume took 145 s on a Windows host, and as a Large test it is killed only as hung, at 900 s"
+    },
     {
       "budget": "large:tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "value": 900,

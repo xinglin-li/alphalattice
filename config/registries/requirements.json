@@ -1743,6 +1743,18 @@
         "decided": "2026-11-18: over the medium admission seconds as on develop; its process cases fall 9 -> 8 and its seconds stay at or below 60"
       }
     },
+    "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
+      "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
+      "lower_layer": "It crosses three owners on real stores: the data update's plan and confirm, the Host's operations dispatch, and the research update's resume on its own move.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": ["growth", "large", "over_budget"],
+        "why": "The fault showed only at the run boundary, on a research update whose own data stage bound its universe before stopping for its audit; a unit holder of the offer stayed green while the offered run refused. That needs the installed book's road, as its own-move siblings do.",
+        "decided": "2026-12-03: one journey on the real road, nightly-only beside its siblings, at 900 s; the offer-only unit holder it replaces is removed."
+      }
+    },
     "data_platform.session_authority_is_content_addressed": {
       "description": "The Host resolves one trading calendar: weekends are covered but are not sessions, and one range always seals the same axis while a narrower range seals another.",
       "owner": "alphalattice.control.data_platform",

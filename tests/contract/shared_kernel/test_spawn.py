@@ -6,6 +6,7 @@ import json
 import logging
 import multiprocessing
 import os
+import pickle
 import subprocess
 import sys
 import threading
@@ -509,7 +510,13 @@ def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monke
     observer.is_alive.side_effect = [True, False] if form == "observer late" else None
     observer.is_alive.return_value = False
     observer.exitcode = 1 if form == "observer dead" else 0
-    context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=lambda **_: observer)
+    crossed = []  # the Host's memory as spawn pickles it for its observer process
+
+    def process(**spawned):
+        crossed.append(pickle.loads(pickle.dumps(spawned["args"][1])))
+        return observer
+
+    context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=process)
     monkeypatch.setattr(
         execution_spawn, "linux_scope_available", lambda: form != "cgroup unavailable"
     )
@@ -547,6 +554,9 @@ def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monke
         }
     assert memory.unproved == (reason and f"spawn.cgroup_admission_unproved: {reason}")
     assert observer.kill.called is (form == "observer late")
+    assert [(sent.budget_bytes, sent.read_bytes) for sent in crossed] == (
+        [] if form == "cgroup unavailable" else [(100, None)]
+    )
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

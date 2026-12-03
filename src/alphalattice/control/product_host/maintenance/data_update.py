@@ -576,6 +576,9 @@ class WorkspaceDataUpdateApplication:
     recorded_data_confirmation: Callable[[DataRemediationExecutionReceipt], bool] | None = None
     data_rule: Callable[[UUID], Any] | None = None
     cycle_owner: Callable[[str], str | None] | None = None
+    stage_plan: Callable[[TaskRecord], WorkspaceDataUpdatePlan | None] | None = None
+    """A research update's sealed data plan once its data stage stopped for a full-history audit,
+    read by its own owner (the Host's operations wire it), else None."""
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -1989,10 +1992,18 @@ class WorkspaceDataUpdateApplication:
     ) -> Iterator[tuple[TaskRecord, WorkspaceDataUpdatePlan]]:
         """Each stopped membership change among these Tasks that still owes its Panel."""
         for task in tasks:
-            if task.task_kind == self.task_kind and task.lifecycle is TaskLifecycle.BLOCKED:
-                plan = self._plan_of(task, require_current=False)
-                if self._partial_transition(task, plan, state):
+            if task.lifecycle is TaskLifecycle.BLOCKED:
+                plan = self._stage_plan(task)
+                if plan is not None and self._partial_transition(task, plan, state):
                     yield task, plan
+
+    def _stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
+        """The data plan a Task ran: this update's own, or the one a research update sealed for
+        its data stage once that stage stopped for a full-history audit, so the audit confirmed
+        here is recorded onto that stage's cycle and the stopped research update resumes."""
+        if task.task_kind == self.task_kind:
+            return self._plan_of(task, require_current=False)
+        return None if self.stage_plan is None else self.stage_plan(task)
 
     def _supplemented(
         self, audit: WorkspaceDataUpdatePlan

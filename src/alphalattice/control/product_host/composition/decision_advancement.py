@@ -992,10 +992,22 @@ class DecisionAdvancementApplication:
     def _stopped(
         self, envelope: TaskInputEnvelope, *, matched: TaskRecord | None = None
     ) -> TaskRecord | None:
-        """The plan's stopped Task a rerun takes up as itself, if any."""
+        """The plan's stopped Task a rerun takes up as itself, if any: deferred, owed a recovery,
+        or blocked by a data stage stop its rerun resumes (a full-history audit confirmed)."""
         tasks = (matched,) if matched is not None else self.session.task_control_registry.tasks()
         stops = {TaskLifecycle.DEFERRED, TaskLifecycle.RECOVERY_REQUIRED}
-        return next((t for t in tasks if t.input == envelope and t.lifecycle in stops), None)
+        return next(
+            (
+                t
+                for t in tasks
+                if t.input == envelope
+                and (
+                    t.lifecycle in stops
+                    or (t.lifecycle is TaskLifecycle.BLOCKED and self.data.resumes(t.failure_code))
+                )
+            ),
+            None,
+        )
 
     def _cycle_owner(self, cycle_id: str) -> str | None:
         """The update Task whose own plan derives a data cycle, for a bind recorded before binds

@@ -91,6 +91,18 @@ class TreeMemory:
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
 
+    def __getstate__(self) -> dict[str, object]:
+        """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
+        the serving process's admission lock, live reader or reservations, which stay here."""
+        state = dict(self.__dict__)
+        del state["_reserve_lock"]
+        return state | {"read_bytes": None, "_reserved_bytes": 0}
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """Rebuild a received copy with its own admission lock."""
+        self.__dict__.update(state)
+        self._reserve_lock = threading.Lock()
+
     @property
     def enforce(self) -> bool:
         """A tree with no declared budget only observes, regardless of mode."""

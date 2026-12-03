@@ -1037,6 +1037,72 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             assert len(provider.calls) == asked
 
 
+@pytest.mark.proves("data_platform.a_research_updates_audit_stop_resumes_by_its_own_run")
+def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed(
+    tmp_path: Path, book_under_review: Path, working_membership_provider, monkeypatch, capsys
+) -> None:
+    """An update whose data stage bound its own universe and then stopped for a full-history audit
+    resumes, once the agent confirms the audit the data update proposes, as the same Task on that
+    universe. Long (about 2.5 min): a copy of the real research installation, activated."""
+
+    clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
+    provider = working_membership_provider(book_under_review)
+    provider.unavailable = False
+    provider.restate_held_bar("SAA")
+    with forward_copy(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        workspace=book_under_review,
+        provider=provider,
+        clock=lambda: clock[0],
+    ) as (live, cli, attempts):
+        # Activation admits the update; its data stage binds the candidate retry's universe, then
+        # the restated bar stops it for the audit.
+        live.dispatcher.drain_for_tests()
+        registry = live.session.task_control_registry
+        (stopped,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+        task = str(stopped.task_id)
+        audit_code = "data.full_history_audit_approval_required"
+        assert (stopped.lifecycle.value, stopped.failure_code) == ("BLOCKED", audit_code), stopped
+        own = live.operations.data_update._registry().working_binds()[-1]
+        assert (own.owner_task, own.authority) == (task, "candidate_preparation"), own
+        # The data update's plan finds that stop and proposes its audit; the agent confirms it.
+        planned_at, confirmed_at, resumed_at = (tmp_path / f"{n}.json" for n in "pcr")
+        _, planned = cli("data-update", "plan", "--output", str(planned_at))
+        assert planned["data"]["change"]["action"] == "FULL_HISTORY_AUDIT", planned
+        _, confirmed = cli(
+            "request", "--from", str(planned_at), "--action", "confirm",
+            "--output", str(confirmed_at),
+        )  # fmt: skip
+        assert confirmed["data"]["status"] == "APPROVED", confirmed
+        assert confirmed["data"]["task_id"] == task, confirmed
+        plan_hash = stopped.input.payload["plan"]["content_hash"]
+        assert confirmed["data"]["next_requests"]["resume"] == {
+            "operation": "RESEARCH_UPDATE_RUN",
+            "update_plan_hash": plan_hash,
+        }, confirmed
+        # The offered run resumes the same Task on the universe its own stage bound, and its data
+        # stage runs again with the audit admitted.
+        _, resumed = cli(
+            "request", "--from", str(confirmed_at), "--action", "resume", "--wait",
+            "--output", str(resumed_at),
+        )  # fmt: skip
+        seen = with_lifecycle(resumed, registry, task)
+        assert resumed.get("failure_code") != "research_update.binding_changed", seen
+        moved = resumed["data"]["admission"]["resumed_on_own_move"]
+        assert (moved["plan_hash"], moved["cycle_id"], moved["owner_task"]) == (
+            plan_hash,
+            own.cycle_id,
+            task,
+        ), seen
+        assert resumed["data"]["admission"]["task_id"] == task, seen
+        assert attempts(task)["update_inputs"] == 2, seen
+        assert registry.task(UUID(task)).failure_code != audit_code, seen
+        updates = [t.task_id for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+        assert updates == [UUID(task)], seen
+
+
 def _held_data(provider: list[HeldDataProvider]) -> Callable[[Path], HeldDataProvider]:
     """The copy's own bars through Monday 2026-09-14, refused until a test says the provider's
     bars are final."""

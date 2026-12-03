@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d59843caf9fbcf1d40c097a736ae02a94a4a1409a63401b630b7516f6cad9324",
+   "successor": "blake3:5db6b7fe61ce883406ba0a4a2caee2fbb21337cc0abc92f14be2998deb1726ae",
+   "change": "A research update stopped for a data audit resumes as itself",
+   "reason": "A research update stopped for its full-history audit now resumes as the same Task once the audit is confirmed; only the advancement code's source fingerprint moves, no computation or stored plan changes, and a plan sealed before the change stays current."
+  }
+ ]
+}

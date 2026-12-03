@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.control.product_host.composition.plain_refusals import explain
-from alphalattice.control.product_host.maintenance.data_update import WorkspaceDataUpdateCommand
+from alphalattice.control.product_host.maintenance.data_update import (
+    DATA_UPDATE_TASK_KIND,
+    WorkspaceDataUpdateCommand,
+)
 from alphalattice.interface.local_application.failure_codes import located_failure
 
 if TYPE_CHECKING:
@@ -80,17 +83,21 @@ def _data_confirm(
     if operations.data_update is None or request.update_plan_hash is None:
         raise ValueError("workspace_data_update.not_configured")
     admitted = operations.data_update.confirm(request.update_plan_hash, caller=caller)
+    task = operations.workspace_session.task_control_registry.task(admitted.task_id)
+    # An audit recorded onto a research update's stopped data stage resumes by that update's
+    # own run; the data update's run would execute it as a data update.
+    resume = (
+        {}
+        if task.task_kind == DATA_UPDATE_TASK_KIND
+        else operations._resume_offer(admitted.task_id)
+    )
     return {
         "status": "APPROVED",
         "task_id": str(admitted.task_id),
         "lifecycle": admitted.lifecycle,
-        "next_action": "DATA_UPDATE_RUN",
-        "next_requests": {
-            "run": {
-                "operation": "DATA_UPDATE_RUN",
-                "update_plan_hash": request.update_plan_hash,
-            }
-        },
+        "next_action": "RESEARCH_UPDATE_RUN" if resume else "DATA_UPDATE_RUN",
+        "next_requests": resume
+        or {"run": {"operation": "DATA_UPDATE_RUN", "update_plan_hash": request.update_plan_hash}},
     }
 
 

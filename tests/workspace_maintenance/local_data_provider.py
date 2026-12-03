@@ -117,7 +117,7 @@ class HeldDataProvider:
         covered = None if manifest is None else market.manifest_raw_range(manifest)
         if manifest is None or covered is None:
             raise AssertionError("the copy holds no research manifest with bars")
-        held = covered[1]
+        held = self.held = covered[1]
         listings = {listing.provider_symbol: listing.listing_id for listing in manifest.listings}
         features = FeatureStateRepository(workspace)
         reference = features.market_reference("SPY")
