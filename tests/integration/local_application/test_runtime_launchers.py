@@ -1083,8 +1083,10 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
     refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
     host = _Heard(log, json.dumps(refused), exit_code=2)
     host.wait()
-    assert web_launcher._failed_start(requested, host, host.words, log) == (
-        0 if same_workspace else 2
+    assert web_launcher._failed_start(requested, host, host.words, log) is (
+        web_launcher.HostStartOutcome.REUSED
+        if same_workspace
+        else web_launcher.HostStartOutcome.REFUSED
     )
     answer = json.loads(capsys.readouterr().out)
     assert answer.get("address") == address and answer["workspace"] == str(serving.resolve())

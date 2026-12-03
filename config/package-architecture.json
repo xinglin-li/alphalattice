@@ -1714,10 +1714,6 @@
       "count": 1,
       "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
-    "src/alphalattice/interface/local_application/call_span.py::_send_end::loopback-contact": {
-      "count": 1,
-      "reason": "a call span's end sent over its own loopback connection, outside the contact owner; moves with the last Host paths"
-    },
     "src/alphalattice/interface/local_application/client.py::<module>::digest-tag": {
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"

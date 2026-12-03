@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import IntEnum
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
 from time import monotonic
@@ -120,6 +121,15 @@ HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
 DETACHED_BREAKAWAY_DENIED: Final = "local_web.detached_breakaway_denied"
 HOST_START_REPLY_VARIABLE: Final = "ALPHALATTICE_HOST_START_REPLY"
 HOST_START_REPLY_PREFIX: Final = b"alphalattice-host-start: "
+
+
+class HostStartOutcome(IntEnum):
+    """Exit codes for a launcher replying to the thin CLI."""
+
+    READY = 0
+    REFUSED = 2
+    REUSED = 3
+
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
 # No input/output files, follows, launchers or Session binding work cross this operation.
@@ -713,7 +723,7 @@ def _read_host_start_refusal(diagnostics: bytes, workspace: Path, root: Path) ->
         return
     if (
         isinstance(answer, dict)
-        and answer.get("status") == "REFUSED"
+        and answer.get("status") == HostStartOutcome.REFUSED.name
         and answer.get("failure_code") == DETACHED_BREAKAWAY_DENIED
         and answer.get("workspace") == str(workspace)
         and answer.get("data_root") == str(root)
@@ -721,8 +731,8 @@ def _read_host_start_refusal(diagnostics: bytes, workspace: Path, root: Path) ->
         raise HostStartRefusal(answer)
 
 
-def start_host(workspace: Path) -> bool:
-    """Start the data root's Host detached for `workspace`, and return once it serves.
+def start_host(workspace: Path) -> HostStartOutcome:
+    """Ask the detached launcher to start or reuse the data root's Host for `workspace`.
 
     It runs the CLI's own `serve --detach` as a child, so this process loads no product module;
     that start returns when the Host serves (its ready signal) or refuses, the root's lock
@@ -732,10 +742,10 @@ def start_host(workspace: Path) -> bool:
     root = data_root().resolve()
     attempts, attempt = _ATTEMPTS.get(), (root, workspace)
     if not (workspace / MANIFEST_NAME).is_file() or configured_residency() is None:
-        return False
+        return HostStartOutcome.REFUSED
     if attempts is not None:
         if attempt in attempts:
-            return False
+            return HostStartOutcome.REFUSED
         attempts.add(attempt)
     command = [
         sys.executable,
@@ -749,28 +759,31 @@ def start_host(workspace: Path) -> bool:
     ]
     config = process_config()
     sessions = agent_session_values(config.public)
-    report = (
+    report_refusal = (
         os.name == "nt" and bool(sessions["codex"].strip()) and not sessions["claude-code"].strip()
     )
-    environment = config.child_environment() if report else None
-    if environment is not None:
-        environment[HOST_START_REPLY_VARIABLE] = "1"
+    environment = config.child_environment()
+    environment[HOST_START_REPLY_VARIABLE] = "1"
     try:
         started = subprocess.run(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,  # the launch line carries the session's key
-            stderr=subprocess.PIPE if report else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if report_refusal else subprocess.DEVNULL,
             env=environment,
             timeout=START_SECONDS,
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
-        return False
-    if report and started.returncode == 2 and started.stderr:
+        return HostStartOutcome.REFUSED
+    if report_refusal and started.returncode == HostStartOutcome.REFUSED and started.stderr:
         _read_host_start_refusal(started.stderr, workspace, root)
-    return started.returncode == 0
+    if started.returncode == HostStartOutcome.READY:
+        return HostStartOutcome.READY
+    if started.returncode == HostStartOutcome.REUSED:
+        return HostStartOutcome.REUSED
+    return HostStartOutcome.REFUSED
 
 
 def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
@@ -1228,7 +1241,7 @@ def _read_winner(path: Path, workspace: Path, timeout: float) -> HostContact:
 def _after_start(root: Path, path: Path, workspace: Path, timeout: float) -> HostContact:
     started = start_host(workspace)
     winner = _read_winner(path, workspace, timeout)
-    if started or winner.status != "ABSENT":
+    if started is not HostStartOutcome.REFUSED or winner.status != "ABSENT":
         return winner
     return _root_contact(root, workspace, timeout, checked=path)
 

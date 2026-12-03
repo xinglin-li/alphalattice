@@ -136,6 +136,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     command_table,
     refusal_words,
+    terminal_serve_command,
 )
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
 from alphalattice.interface.local_application.client import (
@@ -168,6 +169,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -952,6 +954,7 @@ class LocalPortfolioWebSession:
         operation refuses `upgrade.in_progress` with the progress."""
         web = workspace_web(self.workspace, self.host_instance)
         serve_assets(web, ASSET_ROOT)
+        workspace_serve_command = join(terminal_serve_command(None), shell())
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
         # call end is refused with the progress, which the CLI does not read.
@@ -970,6 +973,7 @@ class LocalPortfolioWebSession:
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
+                "workspace_serve_command": workspace_serve_command,
                 "upgrade": first.view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
             }
@@ -2138,6 +2142,7 @@ def build_local_web_application(
         return action() if web.admission is None else web.admission(action, writes)
 
     serve_assets(web, ASSET_ROOT)
+    workspace_serve_command = join(terminal_serve_command(None), shell())
 
     # The token goes only to the browser holding the cookie the launch URL set (HB).
     @web.route("GET", "/api/session", session=True)
@@ -2146,6 +2151,7 @@ def build_local_web_application(
             **operations.session_projection(
                 session_token=web.session_token, include_context=_query.get("context") == ["1"]
             ),
+            "workspace_serve_command": workspace_serve_command,
             # Each operation's route, from the table the Host serves.
             "routes": {
                 operation: {"method": method, "path": path}

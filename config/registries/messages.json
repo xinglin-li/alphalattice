@@ -1459,6 +1459,15 @@
         "zh-CN": "宿主 {instance}（进程 {pid}）自 {started_at} 起为此工作区提供服务。"
       }
     },
+    "host.workspace_launch.next": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Replace the folder placeholder with your workspace path. Run the command in a terminal and open the printed link.",
+        "zh-CN": "将文件夹占位符替换为工作区路径。在终端运行命令，然后打开终端显示的链接。"
+      }
+    },
     "host.reuse.unverified": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
