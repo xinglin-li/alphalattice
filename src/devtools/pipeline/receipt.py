@@ -448,6 +448,7 @@ class TestResult(_Strict):
     status: Literal["PASSED", "FAILED", "ERROR", "SKIPPED"]
     seconds: Seconds
     size: str | None = None
+    size_unmeasured: str | None = None  # an edited case its own OS mark skips on this host
     owner: str | None = None
     timeout_seconds: float | None = None
     worker: str = ""
