@@ -26,7 +26,7 @@ locally and is open source.
 
 ## 0.2.10, now
 
-**0.2.10 is the current release.** It fits research to the machine you already use: parallel work runs below normal priority and leaves room for the rest of your computer, each piece of data is stored once, first use asks fewer and clearer questions, and Evidence and the Host respond faster than in 0.2.9. Start 0.2.10 with a fresh data root.
+**0.2.10 is the current release.** It takes a new user from an empty folder to a reviewed committee report on the full 518-listing universe, with no help along the way: 55 minutes with Claude Code and Claude Haiku ($2.69 of agent usage), 78 minutes with Codex and GPT-6 Luna. It runs beside your other work, stores each piece of data once, keeps its disk level through a month of daily use, checks market and SEC data against the awkward cases real providers send, and lets you add your own factors as plugins. Start 0.2.10 with a fresh data root.
 
 
 [0.2.10 release notes](docs/public-source/release-notes.md#0210)
@@ -105,15 +105,15 @@ research intent.
   ```bash
   brew install libomp
   ```
-- **Time:** In the 0.2.3 release run with a Codex lead, first use took **7,097.5
-  seconds** (about **118 minutes**, including a recorded pause); the first daily
-  did not finish within the measurement window. The 0.2.2 Claude Code (Haiku) run
-  took **121.8 minutes** for first use and **43.6 minutes** for the first daily.
-  These are single runs, not guarantees.
-- **Disk and memory:** The 0.2.3 first-use Host peaked at **8.66 GB**, above the
-  **8 GB** budget. The 0.2.2 workspace was **8.70 GB** after first use; its first
-  daily also filled a one-time **4.27 GB** backup. Allow headroom for the operating system and
-  coding app. The [release notes](docs/public-source/release-notes.md#023) give
+- **Time:** In the 0.2.10 release runs on one Windows desktop, first use on the
+  full 518-listing universe, online, reached the committee's report in **55.3
+  minutes** with Claude Code (Claude Haiku) and **78.1 minutes** with Codex
+  (GPT-6 Luna); the two ran at the same time. These are single runs, not guarantees.
+- **Disk and memory:** In those runs the Host's processes peaked at **5.3 GB** and
+  **5.7 GB**, within its **10 GB** budget. After first use the data root held
+  **5.7 GB** and the workspace about **3 GB**; the installed tool and its package
+  cache took **1.4 to 2.2 GB**. Allow headroom for the operating system and
+  coding app. The [release notes](docs/public-source/release-notes.md#0210) give
   each run's workload and limits; MB and GB use decimal units.
 - **Package downloads:** Locked retrieval packages install under the first use's
   network consent, including on a machine with an empty package cache. That
@@ -283,9 +283,9 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.11: a plugin platform.** The product's parts register through one interface registry, with profiles and plugin trust. Model families are among the first plugins.
-- **0.2.12: the product in plugins, and the agent protocol as an API.** The product's parts move onto the plugin platform one at a time. The agent API keeps working for existing callers.
-- **0.2.13: less waiting on the program.** The program prepares likely next steps while the agent is thinking.
+- **0.2.11: one engine, faster at full scale.** Every part of the product runs through the same data layer, verification, memory budget and Host lifecycle, and first use's own minutes on the full universe come down, with memory and disk proved on real workspaces. (The plugin platform planned for it shipped in 0.2.10.)
+- **0.2.12: less waiting on the program, and the agent protocol as an API.** The program runs the deterministic steps and prepares likely next ones while the agent is thinking. The agent API, with an MCP server, keeps working for existing callers.
+- **0.2.13: the product in plugins.** The product's parts move onto the plugin platform one at a time.
 - **0.2.14: an evaluation flywheel.** One runner and fixed gates check each patch from the product's own records.
 - **0.2.15: history you can query by date.** Ask what was known, tried and decided on a past date, with nothing learned after it.
 - **0.2.16: ground for daily supervision.** What 0.3's daily supervision needs, including a store for the forward record of positions.
