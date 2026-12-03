@@ -147,7 +147,7 @@ quant = [
     "scikit-learn>=1.9,<2",
     "scipy>=1.18,<2",
     "statsmodels>=0.15,<0.16",
-    "threadpoolctl>=3.6,<4",
+    "threadpoolctl>=3.8,<4",
 ]
 # Pinned local semantic retrieval; the FastEmbed reranker closure stays in
 # `config/requirements-retrieval.lock` and `scripts/create_retrieval_environment.py`.

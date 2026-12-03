@@ -241,8 +241,22 @@ def numerical_thread_pools() -> list[dict[str, Any]]:
 
 
 _LIMITS: list[int] = []
-_UNLIMITED: list[Any] = []
+_UNLIMITED: list[tuple[Any, Any]] = []
+"""Each setting since the first scope opened: the pool view it went through and threadpoolctl's
+limiter of it. The last scope to close undoes them in reverse, so every pool, one a nested
+scope's preload loaded included, returns to the count it had before the owner first set it."""
 _LIMITS_LOCK = threading.Lock()
+
+
+def _hold(limits: int, view: Any) -> None:
+    """Set every pool in ``view`` to ``limits``, kept for the last close to undo."""
+    _UNLIMITED.append((view, view.limit(limits=limits)))
+
+
+def _blas_pools(view: Any) -> frozenset[str]:
+    """The BLAS libraries in a pool view, by file."""
+    pools = view.info()
+    return frozenset(pool["filepath"] for pool in pools if pool.get("user_api") == "blas")
 
 
 def _load_limited_libraries(*, preload_models: bool) -> None:
@@ -258,34 +272,58 @@ def _load_limited_libraries(*, preload_models: bool) -> None:
         import lightgbm  # noqa: F401  # lazy: LightGBM's own OpenMP runtime
 
 
+def _take_blas_control() -> None:
+    """Let this thread set OpenBLAS's shared pool. threadpoolctl gives that pool to the first
+    thread that sets it, for as long as that thread lives, and ignores every other thread's
+    setting; a scope here is the process's, set and restored by whichever thread opens or closes
+    it, so each setting under `_LIMITS_LOCK` takes the pool first."""
+    from threadpoolctl import OpenBLASController  # lazy: quant.
+
+    OpenBLASController.clear_controlling_thread(force=True)
+
+
 @contextmanager
 def numerical_thread_limit(limits: int, *, preload_models: bool = True) -> Iterator[None]:
     """Limit the numerical libraries' threads in the block, as ``threadpool_limits`` does.
 
     The libraries it holds are loaded first, so one an adapter imports at its first fit runs
-    at the limit too. The limit is the process's, so the scopes of Tasks running at once share
-    it: the libraries run at the fewest threads any open scope asks for, and only the last
-    scope to close restores the counts from before the first, so a scope closing early leaves
-    no other unlimited.
+    at the limit too: every BLAS library the product's numerical code uses is in that preload.
+    The limit is the process's, so the scopes of Tasks running at once share it: the libraries
+    run at the fewest threads any open scope asks for, and only the last scope to close
+    restores the counts from before the first, so a scope closing early leaves no other
+    unlimited. A nested scope's preload is held at the limit as that scope opens. A BLAS
+    library loaded inside a scope bypassed the preload: that scope's close refuses it by name,
+    after holding it at the limit of any scope still open.
     """
     if current_resource_lease() is not None:
         limits = cpu_width(limits)
     _load_limited_libraries(preload_models=preload_models)
     with _LIMITS_LOCK:
-        if not _LIMITS:
-            _UNLIMITED.append(_thread_pool_controller().limit(limits=limits))
-        elif limits < min(_LIMITS):
-            _thread_pool_controller().limit(limits=limits)
+        _take_blas_control()
+        held, view = min(_LIMITS, default=None), _thread_pool_controller()
+        opened = view, _blas_pools(view)  # read before any setting a refusal would leave
+        if held is None or limits < held or view is not _UNLIMITED[-1][0]:
+            _hold(limits if held is None else min(limits, held), view)
         _LIMITS.append(limits)
     try:
         yield
     finally:
         with _LIMITS_LOCK:
+            _take_blas_control()
             _LIMITS.remove(limits)
-            if not _LIMITS:
-                _UNLIMITED.pop().restore_original_limits()
-            elif limits < min(_LIMITS):
-                _thread_pool_controller().limit(limits=min(_LIMITS))
+            try:  # a refused discovery still restores: the last close undoes every setting
+                view = _thread_pool_controller()  # the same view while no module has loaded
+                late = sorted(_blas_pools(view) - opened[1]) if view is not opened[0] else []
+                if _LIMITS and (late or limits < min(_LIMITS)):
+                    _hold(min(_LIMITS), view)
+            finally:
+                while not _LIMITS and _UNLIMITED:
+                    _UNLIMITED.pop()[1].restore_original_limits()
+        if late:
+            raise RuntimeError(
+                "a BLAS library loaded inside a numerical thread limit, outside its preload: "
+                + ", ".join(late)
+            )
 
 
 __all__ = [

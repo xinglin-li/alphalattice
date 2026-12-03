@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -13,8 +14,9 @@ from typing import Any, Never
 from uuid import uuid4
 
 import pytest
-from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
+from threadpoolctl import OpenBLASController, threadpool_limits  # type: ignore[import-untyped]
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.capabilities.domain_contracts.environment import (
     numerical_thread_limit,
@@ -501,28 +503,125 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
     )
 
 
-def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited() -> None:
-    """regression: the limit is the process's, and a scope that closed first restored the
-    counts from before it while another Task's scope was still open."""
+_PRELOADED_INSIDE = """import json
+import numpy  # numpy's BLAS is loaded before any scope opens
+from alphalattice.capabilities.domain_contracts.environment import (
+    numerical_thread_limit, numerical_thread_pools)
+def pools(): return sorted((p["internal_api"], p["num_threads"]) for p in numerical_thread_pools())
+with numerical_thread_limit(2, preload_models=False):  # loads SciPy's BLAS, not OpenMP
+    outer = pools()
+    with numerical_thread_limit(3):  # its preload loads scikit-learn's OpenMP inside the scope
+        inner = pools()
+print(json.dumps({"outer": outer, "inner": inner}))
+"""
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param("this-thread", id="this-thread"),
+        pytest.param("set-first", id="a-live-thread-set-first"),
+        pytest.param("preloaded-inside", id="a-nested-scopes-preload-is-held"),
+        pytest.param("blas-inside", id="a-blas-pool-loaded-inside-is-refused"),
+        pytest.param("refused-at-close", id="a-discovery-refused-at-close-still-restores"),
+    ],
+)
+def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """regression: the limit is the process's, so no scope closing first, no other live thread
+    holding OpenBLAS's pool and no nested scope's preload leaves it unlimited; a BLAS pool that
+    bypassed the preload is refused by name at the close of the scope it appeared in."""
 
     def counts() -> list[int]:
         return [pool["num_threads"] for pool in numerical_thread_pools()]
 
+    if case in {"blas-inside", "refused-at-close"}:  # a stubbed pool report through the owner
+        pools = [{"user_api": "blas", "filepath": "preloaded-blas"}]
+        limited: list[tuple[list[str], int]] = []
+        restored: list[int] = []
+
+        class View:  # the owner's pool view: what it reports and what it limits
+            def info(self) -> list[dict]:
+                return list(pools)
+
+            def limit(self, limits: int) -> View:
+                limited.append((sorted(pool["filepath"] for pool in pools), limits))
+                return self
+
+            def restore_original_limits(self) -> None:
+                restored.append(len(limited))
+
+        def read() -> View:  # a new view each read, as a module load gives
+            if case == "refused-at-close" and limited:
+                raise RuntimeError("numerical thread-pool module snapshot unavailable")
+            return View()
+
+        owner = "alphalattice.capabilities.domain_contracts.environment"
+        monkeypatch.setattr(f"{owner}._thread_pool_controller", read)
+    if case == "refused-at-close":  # the close's discovery refuses: its setting is still undone
+        with pytest.raises(RuntimeError, match="unavailable"), numerical_thread_limit(1):
+            pass
+        assert (limited, restored) == ([(["preloaded-blas"], 1)], [1])
+        return
+    if case == "blas-inside":  # real BLAS is all preloaded at entry: a stub shows a late one
+        outer = numerical_thread_limit(1, preload_models=False)
+        outer.__enter__()
+        with (  # the looser scope: its close alone would not set the pools again
+            pytest.raises(RuntimeError, match="late-blas"),
+            numerical_thread_limit(2, preload_models=False),
+        ):
+            pools.append({"user_api": "blas", "filepath": "late-blas"})
+        assert limited[-1] == (["late-blas", "preloaded-blas"], 1)  # held, not at full width
+        with pytest.raises(RuntimeError, match="late-blas"):  # absent at its open too
+            outer.__exit__(None, None, None)
+        return
+    if case == "preloaded-inside":  # a fresh interpreter: this one has loaded every library
+        probe = spawn.run(
+            [sys.executable, "-c", _PRELOADED_INSIDE],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert probe.returncode == 0, probe.stdout + probe.stderr
+        read = json.loads(probe.stdout)
+        assert "openmp" not in dict(read["outer"]) and "openmp" in dict(read["inner"])
+        assert {threads for _, threads in read["inner"]} == {2}, read
+        return
+
+    def fitted_once() -> None:  # a Host thread that ran one fit and stays alive
+        with numerical_thread_limit(2):
+            fitted.set()
+        assert ended.wait(30)
+
+    set_first = case == "set-first"
+    fitted, ended = Event(), Event()
+    other = Thread(target=fitted_once, daemon=True)
     with numerical_thread_limit(1):  # the first scope loads the libraries it holds; this does
         pass
-    with threadpool_limits(limits=3):  # a known count above one for the scopes to narrow
-        before = counts()
-        assert before and max(before) > 1
-        first, second = numerical_thread_limit(2), numerical_thread_limit(1)
-        first.__enter__()
-        second.__enter__()
-        first.__exit__(None, None, None)
-        assert set(counts()) == {1}
-        with pytest.raises(RuntimeError), numerical_thread_limit(2):
-            raise RuntimeError("a fit that failed inside its scope")
-        assert set(counts()) == {1}
-        second.__exit__(None, None, None)
-        assert counts() == before
+    if set_first:  # as at a Host's start, no thread has set the pool before the other's fit
+        OpenBLASController.clear_controlling_thread(force=True)
+        other.start()
+        assert fitted.wait(30)
+    try:
+        with threadpool_limits(limits=3):  # a known count above one for the scopes to narrow
+            before = counts()
+            assert before and max(before) > 1
+            first, second = numerical_thread_limit(2), numerical_thread_limit(1)
+            first.__enter__()
+            second.__enter__()
+            first.__exit__(None, None, None)
+            assert set(counts()) == {1}
+            with pytest.raises(RuntimeError), numerical_thread_limit(2):
+                raise RuntimeError("a fit that failed inside its scope")
+            assert set(counts()) == {1}
+            second.__exit__(None, None, None)
+            assert counts() == before
+    finally:
+        ended.set()
+        if set_first:
+            other.join(30)
 
 
 def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:

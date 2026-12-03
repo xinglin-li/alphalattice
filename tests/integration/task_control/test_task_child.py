@@ -1240,7 +1240,7 @@ class Controller:
         return self
     def restore_original_limits(self): pass
 threadpoolctl.ThreadpoolController = Controller
-snapshots = iter([(101,), (101, 202), (101, 202), (101, 202), (101, 202)])
+snapshots = iter([(101,)] + [(101, 202)] * 5)  # the close reads it once
 environment._loaded_module_handles = lambda: next(snapshots)
 with environment.numerical_thread_limit(1):
     assert environment.numerical_thread_counts() == (("fixture", 2),)
