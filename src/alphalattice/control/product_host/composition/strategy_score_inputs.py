@@ -98,6 +98,7 @@ from alphalattice.investment.alpha_research.publication.workspace_history import
     RebaseKeep,
     rebase_keep,
     rebased,
+    same_history_bits,
 )
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
@@ -204,13 +205,19 @@ def _market_source_proof(market: MarketDataRepository) -> tuple[tuple[str, str |
     return tuple(proof)
 
 
-def _immutable_arrays(values: Mapping[str, FloatArray]) -> Mapping[str, FloatArray]:
-    return MappingProxyType(
-        {
-            name: np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(array.shape)
-            for name, array in values.items()
-        }
-    )
+def _immutable_arrays(
+    values: dict[str, FloatArray], previous: Mapping[str, FloatArray], prefix: str
+) -> Mapping[str, FloatArray]:
+    # Release each mutable capture lane as it is frozen. If the kept lane already
+    # has these exact bits and axes, borrow its immutable backing.
+    for name, array in values.items():
+        held = previous.get(prefix + name)
+        values[name] = (
+            held
+            if held is not None and same_history_bits(held, array)
+            else np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(array.shape)
+        )
+    return MappingProxyType(values)
 
 
 class _PrefixProof(NamedTuple):
@@ -382,6 +389,23 @@ def workspace_observation_history_columns(
     )
 
 
+def _formula_ids(
+    ordered_feature_ids: tuple[str, ...], training_factor_ids: tuple[str, ...]
+) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {
+                name.split("::")[1]
+                for name in ordered_feature_ids
+                if name.startswith(
+                    ("RELATIVE_STOCK_CROSS_SECTION::", "NON_NEUTRAL_STOCK_CROSS_SECTION::")
+                )
+            }
+            | set(training_factor_ids)
+        )
+    )
+
+
 def prepare_workspace_component_inputs(
     workspace: Path,
     *,
@@ -391,6 +415,7 @@ def prepare_workspace_component_inputs(
     ordered_feature_ids: tuple[str, ...] = (),
     training_factor_ids: tuple[str, ...] = (),
     history: tuple[WorkspaceObservationHistoryHead, Mapping[str, FloatArray]] | None = None,
+    prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] | None = None,
 ) -> PreparedWorkspaceComponentInputs:
     """Verify and hold one maximum-cutoff history for projections in one Task.
 
@@ -409,6 +434,8 @@ def prepare_workspace_component_inputs(
         training_factor_ids: Optional sorted unique mature training factors.
         history: A verified durable candidate; its current source prefix is
             independently proved here before any of its values are used.
+        prepared_backings: Captures from this step, while their verified retained arrays
+            and the workspace mutation boundary are held.
 
     Returns:
         Independently held immutable raw and Feature history.
@@ -416,6 +443,27 @@ def prepare_workspace_component_inputs(
     Raises:
         ValueError: Ordinary cutoff admission or exact source proof fails.
     """
+    key = (
+        (
+            workspace,
+            through,
+            observed_at,
+            expected_source_hash,
+            _formula_ids(ordered_feature_ids, training_factor_ids),
+            training_factor_ids,
+            # The advancing caller holds the decoded backing until the last preparation.
+            id(history[1]) if history is not None else None,
+        )
+        if prepared_backings is not None
+        else ()
+    )
+    held = prepared_backings.get(key) if prepared_backings is not None else None
+    if held is not None:
+        if _market_source_proof(MarketDataRepository(workspace)) != held.source_proof:
+            raise ValueError("strategy_score.source_revision_changed")
+        if history is not None and held.reused_history_hash is not None:
+            return replace(held, reused_history_hash=history[0].head_hash)
+        return held
     _, _, prepared = _read_workspace_component_inputs(
         workspace,
         formation=through,
@@ -429,17 +477,19 @@ def prepare_workspace_component_inputs(
     assert prepared is not None
     with MarketDataRepository(workspace).database.read_transaction() as connection:
         known = recorded_rebases(connection, prepared.ordered_listing_ids)
-    if not known and (history is None or not history[0].rebases):
-        return prepared
-    held = (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).exists()  # a data-only one has none
-    rule = (read_research_workspace_manifest(workspace).data_decision_rule if held else None) or (
-        DataDecisionRule()
-    )
-    columns = workspace_observation_history_columns(prepared)
-    agreement = rule.rebase_agreement
-    listings = prepared.ordered_listing_ids
-    entries, keep = rebase_keep(history, listings, columns, known, agreement, rule.rule_hash)
-    return replace(prepared, rebases=entries, kept_rows=keep, rebase_agreement=agreement)
+    if known or (history is not None and history[0].rebases):
+        manifest = (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).exists()
+        rule = (
+            read_research_workspace_manifest(workspace).data_decision_rule if manifest else None
+        ) or DataDecisionRule()
+        columns = workspace_observation_history_columns(prepared)
+        agreement = rule.rebase_agreement
+        listings = prepared.ordered_listing_ids
+        entries, keep = rebase_keep(history, listings, columns, known, agreement, rule.rule_hash)
+        prepared = replace(prepared, rebases=entries, kept_rows=keep, rebase_agreement=agreement)
+    if prepared_backings is not None:
+        prepared_backings[key] = prepared
+    return prepared
 
 
 def workspace_score_source_identity(workspace: Path) -> str:
@@ -478,6 +528,7 @@ def build_workspace_score_inputs(
     expected_source_hash: str,
     ordered_feature_ids: tuple[str, ...] = (),
     prepared: PreparedWorkspaceComponentInputs | None = None,
+    borrow_prepared: bool = False,
 ) -> FrozenPriceVolumeInputs:
     """Build exact qualified price-volume inference inputs for one completed formation.
 
@@ -488,6 +539,7 @@ def build_workspace_score_inputs(
         expected_source_hash: Required exact workspace score source.
         ordered_feature_ids: Explicit inference feature selections.
         prepared: Optional Task-local maximum-cutoff history to project.
+        borrow_prepared: Let a read-only consumer use the held lanes directly.
 
     Returns:
         Frozen source arrays assembled by the existing Data and Feature owners.
@@ -499,6 +551,7 @@ def build_workspace_score_inputs(
         expected_source_hash=expected_source_hash,
         ordered_feature_ids=ordered_feature_ids,
         prepared=prepared,
+        borrow_prepared=borrow_prepared,
     )
     assert source is not None
     if prepared is None or not prepared.rebases:
@@ -531,6 +584,7 @@ def read_workspace_component_inputs(
     ordered_feature_ids: tuple[str, ...] = (),
     training_factor_ids: tuple[str, ...] = (),
     prepared: PreparedWorkspaceComponentInputs | None = None,
+    borrow_prepared: bool = False,
 ) -> tuple[FrozenPriceVolumeInputs, PanelFeatureSourceArrays | None]:
     """Read exact qualified inference inputs and optional mature training support.
 
@@ -546,6 +600,8 @@ def read_workspace_component_inputs(
         ordered_feature_ids: Explicit inference feature selections.
         training_factor_ids: Optional sorted unique factors selecting a mature training view.
         prepared: Optional Task-local maximum-cutoff history to project.
+        borrow_prepared: A read-only consumer can borrow the Task's immutable lanes.
+            Ordinary callers receive their own writable projection.
 
     Returns:
         Frozen inference inputs and optional training arrays with known one-session maturities.
@@ -562,6 +618,7 @@ def read_workspace_component_inputs(
         ordered_feature_ids=ordered_feature_ids,
         training_factor_ids=training_factor_ids,
         prepared=prepared,
+        borrow_prepared=borrow_prepared,
     )
     assert source is not None
     return source, training
@@ -986,6 +1043,7 @@ def _read_workspace_component_inputs(
     ordered_feature_ids: tuple[str, ...] = (),
     training_factor_ids: tuple[str, ...] = (),
     prepared: PreparedWorkspaceComponentInputs | None = None,
+    borrow_prepared: bool = False,
     capture: bool = False,
     history: tuple[WorkspaceObservationHistoryHead, Mapping[str, FloatArray]] | None = None,
 ) -> tuple[
@@ -1031,11 +1089,12 @@ def _read_workspace_component_inputs(
     sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _ = world
     shape = (len(sessions), len(listings))
     positions = {value: index for index, value in enumerate(sessions)}
-    ohlcv: dict[str, FloatArray] = {
-        name: np.full(shape, np.nan, dtype=np.float64)
-        for name in ("open", "high", "low", "close", "volume")
-    }
-    raw_simple: FloatArray = np.full(shape, np.nan, dtype=np.float64)
+    if prepared is None:
+        ohlcv: dict[str, FloatArray] = {
+            name: np.full(shape, np.nan, dtype=np.float64)
+            for name in ("open", "high", "low", "close", "volume")
+        }
+        raw_simple: FloatArray = np.full(shape, np.nan, dtype=np.float64)
     method = build_installed_execution_outcome_method_catalog().resolve(ONE_SESSION_RECIPE_ID)
     points = resolve_schedule_points(recipe=method, ordered_sessions=axis, session_clocks=clocks)
     by_formation = {point.formation_session: point for point in points}
@@ -1044,18 +1103,7 @@ def _read_workspace_component_inputs(
         s.factor_id: s
         for s in (*session_observation_factor_specs(), *session_liquidity_factor_specs())
     }
-    formula_ids = tuple(
-        sorted(
-            {
-                name.split("::")[1]
-                for name in ordered_feature_ids
-                if name.startswith(
-                    ("RELATIVE_STOCK_CROSS_SECTION::", "NON_NEUTRAL_STOCK_CROSS_SECTION::")
-                )
-            }
-            | set(training_factor_ids)
-        )
-    )
+    formula_ids = _formula_ids(ordered_feature_ids, training_factor_ids)
     stored = (
         tuple(sorted((set(formula_ids) | {"mom_252_21"}) - extension.keys())) if formula_ids else ()
     )
@@ -1183,17 +1231,32 @@ def _read_workspace_component_inputs(
             prepared.ordered_listing_ids
         ):
             raise ValueError("strategy_score.prepared_input_axis_invalid")
-        column_positions = [prepared.ordered_listing_ids.index(listing) for listing in listings]
+        positions_by_listing = {
+            listing: index for index, listing in enumerate(prepared.ordered_listing_ids)
+        }
+        column_positions = [positions_by_listing[listing] for listing in listings]
+        first_column = column_positions[0]
+        last_column = first_column + len(listings)
+        columns = (
+            slice(first_column, last_column)
+            if column_positions == list(range(first_column, last_column))
+            else column_positions
+        )
 
         def bounded(values: FloatArray) -> FloatArray:
-            return values[: len(sessions), column_positions].copy()
+            selected = values[: len(sessions), columns]
+            return selected if borrow_prepared else selected.copy()
 
         ohlcv = {name: bounded(values) for name, values in prepared.ohlcv.items()}
         observed = {name: bounded(values) for name, values in prepared.observations.items()}
         raw_simple = bounded(prepared.raw_simple)
         # Only maturities visible at this cutoff are admitted, including the
         # trailing observation rows which were mature at the later capture.
-        raw_simple[len(points) :] = np.nan
+        tail = raw_simple[len(points) :]
+        if not np.all(tail.view(np.uint64) == np.float64(np.nan).view(np.uint64)):
+            if not raw_simple.flags.writeable:
+                raw_simple = raw_simple.copy()
+            raw_simple[len(points) :] = np.nan
         actions = [prepared.actions[column] for column in column_positions]
         for listing_actions in actions:
             _action_dividends(listing_actions, through=formation)
@@ -1386,6 +1449,8 @@ def _read_workspace_component_inputs(
         ):
             raise ValueError("strategy_score.training_source_axis_invalid")
         assert proof is not None
+        previous = restored if restored is not None and reused_count == len(sessions) else {}
+        raw_simple = _immutable_arrays({"raw_simple": raw_simple}, previous, "")["raw_simple"]
         held_history = PreparedWorkspaceComponentInputs(
             workspace=workspace.resolve(),
             through=formation,
@@ -1394,10 +1459,10 @@ def _read_workspace_component_inputs(
             source_proof=proof,
             formation_sessions=sessions,
             ordered_listing_ids=listings,
-            ohlcv=_immutable_arrays(ohlcv),
-            observations=_immutable_arrays(observed),
-            formula_values=_immutable_arrays(formula_values),
-            raw_simple=_immutable_arrays({"returns": raw_simple})["returns"],
+            ohlcv=_immutable_arrays(ohlcv, previous, "ohlcv::"),
+            observations=_immutable_arrays(observed, previous, "observations::"),
+            formula_values=_immutable_arrays(formula_values, previous, "formula::"),
+            raw_simple=raw_simple,
             actions=tuple(actions),
             world=world,
             stable_session_count=len(points),

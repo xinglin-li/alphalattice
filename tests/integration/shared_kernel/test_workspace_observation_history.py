@@ -85,6 +85,25 @@ def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_col
     with pytest.raises(ValueError):
         loaded["open"].setflags(write=True)
 
+    # A fresh read across slots shares only the value backing, never the slot heads.
+    other = _publish(reopened, columns, stable=1, scope="other")
+    backing = {}
+    _, first = reopened.load_workspace_observation_history(canonical_hash("slot"), backing=backing)
+    changed, other_values = reopened.load_workspace_observation_history(
+        canonical_hash("other"), backing=backing
+    )
+    assert changed == other
+    assert other_values is not first
+    bits[0, 0] = 0
+    other = _publish(reopened, columns, stable=1, scope="other")
+    changed, shared = reopened.load_workspace_observation_history(
+        canonical_hash("other"), backing=backing
+    )
+    assert changed == other and changed.head_hash != head.head_hash
+    assert shared is first
+    assert shared["open"].tobytes() == expected_bits
+    assert reopened.load_workspace_observation_history(canonical_hash("slot"))[1] is not shared
+
 
 def test_stable_complete_segments_append_and_exact_current_is_idempotent(tmp_path):
     store = AlphaCurrentArtifactStore(tmp_path)

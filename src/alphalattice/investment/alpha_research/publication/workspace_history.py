@@ -39,6 +39,7 @@ from .contracts import (
 
 type _Columns = Mapping[str, npt.NDArray[np.float64]]
 type _PartColumns = dict[str, npt.NDArray[Any]]
+type WorkspaceObservationBacking = dict[tuple[object, ...], tuple[_Columns, set[str]]]
 
 _BASE = "current/workspace-observation-history"
 _PARTS = f"{_BASE}/parts"
@@ -82,24 +83,33 @@ def rebased(
     listings: Sequence[str],
     rebases: Iterable[StoredRebase],
     prefix: str = "ohlcv::",
+    *,
+    offset: int = 0,
 ) -> dict[str, npt.NDArray[np.float64]]:
     """These columns as read: each stored rebase scales its listing's rows, in the order listed.
 
     The OHLCV columns are copied when any rebase has rows and held, as every read array is, by
     immutable bytes; every other column is as given.
     """
-    rebases = [item for item in rebases if item.rows]
     out = dict(columns)
-    if not rebases:
+    spans = [(item, start, stop) for item in rebases for start, stop in item.rows]
+    if not spans:
+        return out
+    end = offset + len(out[prefix + "close"])
+    spans = [
+        (item, max(start, offset), min(stop, end))
+        for item, start, stop in spans
+        if start < end and stop > offset
+    ]
+    if not spans:
         return out
     view = {name: np.array(out[prefix + name]) for name in (*PRICES, "volume")}
     index = {listing: column for column, listing in enumerate(listings)}
-    for item in rebases:
-        for start, stop in item.rows:
-            apply_rebase(
-                view, slice(start, stop), index[item.listing_id], item.price_factor,
-                item.volume_factor,
-            )  # fmt: skip
+    for item, start, stop in spans:
+        apply_rebase(
+            view, slice(start - offset, stop - offset), index[item.listing_id],
+            item.price_factor, item.volume_factor,
+        )  # fmt: skip
     for name, values in view.items():
         out[prefix + name] = _held(values)
     return out
@@ -230,7 +240,7 @@ def patched(
         if name not in old or listing not in listings or not rows.any():
             continue
         column, kept = listings.index(listing), old[name][start : start + len(rows)][rows]
-        if values[: len(rows)][rows, column].tobytes() == kept.tobytes():
+        if same_history_bits(values[: len(rows)][rows, column], kept):
             continue  # already as stored: no copy
         if out is None:
             out = np.array(values)
@@ -285,6 +295,11 @@ def _held(values: npt.NDArray[Any]) -> npt.NDArray[Any]:
     if isinstance(root.base, bytes) and values.flags.c_contiguous and not values.flags.writeable:
         return values
     return np.frombuffer(values.tobytes(order="C"), dtype=np.float64).reshape(values.shape)
+
+
+def same_history_bits(left: npt.NDArray[Any], right: npt.NDArray[Any]) -> bool:
+    """Compare float64 history as integer views, preserving NaN payloads and signed zero."""
+    return left is right or bool(np.array_equal(left.view(np.uint64), right.view(np.uint64)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,7 +453,9 @@ class _WorkspaceObservationHistoryStore:
             columns[name] = np.frombuffer(columns[name].tobytes(), dtype=np.float64).reshape(shape)
         return MappingProxyType(columns)
 
-    def load(self, scope_hash: str) -> tuple[WorkspaceObservationHistoryHead, _Columns] | None:
+    def load(
+        self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
+    ) -> tuple[WorkspaceObservationHistoryHead, _Columns] | None:
         """Absent initial marker is cold; all named current/previous artifacts fail closed."""
         marker = self._marker(scope_hash)
         if marker is None:
@@ -446,17 +463,37 @@ class _WorkspaceObservationHistoryStore:
         head = self._head(marker.current_head_hash)
         if head.scope_hash != scope_hash or head.predecessor_head_hash != marker.previous_head_hash:
             raise self.error(_INVALID)
-        seen: set[str] = set()
-        columns = self._columns(head, seen)
+        key = (
+            self.root,
+            head.formation_sessions,
+            head.ordered_listing_ids,
+            head.column_names,
+            head.dtype,
+            head.stable_session_count,
+            head.parts,
+            head.dependency_prefix_hash,
+            head.axes_proof,
+            head.listing_digests,
+            head.listing_closed,
+            head.rebases,
+        )
+        held = backing.get(key) if backing is not None else None
+        if held is None:
+            seen: set[str] = set()
+            columns = self._columns(head, seen)
+        else:
+            columns, seen = held
         if marker.previous_head_hash is not None:
             previous = self._head(marker.previous_head_hash)
             if previous.scope_hash != scope_hash:
                 raise self.error(_INVALID)
             for part in previous.parts:  # a part the current head shares was verified above
                 shape = (part.stop - part.start, len(previous.ordered_listing_ids))
-                key = f"{_part_category(previous.column_names, shape)}/{part.content_hash}"
-                if key not in seen:
+                part_key = f"{_part_category(previous.column_names, shape)}/{part.content_hash}"
+                if part_key not in seen:
                     self._part(previous, part, {})
+        if backing is not None and held is None:
+            backing[key] = columns, seen
         return head, columns
 
     def _parts(
@@ -488,7 +525,7 @@ class _WorkspaceObservationHistoryStore:
                 kept is not None
                 and current is not None
                 and all(
-                    current[1][name][start:stop].tobytes() == values[start:stop].tobytes()
+                    same_history_bits(current[1][name][start:stop], values[start:stop])
                     for name, values in held.items()
                 )
             ):
@@ -570,8 +607,7 @@ class _WorkspaceObservationHistoryStore:
                     or old.column_names != tuple(held)
                     or old.formation_sessions[:common] != formation_sessions[:common]
                     or any(
-                        old_columns[name][:common].tobytes(order="C")
-                        != held[name][:common].tobytes(order="C")
+                        not same_history_bits(old_columns[name][:common], held[name][:common])
                         for name in held
                     )
                 ):
@@ -587,9 +623,7 @@ class _WorkspaceObservationHistoryStore:
                 and old.column_names == tuple(held)
                 and old.stable_session_count == stable_session_count
                 and old.rebases == rebased[0]
-                and all(
-                    old_columns[name].tobytes(order="C") == held[name].tobytes() for name in held
-                )
+                and all(same_history_bits(old_columns[name], held[name]) for name in held)
             ):
                 return old
         content = ContentAddressedStore(

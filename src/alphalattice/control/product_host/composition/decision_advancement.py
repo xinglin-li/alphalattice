@@ -8,7 +8,7 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -128,6 +128,9 @@ from alphalattice.interface.local_application.questions import network_question
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenComponentScoreSnapshot,
     FrozenFeaturePreparation,
+)
+from alphalattice.investment.alpha_research.publication.workspace_history import (
+    WorkspaceObservationBacking,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AdmittedRenewingInference,
@@ -1264,13 +1267,14 @@ class DecisionAdvancementApplication:
             warm_start = calendar[max(0, calendar.index(first_input) - 20)]
             # Tradability uses twenty prior sessions; models retain their captured history.
             market_start = min(warm_start, checkpoint.initial_book.schedule.formation_session)
+            observed_at = self.clock()
             with span("materialize", "market_snapshot"):
                 snapshot = read_local_qa_market_snapshot(
                     store=market,
                     start=market_start,
                     through=plan.target,
                     listing_ids=checkpoint.ordered_listing_ids,
-                    observed_at=self.clock(),
+                    observed_at=observed_at,
                     retained_listing_ids=checkpoint.ordered_listing_ids,
                 )
             if not set(plan.decision_sessions) <= {v.session_date for v in snapshot.bars}:
@@ -1317,55 +1321,80 @@ class DecisionAdvancementApplication:
                 )
                 for index in range(len(plan.bindings))
             }
+            through = {
+                index: max(days)
+                for index, days in pending.items()
+                if days and plan.bindings[index].source_kind == "WORKSPACE_DATA_FEATURE"
+            }
+            remaining = set(through)
             prepared_inputs: dict[int, PreparedWorkspaceComponentInputs | None] = {}
+            decoded_backings: WorkspaceObservationBacking = {}
+            prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+            without_rebases: set[int] = set()
             sealed: list[tuple[int, Any]] = []
             checked = False  # a full source check after every source read of this stage
-            for index, day in plan.requests:
-                self._cancel(task)
-                score_plan = self._score_plan(plan, day, source, index)
-                self._save("score-programs", score_plan, "plan_hash")
-                key = "features_" + (f"{index}_" if plan.score_bindings else "") + day.isoformat()
-                held = self._step(plan, key)
-                if held is None:
-                    binding = plan.bindings[index]
-                    if (
-                        index not in prepared_inputs
-                        and binding.source_kind == "WORKSPACE_DATA_FEATURE"
-                    ):
-                        with span("materialize", "score_inputs"):
-                            prepared_inputs[index] = self.scoring.prepare_inputs(
-                                binding,
-                                through=max(pending[index]),
-                                expected_source_hash=source,
-                                captured_authority_hash=effective_authorities.get(index),
-                                observed_at=self.clock(),
-                            )
-                    with span("features", "score_features"):
-                        result = self.scoring.execute_step(
-                            score_plan,
-                            SCORE_STAGES[1],
-                            lambda _: "",
-                            captured_authority_hash=effective_authorities.get(index),
-                            prepared_inputs=prepared_inputs.get(index),
-                        )
-                    evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
-                    # The whole source, the Panel's files with it, before the receipt publishes.
-                    if workspace_score_source_identity(self.session.workspace) != source:
-                        raise ValueError("research_update.source_changed_during_seal")
-                    checked = True
-                    held = self._commit(plan, key, evidence, source)
-                plans, preparations = carried_by(self._verified, execution, lambda: ({}, {}))
-                with span("verify", "score_features"):
-                    self._verify_features(
-                        held,
-                        verified_feature_plans=plans,
-                        verified_feature_preparations=preparations,
+            try:
+                for index, day in plan.requests:
+                    self._cancel(task)
+                    score_plan = self._score_plan(plan, day, source, index)
+                    self._save("score-programs", score_plan, "plan_hash")
+                    key = (
+                        "features_" + (f"{index}_" if plan.score_bindings else "") + day.isoformat()
                     )
-                feature_preparation = preparations[held.products[1]]
-                effective_authorities[index] = feature_preparation.inference_authority_hash
-                sealed.append((index, feature_preparation))
-                products.append(held.content_hash)
-            self._record_kept(task, plan, sealed, prepared_inputs)
+                    held = self._step(plan, key)
+                    if held is None:
+                        binding = plan.bindings[index]
+                        if index in remaining:
+                            with span("materialize", "score_inputs"):
+                                component_capture = self.scoring.prepare_inputs(
+                                    binding,
+                                    through=through[index],
+                                    expected_source_hash=source,
+                                    captured_authority_hash=effective_authorities.get(index),
+                                    observed_at=observed_at,
+                                    decoded_backings=decoded_backings,
+                                    prepared_backings=prepared_backings,
+                                )
+                            prepared_inputs[index] = component_capture
+                            if component_capture is not None and not component_capture.rebases:
+                                without_rebases.add(index)
+                            del component_capture
+                            remaining.remove(index)
+                            if not remaining:
+                                decoded_backings.clear()
+                                prepared_backings.clear()
+                        with span("features", "score_features"):
+                            result = self.scoring.execute_step(
+                                score_plan,
+                                SCORE_STAGES[1],
+                                lambda _: "",
+                                captured_authority_hash=effective_authorities.get(index),
+                                prepared_inputs=prepared_inputs.get(index),
+                            )
+                        if day == through.get(index):
+                            del prepared_inputs[index]
+                        evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
+                        # The whole source, the Panel's files with it, before the receipt publishes.
+                        if workspace_score_source_identity(self.session.workspace) != source:
+                            raise ValueError("research_update.source_changed_during_seal")
+                        checked = True
+                        held = self._commit(plan, key, evidence, source)
+                    plans, preparations = carried_by(self._verified, execution, lambda: ({}, {}))
+                    with span("verify", "score_features"):
+                        self._verify_features(
+                            held,
+                            verified_feature_plans=plans,
+                            verified_feature_preparations=preparations,
+                        )
+                    feature_preparation = preparations[held.products[1]]
+                    effective_authorities[index] = feature_preparation.inference_authority_hash
+                    sealed.append((index, feature_preparation))
+                    products.append(held.content_hash)
+            finally:
+                decoded_backings.clear()
+                prepared_backings.clear()
+                prepared_inputs.clear()
+            self._record_kept(task, plan, sealed, without_rebases)
             if not checked and workspace_score_source_identity(self.session.workspace) != source:
                 raise ValueError("research_update.source_changed_during_seal")
             return self._commit(plan, stage, tuple(products), source)
@@ -1977,7 +2006,7 @@ class DecisionAdvancementApplication:
         task: TaskRecord,
         plan: DecisionAdvancementPlan,
         sealed: Sequence[tuple[int, Any]],
-        prepared: Mapping[int, PreparedWorkspaceComponentInputs | None],
+        without_rebases: set[int],
     ) -> None:
         """Record on the update's Goal the observations its snapshots kept as stored, by the rule.
 
@@ -1988,7 +2017,7 @@ class DecisionAdvancementApplication:
             preparation
             for index, preparation in sealed
             if plan.bindings[index].source_kind == "WORKSPACE_DATA_FEATURE"
-            and ((inputs := prepared.get(index)) is None or inputs.rebases)
+            and index not in without_rebases
         ]
         decide = self.data.data_rule(task.task_id) if rebased and self.data.data_rule else None
         if decide is None:

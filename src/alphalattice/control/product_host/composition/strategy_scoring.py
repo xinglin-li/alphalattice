@@ -77,6 +77,9 @@ from alphalattice.investment.alpha_research.publication.contracts import (
     WorkspaceObservationHistoryHead,
     seal_current_contract,
 )
+from alphalattice.investment.alpha_research.publication.workspace_history import (
+    WorkspaceObservationBacking,
+)
 from alphalattice.investment.alpha_research.scores.frozen_inference import (
     AdmittedFrozenInference,
 )
@@ -806,6 +809,8 @@ class StrategyScoringApplication:
         expected_source_hash: str,
         captured_authority_hash: str | None = None,
         observed_at: datetime | None = None,
+        decoded_backings: WorkspaceObservationBacking | None = None,
+        prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] | None = None,
     ) -> PreparedWorkspaceComponentInputs | None:
         """Hold verified raw/Feature history for this Task's later cutoff projections.
 
@@ -815,6 +820,8 @@ class StrategyScoringApplication:
             expected_source_hash: Exact admitted workspace source identity.
             captured_authority_hash: Optional preceding formation's effective authority.
             observed_at: Explicit shared calendar observation; defaults to the owner clock.
+            decoded_backings: Verified history body reads held by this step.
+            prepared_backings: Prepared captures held by the same step.
 
         Returns:
             Independently held immutable history, or no prepared value for a recorded
@@ -844,7 +851,11 @@ class StrategyScoringApplication:
             binding, implementation=implementation
         )
         with self.session.reads(task_log=False):
-            candidate = self.store.load_workspace_observation_history(scope_hash)
+            candidate = (
+                self.store.load_workspace_observation_history(scope_hash, backing=decoded_backings)
+                if decoded_backings is not None
+                else self.store.load_workspace_observation_history(scope_hash)
+            )
             history = None
             if candidate is not None:
                 saved = candidate[0].selection_hash
@@ -864,6 +875,7 @@ class StrategyScoringApplication:
                     ordered_feature_ids=authority.authority.model_set.ordered_feature_ids,
                     training_factor_ids=training_factor_ids,
                     history=history,
+                    prepared_backings=prepared_backings,
                 )
             except ValueError as error:
                 if str(error) not in {
@@ -954,6 +966,7 @@ class StrategyScoringApplication:
                             ordered_feature_ids=authority.authority.component.ordered_feature_ids,
                             training_factor_ids=authority.authority.training_factor_ids,
                             prepared=prepared_inputs,
+                            borrow_prepared=True,
                         )
                     assert training is not None
                     observed_training = publish_component_training_observations(
@@ -991,11 +1004,9 @@ class StrategyScoringApplication:
                         expected_source_hash=plan.source_identity_hash,
                         ordered_feature_ids=authority.authority.model_set.ordered_feature_ids,
                         prepared=prepared_inputs,
+                        borrow_prepared=True,
                     )
-                observation = self.store.publish_frozen_observations(
-                    source, disposition="RECORDED_INPUT_QA"
-                )
-                source = self.store.load_frozen_observations(observation.snapshot_hash)
+                observation, source = self.store.freeze_workspace_observations(source)
             surfaces = authority.features(source, plan.formation_session)
             prepared = self.store.publish_frozen_feature_preparation(
                 observation=observation,
