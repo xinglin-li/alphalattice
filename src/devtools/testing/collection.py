@@ -19,7 +19,7 @@ from typing import Any, TextIO
 
 import pytest
 
-from devtools.testing import audit, requirements, sizes
+from devtools.testing import audit, os_marks, requirements, sizes
 from devtools.testing.contracts import LayerContract
 from devtools.testing.layout import Backends
 from devtools.testing.sizes import (
@@ -967,6 +967,28 @@ def framework_fixtures(
 RELEASE_ONLY = "release lane by rule (test-sizes.json): it runs at each promotion, not here"
 
 
+def _os_skip_here(item: Any) -> str | None:
+    """The reason of the item's own OS mark that skips it on this host, if one does: a skipif
+    whose condition holds here and whose call in the item's module names an OS (os_marks). Its
+    size is measured on the hosts its mark admits; any other skip stays unmeasured and refused."""
+    try:
+        reasons = os_marks.os_skip_reasons(Path(item.path).read_text("utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    for mark in item.iter_markers("skipif"):
+        given = mark.kwargs.get("condition")
+        conditions = mark.args or (() if given is None else (given,))
+        reason = mark.kwargs.get("reason")
+        if (
+            reason in reasons
+            and conditions
+            and all(isinstance(c, bool) for c in conditions)
+            and any(conditions)
+        ):
+            return str(reason)
+    return None
+
+
 def _size_attributes(
     item: Any,
     config: Any,
@@ -982,6 +1004,13 @@ def _size_attributes(
     clock = config.stash.get(SIZE_CLOCK, None)
     began = time.perf_counter() if clock is not None else 0.0
     selected = _family(item) in families
+    if selected and (reason := _os_skip_here(item)) is not None:
+        selected = False  # unmeasurable on this host's OS: named, never admitted or refused here
+        item.user_properties.append(("size_unmeasured", f"{sys.platform}: {reason}"))
+        print(
+            f"test_size.unmeasured_here: {item.nodeid}: skipped on {sys.platform} "
+            f"by its own OS mark ({reason})"
+        )
     item.stash[SIZE_SELECTED] = selected
     large_rule = _rule(item.nodeid, policy["large"]) if size == "large" else None
     contract = (

@@ -1013,6 +1013,8 @@ class _Events:
             node.update({key: found.get(key) for key in ("requirement_layer", "requirement_owner")})
             node.update(requirements=found.get("requirements", []), **{"class": None})
             node.update(timeout_seconds=found.get("test_timeout_seconds"), worker=_worker(report))
+            if "size_unmeasured" in found:  # an edited case its own OS mark skips on this host
+                node["size_unmeasured"] = found["size_unmeasured"]
             self.stream.write(json.dumps(self.open.pop(report.nodeid)) + "\n")
 
     def close(self) -> None:

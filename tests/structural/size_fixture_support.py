@@ -257,6 +257,24 @@ pytestmark = pytest.mark.small
             True,
             id="size-live-skip",
         ),
+        pytest.param(  # skipped here by its own OS mark: named as unmeasured here, never refused
+            "size-live-skip-os",
+            "unit",
+            "import sys\nimport pytest\npytestmark = pytest.mark.small\n"
+            "@pytest.mark.skipif(sys.platform != 'plan9', reason='an OS no stage host runs')\n",
+            "raise AssertionError('ran on the wrong OS')",
+            False,
+            id="size-live-skip-os",
+        ),
+        pytest.param(  # a skipif naming no OS still refuses, as a body skip does
+            "size-live-skip-other",
+            "unit",
+            "import shutil\nimport pytest\npytestmark = pytest.mark.small\n"
+            "@pytest.mark.skipif(shutil.which('plan9-tool') is None, reason='no tool here')\n",
+            "raise AssertionError('ran without its tool')",
+            True,
+            id="size-live-skip-other",
+        ),
         pytest.param(
             "size-live-large-merge",
             "old_area",
@@ -553,6 +571,8 @@ LAYER_IDS = (
         "size-live-process",
         "size-live-network",
         "size-live-skip",
+        "size-live-skip-os",
+        "size-live-skip-other",
         "size-live-large-merge",
         "size-live-large-nightly",
         "size-live-large-missing",
