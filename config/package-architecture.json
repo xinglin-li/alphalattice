@@ -718,6 +718,7 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
     "alphalattice.capabilities.domain_contracts.environment": "Read the existing file-trust switch only when proving the editable Host build.",
     "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",

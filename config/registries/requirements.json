@@ -2164,6 +2164,12 @@
       "seconds": 8,
       "lower_layer": "The installed observation clocks, calendar alignment and the real vectorized materializer meet at this boundary."
     },
+    "feature_engine.buffer_row_identities_preserve_the_canonical_wire": {
+      "description": "A Feature row hashed from its Arrow buffers keeps its recorded identity, including non-finite values, signed zero, exponent boundaries and escaped names or cutoffs.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.closure_folder_files_hold_their_bytes": {
       "description": "A closure folder writes each file whole, lists its files sorted, reads them back and removes one without touching the rest, so a Panel closure outside a workspace keeps every byte it is given.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -4522,6 +4528,12 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads through the process-wide request cache every test in the process shares, which a unit test may not reach."
+    },
+    "workspace_runtime.arrow_digest_preserves_the_utf8_wire": {
+      "description": "Arrow row digests equal the recorded scalar BLAKE3 digests across encodings, nulls and batch layouts.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
     },
     "workspace_runtime.arrow_first_grant_takes_the_process_budget": {
       "description": "If Arrow's one width exceeded the startup's ceiling or the operator's share, or widened past the pool Arrow loaded with, Arrow would overrun the CPU budget or fail its plans.",

@@ -23,7 +23,6 @@
     "src/alphalattice/foundation/factor_research/programs/walk_forward.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::row-conversion[as_py-in-loop]": 1,
-    "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::row-conversion[per-row-object]": 1,
     "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::row-conversion[as_py-in-loop]": 1,
     "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::row-conversion[as_py-in-loop]": 5,
     "src/alphalattice/foundation/feature_engine/panels/retention_residue.py::row-conversion[per-row-object]": 1,

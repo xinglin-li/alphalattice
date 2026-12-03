@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:33e903fdcf3585942c23aacebc851c424ba72ac701f611024c84f36ead2593b2",
+   "successor": "blake3:cd4df9139a2f893043a58f5a818ce04291a7ad01519c488eb3ce0cd45f042b43",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:a2a716cdfb32c9b0b396dbb81ce703a63cf534da245b1d34f5fad702c8523048",
+   "successor": "blake3:58eb7d5435389e90b8896dcbfc52cbf9bfd99ac2252a0b06da111ef3da9a8ecc",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:42fbffa4b5a258a0aaf7454d00bbda6ad0189495f9d9951be67de3a6e8160989",
+   "successor": "blake3:431d567207b8f1c2dc94c57355926ccd7a6f4a7ad802b75883333279340dc921",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:848b792cbc6a1fcc3c9d9fffcb1c4dac64a9c41d1d5733fbbc16dcaef43f911f",
+   "successor": "blake3:7d8e1d49b2b033d864ce4a67eee42ed153312a0ccc049fc7d02c18f4b9c7c404",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:75cb2d62b34b16a4af5539d26fe1859a38c9e5c4ce24f849eb0251d1764cfcf9",
+   "successor": "blake3:032f1066930634784775a9c217a1f71a6d266e63ac8425f77855f381eac53f9c",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1b28d12e5ebfa9896581fbcd42558814a50e81a7ee850f5931eb5c7239ca94ab",
+   "successor": "blake3:39c18c2f9d2131fb6a57bf85cd77ba61ac628644100161ddd578d67335f8b795",
+   "change": "Hash Arrow row buffers and preserve stored identities",
+   "reason": "Row identities are hashed straight from Arrow buffers with the same bytes and digests; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and every production entry point returning equal digest sequences"
+  }
+ ]
+}

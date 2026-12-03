@@ -33,9 +33,10 @@ a null slot.
 from __future__ import annotations
 
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import accumulate
 from json.encoder import encode_basestring_ascii
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -59,6 +60,56 @@ def _quoted(strings: pa.Array) -> pa.Array:
     """JSON string literals of a string array whose members are all plain ASCII."""
 
     return pc.binary_join_element_wise('"', strings, '"', "")
+
+
+def _rewrite_float_text(
+    text: pa.Array, mask: pa.Array, rewrite: Callable[[pa.Array], pa.Array]
+) -> pa.Array:
+    if not pc.any(mask).as_py():
+        return text
+    return pc.replace_with_mask(text, mask, rewrite(pc.filter(text, mask)))
+
+
+def _small_float_text(text: pa.Array) -> pa.Array:
+    """Put Arrow's two extra fixed-point decades into scientific notation."""
+    text = pc.replace_substring_regex(text, r"^(-?)0\.00000([1-9])([0-9]*)$", r"\1\2.\3e-06")
+    text = pc.replace_substring_regex(text, r"^(-?)0\.0000([1-9])([0-9]*)$", r"\1\2.\3e-05")
+    text = pc.replace_substring_regex(text, r"\.e-", "e-")
+    return pc.replace_substring_regex(text, r"e-([789])$", r"e-0\1")
+
+
+def _large_float_text(text: pa.Array) -> pa.Array:
+    """Expand exponents 10 through 15 without rounding the shortest decimal."""
+    # At exponent 10 at most six more digits fit in a binary64's 17-digit
+    # decimal representation. Six places suffice throughout this range.
+    fixed = pc.cast(pc.cast(text, pa.decimal128(22, 6)), pa.string())
+    return pc.replace_substring_regex(fixed, r"(\.[0-9]*?)0+$", r"\1")
+
+
+def _integral_float_text(text: pa.Array) -> pa.Array:
+    return pc.binary_join_element_wise(pc.replace_substring_regex(text, r"\.$", ""), ".0", "")
+
+
+def _nonfinite_float_text(text: pa.Array) -> pa.Array:
+    return pc.replace_substring(pc.replace_substring(text, "inf", "Infinity"), "nan", "NaN")
+
+
+def float64_json_values(values: pa.Array) -> pa.Array:
+    """Encode a non-null binary64 column with the canonical JSON float spelling.
+
+    Arrow and CPython choose the nearest shortest round-tripping decimal,
+    preferring an even last digit on a tie. Adjust the decimal point, exponent
+    spelling and special values to the Python JSON wire using Arrow kernels.
+    """
+    text = pc.cast(values, pa.string())
+    magnitude = pc.abs(values)
+    small = pc.and_(pc.greater_equal(magnitude, 1e-9), pc.less(magnitude, 1e-4))
+    large = pc.and_(pc.greater_equal(magnitude, 1e10), pc.less(magnitude, 1e16))
+    integral = pc.and_(pc.less(magnitude, 1e16), pc.equal(values, pc.trunc(values)))
+    text = _rewrite_float_text(text, small, _small_float_text)
+    text = _rewrite_float_text(text, large, _large_float_text)
+    text = _rewrite_float_text(text, integral, _integral_float_text)
+    return _rewrite_float_text(text, pc.invert(pc.is_finite(values)), _nonfinite_float_text)
 
 
 def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
@@ -135,6 +186,29 @@ def _joined(rows: pa.Array) -> bytes:
 
 def _chunked(column: pa.Array | pa.ChunkedArray) -> pa.ChunkedArray:
     return column if isinstance(column, pa.ChunkedArray) else pa.chunked_array([column])
+
+
+def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
+    """Apply the kernel digest to each UTF-8 byte range, retaining null slots."""
+    large = pa.types.is_large_string(column.type)
+    assert large or pa.types.is_string(column.type)
+    offset_type: Literal["q", "i"] = "q" if large else "i"
+    digests: list[str | None] = []
+    for chunk in _chunked(column).chunks:
+        if len(chunk) == 0:
+            continue
+        validity, positions, body = chunk.buffers()
+        assert positions is not None
+        offsets = memoryview(positions).cast(offset_type)
+        data = memoryview(body if body is not None else b"")
+        mask = memoryview(validity).cast("B") if validity is not None else None
+        digests.extend(
+            tagged_blake3(identity_blake3(data[offsets[i] : offsets[i + 1]]))
+            if mask is None or mask[i >> 3] & (1 << (i & 7))
+            else None
+            for i in range(chunk.offset, chunk.offset + len(chunk))
+        )
+    return digests
 
 
 def _values_json(column: pa.ChunkedArray) -> bytes | None:
@@ -377,4 +451,6 @@ __all__ = [
     "canonical_hash_with_values",
     "canonical_row_hashes",
     "canonical_value_group_items",
+    "float64_json_values",
+    "utf8_value_hashes",
 ]

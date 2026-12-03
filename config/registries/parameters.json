@@ -2938,6 +2938,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::_ARROW_IDENTITY_MIN_ROWS::128": {
+"class": "LIMIT",
+"count": 1,
+"description": "Use Arrow for Feature row batches of at least 128 rows, above the measured crossover where conversion setup pays for itself."
+},
 "src/alphalattice/foundation/feature_engine/panels/feature_closure_ledger.py::_pointer_name::64": {
 "class": "METHOD",
 "count": 1,
@@ -11558,10 +11563,55 @@
 "count": 1,
 "description": "Day numbers are zero-padded to 2 digits in each ISO date's text."
 },
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::fixed::22": {
+"class": "METHOD",
+"count": 1,
+"description": "The temporary decimal precision covers 16 integer places and six fractional places when converting exponents 10 through 15 to the canonical JSON wire."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::fixed::6": {
+"class": "METHOD",
+"count": 1,
+"description": "Six fractional places retain every digit of a shortest binary64 decimal at exponent 10 or higher."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::integral::1e+16": {
+"class": "METHOD",
+"count": 1,
+"description": "The canonical float spelling appends a decimal point and zero to an integral value below the positive scientific-notation cutover."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::large::10000000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Arrow switches to positive scientific notation at decimal exponent 10, six decades before the canonical float spelling."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::large::1e+16": {
+"class": "METHOD",
+"count": 1,
+"description": "At decimal exponent 16 the canonical float spelling also uses scientific notation."
+},
 "src/alphalattice/capabilities/domain_contracts/arrow_identity.py::month::2": {
 "class": "METHOD",
 "count": 1,
 "description": "Month numbers are zero-padded to 2 digits in each ISO date's text."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::small::0.0001": {
+"class": "METHOD",
+"count": 1,
+"description": "The canonical float spelling uses scientific notation below decimal exponent minus four."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::small::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "Only exponents above minus ten can need a zero added to the exponent's spelling."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Shift right by three to find the byte containing a slot in the Arrow validity bitmap."
+},
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::7": {
+"class": "METHOD",
+"count": 1,
+"description": "Mask the low three bits to find the slot's bit within its Arrow validity byte."
 },
 "src/alphalattice/capabilities/domain_contracts/arrow_identity.py::year::4": {
 "class": "METHOD",
