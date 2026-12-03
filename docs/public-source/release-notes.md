@@ -5,7 +5,48 @@ Latest released version: [0.2.10](#0210). Earlier measurements describe their ow
 
 ## 0.2.10
 
-**AlphaLattice 0.2.10 fits research to the machine you already use: parallel work leaves room for the rest of your computer, data is stored once, first use asks fewer and clearer questions, and Evidence and the Host respond faster.**
+**AlphaLattice 0.2.10 takes a new user from an empty folder to a reviewed committee report on the full 518-listing universe, with no help along the way. Claude Code with Claude Haiku got there in 55 minutes for $2.69, and Codex with GPT-6 Luna in 78 minutes. It runs beside your other work, stores each piece of data once, keeps its disk level through a month of daily use, checks market and SEC data against the awkward cases real providers send, and lets you add your own factors as plugins.**
+
+### From an empty folder to the committee, at full scale
+
+On one Windows desktop, each agent installed this release's wheel into a new folder and ran first use online on the full universe: data download, strategy build, Evidence, the Analysts, the chief risk officer and the investment committee's report. The two runs shared the machine at the same time. Neither needed outside help.
+
+| | Claude Code, Claude Haiku | Codex, GPT-6 Luna |
+| --- | --- | --- |
+| Listings | 518 | 518 |
+| To the committee's report | 55.3 min | 78.1 min |
+| AlphaLattice's own share | 35.7 min; the rest is the agent's | not separated |
+| Agent usage | $2.69 | 36.6M input tokens (35.1M cached), 0.18M output |
+| Peak memory, the Host's processes | 5.3 GB | 5.7 GB |
+| Data root and workspace after first use | 5.7 GB and 2.9 GB | 5.7 GB and 3.0 GB |
+| Data stored twice | none | none |
+
+On Codex, the sandbox does not let a program start a background process, so you start the Host once from your terminal with the command the agent gives you. Both agents recalled research experience from earlier work on their own and read it back correctly in a fresh session. These are single runs, not guarantees.
+
+### Runs beside your other work
+
+- Parallel research work runs below normal priority, leaves at least two processors idle, uses at most three quarters of them, and rereads the machine's load between units, so a game or other work keeps its share. A core count you set is used as set.
+- The Host works within a 10 GB memory budget. The full-scale first uses above peaked at 5.3 and 5.7 GB.
+- Strategy building reuses a finished Task's idle workers for the next start like it, which cuts its CPU time.
+
+### Data stored once, and a disk that stays level
+
+- Each piece of content is stored once per machine and cited where it is used. A superseded Feature panel generation is released once no Task still reads it, and the current one is never touched.
+- In a simulated month of daily use, with ten research workspaces created, five removed and one restore, the data root stopped growing after day 10: over days 11 to 30 it shrank by 40 MB as older data was compacted. Each live research workspace held about 425 MB, a removed workspace's data was collected after its grace period, and no file was left without an owner.
+
+### Data you can trust
+
+- Market data is tested through the real client against a recorded wire: a delisting by cash acquisition, a ticker change, a reverse split, a spin-off, a special dividend above a tenth of the price, and the bad answers providers send (an empty answer, a missing or zero close, a repeated date, an unfinished session's partial bar, a daylight-saving boundary). Each is handled or refused by name, never passed on silently.
+- Two different rows for one listing and date are refused by name and retried; identical rows collapse into one.
+- SEC filings: a rate limit is waited out as the SEC asks, and a malformed or empty filing index or a company whose ticker changed is handled or refused by name. An amendment replaces only the sections it carries, the original stays in history, and each evidence result names the filing each section came from.
+- A split recorded late continues the issued results forward with a disclosed correction: what was issued keeps every byte, and each affected settlement shows the split's effect in basis points.
+- Identities and verification use BLAKE3. Files are verified when they enter and leave and while the Host is idle, instead of on every read.
+
+### Add your own factors as plugins
+
+- `alphalattice plugin new my-factor` writes a factor plugin with its manifest, code, a sample and a test. `alphalattice plugin verify my-factor` checks it and names each fault with the change that fixes it.
+- A plugin runs in its own process under the Host's resource budget, with its own working and temporary folders. Verifying and trial runs need no confirmation; activating a plugin in your workspace asks first.
+- The built-in model families, eight alpha, three risk and three sector adapters, load through the same plugin path. Start with [Write and verify a plugin](plugins.md).
 
 ### Faster against 0.2.9
 
@@ -14,12 +55,8 @@ On a Windows desktop with four cores, both versions installed from their wheels,
 - Evidence's run took 5.2 s against 7.6 s, and opening its runtime 0.6 s against 1.1 s.
 - A first query read took 0.47 s against 0.83 to 0.92 s, and stopping the Host 0.10 s against 0.54 s.
 - Planning a Daily took 0.80 s against 1.29 s. Preparing the Daily took 26.3 s against 26.1 s, the same within its noise.
-
-### Lighter on your machine
-
-- Parallel research work runs below normal priority, leaves at least two processors idle, uses at most three quarters of them, and rereads the machine's load between units, so a game or other work keeps its share. A core count you set is used as set.
-- Each piece of content is stored once and cited where it is used. A superseded Feature panel generation is released once no Task still reads it, and the current one is never touched.
-- Strategy building reuses a finished Task's idle workers for the next start like it, which cuts its CPU time.
+- Between two full-scale first uses a day apart during this release's work, the strategy build fell from 11.9 to 8.8 minutes and the committee's wait from 6.3 to 1.8 minutes.
+- AlphaLattice now runs on Python 3.14.
 
 ### Smoother first use
 
@@ -27,8 +64,11 @@ On a Windows desktop with four cores, both versions installed from their wheels,
 - A completed goal offers to record experience as an option instead of a required step, and the Daily closes its Session's goal after a published review.
 - A refused request names the fields its location accepts, so an agent can correct it in one try.
 
-### Not yet proved
+### Known limits
 
+- A full-scale first use still takes about an hour. Its data preparation, about 12 minutes, uses only part of the processors it is given; 0.2.11 targets it.
+- On Codex, start the Host once from your terminal, and note that Codex keeps AlphaLattice's data root inside its own sandbox's package folder.
+- A Host trial's review can stay awaiting with no result body stored.
 - Opening Evidence's history reads 0.93 to 0.99 s against 0.2.9's 0.66 s on the same desktop. Both versions take the same steps; the versions run on different Python interpreters, and the remaining share of each is being measured.
 
 
