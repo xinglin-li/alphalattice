@@ -13073,7 +13073,7 @@
 "count": 1,
 "description": "An open batch of events commits once it holds 64 events."
 },
-"src/alphalattice/foundation/data_layer/log.py::LOCK_AT::30": {
+"src/alphalattice/kernel/storage/port.py::LOCK_AT::30": {
 "class": "EXECUTION",
 "count": 1,
 "description": "The lock byte sits at byte offset 2 to the 30th, past any real end of file, so it never overlaps data."

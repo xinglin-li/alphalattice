@@ -19,7 +19,7 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Timer
-from typing import Any, Final, Literal, Self
+from typing import Any, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
@@ -74,6 +74,7 @@ from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError as LocalResearchClientError,
 )
+from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
@@ -92,16 +93,14 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     HOST_READY_SECONDS,
     OPERATIONS_PATH,
+    HostContact,
     agent_session_values,
-    configured_residency,
     connect_current_host,
     connection_path,
     connection_port,
     delivery_loss,
     endpoint_path,
     loopback_connection,
-    matches_host_build,
-    start_host,
 )
 from alphalattice.interface.local_application.thin_cli import (
     workspace_connection_key as workspace_connection_key,
@@ -194,12 +193,13 @@ class LocalResearchConnection:
             ) from error
 
     @classmethod
-    def read(cls, workspace: Path, *, root: Path | None = None) -> Self:
+    def read(cls, workspace: Path, *, root: Path | None = None, current_only: bool = False) -> Self:
         """Read a bounded descriptor for this exact workspace.
 
         Args:
             workspace: The workspace expected by the client.
             root: The Host's data root when it is not this process's (a Host served apart).
+            current_only: Require this installation's build for a passive follow.
 
         Returns:
             A validated connection to its running Host.
@@ -207,37 +207,29 @@ class LocalResearchConnection:
         Raises:
             LocalResearchClientError: If the Host or descriptor is unavailable or unsafe.
         """
-        path = cls.path(workspace, root=root)
+        contact = connect_current_host(
+            workspace,
+            DEFAULT_HTTP_WAIT_SECONDS,
+            mode="describe",
+            root=root,
+            current_only=current_only,
+        )
+        return cls._contact_descriptor(contact)
+
+    @classmethod
+    def _contact_descriptor(cls, contact: HostContact) -> Self:
+        if contact.exchange is not None:
+            contact.exchange.close()
+        if contact.status != "SERVING" or contact.record is None:
+            raise host_contact_error(contact)
         try:
-            if path.stat().st_size > 4096:
-                raise ValueError("oversized connection")
-            record = json.loads(path.read_bytes())
-            if not isinstance(record, dict):
-                raise ValueError("not a connection record")
-            value = cls(**record)
-        except FileNotFoundError as error:
-            raise LocalResearchClientError("local_client.service_not_running") from error
-        except (ValueError, TypeError, OSError) as error:
+            return cls(**cast(dict[str, Any], contact.record))
+        except (TypeError, ValueError) as error:
             raise LocalResearchClientError("local_client.connection_unreadable") from error
-        if Path(value.workspace).resolve() != workspace.resolve():
-            raise LocalResearchClientError("local_client.workspace_mismatch")
-        return value
 
 
 def attached(workspace: Path, **options: Any) -> LocalResearchClient:
-    """A client of `workspace`'s Host for a Host-backed command, starting its data root's Host
-    once when none answers for it (`thin_cli.start_host`): a bound session's commands, and every
-    command the thin path leaves to this client. No record, or a record no Host answers at (a
-    crashed one's), starts it; the root's lock decides whether the start is this workspace's."""
-    try:
-        return LocalResearchClient(workspace, answering=True, **options)
-    except LocalResearchClientError as error:
-        if str(error) != "local_client.service_not_running":
-            raise
-    if not start_host(Path(workspace).resolve()):
-        if configured_residency() is None:
-            raise LocalResearchClientError("local_web.host_resident_invalid")
-        raise LocalResearchClientError("local_client.service_not_running")
+    """Attach a Host-backed command, starting it if its root admits a new Host."""
     return LocalResearchClient(workspace, answering=True, **options)
 
 
@@ -252,6 +244,7 @@ class LocalResearchClient:
         goal: str | None = None,
         answering: bool = False,
         require_current_build: bool = False,
+        root: Path | None = None,
     ):
         """Bind a client to one served workspace, its HTTP wait limit and a named goal.
 
@@ -260,38 +253,16 @@ class LocalResearchClient:
         `require_current_build` to verify discovery without changing the serving Host."""
         self.workspace = workspace.resolve()
         if answering:
-            try:
-                serving = connect_current_host(self.workspace, timeout)
-            except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
-                raise LocalResearchClientError("local_client.connection_unreadable") from error
-            if serving is None:
-                raise LocalResearchClientError("local_client.service_not_running")
-            record, exchange = serving
-            exchange.close()
-            self.connection = LocalResearchConnection(
-                workspace=record["workspace"],
-                workspace_id=record["workspace_id"],
-                url=record["url"],
-                instance=record["instance"],
-                token=record["token"],
-                build_version=record.get("build_version"),
-                build_code=record.get("build_code"),
-                build_stamp=record.get("build_stamp"),
-                launch=record.get("launch"),
+            contact = connect_current_host(self.workspace, timeout, mode="start")
+            self.connection = LocalResearchConnection._contact_descriptor(contact)
+        elif require_current_build:
+            self.connection = LocalResearchConnection.read(
+                self.workspace, root=root, current_only=True
             )
+        elif root is not None:
+            self.connection = LocalResearchConnection.read(self.workspace, root=root)
         else:
-            self.connection = LocalResearchConnection.read(workspace)
-            if require_current_build:
-                try:
-                    current = matches_host_build(
-                        self.connection.build_version,
-                        self.connection.build_code,
-                        self.connection.build_stamp,
-                    )
-                except (KeyError, OSError, TypeError, ValueError) as error:
-                    raise LocalResearchClientError("local_client.connection_unreadable") from error
-                if not current:
-                    raise LocalResearchClientError("local_client.service_not_running")
+            self.connection = LocalResearchConnection.read(self.workspace)
         self.timeout = timeout
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
@@ -4012,7 +3983,8 @@ def run(
             args.request_timeout if error.transport_timeout is None else error.transport_timeout
         )
         failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
-        refusal, transport = failure_with_hosts(*failed, Path(args.workspace), LocalResearchClient)
+        refusal, transport = failure_with_hosts(*failed, Path(args.workspace))
+        holder: OccupiedHost = error.occupied_host or {}
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
@@ -4056,6 +4028,7 @@ def run(
                     next_requests=transport.pop("next_requests", None),
                     next_commands=error.next_commands,
                     context=_context(args.workspace, getattr(args, "goal", None)),
+                    **holder,
                     **{
                         field: getattr(error, field)
                         for field in ("document_location", "document_size", "short_reference")

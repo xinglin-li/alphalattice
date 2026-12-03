@@ -33,16 +33,24 @@ def fill_subject(text, subject="SUBJECT-7f3a", *, numbered=False):
 @cache
 def refusal_codes():
     from alphalattice.control.product_host.composition.plain_refusals import SOURCE_SHORT_CODES
-    from alphalattice.interface.local_application.thin_cli import delivery_loss
+    from alphalattice.interface.local_application.thin_cli import (
+        delivery_loss,
+        host_contact_failure,
+    )
 
-    transport_codes = get_args(get_type_hints(delivery_loss)["return"])
-    assert transport_codes and all(isinstance(code, str) for code in transport_codes)
+    typed_codes = {
+        owner.__name__: get_args(get_type_hints(owner)["return"])
+        for owner in (delivery_loss, host_contact_failure)
+    }
+    assert all(
+        codes and all(isinstance(code, str) for code in codes) for codes in typed_codes.values()
+    )
 
     def spellings(node: ast.expr) -> set[str]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return {node.value}
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == delivery_loss.__name__:
-            return set(transport_codes)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) in typed_codes:
+            return set(typed_codes[node.func.id])
         if isinstance(node, ast.JoinedStr):
             head = itertools.takewhile(lambda part: isinstance(part, ast.Constant), node.values)
             return {"".join(str(part.value) for part in head) + "subject"}

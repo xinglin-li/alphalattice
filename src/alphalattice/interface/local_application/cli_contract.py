@@ -1202,6 +1202,30 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
     ),
     (
+        "data_layer.host_running",
+        ClientRefusal(
+            "REFUSED",
+            "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+            "host.contact.occupied",
+        ),
+    ),
+    (
+        "local_client.host_handover_pending",
+        ClientRefusal(
+            "REFUSED",
+            "RETRY_AFTER_THE_HOST_RELEASES_THE_ROOT",
+            "host.contact.handover_pending",
+        ),
+    ),
+    (
+        "local_client.connection_not_local",
+        ClientRefusal(
+            "REFUSED",
+            _REOPEN,
+            "host.contact.nonlocal",
+        ),
+    ),
+    (
         "local_client.connection_unreadable",
         ClientRefusal(
             "NO_HOST",

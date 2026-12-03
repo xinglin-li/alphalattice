@@ -19,11 +19,12 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.interface.local_application.cli_contract import schema_request
+from alphalattice.interface.local_application.thin_cli import HostContact, host_contact_failure
 from alphalattice.kernel.identity import identity_blake3
 
 from .cli_contract import command_table, error_projection, refusal_words, schema_error_path
@@ -38,6 +39,11 @@ _FIELD = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _FAILURE_FIELDS = frozenset({"failure_code", "refused", "latest_failure_code"})
 
 
+class OccupiedHost(TypedDict, total=False):
+    workspace: str
+    address: str
+
+
 class LocalResearchClientError(ValueError):
     """A bounded client failure, never an exception containing connection secrets."""
 
@@ -49,9 +55,21 @@ class LocalResearchClientError(ValueError):
     sections: list[str] | None = None
     """The available sibling paths when a saved answer lacks the requested section."""
     binding_context: dict[str, Any] | None = None
+    occupied_host: OccupiedHost | None = None
     next_commands: list[str] | None = None
     transport_request: dict[str, Any] | None = None
     transport_timeout: float | None = None
+
+
+def host_contact_error(contact: HostContact) -> LocalResearchClientError:
+    """Keep only the authenticated holder's workspace and loopback address."""
+    error = LocalResearchClientError(host_contact_failure(contact))
+    if contact.status == "OCCUPIED" and contact.record is not None:
+        error.occupied_host = {
+            "workspace": contact.record["workspace"],
+            "address": contact.record["url"],
+        }
+    return error
 
 
 def safe_failure_code(value: object) -> str | None:

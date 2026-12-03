@@ -427,9 +427,10 @@ def serve_apart(workspace: Path) -> Path:
 def released(root: Path) -> None:
     """Return once a killed Host's hold on the data root `root` is gone: Windows frees a dead
     process's file locks a moment after the process ends (about 16 ms idle, more under load)."""
-    from alphalattice.foundation.data_layer.log import LOCK_NAME, hold  # lazy: a killed Host's only
+    from alphalattice.foundation.data_layer.log import hold  # lazy: a killed Host's only
+    from alphalattice.kernel.storage import host_lease_path
 
-    lock, deadline = root / "machine" / LOCK_NAME, time.monotonic() + 30
+    lock, deadline = host_lease_path(root), time.monotonic() + 30
     if not lock.is_file():
         return  # it never held this root
     while (handle := hold(lock)) is None:

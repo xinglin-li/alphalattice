@@ -76,6 +76,7 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.storage import host_lease_path, lock_byte
 
 BATCH_SIZE: Final = 64
 """Events per batch commit: appends per second level off from 64 (12.7k at 64, 13.1k at 256).
@@ -86,11 +87,8 @@ BATCH_SECONDS: Final = 0.2
 
 COMMIT_TIMER: Final = "host-log-commit"
 """The name of the thread that commits an open batch once it is `BATCH_SECONDS` old."""
-LOCK_NAME: Final = "host.lock"
 ATTRS_CHARACTERS: Final = 4096
 """The most characters an event's attributes hold (log.sql's CHECK on `attrs`)."""
-LOCK_AT: Final = 1 << 30
-"""The byte a Windows Host locks: past any name the lock file holds."""
 WORKERS: Final = "workers"
 """Beside the lock: one record per Task worker a Host started on the root (`record_worker`)."""
 WORKER_END_SECONDS: Final = 10.0
@@ -192,7 +190,7 @@ class HostLog:
         """
         log_path = root / "machine" / "log.sqlite"
         require_log_schema(log_path)
-        lock = _take_lock(root / "machine" / LOCK_NAME)
+        lock = _take_lock(host_lease_path(root))
         try:
             con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
             con.row_factory = sqlite3.Row
@@ -712,7 +710,7 @@ def drop(handle: IO[bytes], path: Path) -> None:
 def _take_lock(path: Path) -> IO[bytes]:
     """The data root's lock, held by its open handle for the Host's life.
 
-    The locked byte lies past the file's end (LOCK_AT), so the holder's name at its start stays
+    The locked byte lies past the file's end, so the holder's name at its start stays
     readable to the process the refusal names it to.
     """
     handle = hold(path)
@@ -726,19 +724,6 @@ def _take_lock(path: Path) -> IO[bytes]:
     handle.truncate(0)
     handle.write(f"pid {os.getpid()}, {Path(sys.argv[0]).name or 'python'}".encode())
     return handle
-
-
-def lock_byte(handle: IO[bytes]) -> None:
-    """Lock one byte of `handle`'s file without waiting; OSError when another handle has it."""
-    if sys.platform == "win32":
-        import msvcrt  # lazy: the module exists only on Windows
-
-        handle.seek(LOCK_AT)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl  # lazy: the module exists only on POSIX
-
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def record_worker(root: Path, *, host: int) -> None:

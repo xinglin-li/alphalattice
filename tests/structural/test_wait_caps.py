@@ -157,6 +157,13 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("interface/local_application/thin_cli.py", "loopback_connection"),
             ("interface/local_application/thin_cli.py", "_connect_by"),
             ("interface/local_application/thin_cli.py", "_retire"),
+            # Every endpoint probe spends the shared root observation's remaining time.
+            ("interface/local_application/thin_cli.py", "_root_contact"),
+            # Both handovers wait on this deadline for the root lease or a named replacement.
+            ("interface/local_application/thin_cli.py", "_wait_for_handover"),
+            ("interface/local_application/thin_cli.py", "connect_current_host"),
+            ("interface/local_application/thin_cli.py", "_after_retirement"),
+            ("interface/local_application/thin_cli.py", "_after_handover"),
             # A refused body's drain reads chunks within the socket's timeout and stops, closing
             # the connection, at its own overall deadline; it reads no shared state.
             ("interface/local_application/web.py", "_discard_announced_body"),

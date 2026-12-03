@@ -1464,8 +1464,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The recorded Host could not be authenticated. Read host_log and identify this workspace's owning Host before retrying the original serve command; leave the descriptor and writer lease unchanged.",
-        "zh-CN": "无法验证所记录的 宿主。请先读取 host_log 并确认此工作区由哪个 宿主 持有，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
+        "en": "The recorded Host could not be authenticated. Check the Host's launch log if available and identify this workspace's owning Host before retrying the original serve command; leave the descriptor and writer lease unchanged.",
+        "zh-CN": "无法验证所记录的 宿主。如有启动日志，请先查看日志，并确认此工作区由哪个 宿主 持有，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
       }
     },
     "host.reuse.guide": {
@@ -1473,8 +1473,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.",
-        "zh-CN": "即使当前命令环境无法另起独立进程，仍可复用经过验证、匹配的已有宿主。ALREADY_SERVING 只复用经过验证、属于此工作区及实例的 宿主，并保留其权限和空闲策略。工作区活动的观察信息会列出其实例、进程和启动时间；工作台显示同一个 宿主。若连接描述过期或无法验证，请先读取所指出的 宿主 日志并确认持有它的进程，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
+        "en": "A start-capable command reuses a matching serving Host before attempting another launch. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, check the Host's launch log if available and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.",
+        "zh-CN": "允许启动宿主的命令会先复用匹配的现有宿主，再尝试另行启动。ALREADY_SERVING 只复用经过验证、属于此工作区及实例的 宿主，并保留其权限和空闲策略。工作区活动的观察信息会列出其实例、进程和启动时间；工作台显示同一个 宿主。若连接描述过期或无法验证，如有启动日志，请先查看日志，并确认持有它的进程，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
       }
     },
     "workspace_backup.generation_before_blake3.detail": {
@@ -1649,6 +1649,36 @@
         "zh-CN": "用以下命令前缀替换示例中的 `alphalattice`：PowerShell `{powershell}`；Bash `{posix}`。"
       },
       "description": "Explains the canonical command binding used by first-use setup and configured guidance."
+    },
+    "host.contact.occupied": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another workspace's Host holds this data root. Check it before starting another.",
+        "zh-CN": "另一个工作区的 Host 正占用此数据根目录。请先检查该 Host，再启动其他 Host。"
+      },
+      "description": "The local contact refusal when another workspace's verified Host holds the data root."
+    },
+    "host.contact.handover_pending": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host writer lease still holds this data root. Retry after the Host finishes stopping.",
+        "zh-CN": "Host 的写入租约仍占用此数据根目录。请等 Host 完全停止后重试。"
+      },
+      "description": "The bounded contact wait expired while the Host writer lease was still held."
+    },
+    "host.contact.nonlocal": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The connection points outside this machine. Start the workspace's local Host.",
+        "zh-CN": "连接指向本机之外的地址。请启动此工作区的本地 Host。"
+      },
+      "description": "The local contact refusal when a connection descriptor names a nonlocal address."
     },
     "host.start.terminal.guide": {
       "owner": "alphalattice.control.product_host.composition",

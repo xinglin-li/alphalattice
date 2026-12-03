@@ -9479,6 +9479,11 @@
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
+"local_client.host_handover_pending": {
+"owner": "local_client",
+"category": "DEADLINE_EXCEEDED",
+"classification_note": "The Host writer lease remained held through the bounded handover wait; retry after the Host releases it."
+},
 "local_client.max_wait_invalid": {
 "owner": "local_client",
 "category": "INVALID_ARGUMENT"

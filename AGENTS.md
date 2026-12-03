@@ -188,7 +188,7 @@ models and retires idle workers after thirty idle minutes or under memory pressu
 Terminal-attached Hosts also trim by default.
 
 <!-- message: host.reuse.guide -->
-A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
+A start-capable command reuses a matching serving Host before attempting another launch. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, check the Host's launch log if available and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
 
 When the ready lines end with OPEN_THE_WORKBENCH, open it visibly once in the
 coding app's built-in browser, never a separate system browser. Keep `--no-browser` on each serve. In Claude Code

@@ -61,6 +61,14 @@ when the Host starts. These choices apply when a new Host starts. Use
 reply names the Tasks that are still settling. If its shutdown deadline expires,
 the Host retains its workspace lease until the live work can be settled.
 
+A start-capable command reuses the Host already serving this workspace on the
+current build. If a previous build's Host refuses to stop, the command reports
+the refusal. During shutdown, a command waits for the Host's writer lease even
+after discovery disappears. If the lease is still held at the deadline, the
+refusal says to retry after the Host releases it. If another workspace holds the
+data root, the command reports that Host and leaves it serving. Doctor,
+discovery, and Task follow only read an existing Host.
+
 A resident Host releases its database connections and writer lease after two
 idle minutes and reopens them on the next request. After thirty idle minutes
 or under memory pressure it also unloads models and retires extra workers.

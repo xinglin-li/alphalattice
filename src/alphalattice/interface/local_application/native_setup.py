@@ -98,7 +98,6 @@ from alphalattice.interface.local_application.retrieval_environment import (
     setup_environment,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
 
@@ -151,8 +150,7 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
     workspace = Path(binding.workspace)
     try:
         root, _ = resolve_workspace_data_root(recorded_data_root(workspace))
-        with override(Change("doctor-host-root", {DATA_ROOT_ENV: str(root)})):
-            client = LocalResearchClient(workspace, timeout=5)
+        client = LocalResearchClient(workspace, timeout=5, root=root)
         storage = client.request({"operation": "STORAGE_CAP_SHOW"})
         return {
             "scope": "WORKSPACE_HOST",
@@ -500,7 +498,7 @@ def _windows_environment_facts() -> dict[str, Any]:
 def _environment_specs(project: Path, store_root: Path) -> tuple[Any, ...]:
     """Describe authenticated Hosts and Windows environment facts for doctor."""
     windows = _windows_environment_facts()
-    serving = serving_workspaces(project, client.LocalResearchClient)
+    serving = serving_workspaces(project)
     return (
         ("serving_workspaces", None if serving["status"] == "UNREADABLE" else True, serving),
         (

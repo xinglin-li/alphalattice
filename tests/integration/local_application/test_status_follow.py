@@ -322,8 +322,9 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
     discovery = iter(records.values())
     contacted = []
 
-    def read(_cls, _workspace):
-        return next(discovery)
+    def read(_path):
+        record = next(discovery)
+        return json.loads(record.to_json())
 
     def answer(replacement, document, **_options):
         contacted.append(replacement.connection.url)
@@ -331,7 +332,7 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
         return ended
 
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(client_module.LocalResearchConnection, "read", classmethod(read))
+    monkeypatch.setattr(thin_cli, "read_host_endpoint", read)
     monkeypatch.setattr(client_module.LocalResearchClient, "request", answer)
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]

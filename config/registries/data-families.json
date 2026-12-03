@@ -3336,7 +3336,6 @@
       "writers": [
         "domain_contracts.spawn:_show_warnings_in",
         "product_host.composition.entry:_run",
-        "product_host.composition.web_launcher:_detach",
         "product_host.composition.web_launcher:_open_launch_log",
         "task_control.child:_call"
       ],

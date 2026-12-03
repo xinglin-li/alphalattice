@@ -310,6 +310,12 @@ def _run(argv: list[str] | None) -> int:
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
     except thin_cli.HostStartRefusal as error:
+        if error.contact is not None:
+            from alphalattice.interface.local_application.cli import (  # lazy: contact refusal
+                refuse_host_contact,
+            )
+
+            return refuse_host_contact(arguments, error.contact)
         print(json.dumps(error.answer), flush=True)
         return 2
     except WorkspaceDataRootRefusal as error:

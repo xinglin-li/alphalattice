@@ -564,7 +564,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
     from alphalattice.control.product_host.composition import web_launcher
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import recall
-    from alphalattice.interface.local_application import cli, dispatcher
+    from alphalattice.interface.local_application import cli, dispatcher, thin_cli
     from alphalattice.interface.local_application.activity import ActivityReadQuery
     from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json
@@ -676,6 +676,10 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
     monkeypatch.setattr(web_launcher, "threading", SimpleNamespace(Event=Timer))
     monkeypatch.setattr(type(live), "from_workspace", lambda *a, **k: live)
     monkeypatch.setattr(type(live), "start", lambda self: live.url)
+    # The fixture supplies the session to the launcher; it is not a prior launch to reuse.
+    monkeypatch.setattr(
+        web_launcher, "connect_current_host", lambda *_a, **_kw: thin_cli.HostContact("ABSENT")
+    )
     monkeypatch.delenv("ALPHALATTICE_HOST_RESIDENT", raising=False)
     if selection in {"off", "flag", "environment", "legacy"}:
         monkeypatch.setenv(
@@ -1021,6 +1025,13 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
             log.write_text(f"{launch}\nLoopback only.\n{observed}\n", "utf-8")
         if end != "lost":
             monkeypatch.setattr(local_client, "LocalResearchClient", _Client)
+        if end == "late":
+
+            def not_serving(_workspace, seconds):
+                asked.append(seconds)
+                return web_launcher.HostContact("ABSENT")
+
+            monkeypatch.setattr(web_launcher, "connect_current_host", not_serving)
         # A late loser waits out most of the window before it ends with its lease line.
         lost = _Heard(log, "workspace_runtime.writer_already_owned\n", 0.6 * (end == "late"))
         arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True)
@@ -1058,15 +1069,16 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
     requested = serving if same_workspace else tmp_path / "requested"
     address = "http://127.0.0.1:41871/"
     closed = []
-    monkeypatch.setattr(
-        web_launcher,
-        "resident_host",
-        lambda _: (
+
+    def contact(workspace, _seconds, *, mode):
+        assert mode == "held"
+        return web_launcher.HostContact(
+            "SERVING" if workspace == serving else "OCCUPIED",
             {"workspace": str(serving), "url": address},
-            SimpleNamespace(close=lambda: closed.append(True)),
-        ),
-        raising=False,
-    )
+            SimpleNamespace(close=lambda: closed.append(True)) if workspace == serving else None,
+        )
+
+    monkeypatch.setattr(web_launcher, "connect_current_host", contact)
     log = tmp_path / "host.log"
     refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
     host = _Heard(log, json.dumps(refused), exit_code=2)
@@ -1081,7 +1093,7 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
         if same_workspace
         else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
     )
-    assert closed == [True]
+    assert closed == ([True] if same_workspace else [])
     if not same_workspace:
         assert answer["failure_code"] == refused["failure_code"]
 

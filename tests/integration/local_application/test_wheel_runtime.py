@@ -13,6 +13,7 @@ import tempfile
 import threading
 import tomllib
 import zipfile
+from collections.abc import Callable
 from configparser import ConfigParser
 from hashlib import sha256
 from importlib import metadata as metadata_module
@@ -27,16 +28,20 @@ from scripts.release import install_smoke, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts.waits import WaitTimeout
 from alphalattice.control.product_host.composition import (
     entry,
     evidence_authority_setup,
     retrieval_pack_setup,
+    web_launcher,
 )
+from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (
     cli,
     cli_contract,
     cli_invocation,
     client,
+    host_lookup,
     native_bridge,
     native_setup,
     thin_cli,
@@ -158,6 +163,9 @@ class _Loopback:
         self.sent: list[dict[str, object]] = []  # each request body, as it reached a port
         self.retiring: dict[int, Path] = {}
         self.legacy_keys: dict[int, str] = {}
+        self.on_retired: dict[int, Callable[[], None]] = {}
+        self.stop_answers: dict[int, str] = {}
+        self.profiles: dict[int, dict[str, object]] = {}
 
     def connection(self, host: str, port: int, timeout: float) -> SimpleNamespace:
         ended: list[bool] = []  # this connection, once a closing Host has answered on it
@@ -169,9 +177,16 @@ class _Loopback:
         def response() -> SimpleNamespace:
             answer = {"cli": "complete", "exit": 0, "stdout": "", "stderr": ""}
             answer = answer if "argv" in self.sent[-1] else {"cli": "local"}  # its handshake
-            if self.sent[-1] == {"operation": "HOST_STOP"} and port in self.retiring:
+            operation = self.sent[-1].get("operation")
+            if operation == "HOST_STOP" and port in self.stop_answers:
+                answer = {"status": self.stop_answers[port]}
+            if operation == "ACTIVITY_LIST" and port in self.profiles:
+                answer = self.profiles[port]
+            if operation == "HOST_STOP" and port in self.retiring:
                 self.live.remove(port)
                 self.retiring[port].unlink()
+                if callback := self.on_retired.get(port):
+                    callback()
                 answer = {"status": "HOST_STOPPING"}
             body = b"<html>another service</html>" if port in self.foreign else json.dumps(answer)
             ended.extend([True] * (port in self.closing))
@@ -203,6 +218,7 @@ def _record(
     *,
     build: tuple[object, object] = _TEST_BUILD,
     legacy: bool = False,
+    instance: str = "i" * 16,
 ) -> Path:
     """Record the current or the release's SHA-256 filename independently from the reader."""
     path = thin_cli.endpoint_path(root, workspace)
@@ -217,7 +233,7 @@ def _record(
                 "workspace": str(workspace),
                 "workspace_id": workspace.name,
                 "url": f"http://127.0.0.1:{port}",
-                "instance": "i" * 16,
+                "instance": instance,
                 "token": "t" * 32,
                 "build_version": build[0],
                 "build_code": build[1],
@@ -241,6 +257,19 @@ RESIDENT = {
     "0.2.9-sha256-running": (1, ["thin:a"]),
     "0.2.9-sha256-stopped": (1, ["thin:a"]),
     "another-code-build": (1, ["cli:a"]),
+    "replacement-during-retirement-thin": (0, ["thin:a"]),
+    "replacement-during-retirement-cli": (0, ["cli:a"]),
+    "root-lease-race-thin": (1, ["thin:a"]),
+    "root-lease-race-cli": (1, ["cli:a"]),
+    "retirement-refused-thin": (0, [None]),
+    "retirement-deadline-cli": (0, [None]),
+    "explicit-stop-handover-listener-closed": (1, ["thin:a"]),
+    "explicit-stop-handover-discovery-removed": (1, ["thin:a"]),
+    "explicit-stop-handover-lease-released": (1, ["thin:a"]),
+    "reuse-detached-launch": (0, ["launch:a"]),
+    "reuse-foreground-launch": (0, ["launch:a"]),
+    "passive-stop-absent": (0, [None]),
+    "passive-discovery": (0, ["discover:a"]),
     "unreadable-build": (1, ["thin:a"]),
     "invalid-setting-predecessor-thin": (0, [None]),
     "invalid-setting-predecessor-cli": (0, [None]),
@@ -250,7 +279,8 @@ RESIDENT = {
     "one-data-root-twice": (1, ["thin:a", "thin:a"]),
     "idle-past-its-bound": (1, ["thin:a"]),
     "a-crashed-hosts-record": (1, ["thin:a"]),
-    "the-root-serves-another-workspace": (1, [None]),
+    "the-root-serves-another-workspace": (0, [None]),
+    "the-root-serves-another-workspace-legacy": (0, [None]),
     "help-starts-nothing": (0, [None]),
     "a-bound-sessions-first-command": (1, ["cli:a"]),
     "an-agent-sessions-first-command": (1, ["thin:a"]),
@@ -272,7 +302,10 @@ def _command(
     if entry:
         return None if thin_cli.invoke(argv) is None else "thin:" + cwd.name
     selected = thin_cli.select(argv, cwd) if thin else None
-    serving = None if selected is None else thin_cli._serving(selected)
+    try:
+        serving = None if selected is None else thin_cli._serving(selected)
+    except thin_cli.HostStartRefusal:
+        return None
     if serving is not None:
         return "thin:" + Path(serving[0]["workspace"]).name
     if not hosted:
@@ -283,20 +316,39 @@ def _command(
         return None
 
 
-def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+def _resident(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    capsys,
+    request: pytest.FixtureRequest,
+) -> None:
     """A command none answers starts its data root's Host once, through the CLI's own detached
     `serve`, and later commands on that root reach it; each root has its own Host."""
     starts, served = RESIDENT[case]
     loopback, started = _Loopback(), []
+    stopping_lease = None
     workspaces = {name: _workspace(tmp_path / name) for name in ("a", "b", "other")}
     roots = {"a": tmp_path / "root-1", "b": tmp_path / "root-2", "other": tmp_path / "root-1"}
+
+    def publish_winner(workspace: Path) -> None:
+        loopback.next_port += 1
+        root = roots[workspace.name]
+        loopback.live.add(loopback.next_port)
+        loopback.holders[root] = loopback.next_port
+        _record(root, workspace, loopback.next_port, instance="w" * 16)
 
     def serve_detached(command: list[str], **options: object) -> SimpleNamespace:
         assert command[2:4] == ["alphalattice.control.product_host.composition.entry", "serve"]
         assert command[-2:] == ["--detach", "--no-browser"]
         workspace = Path(command[command.index("--workspace") + 1])
         started.append(workspace.name)
-        if loopback.holders.get(thin_cli.data_root()) in loopback.live:
+        if case.startswith("root-lease-race-"):
+            publish_winner(workspace)
+            return SimpleNamespace(returncode=2)
+        if (stopping_lease is not None and not stopping_lease.closed) or loopback.holders.get(
+            thin_cli.data_root()
+        ) in loopback.live:
             return SimpleNamespace(returncode=2)  # the root's lock is held: the launcher refuses
         loopback.next_port += 1
         loopback.live.add(loopback.next_port)
@@ -318,7 +370,88 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
         "invalid-setting-predecessor-thin": ("0.2.8", _TEST_BUILD[1]),
         "invalid-setting-predecessor-cli": ("0.2.8", _TEST_BUILD[1]),
     }
-    if case == "a-host-running" or case.startswith("invalid-setting-matching-"):
+    explicit_stop = case.startswith("explicit-stop-handover-")
+    occupied_root = case.startswith("the-root-serves-another-workspace")
+    if case.startswith("retirement-") or explicit_stop:
+        stopping_lease = hold(roots["a"] / "machine" / "host.lock")
+        assert stopping_lease is not None
+        request.addfinalizer(stopping_lease.close)
+        if explicit_stop:
+            old = _record(roots["a"], workspaces["a"], 40001)  # listener already closed
+            if not case.endswith("-listener-closed"):
+                old.unlink()
+            if case.endswith("-lease-released"):
+                stopping_lease.close()
+        else:
+            old = _record(roots["a"], workspaces["a"], 40001, build=("0.2.8", _TEST_BUILD[1]))
+            loopback.live.add(40001)
+            refused = case == "retirement-refused-thin"
+            loopback.stop_answers[40001] = "REFUSED" if refused else "HOST_STOPPING"
+
+        def wait_for_stop(check, **_options):
+            assert not case.endswith("-lease-released")
+            assert not started and not check(1.0)
+            if not explicit_stop:
+                raise WaitTimeout("simulated stop deadline")
+            if case.endswith("-listener-closed"):
+                old.unlink()  # the serving session removes discovery before releasing its lease
+                assert not check(1.0)
+            stopping_lease.close()
+            result = check(1.0)
+            assert result
+            return result
+
+        monkeypatch.setattr(thin_cli, "wait_until", wait_for_stop)
+    elif case.startswith("reuse-") or case == "passive-discovery":
+        _record(roots["a"], workspaces["a"], 40001)
+        loopback.live.add(40001)
+        loopback.profiles[40001] = {
+            "workspace_id": "a",
+            "observer": {
+                "host": {"instance": "i" * 16, "pid": 1, "started_at": "2026-12-03T00:00:00+00:00"}
+            },
+        }
+        monkeypatch.setattr(web_launcher, "prepare_native_threads", lambda _workspace: None)
+    elif case.startswith("replacement-during-retirement-"):
+        record = _record(roots["a"], workspaces["a"], 40001, build=("0.2.8", _TEST_BUILD[1]))
+        loopback.live.add(40001)
+        loopback.holders[roots["a"]] = 40001
+        loopback.retiring[40001] = record
+        loopback.on_retired[40001] = lambda: publish_winner(workspaces["a"])
+        if case.endswith("-thin"):
+            stopping_lease = hold(roots["a"] / "machine" / "host.lock")
+            assert stopping_lease is not None
+            request.addfinalizer(stopping_lease.close)
+            now = [100.0]
+            replacement_connections = []
+            monkeypatch.setattr(thin_cli, "monotonic", lambda: now[0])
+
+            def near_deadline(check, *, timeout, what):
+                now[0] += timeout - 0.05
+                return check(0.05)
+
+            def connect_replacement(host, port, timeout):
+                connection = loopback.connection(host, port, timeout)
+                if port == 40001:
+                    return connection
+                transport = thin_cli._DeadlineSocket(now[0] + timeout)
+                request.addfinalizer(transport.close)
+                replacement_connections.append(transport)
+                connection.sock = transport
+                send = connection.request
+
+                def send_on_proven_socket(method, path, body, headers):
+                    if "argv" in json.loads(body):
+                        now[0] += 0.1  # the command arrives after the handover bound
+                    transport._remaining()
+                    send(method, path, body, headers)
+
+                connection.request = send_on_proven_socket
+                return connection
+
+            monkeypatch.setattr(thin_cli, "wait_until", near_deadline)
+            monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", connect_replacement)
+    elif case == "a-host-running" or case.startswith("invalid-setting-matching-"):
         _record(roots["a"], workspaces["a"], 40001)
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
@@ -338,10 +471,39 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
         _record(roots["a"], workspaces["a"], 40001)  # it retired; its port no longer answers
     elif case == "a-crashed-hosts-record":
         _record(roots["a"], workspaces["other"], 40001)  # its lock went with its process
-    elif case == "the-root-serves-another-workspace":
-        _record(roots["a"], workspaces["other"], 40001)
+    elif occupied_root:
+        from alphalattice.control.product_host.composition.local_web_session import (
+            LocalPortfolioWebSession,
+        )
+
+        _record(roots["a"], workspaces["a"], 40002)  # stale discovery on the requested workspace
+        if case.endswith("-legacy"):
+            legacy = _record(
+                roots["a"], workspaces["other"], 40001, build=(None, None), legacy=True
+            )
+            loopback.legacy_keys[40001] = legacy.stem
+        else:
+            _record(roots["a"], workspaces["other"], 40001)
+        stopping_lease = hold(roots["a"] / "machine" / "host.lock")
+        assert stopping_lease is not None
+        request.addfinalizer(stopping_lease.close)
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
+        monkeypatch.setattr(web_launcher, "prepare_native_threads", lambda _workspace: None)
+
+        def unexpected_launch(*_args, **_kwargs):
+            pytest.fail("a launch must leave the authenticated holder alone")
+
+        monkeypatch.setattr(spawn, "detached", unexpected_launch)
+        monkeypatch.setattr(LocalPortfolioWebSession, "from_workspace", unexpected_launch)
+
+        def observe_holder_or_expire(check, **_options):
+            result = check(1.0)
+            if not result:
+                raise WaitTimeout("simulated stop deadline")
+            return result
+
+        monkeypatch.setattr(thin_cli, "wait_until", observe_holder_or_expire)
     elif case == "a-bound-command-meets-another-service":
         _record(roots["a"], workspaces["other"], 40001)  # its Host crashed; its port was taken
         loopback.live.add(40001)
@@ -372,6 +534,40 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
     seen = []
     for name in names:
         with override(Change("data-root", {DATA_ROOT_ENV: str(roots[name]), **session})):
+            if case.startswith("reuse-"):
+
+                def unexpected_start(*_args, _name=name, **_kwargs):
+                    started.append(_name)
+                    raise AssertionError("the matching Host already serves")
+
+                if case == "reuse-detached-launch":
+                    monkeypatch.setattr(spawn, "detached", unexpected_start)
+                else:
+                    from alphalattice.control.product_host.composition.local_web_session import (
+                        LocalPortfolioWebSession,
+                    )
+
+                    monkeypatch.setattr(
+                        LocalPortfolioWebSession, "from_workspace", unexpected_start
+                    )
+                options = ["--detach"] if case == "reuse-detached-launch" else []
+                exit_code = web_launcher.main(["--workspace", str(workspaces[name]), *options])
+                answer = json.loads(capsys.readouterr().out)
+                assert exit_code == 0, (answer.get("failure_code"), answer.get("cause"))
+                assert answer["status"] == "ALREADY_SERVING"
+                assert answer["host"]["instance"] == "i" * 16
+                seen.append("launch:" + Path(answer["workspace"]).name)
+                continue
+            if case == "passive-stop-absent":
+                with pytest.raises(client.LocalResearchClientError, match="service_not_running"):
+                    client.LocalResearchClient(workspaces[name])
+                seen.append(None)
+                continue
+            if case == "passive-discovery":
+                checked = host_lookup.serving_workspaces(tmp_path)
+                assert checked["workspaces"] == [str(workspaces[name])]
+                seen.append("discover:" + name)
+                continue
             help_only = case == "help-starts-nothing"
             argv = (
                 ["--help"] if help_only else ["--workspace", str(workspaces[name]), "study", "list"]
@@ -380,6 +576,54 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
             # A simulated console entry owns its build proof for this command only.
             thin_cli._build.cache_clear()
             thin_cli._process_stamp.cache_clear()
+            if occupied_root:
+                monkeypatch.setattr(sys, "argv", ["alphalattice", *argv])
+                launch = ["--workspace", str(workspaces[name]), "--no-browser"]
+                for invoke, command in (
+                    (entry.main, None),
+                    (entry.main, argv),
+                    (web_launcher.main, launch),
+                    (web_launcher.main, [*launch, "--detach"]),
+                ):
+                    assert invoke(command) != 0
+                    output = capsys.readouterr().out
+                    answer = json.loads(output)
+                    assert answer["failure_code"] == "data_layer.host_running"
+                    assert (
+                        answer.get("next_action")
+                        == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+                    )
+                    assert answer["workspace"] == str(workspaces["other"])
+                    assert answer["address"] == "http://127.0.0.1:40001"
+                    assert "t" * 32 not in output
+                seen.append(None)
+                continue
+            if case == "retirement-refused-thin":
+                monkeypatch.setattr(sys, "argv", ["alphalattice", *argv])
+                assert entry.main() != 0
+                answer = json.loads(capsys.readouterr().out)
+                assert answer.get("failure_code") == "local_client.connection_unreadable"
+                assert answer.get("detail") and answer.get("next_action")
+                seen.append(None)
+                continue
+            if case == "retirement-deadline-cli":
+                assert entry.main(argv) != 0
+                answer = json.loads(capsys.readouterr().out)
+                assert answer["failure_code"] == "local_client.host_handover_pending"
+                assert answer["next_action"] == "RETRY_AFTER_THE_HOST_RELEASES_THE_ROOT"
+                assert "writer lease" in answer["detail"]
+                seen.append(None)
+                continue
+            if case == "replacement-during-retirement-thin":
+                with thin_cli.one_command():
+                    try:
+                        exit_code = thin_cli.invoke(argv)
+                    except thin_cli.DeliveryLost as exc:
+                        pytest.fail(f"The verified replacement lost the command: {exc}")
+                assert exit_code == 0
+                assert len(replacement_connections) == 1  # command used the authenticated socket
+                seen.append("thin:" + name)
+                continue
             with thin_cli.one_command():  # one console command, as the entry holds it
                 seen.append(
                     _command(
@@ -392,9 +636,23 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
                     )
                 )
     assert (len(started), seen) == (starts, served)
+    if case.startswith("retirement-"):
+        operations = [body for body in loopback.sent if "operation" in body]
+        assert loopback.live == {40001} and operations == [{"operation": "HOST_STOP"}]
+    if explicit_stop or case == "passive-stop-absent":
+        assert not loopback.sent
+    if occupied_root:
+        assert loopback.live == {40001} and {"operation": "HOST_STOP"} not in loopback.sent
     if invalid_setting:
         assert loopback.live == {40001} and {"operation": "HOST_STOP"} not in loopback.sent
-    elif case in foreign_builds:
+    elif case == "replacement-during-retirement-thin":
+        assert [body["operation"] for body in loopback.sent] == [
+            "HOST_STOP",
+            thin_cli.CLI_OPERATION,
+            thin_cli.CLI_OPERATION,
+        ]
+        assert 40001 not in loopback.live
+    elif case in foreign_builds or case.startswith("replacement-during-retirement-"):
         assert loopback.sent == [{"operation": "HOST_STOP"}]
         assert 40001 not in loopback.live
     if agent:  # the Host counts the launch it dispatches; the console counts none of its own
@@ -636,7 +894,9 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
                     build_stamp=restarted_stamp,
                 )
                 monkeypatch.setattr(
-                    client.LocalResearchConnection, "read", classmethod(lambda *_: record)
+                    client.LocalResearchConnection,
+                    "read",
+                    classmethod(lambda *_, **_options: record),
                 )
                 assert (
                     client.LocalResearchClient(tmp_path, require_current_build=True).connection
@@ -741,13 +1001,13 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     ids=str,
 )
 def test_the_console_entry_and_runtime_exceptions_are_explicit(
-    case, monkeypatch, tmp_path, request
+    case, monkeypatch, tmp_path, request, capsys
 ) -> None:
     """requirement: one console entry and backend, named development exceptions; one Host per data
     root, which a command none answers starts and an agent session reaches as the full CLI would;
     the install smoke's repo-link leg passes wherever product tests run, keeping no output."""
     if case in RESIDENT:
-        _resident(tmp_path, monkeypatch, case)
+        _resident(tmp_path, monkeypatch, case, capsys, request)
         return
     if case.startswith("build-identity:"):
         _build_identity(case.removeprefix("build-identity:"), tmp_path, monkeypatch)
