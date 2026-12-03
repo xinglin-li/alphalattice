@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.foundation.feature_engine.panels.logical_contracts import (
     PanelLogicalMembershipEpoch,
     identity_payload,
@@ -66,10 +67,11 @@ class FeaturePanelLogicalSemanticIndex(BaseModel):  # type: ignore[misc]
                 raise ValueError("logical semantic index has an incomplete session")
         if self.calendar_hash != logical_calendar_hash(dates):
             raise ValueError("logical semantic index calendar hash is invalid")
-        digest = stage_digest(
-            (type(self), "index_hash", self.index_hash),
+        digest = scoped_payload_digest(
             identity_payload(self, "index_hash"),
-            canonical_hash,
+            "index_hash",
+            self.index_hash,
+            digest=canonical_hash,
         )
         if self.index_hash != digest:
             raise ValueError("logical semantic index hash is invalid")

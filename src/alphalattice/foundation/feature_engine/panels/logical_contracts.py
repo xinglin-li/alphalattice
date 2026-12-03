@@ -8,8 +8,11 @@ from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 Hash = str
@@ -301,15 +304,14 @@ def seal_logical_identity[Model: BaseModel](
     """Seal the draft and carry its exact payload to the validator in this stage."""
     draft = model.model_construct(**values)
     payload = identity_payload(draft, field_name)
-    identity = canonical_hash(payload)
-    stage_digest((model, field_name, identity), payload, lambda _: identity)
+    identity = seal_payload_digest(field_name, payload, digest=canonical_hash)
     return cast(Model, model.model_validate({**values, field_name: identity}))
 
 
 def _validate_hash(model: BaseModel, field_name: str) -> None:
     expected = getattr(model, field_name)
-    verified = stage_digest(
-        (type(model), field_name, expected), identity_payload(model, field_name), canonical_hash
+    verified = scoped_payload_digest(
+        identity_payload(model, field_name), field_name, expected, digest=canonical_hash
     )
     if expected != verified:
         raise ValueError(f"{model.__class__.__name__} identity is invalid")

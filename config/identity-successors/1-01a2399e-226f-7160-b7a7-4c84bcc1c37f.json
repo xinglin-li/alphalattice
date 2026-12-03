@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:66b528338a945592d097723db11a8ebe1b85686f7354787af8c900d2ef1b7b53",
+   "successor": "blake3:54a64407458f41b2f5cd324cbde3ecd166488675f7f581a886807e848f08b609",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7cb25b41eab83bfa3bc0e440853508cff122ed010a7797286e5addc28d338dd3",
+   "successor": "blake3:ab456e7fb0b58ec34aacdf55d1557fdf6259e65d43a11a62ce403a46a8bd591e",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d02498ba7818492394d6d4abdd3a62b434ba15c440a7311b4a86661ffaf2d375",
+   "successor": "blake3:7b8aa7f5579e2810cca442a6bb9837c192bbf0af879249b03d6129c0af2f7500",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:46a7d1b9c49a5e769e1b5346e852d1e609d7a5a30465bab070a7f3a625fb2828",
+   "successor": "blake3:88e6da5299a915588665179382e43fcbc660dc666fcd384503fdc393e8e62d30",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:58a5258cef32d32d934e66d621e853ee5b4dd562334a181723c52acb9874798f",
+   "successor": "blake3:a24609bde3080b22d62227f678e5488c19c7d25f24e7b7e21e7b9fd79363eb9b",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:49199e33fb93034543fb052c400ae42a4ba88f5992a19bcdf8c7f5e01f297c50",
+   "successor": "blake3:b3b1ae640e70e229aa441f5fcc74156fe20ef87e8d11fd8bb04d694ee26600b5",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:36985f8da4e2cff913a36df59668ecf52c4ddf4a2af579edec2034c40569bc7c",
+   "successor": "blake3:8683f033e160c70861173ebfb0a1c964566a8c191e29fa8e702a0c44a09a549d",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:795231e258dc1373878d6040c84c5caed4f21b89914ff9f8cf9dc21dca70a666",
+   "successor": "blake3:32f7fec45b292e213283706068131e56d72ad931c50196ea8ae3002de7ece587",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:795231e258dc1373878d6040c84c5caed4f21b89914ff9f8cf9dc21dca70a666",
+   "successor": "blake3:32f7fec45b292e213283706068131e56d72ad931c50196ea8ae3002de7ece587",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:9fb445366b8784c342f43fcf30f72e83692d900fb12e48e6c4f2fec88077f52e",
+   "successor": "blake3:aeacbe0658b0b5c55247b5a81d23452c15f23d901331611e44dac5e8fbeb1377",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:d29afd318326e7abc93e8718706276e9b6c407485ef26878c96fb843f6c9e562",
+   "successor": "blake3:0ab8197c581be13fabdcf0263eae4f0fb953773e76530e3180630818e1477140",
+   "change": "Reuse verified Panel hashes when publishing research inputs",
+   "reason": "Equal values: the development equality run reads ALL EQUAL across 47,371 records in 11 listing families with first use and the next day succeeding; only source fingerprints moved, their successors recorded; payload, canonical hash, repeat guard and thresholds unchanged"
+  }
+ ]
+}

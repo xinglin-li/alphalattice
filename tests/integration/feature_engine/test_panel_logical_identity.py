@@ -43,18 +43,27 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
     assert not hasattr(publisher, "publish_equivalence_attestation")
 
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
-    from alphalattice.foundation.feature_engine.panels import logical_contracts
+    from alphalattice.foundation.feature_engine.panels import (
+        logical_contracts,
+        logical_semantic_index,
+    )
 
     records: list[tuple[Path, str]] = []
-    revision_hashes: list[str] = []
+    logical_hashes: dict[str, list[str]] = {
+        "PanelLogicalContentManifest": [],
+        "PanelLogicalRevision": [],
+        "FeaturePanelLogicalSemanticIndex": [],
+    }
 
     def counted(payload):
         digest = canonical_hash(payload)
-        if isinstance(payload, dict) and payload.get("kind") == "PanelLogicalRevision":
-            revision_hashes.append(digest)
+        kind = payload.get("kind") if isinstance(payload, dict) else None
+        if kind in logical_hashes:
+            logical_hashes[kind].append(digest)
         return digest
 
     monkeypatch.setattr(logical_contracts, "canonical_hash", counted)
+    monkeypatch.setattr(logical_semantic_index, "canonical_hash", counted)
     with stage_digests():
         first_marker = publisher.publish_snapshot(
             first,
@@ -62,7 +71,14 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
             on_chunk_digest=lambda path, digest: records.append((path, digest)),
         )
         assert publisher.verify_snapshot(first_marker.legacy_snapshot_hash) == first_marker
-    assert revision_hashes == [first_marker.logical_panel_hash]
+    first_hashes = {kind: hashes.copy() for kind, hashes in logical_hashes.items()}
+    assert all(len(hashes) == 1 for hashes in first_hashes.values())
+    for hashes in logical_hashes.values():
+        hashes.clear()
+    with stage_digests():
+        assert publisher.verify_snapshot(first_marker.legacy_snapshot_hash) == first_marker
+        second_marker = publisher.publish_snapshot(second, published_at=_now())
+    assert logical_hashes == first_hashes
     manifest = resolver.load_feature_panel_manifest(first)
     chunks = {
         resolver.resolve_feature_panel_chunk_ref(
@@ -74,8 +90,6 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
     }
     assert len(records) == len(chunks)
     assert dict(records) == {path: verified_file_digest(path) for path in chunks}
-    second_marker = publisher.publish_snapshot(second, published_at=_now())
-
     assert first_marker.logical_panel_hash == second_marker.logical_panel_hash
     assert first_marker.physical_materialization_hash != second_marker.physical_materialization_hash
     assert first_marker.retention_disposition == "PHYSICAL_RETENTION_REQUIRED"
