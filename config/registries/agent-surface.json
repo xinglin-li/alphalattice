@@ -63793,6 +63793,7 @@
     "refusal:task_control.plugin_read_unbound": {},
     "refusal:task_control.plugin_role_hash_mismatch": {},
     "refusal:task_control.plugin_staged_entry_invalid": {},
+    "refusal:task_control.plugin_staging_unlabelable": {},
     "refusal:task_control.plugin_staging_unproved": {},
     "refusal:task_control.plugin_subprocess_refused": {},
     "refusal:task_control.plugin_write_outside_staging": {},

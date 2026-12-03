@@ -361,8 +361,131 @@ def _set_label(path: str, sacl: object) -> None:
         raise ctypes.WinError(result)
 
 
+UNLABELABLE = "task_control.plugin_staging_unlabelable"
+
+
+class _Trustee(ctypes.Structure):
+    _fields_ = [
+        ("multiple", ctypes.c_void_p),
+        ("operation", ctypes.c_int),
+        ("form", ctypes.c_int),
+        ("kind", ctypes.c_int),
+        ("name", ctypes.c_void_p),
+    ]
+
+
+class _ExplicitAccess(ctypes.Structure):
+    _fields_ = [
+        ("permissions", ctypes.c_uint32),
+        ("mode", ctypes.c_int),
+        ("inheritance", ctypes.c_uint32),
+        ("trustee", _Trustee),
+    ]
+
+
+def user_sid() -> str:
+    """This process's user, as its string SID."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    token, size, text = ctypes.c_void_p(), ctypes.c_uint32(), ctypes.c_wchar_p()
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())  # TOKEN_QUERY
+    try:
+        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser: its size
+        user = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, 1, user, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = ctypes.c_void_p.from_buffer(user).value  # TOKEN_USER's first field
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return str(text.value)
+        finally:
+            kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _grant_write_owner(path: str) -> None:
+    """Grant this process's user WRITE_OWNER on a folder it owns, inherited by everything made in
+    it, so it may label the folder and clear the labels a Low child left (issue 1202-C2-8). A data
+    volume's default ACL grants a non-elevated user only Authenticated Users (M), which has no
+    WRITE_OWNER; the owner's implicit WRITE_DAC makes this grant. Only this folder's DACL changes;
+    a folder another account owns, or whose DACL its owner may not change, refuses by name."""
+    advapi = _windows_security()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        *[ctypes.POINTER(ctypes.c_void_p)] * 5,
+    ]
+    advapi.GetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi.SetEntriesInAclW.argtypes = [
+        ctypes.c_uint32,
+        ctypes.POINTER(_ExplicitAccess),
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.SetEntriesInAclW.restype = ctypes.c_uint32
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    advapi.ConvertStringSidToSidW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+    owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    owned, sid, granted = ctypes.c_wchar_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+    found = advapi.GetNamedSecurityInfoW(
+        path, 1, 0x5, ctypes.byref(owner), None, ctypes.byref(dacl), None, ctypes.byref(descriptor)
+    )
+    if found == 5:  # ERROR_ACCESS_DENIED: no READ_CONTROL, as an OWNER RIGHTS entry may withhold
+        raise Refused(UNLABELABLE, f"{path}'s owner and permissions cannot be read by this user")
+    if found:
+        raise ctypes.WinError(found)
+    try:
+        if not advapi.ConvertSidToStringSidW(owner, ctypes.byref(owned)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user = user_sid()
+        if owned.value != user:
+            raise Refused(UNLABELABLE, f"{path} is owned by {owned.value}, not this user {user}")
+        if not advapi.ConvertStringSidToSidW(user, ctypes.byref(sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # WRITE_OWNER, GRANT_ACCESS, (OI)(CI); TRUSTEE_IS_SID, TRUSTEE_IS_USER
+        access = _ExplicitAccess(0x80000, 1, 0x3, _Trustee(None, 0, 0, 1, sid.value))
+        made = advapi.SetEntriesInAclW(1, ctypes.byref(access), dacl, ctypes.byref(granted))
+        if made:
+            raise ctypes.WinError(made)
+        # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+        result = advapi.SetNamedSecurityInfoW(path, 1, 0x4, None, None, granted, None)
+        if (
+            result == 5
+        ):  # ERROR_ACCESS_DENIED: an OWNER RIGHTS entry, say, took the owner's WRITE_DAC
+            raise Refused(UNLABELABLE, f"{path}'s permissions cannot be changed by its owner")
+        if result:
+            raise ctypes.WinError(result)
+    finally:
+        for held in (granted, sid, owned, descriptor):
+            kernel.LocalFree(ctypes.cast(held, ctypes.c_void_p))
+
+
 def label_low(path: str) -> None:
-    """Label a folder Low, inherited by everything made in it, so a Low process may write there."""
+    """Label a folder Low, inherited by everything made in it, so a Low process may write there.
+    The label needs WRITE_OWNER, which the folder first grants its owner (`_grant_write_owner`)."""
+    _grant_write_owner(path)
     advapi = _windows_security()
     descriptor, sacl = ctypes.c_void_p(), ctypes.c_void_p()
     present, defaulted = ctypes.c_int(), ctypes.c_int()

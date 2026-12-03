@@ -68,6 +68,10 @@ _NEXT = {
     ),
     "task_control.plugin_guard_unavailable": "run the plugin on a standard CPython",
     "task_control.plugin_confinement_failed": "rerun; report the system if it recurs",
+    "task_control.plugin_staging_unlabelable": (
+        "run as the account that owns the workspace folder, with the right to change its "
+        "permissions"
+    ),
     "task_control.plugin_failed": "repair the plugin's error and rerun",
     "task_control.plugin_child_unanswered": "rerun; report the system if it recurs",
 }
@@ -106,7 +110,7 @@ class GuardedPlugin:
                 "slice": None if self.slice is None else str(self.slice),
             },
         }
-        ended = threading.Event()
+        ended, frame, exited = threading.Event(), b"", None
         signal = threading.Thread(
             target=signal_started,
             args=(home / plugin_guard.STARTED, started, ended, lease.timeout_ms / 1000),
@@ -128,7 +132,7 @@ class GuardedPlugin:
                     active_processes=1,
                 )
                 answer.seek(0)
-                frame = answer.read(ANSWER_BYTES + 1)
+                frame, exited = answer.read(ANSWER_BYTES + 1), completed.returncode
         except subprocess.TimeoutExpired as error:
             raise StagingRefused(
                 "task_control.plugin_lease_timeout",
@@ -143,13 +147,29 @@ class GuardedPlugin:
             ended.set()
             if signal.is_alive():
                 signal.join(_STARTED_POLL_SECONDS * 4)  # its wait ends at once on `ended`
-            if sys.platform == "win32":
-                plugin_guard.clear_labels(str(context.staging_dir))
-            shutil.rmtree(home)
+            try:  # a child that refused before labelling left nothing to clear
+                if sys.platform == "win32" and not refused_unlabelled(exited, frame):
+                    plugin_guard.clear_labels(str(context.staging_dir))
+            finally:
+                shutil.rmtree(home)
         result = child_answer(completed.returncode, frame)
         return self.invocation.staged_receipt(
             context.invocation_id, wall_ms=result["wall_ms"], peak_bytes=result["peak_bytes"]
         )
+
+
+def refused_unlabelled(returncode: int | None, frame: bytes) -> bool:
+    """Whether the child's validated answer (`child_answer`) is its staging refusal, which
+    `label_low` raises before it sets any label: the folder may then refuse the clear too (the
+    WRITE_OWNER or READ_CONTROL it lacked), so its clear would replace the named refusal. A child
+    with no exit, an unanswered frame, a result or any other refusal is cleared."""
+    if returncode is None:
+        return False
+    try:
+        child_answer(returncode, frame)
+    except StagingRefused as refused:
+        return refused.code == plugin_guard.UNLABELABLE
+    return False
 
 
 def signal_started(

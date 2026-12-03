@@ -209,6 +209,7 @@ security boundary for hostile code.
 | `plugin_verify.look_ahead_unproved` | `look_ahead` | Give the sample at least four sessions and a different number of symbols. Return the supplied dates exactly and one output row per date. |
 | `task_control.plugin_guard_unavailable` | `schema` | Run under standard CPython with its audit hook available. |
 | `task_control.plugin_confinement_failed` | `schema` | Rerun and report the system if the guard still cannot start. |
+| `task_control.plugin_staging_unlabelable` | `schema` | On Windows, run as the account that owns the workspace folder, with the right to change its permissions. |
 | `task_control.plugin_child_unanswered` | `schema` | Rerun and report the system if the child still exits without a valid answer. |
 
 A refusal without `failed.check` can occur before Verify answers. Use the
