@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from itertools import batched
 from pathlib import Path
-from typing import Final, Literal, Protocol, Self, cast
+from typing import Any, Final, Literal, Protocol, Self, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -49,6 +49,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
+from alphalattice.control.workspace_runtime.content_store import (
+    immutable_npz_arrays,
+    proved_array_bytes,
+)
 from alphalattice.control.workspace_runtime.verified_facts import (
     full_proof,
     verified_bytes,
@@ -132,6 +136,18 @@ def _is_immutable_bytes_backed(values: npt.NDArray[np.generic]) -> bool:
             return False
         current = current.base
     return isinstance(current, bytes)
+
+
+def _proved_replay_arrays(
+    path: Path, digest: str, *, artifact: Literal["prediction_axis", "seed_model"]
+) -> dict[str, npt.NDArray[Any]]:
+    try:
+        payload = proved_array_bytes(path, digest)
+    except OSError as error:
+        raise AlphaScoreReplayError(f"alpha_research.replay_{artifact}_absent") from error
+    if payload is None:
+        raise AlphaScoreReplayError(f"alpha_research.replay_{artifact}_sha256_mismatch")
+    return dict(immutable_npz_arrays(payload))
 
 
 def quarter_start(session: date) -> str:
@@ -576,13 +592,11 @@ class AdmittedProductEvidence:
             or receipt.row_count != lineage.row_count
         ):
             raise AlphaScoreReplayError("alpha_research.replay_manifest_axis_lineage_mismatch")
-        if verified_file_digest(payload) != receipt.artifact_digest:
-            raise AlphaScoreReplayError("alpha_research.replay_prediction_axis_sha256_mismatch")
-        with np.load(payload, allow_pickle=False) as axis:
-            sessions = tuple(
-                value.astype("datetime64[D]").astype(date) for value in axis["row_sessions"]
-            )
-            listing_ids = tuple(str(value) for value in axis["row_listing_ids"])
+        axis = _proved_replay_arrays(payload, receipt.artifact_digest, artifact="prediction_axis")
+        sessions = tuple(
+            value.astype("datetime64[D]").astype(date) for value in axis["row_sessions"]
+        )
+        listing_ids = tuple(str(value) for value in axis["row_listing_ids"])
         if len(sessions) != receipt.row_count or len(listing_ids) != receipt.row_count:
             raise AlphaScoreReplayError("alpha_research.replay_axis_row_count_mismatch")
         if len(set(zip(sessions, listing_ids, strict=True))) != receipt.row_count:
@@ -655,12 +669,9 @@ class AdmittedProductEvidence:
             or receipt.training_row_count != manifest_lineage.training_row_count
         ):
             raise AlphaScoreReplayError("alpha_research.replay_manifest_seed_lineage_mismatch")
-        if verified_file_digest(payload) != receipt.artifact_digest:
-            raise AlphaScoreReplayError("alpha_research.replay_seed_model_sha256_mismatch")
-
-        with np.load(payload, allow_pickle=False) as bundle:
-            scores = np.asarray(bundle["scores"], dtype=np.float64)
-            stored_identity = str(bundle["identity_hash"].item())
+        bundle = _proved_replay_arrays(payload, receipt.artifact_digest, artifact="seed_model")
+        scores = np.asarray(bundle["scores"], dtype=np.float64)
+        stored_identity = str(bundle["identity_hash"].item())
         if stored_identity != receipt.identity_hash:
             raise AlphaScoreReplayError("alpha_research.replay_identity_hash_mismatch")
         if scores.shape != (receipt.prediction_row_count,):
@@ -670,13 +681,15 @@ class AdmittedProductEvidence:
         if len(axis.row_sessions) != receipt.prediction_row_count:
             raise AlphaScoreReplayError("alpha_research.replay_axis_row_count_mismatch")
 
+        if not _is_immutable_bytes_backed(scores):
+            scores = np.asarray(_frozen(scores, dtype=np.dtype("<f8")), dtype=np.float64)
         loaded = LoadedSeedModel(
             vintage=vintage,
             seed=seed,
             receipt=receipt,
             row_sessions=axis.row_sessions,
             row_listing_ids=axis.row_listing_ids,
-            scores=np.asarray(_frozen(scores, dtype=np.dtype("<f8")), dtype=np.float64),
+            scores=scores,
         )
         self._model_cache[key] = loaded
         self._reads.append(key)

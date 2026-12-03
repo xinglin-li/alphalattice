@@ -22,8 +22,9 @@ import json
 import marshal
 import os
 import shutil
+import zipfile
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
@@ -69,9 +70,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_bytes,
     verified_model_file_seal,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.identity import (
     FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     change_xxh3_128_hex,
@@ -735,31 +738,75 @@ def verified_npz_arrays(
     return dict(cached)
 
 
+def proved_array_bytes(path: Path, digest: str) -> bytes | None:
+    """Read the named array body once and keep only the bytes that prove its declared digest."""
+    with storage.outside(path):
+        return FileDigestTrust.proven_bytes(path, digest)
+
+
+def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None:
+    """Prove one array body and keep its change stamp for a deferred decode."""
+    with storage.outside(path):
+        _, before = FileDigestTrust.version(path)
+        if before is None:
+            return None
+        payload = FileDigestTrust.proven_bytes(path, digest)
+        if payload is None or FileDigestTrust.version(path) != (True, before):
+            return None
+        return before, payload
+
+
+def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """Encode arrays in their supplied order using NumPy's NPZ format."""
+    stream = BytesIO()
+    np.savez(stream, **arrays)
+    return stream.getvalue()
+
+
+def stable_npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
+        for name, values in arrays.items():
+            member = BytesIO()
+            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
+            archive.writestr(
+                zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), member.getvalue()
+            )
+    return payload.getvalue()
+
+
 def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
-    """An NPZ's arrays in its order, each backed by immutable ``bytes``: numpy opens the archive
-    over the caller's buffer, each member is read once from its zip, CRC checked, and viewed past
-    its ``.npy`` header. A member the view cannot hold in C order (Fortran order, a later header
-    form) is decoded by numpy and copied once; numpy's refusals stand (an object array without
-    pickle, a short body)."""
-    values: list[tuple[str, npt.NDArray[Any]]] = []
+    """Keep the archive's arrays in its order, backed by immutable bytes."""
+    return tuple(iter_immutable_npz_arrays(payload))
+
+
+def iter_immutable_npz_arrays(
+    payload: bytes | memoryview,
+) -> Generator[tuple[str, npt.NDArray[Any]]]:
+    """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
     with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
         for member in archive.zip.infolist():
             if not member.filename.endswith(".npy"):
                 raise ValueError(f"{member.filename} is not an array")
-            data = archive.zip.read(member)
-            header = BytesIO(data)
-            read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
-            shape, fortran, dtype = (
-                read_header(header) if read_header is not None else ((), True, None)
+            yield (
+                member.filename.removesuffix(".npy"),
+                immutable_npy_array(archive.zip.read(member)),
             )
-            if dtype is None or dtype.hasobject or (fortran and len(shape) > 1):
-                decoded = np.lib.format.read_array(BytesIO(data), allow_pickle=False)
-                shape, dtype, data = decoded.shape, decoded.dtype, decoded.tobytes(order="C")
-                header = BytesIO()
-            count = int(np.prod(shape, dtype=np.int64))
-            array = np.frombuffer(data, dtype=dtype, count=count, offset=header.tell())
-            values.append((member.filename.removesuffix(".npy"), array.reshape(shape)))
-    return tuple(values)
+
+
+def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
+    """View an NPY body's ordinary values directly in immutable bytes."""
+    header = BytesIO(payload)
+    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
+    if dtype is None or dtype.hasobject:
+        header.seek(0)
+        decoded = np.lib.format.read_array(header, allow_pickle=False)
+        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
+    count = int(np.prod(shape, dtype=np.int64))
+    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
+    return array.reshape(shape, order="F" if fortran else "C")
 
 
 _NPY_HEADERS: Final = {

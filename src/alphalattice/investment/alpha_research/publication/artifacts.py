@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import zipfile
 from collections import Counter
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
-from io import BytesIO
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -22,6 +21,9 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
     immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
+    stable_npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_value,
@@ -137,12 +139,10 @@ def _close(
 ) -> dict[str, npt.NDArray[Any]] | None:
     """Decode the earlier block if its columns agree with the proposed values."""
     decoded: dict[str, npt.NDArray[Any]] = {}
-    with np.load(pa.BufferReader(content), allow_pickle=False) as stored:
-        if set(stored.files) != set(payload):
-            return None
-        for name, values in payload.items():
-            old = stored[name]
-            if old.dtype != values.dtype or old.shape != values.shape:
+    with closing(iter_immutable_npz_arrays(content)) as arrays:
+        for name, old in arrays:
+            values = payload.get(name)
+            if values is None or old.dtype != values.dtype or old.shape != values.shape:
                 return None
             if values.dtype.kind != "f" or name in _OHLCV:  # prices as stored, exactly
                 if not np.array_equal(old, values, equal_nan=values.dtype.kind == "f"):
@@ -150,24 +150,11 @@ def _close(
             elif not np.allclose(old, values, rtol=agreement[0], atol=agreement[1], equal_nan=True):
                 return None
             decoded[name] = old
-    return decoded
+    return decoded if decoded.keys() == payload.keys() else None
 
 
 FROZEN_BLOCK_SESSIONS = 21
 """Sessions per frozen-observation block: a day rewrites its last block and shares the rest."""
-
-
-def _packed_block(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
-    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
-    payload = BytesIO()
-    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
-        for name, values in arrays.items():
-            member = BytesIO()
-            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
-            archive.writestr(
-                zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), member.getvalue()
-            )
-    return payload.getvalue()
 
 
 class AlphaCurrentArtifactReadbackError(AlphaDevelopmentArtifactReadbackError):
@@ -429,7 +416,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[str, dict[str, npt.NDArray[Any]] | None]:
         """A frozen block's file: the earlier snapshot's at this index when a rebase day's new
         values differ from it only by rounding, with its decoded columns for projection."""
-        packed = _packed_block(payload)
+        packed = stable_npz_bytes(payload)
         category = "current/frozen-observation-arrays"
         digest = tagged_blake3(integrity_blake3(packed))
         if earlier is not None and history.alpha_part_body_digest(digest, category) is None:
@@ -758,10 +745,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             Sealed preparation binding vintages, source/value identities and the packed feature
             payload.
         """
-        payload = BytesIO()
-        np.savez(payload, features=np.stack([value.features for value in surfaces]))
+        payload = npz_bytes({"features": np.stack([value.features for value in surfaces])})
         content = self._publish_packed_bytes(
-            category="current/frozen-feature-arrays", payload=payload.getvalue()
+            category="current/frozen-feature-arrays", payload=payload
         )
         result = seal_current_contract(
             FrozenFeaturePreparation,

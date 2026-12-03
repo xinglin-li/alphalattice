@@ -105,6 +105,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.replay_receipts_refuse_replaced_arrays": {
+      "description": "The product score replay refuses a replaced axis or model array by the receipt's digest code, including a replacement at the end of proof.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The cases replace actual files between a receipt's proof and array readback, which an in-memory test cannot exercise."
+    },
     "alpha_research.sealed_selection_survives_added_members": {
       "description": "If members added later could move a sealed inner selection, an Alpha study's recorded choice would stop matching the evidence it came from.",
       "owner": "alphalattice.investment.alpha_research",

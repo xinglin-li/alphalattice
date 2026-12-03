@@ -1807,10 +1807,6 @@
       "count": 1,
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.publish_frozen_feature_preparation::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
     "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_candidate_score_chunk::lake-file": {
       "count": 1,
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
@@ -1818,10 +1814,6 @@
     "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_score_chunk::lake-file": {
       "count": 1,
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::_close::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
     },
     "src/alphalattice/investment/alpha_research/publication/workspace_history.py::_WorkspaceObservationHistoryStore._part::lake-file": {
       "count": 1,
@@ -1831,45 +1823,13 @@
       "count": 1,
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },
-    "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::AdmittedHeterogeneousCurrentClosure.feature_surfaces::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
-    "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::AdmittedHeterogeneousCurrentClosure.raw_12_1_momentum::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
-    "src/alphalattice/investment/alpha_research/scores/model_renewal.py::_array_file::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
-    "src/alphalattice/investment/alpha_research/scores/model_renewal.py::_verify_arrays.check.decode::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
     "src/alphalattice/investment/alpha_research/scores/product_recipe.py::<module>::digest-tag": {
       "count": 1,
       "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/investment/alpha_research/scores/product_replay.py::AdmittedProductEvidence.prediction_axis::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
-    "src/alphalattice/investment/alpha_research/scores/product_replay.py::AdmittedProductEvidence.seed_model::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
-    },
-    "src/alphalattice/investment/portfolio_strategy_lab/policies/post_observed_authority.py::AdmittedPostObservedStrategyAuthority._load_array_artifact::npz": {
-      "count": 1,
-      "reason": "a packed array read or written outside the array door; it moves through immutable_npz_arrays and the door's writer"
     },
     "src/alphalattice/investment/risk_research/surfaces/factors.py::read_factor_surface::held-log": {
       "count": 1,

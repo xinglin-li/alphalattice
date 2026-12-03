@@ -306,13 +306,20 @@ class FileDigestTrust:
 
     @staticmethod
     def proven_bytes(path: Path, digest: str) -> bytes | None:
-        """The file's bytes when, read once, they hash to this BLAKE3 (tagged or its hex), else
-        None: the bytes returned are the very bytes hashed, so a change in place cannot pass."""
+        """The file's bytes when they hash to this BLAKE3 and the path still names that file.
+
+        The digest and returned bytes come from the same read. The final identity check also
+        refuses a replacement published while proving the open descriptor.
+        """
         kept: list[bytes] = []
         with path.open("rb") as handle:
             if blake3_hex(whole_digest(handle, kept)) != digest.removeprefix("blake3:"):
                 return None
-        return kept[0]
+            opened = os.fstat(handle.fileno())
+        try:
+            return kept[0] if os.path.samestat(opened, path.stat()) else None
+        except (FileNotFoundError, NotADirectoryError):
+            return None
 
     def _settled(self, stamp: Stamp) -> bool:
         return self._time_ns() - max(stamp[-2:]) > RACY_SECONDS * 10**9

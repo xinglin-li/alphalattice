@@ -1335,7 +1335,7 @@
       "writers": [
         "data_layer.history_runtime:_carry",
         "alpha_research.publication.artifacts:AlphaCurrentArtifactStore",
-        "alpha_research.scores.model_renewal:_array_file"
+        "workspace_runtime.content_store:npz_bytes"
       ],
       "readers": [
         "alpha_research.candidates.committer",
