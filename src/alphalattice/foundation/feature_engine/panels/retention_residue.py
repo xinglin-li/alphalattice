@@ -307,13 +307,8 @@ class PanelRetentionResidueOwner:
         """Project approved file eviction without changing logical lifecycle or deleting rows."""
         with open_workspace_database(self.database_path, read_only=False) as connection:
             self._ensure_physical_state_columns(connection)
-            connection.begin()
-            try:
+            with storage.transaction(connection):
                 self._reconcile_snapshot_states(connection)
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
         self._publish_snapshot_projection(self._snapshot_projection())
 
     def _publish_snapshot_projection(self, snapshots: tuple[dict[str, object], ...]) -> str:

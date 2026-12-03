@@ -711,8 +711,23 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
             ("bound-execute", "def write(c):\n    run = c.execute\n    run('BEGIN')\n", 3),
             ("keyword", "def write(c):\n    c.execute(query='COMMIT')\n", 2),
             ("sql-method", "def write(c):\n    c.sql('ROLLBACK')\n", 2),
+            *(
+                (f"{end}-method", f"def write(c):\n    c.execute('q')\n    c.{end}()\n", 3)
+                for end in ("begin", "commit", "rollback")
+            ),
+            (
+                "method-on-a-receiver-run-elsewhere",
+                "def r(c):\n    c.sql('q')\ndef write(c):\n    c.commit()\n",
+                4,
+            ),
         )
     },
+    "a-method-end-on-a-receiver-that-runs-no-sql-or-with-arguments-passes": (
+        _STORE,
+        "def write(index, port, c):\n    index.commit()\n    c.execute('q')\n    port.commit(c)\n",
+        [],
+        {},
+    ),
     "a-transaction-owner-and-a-lookalike-pass": (
         "alphalattice.kernel.storage.transactions",
         "def transaction(c):\n    c.execute('BEGIN')\n    c.execute('COMMITTED_READS')\n",

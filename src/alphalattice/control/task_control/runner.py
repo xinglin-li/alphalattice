@@ -19,7 +19,7 @@ from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from threading import Event
-from typing import Final, Protocol
+from typing import Final, Literal, Protocol
 from uuid import UUID, uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -442,6 +442,31 @@ class TaskHeartbeatReadout:
     unreadable: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class TaskLastSeen:
+    """When an execution was last seen alive, which of its two heartbeats says so, and how
+    long ago."""
+
+    at: datetime
+    source: Literal["OPERATIONAL_SIGNAL", "DURABLE_TIMESTAMP"]
+    age_seconds: float
+
+
+def task_last_seen(
+    durable: datetime | None, operational: datetime | None, now: datetime
+) -> TaskLastSeen | None:
+    """The one liveness rule: the later of Task Control's durable timestamp (a stage boundary)
+    and the runner's operational signal, the signal on a tie, aged from `now` and never below
+    zero; None when neither is recorded. Which signal counts for an execution is its reader's."""
+    if durable is not None and (operational is None or durable > operational):
+        return TaskLastSeen(durable, "DURABLE_TIMESTAMP", max(0.0, (now - durable).total_seconds()))
+    if operational is not None:
+        return TaskLastSeen(
+            operational, "OPERATIONAL_SIGNAL", max(0.0, (now - operational).total_seconds())
+        )
+    return None
+
+
 class TaskHeartbeatReader:
     """Read operational heartbeat sidecars without owning task execution.
 
@@ -841,12 +866,10 @@ class TaskControlRunner:
                 continue
             execution = self.registry.execution(task.latest_execution_id)
             signal = self._heartbeat_store.read(execution.execution_id)
-            operational = signal.observed_at if signal is not None else None
-            last_seen = max(
-                execution.last_heartbeat_at,
-                operational or execution.last_heartbeat_at,
+            seen = task_last_seen(
+                execution.last_heartbeat_at, signal.observed_at if signal else None, now
             )
-            if (now - last_seen).total_seconds() > threshold_seconds:
+            if seen is not None and seen.age_seconds > threshold_seconds:
                 stale.append(task)
         return tuple(stale)
 
@@ -1207,5 +1230,7 @@ __all__ = [
     "TaskDomainAdapter",
     "TaskHeartbeatReader",
     "TaskHeartbeatReadout",
+    "TaskLastSeen",
     "heartbeat_store_path",
+    "task_last_seen",
 ]

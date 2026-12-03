@@ -76,7 +76,7 @@ from alphalattice.control.task_control.registry import (
     TaskNotFoundError,
     task_is_unrecoverable,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReadout
+from alphalattice.control.task_control.runner import TaskHeartbeatReadout, task_last_seen
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
@@ -823,8 +823,8 @@ def _liveness(
     readout: TaskHeartbeatReadout,
     observed_at: datetime,
 ) -> LivenessFact:
-    """The runner's own rule (`stale_active_tasks`): the later of the durable timestamp and
-    the operational signal, the signal counted only when bound to this execution's identity.
+    """The fact the runner's rule (`task_last_seen`) reads from the durable timestamp and the
+    operational signal, the signal counted only when bound to this execution's identity.
     Availability and the source of the reported age are two facts: a bound signal older
     than the durable timestamp is available, reported at its own age, and not the source."""
 
@@ -846,14 +846,10 @@ def _liveness(
     operational_age = (
         None if operational_at is None else max(0.0, (observed_at - operational_at).total_seconds())
     )
-    last_seen: datetime | None = None
-    last_source: Literal["OPERATIONAL_SIGNAL", "DURABLE_TIMESTAMP"] | None = None
-    if durable is not None:
-        if operational_at is not None and operational_at >= durable:
-            last_seen, last_source = operational_at, "OPERATIONAL_SIGNAL"
-        else:
-            last_seen, last_source = durable, "DURABLE_TIMESTAMP"
-    age = None if last_seen is None else max(0.0, (observed_at - last_seen).total_seconds())
+    seen = task_last_seen(durable, operational_at, observed_at)
+    last_seen = seen.at if seen is not None else None
+    last_source = seen.source if seen is not None else None
+    age = seen.age_seconds if seen is not None else None
     source = (
         f"the runner's heartbeat #{sequence}"
         if last_source == "OPERATIONAL_SIGNAL"

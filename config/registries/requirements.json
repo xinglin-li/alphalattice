@@ -4091,6 +4091,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "task_control.liveness_is_the_later_heartbeat": {
+      "description": "An execution was last seen at the later of its durable timestamp and its runner's heartbeat, named by source and aged from now, the one rule the recovery view and the stale sweep read.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.recovery_names_its_verifiers_refusal": {
       "description": "A recovery whose verifier refuses a verified stage stops with the stage and the verifier's own refusal, its owner code or else its type, in the Task's code.",
       "owner": "alphalattice.control.task_control",

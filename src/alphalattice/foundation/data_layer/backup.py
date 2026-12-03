@@ -600,7 +600,7 @@ def _relocate_catalog(catalog: Path, data: Path) -> None:
     with it: DuckLake records those absolute, so one under the old data path is re-rooted as a
     path relative to the data path, and one outside it, a folder the catalog was moved from
     before, is dropped. A relocated root's cleanup then never deletes outside its own folder."""
-    with closing(sqlite3.connect(catalog)) as con:
+    with closing(sqlite3.connect(catalog, isolation_level=None)) as con, storage.transaction(con):
         old = con.execute(
             "SELECT max(value), count(*) FROM ducklake_metadata"
             " WHERE key = 'data_path' AND scope IS NULL"
@@ -628,7 +628,6 @@ def _relocate_catalog(catalog: Path, data: Path) -> None:
             "UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
             (data.as_posix() + "/",),
         )
-        con.commit()
 
 
 def _verified_manifest(

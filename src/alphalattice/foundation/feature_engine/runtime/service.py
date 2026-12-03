@@ -159,6 +159,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.price_integrity import TradingSessionAuthority
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.resources import (
@@ -1415,22 +1416,17 @@ class FeatureFoundationService:
             with (
                 self.panel_state.panel_write_connection() as carry_connection,
                 self.mutation_gate.hold(),
+                storage.transaction(carry_connection),
             ):
-                carry_connection.execute("BEGIN TRANSACTION")
-                try:
-                    PanelAvailabilityRepository().carry(
-                        carry_connection,
-                        cross_section_by_session=composition.cross_section_by_session(),
-                        from_catalog_hash=held_columns.binding.catalog_hash,
-                        to_catalog_hash=self.catalog.binding.catalog_hash,
-                        policy_hash=panel_binding.policy_hash,
-                        factor_ids=held_columns.factor_ids,
-                        observed_at=now,
-                    )
-                    carry_connection.execute("COMMIT")
-                except Exception:
-                    carry_connection.execute("ROLLBACK")
-                    raise
+                PanelAvailabilityRepository().carry(
+                    carry_connection,
+                    cross_section_by_session=composition.cross_section_by_session(),
+                    from_catalog_hash=held_columns.binding.catalog_hash,
+                    to_catalog_hash=self.catalog.binding.catalog_hash,
+                    policy_hash=panel_binding.policy_hash,
+                    factor_ids=held_columns.factor_ids,
+                    observed_at=now,
+                )
         # A compatible base (same rule, catalog, policy and factor axis; the
         # manifest, sector map and SPY revision may differ) lets the plan
         # stay sparse: only cells a source delta reaches, or sessions whose
@@ -1590,22 +1586,20 @@ class FeatureFoundationService:
                                 payload=record.model_dump(mode="json"),
                                 receipt_hash=record.receipt_hash,
                             )
-                            with self.mutation_gate.hold(), span("write", "panel_availability"):
-                                panel_connection.execute("BEGIN TRANSACTION")
-                                try:
-                                    availability_repository.upsert(
-                                        panel_connection,
-                                        cross_section_by_session=cross_section_by_session,
-                                        catalog_hash=self.catalog.binding.catalog_hash,
-                                        policy_hash=panel.binding.policy_hash,
-                                        availability=panel.availability,
-                                        materialization_receipt_hash=panel.receipt_hash,
-                                        observed_at=now,
-                                    )
-                                    panel_connection.execute("COMMIT")
-                                except Exception:
-                                    panel_connection.execute("ROLLBACK")
-                                    raise
+                            with (
+                                self.mutation_gate.hold(),
+                                span("write", "panel_availability"),
+                                storage.transaction(panel_connection),
+                            ):
+                                availability_repository.upsert(
+                                    panel_connection,
+                                    cross_section_by_session=cross_section_by_session,
+                                    catalog_hash=self.catalog.binding.catalog_hash,
+                                    policy_hash=panel.binding.policy_hash,
+                                    availability=panel.availability,
+                                    materialization_receipt_hash=panel.receipt_hash,
+                                    observed_at=now,
+                                )
                             panel_receipts.append(panel.receipt_hash)
                             # A chunk counts once, at its last run.
                             if run_sessions[-1] != chunk_sessions[-1]:

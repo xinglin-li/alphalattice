@@ -1839,15 +1839,12 @@ _TRANSACTION_OWNERS: Final = frozenset(
         "alphalattice.foundation.data_layer.store::StorePort._rolled_back",
     }
 )
-_TRANSACTION_BASELINE: Final = frozenset(
-    # A function another change still edits keeps its statements until that change lands; the
-    # owner takes them then, and this set only shrinks.
-    {"alphalattice.foundation.feature_engine.runtime.service::FeatureFoundationService.build"}
-)
 _RUNS_SQL = frozenset({"execute", "sql", "query"})
+_TRANSACTION_METHODS = frozenset({"begin", "commit", "rollback"})
+"""The engines' method forms of a transaction statement: DuckDB's and SQLite's take no argument."""
 _TRANSACTION_WORD = re.compile(r"\s*(BEGIN|COMMIT|ROLLBACK)\b", re.IGNORECASE)
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
-    "transaction": _TRANSACTION_OWNERS | _TRANSACTION_BASELINE,
+    "transaction": _TRANSACTION_OWNERS,
     "connect": frozenset(
         {
             "alphalattice.control.workspace_runtime.reader_threads",  # the workspace DuckDB
@@ -2209,7 +2206,9 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
     inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
     ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
     ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
-    conditional, or a module constant holding one."""
+    conditional, or a module constant holding one; or a ``begin()``, ``commit()`` or
+    ``rollback()`` with no argument on a receiver the module runs SQL on (``execute``, ``sql`` or
+    ``query``), the engines' method forms."""
     tree = ast.parse(data.decode("utf-8"))
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
@@ -2301,6 +2300,24 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
             _TRANSACTION_WORD.match(head) for statement in statements for head in heads(statement)
         )
 
+    runs_sql = {  # each receiver the module runs SQL on, as spelled
+        ast.unparse(node.func.value)
+        for node in nodes
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _RUNS_SQL
+    }
+
+    def ends(node: ast.Call) -> bool:  # an engine's method form of a transaction statement
+        func = node.func
+        return (
+            isinstance(func, ast.Attribute)
+            and func.attr in _TRANSACTION_METHODS
+            and not node.args
+            and not node.keywords
+            and ast.unparse(func.value) in runs_sql
+        )
+
     bodies: dict[str, list[ast.AST]] = {}  # each function's, class's or the module's own code
     for node in nodes:
         bodies.setdefault(scope(node), []).append(node)
@@ -2342,7 +2359,7 @@ def _owner_sites(data: bytes) -> list[list[Any]]:
         for n in body:
             if isinstance(n, ast.Call) and resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
                 sites.append([n.lineno, "connect", own])
-            if isinstance(n, ast.Call) and transacts(n, values):
+            if isinstance(n, ast.Call) and (transacts(n, values) or ends(n)):
                 sites.append([n.lineno, "transaction", own])
             spelled = text(n)
             if spelled is None or id(n) in docstrings or not _inside_text(n, parents):

@@ -86,11 +86,9 @@ def reading(database: Path, *, with_market_tables: bool = True) -> Iterator[Any 
             return
         if with_market_tables:
             _log_tables(cursor)
-        cursor.begin()
-        try:
+        with storage.transaction(cursor) as snapshot:
+            snapshot.discard()  # a read: it ends in ROLLBACK
             yield cursor
-        finally:
-            cursor.rollback()
 
 
 def _serves(cursor: Any, database: Path) -> bool:
