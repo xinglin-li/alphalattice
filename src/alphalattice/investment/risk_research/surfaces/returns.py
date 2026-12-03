@@ -55,6 +55,7 @@ from alphalattice.investment.risk_research.contracts import (
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
+    identity_blake3,
     integrity_blake3,
     is_blake3,
     tagged_blake3,
@@ -584,6 +585,42 @@ def listing_returns(
         required_sessions=sessions,
         traded_sessions=traded_sessions,
     )
+
+
+def causal_forecast_returns(
+    store: Any,
+    manifest: UniverseManifest,
+    *,
+    ordered_listing_ids: tuple[str, ...],
+    raw_sessions: tuple[date, ...],
+) -> tuple[FloatArray, str]:
+    """Read the requested causal window, binding the exact source rows and action hashes."""
+    listings = store.listing_scope(manifest, listing_ids=ordered_listing_ids)
+    if tuple(item.listing_id for item in listings) != ordered_listing_ids:
+        raise RiskReturnSurfaceError("risk_research.forecast_listing_scope_unavailable")
+    sources = listing_sources(store, listings, raw_sessions)
+    sessions = pa.array(raw_sessions[1:], type=pa.date32())
+    values: FloatArray = np.empty((len(sessions), len(listings)), dtype=np.float64)
+    parts = []
+    for index, listing in enumerate(listings):
+        bars, actions = sources.pop(listing.listing_id)
+        rows = _derive_risk_return_table(
+            manifest=manifest,
+            listing_id=listing.listing_id,
+            symbol=listing.symbol,
+            bars=bars,
+            actions=actions,
+            required_sessions=raw_sessions,
+            traded_sessions=None,
+        )
+        if not rows["formation_session"].combine_chunks().equals(sessions):
+            raise RiskReturnSurfaceError(
+                f"risk_research.forecast_return_window_missing:{listing.listing_id}"
+            )
+        values[:, index] = rows["open_total_return_log"].to_numpy()
+        parts.append(_chunk_identity(rows))
+    window = canonical_json([manifest.revision_sha256, raw_sessions, ordered_listing_ids, parts])
+    return values, tagged_blake3(identity_blake3(window.encode("utf-8")))
 
 
 class CausalRiskReturnSurfacePublisher:

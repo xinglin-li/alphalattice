@@ -2043,6 +2043,13 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "A selected book needs the sufficient test data set for Alpha training, the linked Risk window and the served Daily update.",
+      "admitted": "2026-12-03: The Lead requires the full install, activation and Daily in the existing activation holder.",
+      "size_contract": "nightly_only"
+    },
+    {
       "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Ordinary activation requires the installed whole book past 521 formations, fitted on the installed 1,260-session lifecycle and tied to its review.",
@@ -2135,6 +2142,11 @@
     }
   ],
   "budget_admissions": [
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "value": 900,
+      "admitted": "2026-12-03: The required live install, activation and Daily case uses the existing 900-second Large hang guard."
+    },
     {
       "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
       "value": 900,

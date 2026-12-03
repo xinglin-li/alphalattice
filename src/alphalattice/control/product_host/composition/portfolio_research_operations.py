@@ -970,12 +970,17 @@ class PortfolioResearchOperations:
                     updates = self.updates
                     assert updates is not None
 
+                    from .daily_portfolio_sizing import (  # lazy: first decision advancement.
+                        DailyPortfolioSizing,
+                    )
                     from .decision_advancement import (  # lazy: the owner loads with its first use.
                         DecisionAdvancementApplication,
                     )
 
                     self._research_updates = DecisionAdvancementApplication(
-                        updates, self.data_update
+                        updates,
+                        self.data_update,
+                        selected_sizing=DailyPortfolioSizing(updates.session.workspace),
                     )
         return self._research_updates
 

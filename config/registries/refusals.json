@@ -658,10 +658,85 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The registered policy cannot choose its declared number of names from the eligible scored pool."
 },
-"strategy_activation.selected_portfolio_forward_authority_required": {
-"owner": "strategy_activation",
+"portfolio_calibration.activation_position_invalid": {
+"owner": "portfolio_calibration",
 "category": "FAILED_PRECONDITION",
-"classification_note": "A selected Portfolio book needs a forward sizing authority before it can activate."
+"classification_note": "The selected tranche's calibration must start on the first sized formation."
+},
+"portfolio_update.checkpoint_selection_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing policy or its carried sleeve count disagrees with the checkpoint."
+},
+"portfolio_update.forward_risk_axis_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast cannot be read on another formation or listing axis."
+},
+"portfolio_update.forward_risk_variance_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The retained covariance cannot project valid tranche volatilities."
+},
+"portfolio_update.forward_sizing_axis_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing inputs name a different formation or listing axis."
+},
+"portfolio_update.selected_input_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The checkpoint's selected book has no compatible prepared sizing input."
+},
+"research_update.risk_forecast_matrix_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast's packed matrix disagrees with its recorded numerical identity."
+},
+"research_update.selected_input_evidence_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing input cannot be verified against its original preparation and checkpoint."
+},
+"research_update.selected_input_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected book needs a prepared input on its single component axis."
+},
+"research_update.selected_universe_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The qualified workspace universe for the selected formation could not be read."
+},
+"research_update.selected_sectors_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily needs readable Sector history on the selected book's formation and listing axis."
+},
+"risk_research.forecast_listing_scope_unavailable": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast cannot resolve every listing in the admitted axis."
+},
+"risk_research.resolved_numerical_binding_mismatch": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The linked method's declared numerical authority is no longer current."
+},
+"research_update.risk_estimator_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not open the estimator authority linked by the installed Portfolio book."
+},
+"research_update.risk_return_window_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not open the linked Risk estimator's required returns through the formation session."
+},
+"research_update.risk_forecast_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not produce or verify the selected Portfolio book's Risk forecast for the formation session."
 },
 "research_update.input_source_access_not_admitted": {
 "owner": "research_update",
@@ -10751,6 +10826,10 @@
 "portfolio_application.book_position_absent": {
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
+},
+"portfolio_application.book_weight_outside_feasibility": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION"
 },
 "portfolio_application.bound_shared_axis_incomplete": {
 "owner": "portfolio_application",

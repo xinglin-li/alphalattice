@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionSchedulePoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioEntryBook,
+    PortfolioObservedSettlement,
     PortfolioUpdatePublication,
 )
 from tests._support.identity_fixtures import fixture_digest
@@ -59,6 +62,61 @@ def _stored_before(value: PortfolioUpdatePublication) -> PortfolioUpdatePublicat
     payload = value.model_dump(mode="json", exclude={"content_hash", "publication_hash"})
     return PortfolioUpdatePublication.model_validate(
         {**payload, "content_hash": canonical_hash(payload)}
+    )
+
+
+@pytest.mark.proves("portfolio_strategy_lab.readers_share_the_executors_weight_bound")
+@pytest.mark.parametrize(
+    ("residue", "admitted"),
+    [
+        (0.0, True),
+        (-TOLERANCE, True),
+        (-2.0 * TOLERANCE, False),
+    ],
+    ids=["zero", "at-bound", "outside-bound"],
+)
+def test_activation_and_settlement_keep_the_executors_weight_bound(
+    residue: float, admitted: bool
+) -> None:
+    """Activation and Daily settlement preserve the feasible signed carry."""
+    sleeve = (1.0 - residue, residue)
+    original = _publication().book
+    settle = partial(
+        PortfolioObservedSettlement.create,
+        phase="ENTRY_SETTLED",
+        proposal_hash=fixture_digest("proposal"),
+        source_snapshot_hash=fixture_digest("snapshot"),
+        formation_session=FORMED,
+        entry=original,
+        target_weights=original.weights,
+        turnover=0.0,
+        missed_executions=0,
+        cost_fraction_5bps=0.0,
+        cost_fraction_10bps=0.0,
+    )
+    book_inputs = original.model_dump(exclude={"schedule"}) | {
+        "schedule": original.schedule,
+        "sleeves": (sleeve,),
+    }
+
+    if not admitted:
+        with pytest.raises(ValueError, match=r"portfolio_update\.sleeve_state_invalid"):
+            PortfolioEntryBook.create(**book_inputs)
+        with pytest.raises(ValueError, match=r"portfolio_update\.pretrade_weights_invalid"):
+            settle(pretrade_weights=sleeve)
+        return
+
+    try:
+        book = PortfolioEntryBook.create(**book_inputs)
+        settlement = settle(pretrade_weights=sleeve)
+    except ValueError as error:
+        pytest.fail(f"The executor's feasible carry was refused: {error}")
+    assert PortfolioEntryBook.model_validate_json(book.model_dump_json()).sleeves == (sleeve,)
+    assert (
+        PortfolioObservedSettlement.model_validate_json(
+            settlement.model_dump_json()
+        ).pretrade_weights
+        == sleeve
     )
 
 

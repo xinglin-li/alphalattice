@@ -848,9 +848,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_ACTIVATE": Command(
         "strategy",
         "activate",
-        "Runs eligible installed research strategies forward in Daily and returns "
-        "strategy_activation.selected_portfolio_forward_authority_required for selected Portfolio "
-        "books, whose sizing is available in historical research.",
+        "Runs eligible installed research strategies forward in Daily with the sizing of their "
+        "selected Portfolio book when one is installed.",
         "task_id",
     ),
     "STRATEGY_DEACTIVATE": Command(

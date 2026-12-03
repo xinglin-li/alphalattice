@@ -8,6 +8,7 @@
     "src/alphalattice/control/product_host/composition/committee_answer.py": {"kind": "COMPOSITION", "description": "Records review-thread answer outcomes and replays their exact keyed results."},
     "src/alphalattice/control/product_host/composition/committee_materials.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/committee_words.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/composition/daily_portfolio_sizing.py": {"kind": "COMPOSITION", "description": "Composes causal Risk and the installed Portfolio executor for a selected book in the Daily."},
     "src/alphalattice/control/product_host/composition/data_operations.py": {"kind": "COMPOSITION", "description": "Dispatches workspace data operations on their first request."},
     "src/alphalattice/control/product_host/composition/decision_advancement.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/entry.py": "COMPOSITION",

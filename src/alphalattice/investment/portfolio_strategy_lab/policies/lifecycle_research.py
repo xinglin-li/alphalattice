@@ -60,6 +60,7 @@ from alphalattice.investment.portfolio_strategy_lab.campaign.authority import (
 from alphalattice.investment.portfolio_strategy_lab.contracts import PortfolioScoreMode
 from alphalattice.investment.portfolio_strategy_lab.evaluation.walk_forward import (
     CatalogPolicyBook,
+    PortfolioDecisionAxes,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.catalog import PortfolioPolicyCatalog
 from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
@@ -78,7 +79,12 @@ from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 if TYPE_CHECKING:
-    from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioBacktestWorkspace
+    from alphalattice.investment.portfolio_strategy_lab.campaign.authority import (
+        ForwardSelectedBookRisk,
+    )
+    from alphalattice.investment.risk_research.surfaces.decomposition import (
+        RiskAllocationProjection,
+    )
 
 CATEGORY = "lifecycle-research-authorities"
 LANES = "lifecycle-research-lanes"
@@ -668,14 +674,7 @@ class LifecycleResearchScoreSource:
         )
 
     def _sizing_risk(self, book: SelectedPortfolioBook) -> ResolvedStageSixCovariance:
-        relative = self.manifest.sizing_risk_relative
-        workspace = self._workspace
-        if relative is None or workspace is None or book.risk_surface_hash is None:
-            raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
-        root = (workspace / relative).resolve()
-        if not root.is_relative_to(workspace.resolve()):
-            raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
-        lane = load_stage_six_covariance(evidence_root=root, surface_hash=book.risk_surface_hash)
+        lane = open_selected_book_risk(self._workspace, self.manifest.sizing_risk_relative, book)
         if not set(self.formation_sessions) <= set(lane.formation_sessions) or not set(
             self.ordered_listing_ids
         ) <= set(lane.ordered_listing_ids):
@@ -695,56 +694,18 @@ class LifecycleResearchScoreSource:
         scores: FloatArray,
         shared: SharedPortfolioInputs,
     ) -> StrategyComponentResolution:
-        adapter = book.installed_policy()
-        workspace = shared.workspace
         policy = book.policy
-        eligible = shared.decision_eligible & np.isfinite(scores)
-        component: ComponentBookFactory
-        if isinstance(policy, TrancheBookRecipe):
-            risk = (
-                self._sizing_risk(book).allocation_projections(
-                    sessions=self.formation_sessions, listing_ids=self.ordered_listing_ids
-                )
-                if policy.consumes_risk
-                else (None,) * len(self.formation_sessions)
-            )
-            curves = self._selected_curves() if policy.consumes_mu else (None,) * len(risk)
-            component = TrancheBookComponent(
-                component_id=component_id,
-                allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
-                recipe=policy,
-                formations=tuple(
-                    TrancheFormationInputs(
-                        formation_session=session,
-                        scores=scores[i],
-                        decision_eligible=eligible[i],
-                        risk_allocation=projection,
-                        causal_rank_return_curve=curve,
-                    )
-                    for i, (session, projection, curve) in enumerate(
-                        zip(self.formation_sessions, risk, curves, strict=True)
-                    )
-                ),
-                ordered_listing_ids=self.ordered_listing_ids,
-                sector_exposure_matrix=workspace.sector_exposure_matrix,
-                equal_weight_sector_exposure=workspace.equal_weight_sector_exposure,
-                attribution_required=False,
-            )
-        else:
-            covariance = self._sizing_risk(book)
-            component = CatalogPolicyBook(
-                component_id=component_id,
-                allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
-                candidate_id=component_id,
-                policy=policy,
-                policies=PortfolioPolicyCatalog((adapter,)),
-                workspace=_SelectedPolicyInputs(workspace, component_id, scores, eligible),
-                covariance_for=lambda sessions: covariance.covariance_lane(
-                    sessions=sessions, listing_ids=self.ordered_listing_ids
-                ),
-                covariance_surface_hash=covariance.surface_hash,
-                top_k=policy.top_k,
-            )
+        tranche = isinstance(policy, TrancheBookRecipe)
+        risk = self._sizing_risk(book) if not tranche or policy.consumes_risk else None
+        component = selected_book_component(
+            book=book,
+            component_id=component_id,
+            workspace=shared.workspace,
+            scores=scores,
+            decision_eligible=shared.decision_eligible,
+            risk=risk,
+            curves=self._selected_curves() if tranche and policy.consumes_mu else (),
+        )
         return StrategyComponentResolution(
             components=(component,),
             score_receipt_hashes=tuple(
@@ -779,11 +740,82 @@ class LifecycleResearchScoreSource:
         )
 
 
+def open_selected_book_risk(
+    workspace: Path | None, relative: str | None, book: SelectedPortfolioBook
+) -> ResolvedStageSixCovariance:
+    """Reopen the exact linked Risk method and evidence under the installed workspace."""
+    if relative is None or workspace is None or book.risk_surface_hash is None:
+        raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+    root = (workspace / relative).resolve()
+    if not root.is_relative_to(workspace.resolve()):
+        raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+    return load_stage_six_covariance(evidence_root=root, surface_hash=book.risk_surface_hash)
+
+
+def selected_book_component(
+    *,
+    book: SelectedPortfolioBook,
+    component_id: str,
+    workspace: PortfolioDecisionAxes,
+    scores: FloatArray,
+    decision_eligible: npt.NDArray[np.bool_],
+    risk: ResolvedStageSixCovariance | ForwardSelectedBookRisk | None,
+    curves: tuple[CausalRankReturnCurveSlice, ...] = (),
+) -> ComponentBookFactory:
+    """Bind a selected policy's existing executor to the decision inputs for its sessions."""
+    adapter = book.installed_policy()
+    policy = book.policy
+    sessions, listings = tuple(workspace.formation_sessions), tuple(workspace.ordered_listing_ids)
+    eligible = decision_eligible & np.isfinite(scores)
+    if isinstance(policy, TrancheBookRecipe):
+        allocations: tuple[RiskAllocationProjection | None, ...]
+        if policy.consumes_risk:
+            if risk is None:
+                raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+            allocations = risk.allocation_projections(sessions=sessions, listing_ids=listings)
+        else:
+            allocations = (None,) * len(sessions)
+        return TrancheBookComponent(
+            component_id=component_id,
+            allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
+            recipe=policy,
+            formations=tuple(
+                TrancheFormationInputs(
+                    formation_session=session,
+                    scores=scores[index],
+                    decision_eligible=eligible[index],
+                    risk_allocation=projection,
+                    causal_rank_return_curve=curve,
+                )
+                for index, (session, projection, curve) in enumerate(
+                    zip(sessions, allocations, curves or (None,) * len(sessions), strict=True)
+                )
+            ),
+            ordered_listing_ids=listings,
+            sector_exposure_matrix=workspace.sector_exposure_matrix,
+            equal_weight_sector_exposure=workspace.equal_weight_sector_exposure,
+            attribution_required=False,
+        )
+    if risk is None:
+        raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
+    return CatalogPolicyBook(
+        component_id=component_id,
+        allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
+        candidate_id=component_id,
+        policy=policy,
+        policies=PortfolioPolicyCatalog((adapter,)),
+        workspace=_SelectedPolicyInputs(workspace, component_id, scores, eligible),
+        covariance_for=lambda days: risk.covariance_lane(sessions=days, listing_ids=listings),
+        covariance_surface_hash=risk.surface_hash,
+        top_k=policy.top_k,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _SelectedPolicyInputs:
     """Present one installed score lane to the same catalog decision provider as the study."""
 
-    workspace: PortfolioBacktestWorkspace
+    workspace: PortfolioDecisionAxes
     component_id: str
     score_values: FloatArray
     decision_eligible: npt.NDArray[np.bool_]

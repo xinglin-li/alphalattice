@@ -564,7 +564,7 @@ Lists the Risk reports linked to a Portfolio book, each with its export request.
 
 ### strategy activate
 
-Runs eligible installed research strategies forward in Daily and returns strategy_activation.selected_portfolio_forward_authority_required for selected Portfolio books, whose sizing is available in historical research.
+Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.
 
 - Required `<task>`.
 - Optional `--person-said`.

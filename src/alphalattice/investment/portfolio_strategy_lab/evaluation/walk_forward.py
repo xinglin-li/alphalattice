@@ -12,7 +12,6 @@ import numpy as np
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     BoolArray,
     FloatArray,
-    PortfolioBacktestWorkspace,
     PortfolioTargetDecision,
     PortfolioWalkForwardError,
     PortfolioWalkForwardResult,
@@ -49,7 +48,23 @@ if TYPE_CHECKING:
     )
 
 
-class PortfolioWalkForwardWorkspace(PortfolioBacktestWorkspace, Protocol):
+class PortfolioDecisionAxes(Protocol):
+    """The portion of the workspace used by the policy executor."""
+
+    @property
+    def formation_sessions(self) -> tuple[date, ...]: ...
+
+    @property
+    def ordered_listing_ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def sector_exposure_matrix(self) -> FloatArray: ...
+
+    @property
+    def equal_weight_sector_exposure(self) -> FloatArray: ...
+
+
+class PortfolioWalkForwardWorkspace(PortfolioDecisionAxes, Protocol):
     @property
     def scores(self) -> dict[tuple[str, PortfolioScoreMode], FloatArray]: ...
 

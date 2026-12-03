@@ -3266,7 +3266,7 @@
   "STORAGE_PIN": "Refuses: a research input takes no pin and the retrieval store keeps no evidence index.",
   "STORAGE_PLAN": "Plans a storage clean-up of Panel chunks and saves it for confirmation.",
   "STORAGE_READBACK": "Shows storage use, evidence bytes and pending clean-up; inputs: `input list`.",
-  "STRATEGY_ACTIVATE": "Runs eligible installed research strategies forward in Daily and returns strategy_activation.selected_portfolio_forward_authority_required for selected Portfolio books, whose sizing is available in historical research.",
+  "STRATEGY_ACTIVATE": "Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.",
   "STRATEGY_CALIBRATION_PLAN": "Plans calibration of a package's Portfolio input from a published score snapshot; fits nothing.",
   "STRATEGY_CALIBRATION_READBACK": "Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.",
   "STRATEGY_CALIBRATION_RUN": "Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.",

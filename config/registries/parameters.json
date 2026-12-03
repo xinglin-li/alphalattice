@@ -7909,7 +7909,7 @@
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/calibration.py::activation_position::521": {
 "class": "METHOD",
-"count": 1
+"count": 2
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/calibration.py::bucket_count::20": {
 "class": "METHOD",

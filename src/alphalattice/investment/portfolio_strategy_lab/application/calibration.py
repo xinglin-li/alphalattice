@@ -8,6 +8,7 @@ from typing import Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.main import BaseModel as PydanticModel
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
@@ -27,6 +28,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.investment.risk_research.contracts import HistoricalCovarianceChunk
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 type FloatArray = npt.NDArray[np.float64]
@@ -68,8 +70,14 @@ class FrozenRankCalibrationRule(_Contract):
     window: Literal["LATEST_COMPLETE_MATURED_OBSERVATIONS"] = "LATEST_COMPLETE_MATURED_OBSERVATIONS"
     return_recipe: Literal["NEXT_OPEN_TO_OPEN_ONE_SESSION"] = "NEXT_OPEN_TO_OPEN_ONE_SESSION"
     activation_session: date
-    activation_position: Literal[521] = 521
+    activation_position: Literal[0, 521] = 521
+    selected_top_k: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
+
+    def model_post_init(self, context: object) -> None:
+        """A selected tranche starts its admitted curve with the first sized formation."""
+        if (self.selected_top_k is not None) != (self.activation_position == 0):
+            raise ValueError("portfolio_calibration.activation_position_invalid")
 
 
 class CalibrationObservations(_Contract):
@@ -254,6 +262,26 @@ def load_observations(
     return value, scores, returns, eligible
 
 
+class ForwardRiskForecast(_Contract):
+    """One linked method's sealed covariance on the formation's causal returns."""
+
+    historical_surface_hash: str = Field(pattern=BLAKE3_PATTERN)
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
+    return_window_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_listing_ids: tuple[str, ...]
+    covariance: HistoricalCovarianceChunk
+    content_hash: str = Field(pattern=BLAKE3_PATTERN)
+
+
+class ForwardPortfolioSizing(PydanticModel):
+    """As-issued inputs for reopening a selected Portfolio policy at entry."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sectors: tuple[str, ...]
+    risk: ForwardRiskForecast | None = None
+
+
 class PreparedPortfolioComponentInput(_Contract):
     """Executable input, explicitly not a recommendation or realized result."""
 
@@ -275,6 +303,9 @@ class PreparedPortfolioComponentInput(_Contract):
     selected_observation_sessions: tuple[date, ...]
     latest_holding_end_session: date | None
     sizing_rule: Literal["ew", "mu.iv0"]
+    forward_sizing: ForwardPortfolioSizing | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -290,6 +321,17 @@ class PreparedPortfolioComponentInput(_Contract):
                 or activated rank sizing lacks complete calibration.
         """
         width = len(self.ordered_listing_ids)
+        if (sizing := self.forward_sizing) is not None:
+            risk = sizing.risk
+            if len(sizing.sectors) != width or (
+                risk is not None
+                and (
+                    risk.ordered_listing_ids != self.ordered_listing_ids
+                    or risk.covariance.asset_count != width
+                    or risk.covariance.formation_sessions != (self.formation_session,)
+                )
+            ):
+                raise ValueError("portfolio_update.forward_sizing_axis_invalid")
         if self.rule is None:
             if (
                 not width
@@ -341,6 +383,12 @@ class PreparedPortfolioComponentInput(_Contract):
         ):
             raise ValueError("portfolio_calibration.prepared_input_invalid")
         return self
+
+    def with_forward_sizing(self, sizing: ForwardPortfolioSizing) -> Self:
+        """Seal selected-policy evidence with the same score and causal rank inputs."""
+        fields = {name: getattr(self, name) for name in type(self).model_fields}
+        fields.pop("content_hash")
+        return self.create(**{**fields, "forward_sizing": sizing})
 
     def formation_input(self, *, local_index: int = 0) -> TrancheFormationInputs:
         """No I/O, second sizing algorithm or implicit position-state initialization."""
@@ -654,7 +702,9 @@ def compile_portfolio_calibration(
     active = score.formation_session >= observations.rule.activation_session
     if active and not np.isfinite(curves[0]).all():
         raise ValueError("portfolio_calibration.insufficient_matured_observations")
-    if int(np.count_nonzero(current_eligible & np.asarray(score.live))) < 35:
+    if int(np.count_nonzero(current_eligible & np.asarray(score.live))) < (
+        observations.rule.selected_top_k or 35
+    ):
         raise ValueError("portfolio_calibration.current_selection_support_insufficient")
     return PreparedPortfolioComponentInput.create(
         request_hash=request_hash,

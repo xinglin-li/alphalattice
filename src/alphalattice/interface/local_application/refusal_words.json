@@ -1076,6 +1076,26 @@
   "detail": "The research update needs {subject}. This workspace's closed network does not allow data-provider access; a person allows it (`network set`), then run the saved plan again.",
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
  },
+ "research_update.risk_estimator_unavailable": {
+  "message_id": "research_update.risk_estimator_unavailable",
+  "detail": "research_update.risk_estimator_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_return_window_unavailable": {
+  "message_id": "research_update.risk_return_window_unavailable",
+  "detail": "research_update.risk_return_window_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_forecast_unavailable": {
+  "message_id": "research_update.risk_forecast_unavailable",
+  "detail": "research_update.risk_forecast_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_forecast_matrix_invalid": {
+  "message_id": "research_update.risk_forecast_unavailable",
+  "detail": "research_update.risk_forecast_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
  "research_update.model_epoch_unavailable": {
   "detail": "The requested update date is outside the active models' admitted range, or the update needs formations they do not support. Read this strategy's controls for its model dates; plan a date within its admitted range, or run and activate a new book with the required model support.",
   "next_action": "READ_STRATEGY_CONTROLS_AND_PLAN_WITH_MODEL_SUPPORT"

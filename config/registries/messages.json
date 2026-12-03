@@ -316,6 +316,18 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "research_update.risk_estimator_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not read the Risk estimator linked to the activated Portfolio book. Check the linked Risk study and restore its verified estimator in the workspace, then plan the update again. The last published target still stands.", "zh-CN": "每日更新无法读取已启用投资组合账簿所关联的风险估计器。请检查关联的风险研究，在工作区恢复通过验证的估计器，然后重新规划更新。上次发布的目标仍然有效。"}
+    },
+    "research_update.risk_return_window_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not read the returns the linked Risk estimator needs through the formation session. Check the workspace's market history through that session and fill or restore the missing history, then plan the update again. The last published target still stands.", "zh-CN": "每日更新无法读取关联风险估计器所需的截至建仓交易日的收益数据。请检查工作区截至该交易日的市场历史，补齐或恢复缺失数据，然后重新规划更新。上次发布的目标仍然有效。"}
+    },
+    "research_update.risk_forecast_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not produce or verify the Risk forecast for the selected Portfolio book. Read the update Task and check the linked Risk study and formation inputs. Once those inputs are readable, plan the update again. The last published target still stands.", "zh-CN": "每日更新无法生成或验证已选投资组合账簿的风险预测。请查看更新任务，检查关联的风险研究和建仓输入。确认输入可以读取后，重新规划更新。上次发布的目标仍然有效。"}
+    },
     "workspace_preparation.task_not_found": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "No preparation Task has this id in this workspace, or the workspace has none yet; name a preparation Task `alphalattice task list` shows, or name none to read the latest.", "zh-CN": "此工作区中没有这个 id 的准备任务，或者工作区还没有准备任务；请指定 `alphalattice task list` 列出的某个准备任务，或者不指定任务以读取最新的准备任务。"}

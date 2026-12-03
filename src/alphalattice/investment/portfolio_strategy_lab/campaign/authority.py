@@ -202,7 +202,8 @@ class ResolvedStageSixCovariance:
                     continue
                 variance = np.ascontiguousarray(np.diagonal(matrices[offset])[positions])
                 lanes[position] = _allocation_projection(
-                    surface=self.surface,
+                    surface_hash=str(self.surface.surface_hash),
+                    recipe_hash=str(self.surface.recipe_hash),
                     session=session,
                     listing_ids=listing_ids,
                     volatility=np.sqrt(variance, dtype=np.float64),
@@ -217,7 +218,8 @@ class ResolvedStageSixCovariance:
 
 def _allocation_projection(
     *,
-    surface: RiskDevelopmentCovarianceSurface,
+    surface_hash: str,
+    recipe_hash: str,
     session: date,
     listing_ids: tuple[str, ...],
     volatility: FloatArray,
@@ -227,15 +229,15 @@ def _allocation_projection(
     lane = np.ascontiguousarray(volatility, dtype=np.float64)
     lane.setflags(write=False)
     projection = RiskAllocationProjection(
-        surface_hash=str(surface.surface_hash),
-        recipe_hash=str(surface.recipe_hash),
+        surface_hash=surface_hash,
+        recipe_hash=recipe_hash,
         formation_session=session,
         ordered_listing_ids=listing_ids,
         per_name_volatility=lane,
         projection_hash=canonical_hash(
             {
                 "kind": "RiskAllocationProjection",
-                "recipe_hash": str(surface.recipe_hash),
+                "recipe_hash": recipe_hash,
                 "formation_session": session.isoformat(),
                 "ordered_listing_ids": list(listing_ids),
                 "per_name_volatility": tagged_blake3(
@@ -246,6 +248,45 @@ def _allocation_projection(
     )
     projection.verify_content()
     return projection
+
+
+@dataclass(frozen=True, slots=True)
+class ForwardSelectedBookRisk:
+    """A verified Daily forecast projected for the same sizing consumers as research."""
+
+    surface_hash: str
+    recipe_hash: str
+    ordered_listing_ids: tuple[str, ...]
+    formation_session: date
+    matrix: FloatArray
+
+    def covariance_lane(
+        self, *, sessions: tuple[date, ...], listing_ids: tuple[str, ...]
+    ) -> CampaignValidatedCovarianceLane:
+        if sessions != (self.formation_session,) or listing_ids != self.ordered_listing_ids:
+            raise PortfolioUpstreamAuthorityError("portfolio_update.forward_risk_axis_invalid")
+        return CampaignValidatedCovarianceLane(
+            values=self.matrix[None, :, :],
+            _seal=_CAMPAIGN_COVARIANCE_LANE_SEAL,
+        )
+
+    def allocation_projections(
+        self, *, sessions: tuple[date, ...], listing_ids: tuple[str, ...]
+    ) -> tuple[RiskAllocationProjection, ...]:
+        variance = (
+            self.covariance_lane(sessions=sessions, listing_ids=listing_ids).values[0].diagonal()
+        )
+        if np.any(variance <= 0):
+            raise PortfolioUpstreamAuthorityError("portfolio_update.forward_risk_variance_invalid")
+        return (
+            _allocation_projection(
+                surface_hash=self.surface_hash,
+                recipe_hash=self.recipe_hash,
+                session=self.formation_session,
+                listing_ids=listing_ids,
+                volatility=np.sqrt(variance),
+            ),
+        )
 
 
 def load_stage_six_covariance(

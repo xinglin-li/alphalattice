@@ -34,6 +34,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.executor import 
     PortfolioResearchExecutor,
     ResolvedPortfolioExecution,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.report_projection import (
+    PortfolioReportWeightError,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
     EligiblePoolShort,
 )
@@ -306,9 +309,8 @@ class PortfolioResearchTaskAdapter:
                 coverage=self.coverage,
                 authorities_hash=self.authorities_hash,
             )
-        except EligiblePoolShort as refused:
-            # The book refused before it opened, by the formation too short for a rebalance: the
-            # owner's stop, which a resume of the same Program would only meet again.
+        except (EligiblePoolShort, PortfolioReportWeightError) as refused:
+            # Resuming the same Program would meet the same named refusal.
             return StageExecutionResult(
                 disposition=StageDisposition.BLOCKED, failure_code=str(refused)
             )

@@ -4865,7 +4865,7 @@
       "consumers": [
         "cli:strategy activate"
       ],
-      "description": "Runs eligible installed research strategies forward in Daily and returns strategy_activation.selected_portfolio_forward_authority_required for selected Portfolio books, whose sizing is available in historical research.",
+      "description": "Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],

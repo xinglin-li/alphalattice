@@ -8,12 +8,12 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, Self, cast
+from typing import Any, Literal, Protocol, Self, cast
 from uuid import UUID
 
 import numpy as np
@@ -149,6 +149,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
     select_calibration_scores,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    ForwardBookProvider,
     PortfolioDecisionCheckpoint,
     PortfolioUpdatePublication,
     advance_decision_state,
@@ -413,6 +414,25 @@ def _advancement_identities() -> tuple[str, str, str, str]:
     return str(canonical_hash([own, score, calibration, decision])), score, calibration, decision
 
 
+class SelectedDailySizing(Protocol):
+    """Prepare and open the installed Portfolio book on sealed Daily inputs."""
+
+    def prepare(
+        self,
+        checkpoint: PortfolioDecisionCheckpoint,
+        base: PreparedPortfolioComponentInput,
+        *,
+        check_cancelled: Callable[[], None],
+    ) -> PreparedPortfolioComponentInput:
+        """Seal the selected policy's formation inputs before opening it."""
+        ...
+
+    @property
+    def open_book(self) -> ForwardBookProvider:
+        """The installed policy's executor on the prepared formation."""
+        ...
+
+
 class DecisionAdvancementApplication:
     """One advancement schema, composed into the existing dispatcher and ledger."""
 
@@ -426,7 +446,13 @@ class DecisionAdvancementApplication:
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
 
-    def __init__(self, updates: PortfolioUpdateApplication, data: WorkspaceDataUpdateApplication):
+    def __init__(
+        self,
+        updates: PortfolioUpdateApplication,
+        data: WorkspaceDataUpdateApplication,
+        *,
+        selected_sizing: SelectedDailySizing | None = None,
+    ) -> None:
         """Compose decision, data, scoring and calibration owners for durable QA updates.
 
         The application registers its completed score/input readbacks with the retained
@@ -435,8 +461,10 @@ class DecisionAdvancementApplication:
         Args:
             updates: Portfolio update owner retaining checkpoint, session and clock.
             data: Workspace data transition owner.
+            selected_sizing: Composed owner for installed selected Portfolio books.
         """
         self.updates, self.data = updates, data
+        self.selected_sizing = selected_sizing
         self.calibration, self.scoring = updates.calibration, updates.calibration.scoring
         self.session, self.clock = updates.session, updates.clock
         self.ledger = AdvancementLedgerStore(self.session.workspace / "runtime" / "artifacts")
@@ -679,9 +707,7 @@ class DecisionAdvancementApplication:
         )
         requests: list[tuple[int, date]] = []
         historical: list[str] = []
-        for index, (binding, component) in enumerate(
-            zip(bindings, checkpoint.recipe.components, strict=True)
-        ):
+        for index, binding in enumerate(bindings):
             authority = self.scoring.authority_for_formation(
                 binding, min(target, checkpoint.epoch_end)
             )
@@ -689,7 +715,7 @@ class DecisionAdvancementApplication:
                 package_id, authority.authority.model_set.recipe_hash
             )
             needed = set(decisions)
-            if component.weight_rule == "mu.iv0":
+            if checkpoint.calibrates(index):
                 seed, _, _, _ = load_observations(
                     self.calibration.store, self.calibration._binding(package_id).seed_hash
                 )
@@ -852,7 +878,7 @@ class DecisionAdvancementApplication:
             if cached
             else self.data.source_access(plan.data_plan),
             "calibration": "CAUSAL_MATURED_HISTORY"
-            if any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components)
+            if any(checkpoint.calibrates(i) for i in range(len(checkpoint.recipe.components)))
             else "NOT_CONSUMED_EW_COMPONENTS",
             "continuation_basis": "AS_ISSUED",
             "work": "Reopen verified artifacts; no source request, predictions or fits."
@@ -1266,7 +1292,7 @@ class DecisionAdvancementApplication:
             covered = market.manifest_raw_range(manifest)
             assert covered is not None
             first_input = checkpoint.initial_book.schedule.formation_session
-            if any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components):
+            if any(checkpoint.calibrates(i) for i in range(len(checkpoint.recipe.components))):
                 seed, _, _, _ = load_observations(
                     self.calibration.store, self.calibration._binding(plan.package_id).seed_hash
                 )
@@ -1442,18 +1468,17 @@ class DecisionAdvancementApplication:
             products = []
             for day in plan.decision_sessions:
                 children = []
-                for index, (component, recipe_hash) in enumerate(
-                    zip(checkpoint.recipe.components, checkpoint.model_recipe_hashes, strict=True)
-                ):
+                for index, recipe_hash in enumerate(checkpoint.model_recipe_hashes):
                     self._cancel(task)
+                    calibrates = checkpoint.calibrates(index)
                     score = scores[recipe_hash, day]
                     key = (
-                        ("calibration_" if component.weight_rule == "mu.iv0" else "ew_")
+                        ("calibration_" if calibrates else "ew_")
                         + (f"{index}_" if plan.score_bindings else "")
                         + day.isoformat()
                     )
                     held = self._step(plan, key)
-                    if held is None and component.weight_rule == "mu.iv0":
+                    if held is None and calibrates:
                         if market_rows is None:
                             with span("materialize", "calibration_rows"):
                                 market_rows = PreparedLocalQASnapshotRows(
@@ -1518,7 +1543,32 @@ class DecisionAdvancementApplication:
                     with span("verify", "component_input"):
                         self._verify_input(held)
                     children.append(held.content_hash)
-                if len(children) == 1:
+                if checkpoint.selected_book is not None:
+                    original = self._load("decision-stages", children[0], DecisionAdvancementStep)
+                    base = self._verify_input(original)
+                    if self.selected_sizing is None or not isinstance(
+                        base, PreparedPortfolioComponentInput
+                    ):
+                        raise ValueError("research_update.selected_input_invalid")
+                    key = "selected_input_" + day.isoformat()
+                    step = self._step(plan, key)
+                    if step is None:
+                        selected = self.selected_sizing.prepare(
+                            checkpoint, base, check_cancelled=lambda: self._cancel(task)
+                        )
+                        self.calibration.store.publish(
+                            category="prepared-component-inputs",
+                            value=selected,
+                            identity_field="content_hash",
+                        )
+                        step = self._commit(
+                            plan,
+                            key,
+                            (original.content_hash, selected.content_hash, checkpoint.content_hash),
+                            source,
+                        )
+                    products.append(step.content_hash)
+                elif len(children) == 1:
                     products.append(children[0])
                 else:
                     parts = tuple(
@@ -1608,6 +1658,9 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             previous_checkpoint=self.updates.prior_checkpoint(previous, checkpoint),
+                            open_selected_book=(
+                                self.selected_sizing.open_book if self.selected_sizing else None
+                            ),
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(
                                 raw, previous, continued=prefix
@@ -1735,7 +1788,7 @@ class DecisionAdvancementApplication:
         if len(matching) != 1 or score.strategy_package_hash != checkpoint.package.package_hash:
             raise ValueError("research_update.score_component_invalid")
         component = checkpoint.recipe.components[matching[0]]
-        if component.weight_rule != "ew":
+        if checkpoint.calibrates(matching[0]):
             raise ValueError("research_update.calibration_required")
         day = score.formation_session
         history = tuple(
@@ -1767,6 +1820,31 @@ class DecisionAdvancementApplication:
     def _verify_input(
         self, step: DecisionAdvancementStep
     ) -> PreparedPortfolioComponentInput | PreparedPortfolioBookInput:
+        if step.step.startswith("selected_input_"):
+            original, input_hash, checkpoint_hash = step.products
+            base = self._verify_input(
+                self._load("decision-stages", original, DecisionAdvancementStep)
+            )
+            value = self.calibration.store.load(
+                category="prepared-component-inputs",
+                content_hash=input_hash,
+                model=PreparedPortfolioComponentInput,
+                identity_field="content_hash",
+            )
+            checkpoint = self.updates.store.load_decision_checkpoint(checkpoint_hash)
+            sizing, selected = value.forward_sizing, checkpoint.selected_book
+            if (
+                not isinstance(base, PreparedPortfolioComponentInput)
+                or sizing is None
+                or selected is None
+                or (
+                    sizing.risk is not None
+                    and sizing.risk.historical_surface_hash != selected.risk_surface_hash
+                )
+                or value != base.with_forward_sizing(sizing)
+            ):
+                raise ValueError("research_update.selected_input_evidence_invalid")
+            return value
         if step.step.startswith("ew_"):
             if len(step.products) != 4:
                 raise ValueError("research_update.ew_evidence_invalid")
