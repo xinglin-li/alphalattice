@@ -130,6 +130,18 @@ _VERIFIED_PROOF_CACHE: OrderedDict[tuple[object, ...], None] = OrderedDict()
 _VERIFIED_PROOF_CACHE_LOCK = Lock()
 
 
+def release_verified_process_cache() -> None:
+    """Drop process-held verified values and let their owners refill them on use."""
+    global _VERIFIED_ARRAY_CACHE_BYTES
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        _VERIFIED_ARRAY_CACHE.clear()
+        _VERIFIED_ARRAY_CACHE_BYTES = 0
+    with _VERIFIED_MODEL_CACHE_LOCK:
+        _VERIFIED_MODEL_CACHE.clear()
+    with _VERIFIED_PROOF_CACHE_LOCK:
+        _VERIFIED_PROOF_CACHE.clear()
+
+
 def at_the_edge[**P, R](read: Callable[P, R]) -> Callable[P, R]:
     """`read` as an edge: each call runs inside ``full_content_proof()``, so what it reports as
     verified is proved from the bytes on disk, never from a value an earlier read kept."""

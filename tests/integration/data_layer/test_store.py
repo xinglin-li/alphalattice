@@ -12,7 +12,7 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -297,8 +297,9 @@ reading.serve(Path(sys.argv[1]), requests, answers)
         monkeypatch.setattr(reading.child_process, "start_piped", hold_reader)
         workspace = root.parent / "workspace"
         workspace.mkdir()
-        history.open_history("w1", "workspace", workspace, root=root)
-        try:
+        with ThreadPoolExecutor(max_workers=1) as replies, ExitStack() as opened:
+            history.open_history("w1", "workspace", workspace, root=root)
+            opened.callback(history.close_history)
             history_runtime.start_log_reader()
             port = history.store()
             assert port is not None
@@ -306,7 +307,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             child = reader._child
             assert child is not None and child.stdin is not None and child.stdout is not None
             reading._send(child.stdin, ("experience", {}))
-            held = reader._answers.submit(reading._receive, child.stdout)
+            held = replies.submit(reading._receive, child.stdout)
             assert held.result(timeout=20) == "holding the catalog snapshot"
             if case == "failed-commit":
                 with pytest.raises(
@@ -320,12 +321,10 @@ reading.serve(Path(sys.argv[1]), requests, answers)
                     pytest.fail(f"the ahead reader blocked telemetry: {error}")
             child.stdin.write(b"r")
             child.stdin.flush()
-            answer = reader._answers.submit(reading._receive, child.stdout)
+            answer = replies.submit(reading._receive, child.stdout)
             assert answer.result(timeout=20) == (True, [])
             rows = port.agent_telemetry("codex", "c", workspace_id="w1")
             assert len(rows) == (0 if case == "failed-commit" else 1)
-        finally:
-            history.close_history()
         return
 
     if case == "stopping":  # the batch holds the session's writer at its clock, then commits

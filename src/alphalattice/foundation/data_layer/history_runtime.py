@@ -1129,6 +1129,13 @@ def start_log_reader() -> None:
             reader.start_ahead()
 
 
+def release_log_reader() -> None:
+    """Release the reading session under the log guard, keeping the held history."""
+    with _held_log() as opened:
+        if opened is not None and (reader := _open.get("reading")) is not None:
+            reader.close()
+
+
 def record_review(
     layer: str,
     unit: str,

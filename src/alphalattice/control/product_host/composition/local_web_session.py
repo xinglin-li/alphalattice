@@ -92,7 +92,10 @@ from alphalattice.control.task_control.runner import (
     RECOVERY_PREFIX_UNVERIFIABLE,
     TaskHeartbeatReader,
 )
-from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
+from alphalattice.control.workspace_runtime.content_store import (
+    release_verified_process_cache,
+    verified_model_read_scope,
+)
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     keep_workspace_databases,
@@ -114,6 +117,7 @@ from alphalattice.foundation.data_layer.history import (
     release_history,
     render_in_background,
 )
+from alphalattice.foundation.data_layer.history_runtime import release_log_reader
 from alphalattice.foundation.data_layer.store import preload_grouping
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.interface.local_application import native_setup
@@ -884,12 +888,24 @@ class LocalPortfolioWebSession:
         """Give the launcher the next trim deadline or wait for an idle signal."""
         return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
 
-    @staticmethod
-    def _drop_warm_work() -> None:
+    def _drop_warm_work(self) -> None:
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
 
         recall.close()
         retire_idle_workers()
+        release_log_reader()
+        release_verified_process_cache()
+        self._release_review_runtime()
+
+    def _release_review_runtime(self) -> None:
+        """Release the workspace's own Evidence runtime until the next review uses it."""
+        authority = self.review_authority
+        if self._workspace_review_authority and authority is not None:
+            assert self.operations is not None
+            self.operations.release_idle_review()
+            self.review_authority = None
+            if authority.evidence_runtime is not None:
+                authority.evidence_runtime.close()
 
     def _suspend_workspace(self) -> None:
         kept, self._kept = self._kept, None
@@ -1365,6 +1381,11 @@ class LocalPortfolioWebSession:
         *,
         artifacts: AlternativeEvidenceArtifactStore | None = None,
     ) -> EvidenceReviewApplication:
+        if self._workspace_review_authority and self.review_authority is None:
+            binding = read_research_workspace_manifest(self.workspace).evidence_review
+            if binding is None:
+                raise ValueError("evidence_review.install_failed")
+            self.review_authority = self._workspace_authority(binding)
         return build_evidence_review_application(
             workspace=self.workspace,
             workspace_id=self.workspace_id,

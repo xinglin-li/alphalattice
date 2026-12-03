@@ -738,6 +738,13 @@ class PortfolioResearchOperations:
     def review(self, owner: EvidenceReviewApplication | None) -> None:
         self._review, self.review_factory = owner, None
 
+    def release_idle_review(self) -> None:
+        """Release a composed review while preserving its first-use factory."""
+        with self._owner_lock:
+            if self.review_factory is not None and self._review is not None:
+                self._review.close_source()
+                self._review = None
+
     def _configure_review(self, review: EvidenceReviewApplication) -> None:
         review.read_experiment = lambda task_id, session: self.experiments.readback(
             task_id, session

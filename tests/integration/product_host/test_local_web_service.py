@@ -584,12 +584,13 @@ def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, ca
 
 
 def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
     from contextlib import contextmanager
 
     from alphalattice.control.workspace_runtime.database import open_workspace_database
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import recall
+    from alphalattice.foundation.data_layer.reading import LogReader
     from alphalattice.interface.local_application import dispatcher
     from alphalattice.kernel import storage
 
@@ -692,6 +693,50 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]
+
+    dispatcher = live.dispatcher
+    application = live.application
+    assert application is not None
+    releasing = Future[None]()
+    finish_release, task_arrived = threading.Event(), threading.Event()
+    release_settled = threading.Event()
+    close_reader, admit = LogReader.close, PortfolioRunCommand.admit
+
+    def close_while_idle(reader):
+        assert dispatcher._lock._is_owned()
+        releasing.set_result(None)
+        assert finish_release.wait(20)
+        close_reader(reader)
+        release_settled.set()
+
+    def admit_after_release(command):
+        assert release_settled.is_set()
+        return admit(command)
+
+    def submit_after_arrival():
+        task_arrived.set()
+        return dispatcher.submit(
+            PortfolioRunCommand(
+                application=application, spec=PortfolioResearchSpec.create(top_k=20)
+            )
+        )
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as calls:
+        patch.setattr(LogReader, "close", close_while_idle)
+        patch.setattr(PortfolioRunCommand, "admit", admit_after_release)
+        trimming = calls.submit(trim, memory_pressure=True)
+        try:
+            done, _ = wait((releasing, trimming), timeout=20, return_when=FIRST_COMPLETED)
+            assert releasing in done, "Deep trim did not release the history reader"
+            releasing.result()
+            submitting = calls.submit(submit_after_arrival)
+            assert task_arrived.wait(20) and not submitting.done()
+        finally:
+            finish_release.set()
+        assert trimming.result(timeout=20)
+        assert submitting.result(timeout=20).disposition == "ADMITTED"
+    dispatcher.drain_for_tests()
+
     from alphalattice.interface.local_application import cli_contract
 
     ticks[0] += 901

@@ -69,9 +69,12 @@ refusal says to retry after the Host releases it. If another workspace holds the
 data root, the command reports that Host and leaves it serving. Doctor,
 discovery, and Task follow only read an existing Host.
 
-A resident Host releases its database connections and writer lease after two
-idle minutes and reopens them on the next request. After thirty idle minutes
-or under memory pressure it also unloads models and retires extra workers.
+A resident Host releases its workspace database connections and workspace
+writer lease after two idle minutes and reopens them on the next request. It
+keeps its data-root lease while it serves. After thirty idle minutes
+or under memory pressure it also unloads models, retires extra workers, and
+releases the history reader, verified-content cache and Evidence review runtime.
+They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
 
 ## Answers and refusals
