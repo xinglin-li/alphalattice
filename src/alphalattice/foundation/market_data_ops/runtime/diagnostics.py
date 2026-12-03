@@ -9,10 +9,13 @@ diagnostic can never silently become an admission decision.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
+
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -20,7 +23,9 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 
 
-def _bar_observation_identity(bar: RawDailyBar) -> str:
+def _bar_observation_identity(
+    open_price: float, high: float, low: float, close: float, volume: int
+) -> str:
     """Observation identity of one raw bar's numeric content.
 
     Deliberately computed over the same value fields the storage owner hashes
@@ -31,11 +36,11 @@ def _bar_observation_identity(bar: RawDailyBar) -> str:
     return canonical_hash(
         {
             "kind": "RestatementBarObservation",
-            "open": bar.open,
-            "high": bar.high,
-            "low": bar.low,
-            "close": bar.close,
-            "volume": bar.volume,
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume,
         }
     )
 
@@ -80,7 +85,7 @@ class RestatementObservationReceipt:
 def audit_bounded_restatements(
     *,
     candidate_bars: Sequence[RawDailyBar],
-    qualified_bars: Sequence[RawDailyBar],
+    qualified_bars: pa.Table,
     provider: str,
     listing_scope: tuple[str, ...],
     session_scope_start: date,
@@ -102,26 +107,48 @@ def audit_bounded_restatements(
         raise ValueError("restatement audit session scope is reversed")
     scope = frozenset(listing_scope)
 
-    def scoped(bars: Sequence[RawDailyBar]) -> dict[tuple[str, date], RawDailyBar]:
-        rows: dict[tuple[str, date], RawDailyBar] = {}
-        for bar in bars:
-            if bar.listing_id not in scope:
-                continue
-            if not session_scope_start <= bar.session_date <= session_scope_end:
-                continue
-            key = (bar.listing_id, bar.session_date)
+    def identities(
+        bars: Iterable[tuple[str, date, float, float, float, float, int]],
+    ) -> dict[tuple[str, date], str]:
+        rows: dict[tuple[str, date], str] = {}
+        for listing, session, open_price, high, low, close, volume in bars:
+            key = (listing, session)
             if key in rows:
                 raise ValueError("restatement audit received duplicate rows for one session")
-            rows[key] = bar
+            rows[key] = _bar_observation_identity(open_price, high, low, close, volume)
         return rows
 
-    qualified = scoped(qualified_bars)
-    candidate = scoped(candidate_bars)
+    listing_ids = qualified_bars["listing_id"]
+    sessions = qualified_bars["session_date"]
+    bounded = qualified_bars.filter(
+        pc.and_(
+            pc.is_in(listing_ids, value_set=pa.array(listing_scope, type=listing_ids.type)),
+            pc.and_(
+                pc.greater_equal(sessions, session_scope_start),
+                pc.less_equal(sessions, session_scope_end),
+            ),
+        )
+    )
+    # The existing receipt binds per-row identities. Decode only its explicitly scoped fields.
+    qualified = identities(
+        zip(
+            *(
+                bounded[name].to_numpy().tolist()
+                for name in ("listing_id", "session_date", "open", "high", "low", "close", "volume")
+            ),
+            strict=True,
+        )
+    )
+    candidate = identities(
+        (bar.listing_id, bar.session_date, bar.open, bar.high, bar.low, bar.close, bar.volume)
+        for bar in candidate_bars
+        if bar.listing_id in scope and session_scope_start <= bar.session_date <= session_scope_end
+    )
     exact_reuse = 0
     corrections: list[RestatementCandidateObservation] = []
     for key in sorted(qualified.keys() & candidate.keys()):
-        prior_identity = _bar_observation_identity(qualified[key])
-        candidate_identity = _bar_observation_identity(candidate[key])
+        prior_identity = qualified[key]
+        candidate_identity = candidate[key]
         if prior_identity == candidate_identity:
             exact_reuse += 1
         else:
@@ -135,13 +162,11 @@ def audit_bounded_restatements(
                 )
             )
 
-    def scope_identity(rows: Mapping[tuple[str, date], RawDailyBar]) -> str:
+    def scope_identity(rows: Mapping[tuple[str, date], str]) -> str:
         return canonical_hash(
             {
                 "kind": "RestatementScopeContent",
-                "rows": [
-                    (key[0], key[1], _bar_observation_identity(rows[key])) for key in sorted(rows)
-                ],
+                "rows": [(key[0], key[1], rows[key]) for key in sorted(rows)],
             }
         )
 

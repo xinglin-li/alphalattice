@@ -24,9 +24,9 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.interface.local_application.cli_contract import schema_request
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3
 
-from .cli_contract import error_projection, refusal_words
+from .cli_contract import command_table, error_projection, refusal_words, schema_error_path
 
 FAILURE_DETAIL_WITHHELD = "activity.failure_detail_withheld"
 """Served or persisted in place of any failure text that is not a typed product code."""
@@ -50,6 +50,8 @@ class LocalResearchClientError(ValueError):
     """The available sibling paths when a saved answer lacks the requested section."""
     binding_context: dict[str, Any] | None = None
     next_commands: list[str] | None = None
+    transport_request: dict[str, Any] | None = None
+    transport_timeout: float | None = None
 
 
 def safe_failure_code(value: object) -> str | None:
@@ -269,6 +271,15 @@ def located_failure(
         failure = {"failure_code": public_failure(error, fallback)}
         return {**failure, **error_projection(failure)}
 
+    if fallback == "local_client.request_invalid" and schema is None and request is not None:
+        from .portfolio_research import request_document_schema  # lazy: invalid requests only
+
+        operation = request.get("operation")
+        contract = (
+            command_table()["fields"].get(operation, {}) if isinstance(operation, str) else {}
+        )
+        schema = request_document_schema(frozenset(contract.get("allowed", ())))
+
     fields: list[list[str]] = []
     paths: list[tuple[Any, ...]] = []
     reasons: dict[str, str] = {}
@@ -284,7 +295,11 @@ def located_failure(
             len(other) > len(place) and other[: len(place)] == place for other in located
         ):
             continue
-        location = list(place)
+        location = (
+            [str(part) for part in schema_error_path(item["loc"], schema)[0]]
+            if fallback == "local_client.request_invalid" and schema is not None
+            else list(place)
+        )
         cause = (item.get("ctx") or {}).get("error")
         code = (
             owner_failure_code(cause)
@@ -350,6 +365,18 @@ def _way_back(
     """A refused request's way back: the same request corrected where only a field sent empty
     broke it, else a read of the named field's valid values; none where neither stands."""
 
+    wait_field = set(reasons) == {"wait_seconds"} or reasons == {
+        "": "local_application.wait_seconds_invalid"
+    }
+    if request.get("operation") == "STATUS" and wait_field:
+        try:
+            task = str(UUID(str(request.get("task_id"))))
+        except ValueError:
+            return {}
+        return {
+            **refusal_words("local_application.wait_seconds_invalid"),
+            "next_requests": {"wait": {"operation": "STATUS", "task_id": task}},
+        }
     corrected = _without_empty(fields, request)
     read = {} if corrected is not None else _request_read(reasons, request)
     if corrected is None and not read:
@@ -376,7 +403,7 @@ def _without_empty(
         PortfolioResearchRequestDocument,
     )
 
-    for null in (True, False) if fields else ():
+    for null in (True, False) if fields and all(fields) else ():
         corrected: dict[str, object] = deepcopy(dict(request))
         for *parents, name in fields:
             holder: object = corrected
@@ -490,7 +517,7 @@ def typed_failures(body: dict[str, object]) -> dict[str, object]:
 def _withheld(text: str, *, prefix: str = FAILURE_DETAIL_WITHHELD, incident: bool = True) -> str:
     """`prefix:<incident>`, the incident a digest of the text, which the Host's log keeps."""
 
-    digest = identity_sha256(text.encode("utf-8", "replace")).hexdigest()[:8]
+    digest = identity_blake3(text.encode("utf-8", "replace")).hexdigest()[:8]
     logging.getLogger("alphalattice.local_web").error("%s:%s %s", prefix, digest, text[:2000])
     return f"{prefix}:{digest}" if incident else prefix
 

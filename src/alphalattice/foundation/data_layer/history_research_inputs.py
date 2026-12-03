@@ -26,15 +26,13 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
     """The `research-inputs/` folder the door reads a binding from for `workspace`: its kept view
     on this data root (data_layer.inputs). A binding this root does not keep is refused by name:
     no read falls back to another store. A workspace the log does not know shares the view `-`,
-    as it has no selection."""
+    as it has no selection; either reads the door its folder carries where its own does not keep
+    the binding."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     with _array_reader() as (root, read):
-        known = read(
-            "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-            (str(workspace.resolve()),),
-        )
-        return inputs.view(root, read, binding_hash, str(known[0][0]) if known else "-")
+        holder = _workspace_id(read, workspace) or "-"
+        return inputs.view(root, read, binding_hash, holder, door=workspace / inputs.DOOR)
 
 
 def research_input_workspace(holder: Path) -> Path | None:
@@ -44,12 +42,23 @@ def research_input_workspace(holder: Path) -> Path | None:
         return Path(rows[0][0]) if rows and rows[0][0] else None
 
 
-def research_input_kept(binding_hash: str) -> bool:
-    """Whether this data root keeps the binding (data_layer.inputs)."""
+def research_input_kept(binding_hash: str, workspace: Path | None = None) -> bool:
+    """Whether this data root keeps the binding where `workspace` reads it (data_layer.inputs):
+    its own door, for a workspace on another volume that keeps it there, else the data root."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     with _array_reader() as (root, read):
-        return inputs.kept(root, read, binding_hash)
+        holder = _workspace_id(read, workspace) if workspace is not None else None
+        door = workspace / inputs.DOOR if workspace is not None else None
+        return inputs.kept(root, read, binding_hash, holder, door=door)
+
+
+def research_input_manifest_held(binding_hash: str, payload: bytes) -> bool:
+    """Whether the bytes are the binding document kept by the input door."""
+    import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
+
+    with _array_reader() as (root, read):
+        return inputs.manifest_held(root, read, binding_hash, payload)
 
 
 def keep_research_input(binding_hash: str, files: Iterable[tuple[str, Path]]) -> None:
@@ -88,11 +97,8 @@ def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = No
     where = data_root() if root is None else root
 
     def carried(read: Callable[..., Any]) -> int:
-        known = read(
-            "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-            (str(workspace.resolve()),),
-        )
-        return int(inputs.carry(read, where, str(known[0][0]), copy)) if known else 0
+        holder = _workspace_id(read, workspace)
+        return int(inputs.carry(read, where, holder, copy)) if holder else 0
 
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
@@ -101,3 +107,17 @@ def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = No
         return 0
     with closing(attach(where)) as con:
         return carried(_query(con))
+
+
+def _workspace_id(read: Callable[..., Any], workspace: Path) -> str | None:
+    """The active workspace the log records at `workspace`'s folder: a Windows extended spelling
+    (as a bind's file I/O names it) is read as the ordinary one the log records."""
+    folder = str(workspace.resolve())
+    if folder.startswith("\\\\?\\UNC\\"):
+        folder = "\\\\" + folder[8:]
+    elif folder.startswith("\\\\?\\"):
+        folder = folder[4:]
+    rows = read(
+        "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'", (folder,)
+    )
+    return str(rows[0][0]) if rows else None

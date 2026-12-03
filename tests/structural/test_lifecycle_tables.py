@@ -331,7 +331,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "resumes it once due; a cancelling one is not waiting",
     (
         "control/product_host/storage/input_references.py",
-        "ResearchInputStorage._references",
+        "_RELEASED_TASK_STATES",
         "CANCELLED,SUCCEEDED",
     ): FINISHED,
     ("control/task_control/registry.py", "_TERMINAL_TASKS", "BLOCKED,CANCELLED,SUCCEEDED"): ENDED,
@@ -347,6 +347,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "_ACTIVE_TASKS",
         "CANCEL_REQUESTED,DEFERRED,RECOVERY_REQUIRED,REVIEW_PENDING,RUNNING",
     ): "started and unended: the one active Task; a queued one is not started",
+    (
+        "control/task_control/registry.py",
+        "DuckDbTaskControlRegistry.publication_cancelled",
+        "CANCELLED,CANCEL_REQUESTED",
+    ): "an accepted or completed cancellation refuses artifact publication",
     (
         "control/task_control/registry.py",
         "DuckDbTaskControlRegistry.request_cancel.operation",

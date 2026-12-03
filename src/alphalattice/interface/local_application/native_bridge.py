@@ -21,13 +21,15 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
-from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import package_versions
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
-from alphalattice.control.workspace_runtime.content_store import replace_shared_file
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    INSTALLATION_SETTING,
+    installation,
+    resolve_playpen_root,
+)
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     agent_session,
@@ -46,16 +48,18 @@ from alphalattice.interface.local_application.native_usage import (
     ModelUsage,
     codex_thread_spawn,
 )
-from alphalattice.interface.local_application.retrieval_environment import (
-    LOCKED_SETUP_DISCLOSURE,
-    LOCKED_SETUP_WORDS,
-    fill_command,
-    load,
-)
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import identity_sha256
-from alphalattice.protocols.actor_execution.answers import AgentAnswerRecord, AnswerVerdict
-from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    blake3_hex,
+    identity_blake3,
+    tagged_blake3,
+)
+
+if TYPE_CHECKING:
+    from alphalattice.protocols.actor_execution.answers import AgentAnswerRecord
+    from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
 CHILD_USAGE_BINDING_UNVERIFIED = "native_bridge.child_usage_binding_unverified"
 
@@ -66,6 +70,8 @@ def command_readiness(command: list[str], *, timeout: int = 30) -> dict[str, Any
     result: dict[str, Any] = {"present": False, "command": executable, "reason": None}
     if executable is None:
         return {**result, "reason": "COMMAND_MISSING"}
+    from alphalattice.capabilities.domain_contracts import spawn  # lazy: a probe starts a process
+
     try:
         completed = spawn.run(
             [executable, *command[1:]],
@@ -154,6 +160,8 @@ def codex_queue_reach(path: str | None = None) -> dict[str, Any]:
     }
     if command is None:
         return {**result, "reason": "COMMAND_MISSING"}
+    from alphalattice.capabilities.domain_contracts import spawn  # lazy: a probe starts a process
+
     try:
         done = spawn.run(
             [command, "queue", "--thread", CODEX_REACH_THREAD, "--message", "reach probe"],
@@ -305,8 +313,8 @@ class NativeResearchBinding:
         if host not in HOSTS:
             raise NativeBridgeError("native_bridge.binding_invalid")
         _text(session_id, CORRELATION_CHARACTERS)
-        key = identity_sha256(f"{host}\0{session_id}".encode()).hexdigest()
-        return project / ".codex" / BINDING_DIRECTORY / f"{key}.json"
+        key = tagged_blake3(identity_blake3(f"{host}\0{session_id}".encode()))
+        return project / ".codex" / BINDING_DIRECTORY / f"{blake3_filename(key)}.json"
 
     @classmethod
     def _read_path(cls, project: Path, path: Path) -> NativeResearchBinding | None:
@@ -376,11 +384,9 @@ class NativeResearchBinding:
         values: dict[tuple[str, str], NativeResearchBinding] = {}
         refusals: list[dict[str, str]] = []
         for path in paths:
+            digest = blake3_from_filename(path.stem) if path.suffix == ".json" else None
             try:
-                if (
-                    path.name != BINDING_NAME
-                    and re.fullmatch(r"[0-9a-f]{64}\.json", path.name) is None
-                ):
+                if path.name != BINDING_NAME and digest is None:
                     raise NativeBridgeError("native_bridge.binding_path_invalid")
                 binding = cls._read_path(project, path)
                 if binding is None:
@@ -392,7 +398,7 @@ class NativeResearchBinding:
             except NativeBridgeError as error:
                 refusals.append(
                     {
-                        "binding_key": path.name[:72],
+                        "binding_key": path.name if digest is not None else path.name[:72],
                         "failure_code": public_failure(error, "native_bridge.binding_invalid"),
                     }
                 )
@@ -665,7 +671,7 @@ def pin_differs(pins: dict[str, str], usage: ModelUsage) -> list[str]:
 
 def _digest(event: object) -> str:
     encoded = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return identity_sha256(encoded.encode("utf-8")).hexdigest()
+    return tagged_blake3(identity_blake3(encoded.encode("utf-8")))
 
 
 def _subject_bounded(subject: dict[str, str]) -> dict[str, str]:
@@ -843,7 +849,10 @@ def producer_scope(project: Path, binding: NativeResearchBinding) -> str:
     Returns:
         The existing stable producer scope without changing observation identity.
     """
-    return _digest([str(project.resolve()), binding.session_id, str(binding.workspace.resolve())])
+    # The activity wire token admits 64 lowercase characters without punctuation for a tag.
+    return blake3_hex(
+        _digest([str(project.resolve()), binding.session_id, str(binding.workspace.resolve())])
+    )
 
 
 def observation_request(
@@ -873,13 +882,15 @@ def observation_request(
                 "role": LEAD_ROLE,
                 "message_kind": "session_bound",
                 "message_id": "bound-"
-                + _digest(
-                    [
-                        binding.host,
-                        binding.session_id,
-                        str(binding.workspace),
-                        *([] if goal_hash is None else [goal_hash]),
-                    ]
+                + blake3_hex(
+                    _digest(
+                        [
+                            binding.host,
+                            binding.session_id,
+                            str(binding.workspace),
+                            *([] if goal_hash is None else [goal_hash]),
+                        ]
+                    )
                 )[:24],
                 "native_host": binding.host,
                 "input_channel": "PRODUCT_OPERATION",
@@ -906,7 +917,7 @@ def observation_request(
         "event_kind": kind,
         "producer_id": PRODUCERS[binding.host],
         "producer_session": producer_scope(project, binding),
-        "producer_sequence": int(_digest(identity)[:15], 16),
+        "producer_sequence": int(blake3_hex(_digest(identity))[:15], 16),
         "occurred_at": occurred_at,
         "summary": summary,
         "subject": subject,
@@ -1005,6 +1016,10 @@ def deliver_accepted_answer(
     says so. This is a product record, never a native transcript; a failure to file it
     leaves the acceptance as it is.
     """
+    from alphalattice.protocols.actor_execution.answers import (  # lazy: an accepted answer only
+        AnswerVerdict,
+    )
+
     if answer.verdict not in {AnswerVerdict.ACCEPTED, AnswerVerdict.DONE}:
         return None
     references: dict[str, object] = {
@@ -1051,7 +1066,7 @@ def deliver_accepted_answer(
             "agent_id": binding.session_id,
             "role": LEAD_ROLE,
             "bundle_role": bundle.role,
-            "message_id": "accepted-" + identity[:24],
+            "message_id": "accepted-" + blake3_hex(identity)[:24],
             "message": summary,
             "reference": task_id,
             "bundle_reference": bundle.record_hash,
@@ -1165,6 +1180,10 @@ def usage_reading_answer(workspace: Path) -> dict[str, object]:
 
 def set_usage_reading(workspace: Path, *, enabled: bool) -> dict[str, object]:
     """Atomically write a person's setting, then read it back."""
+    from alphalattice.control.workspace_runtime.content_store import (  # lazy: usage write
+        replace_shared_file,
+    )
+
     path = workspace / USAGE_CONTROL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_suffix(".json.tmp")
@@ -1323,7 +1342,7 @@ TOOL_INSTALL: Final = (
     'uv run python -c "from pathlib import Path; '
     "from scripts.release.wheel_build import runtime_overrides; "
     "Path('.venv/alphalattice-runtime-overrides.txt').write_bytes(runtime_overrides().encode())\"",
-    "uv tool install --python 3.12 --editable . --with-requirements "
+    "uv tool install --python 3.14 --editable . --with-requirements "
     ".venv/alphalattice-runtime-requirements.txt --constraints "
     ".venv/alphalattice-runtime-requirements.txt "
     "--overrides .venv/alphalattice-runtime-overrides.txt",
@@ -1336,7 +1355,7 @@ WHEEL_INSTALL: Final = (
     "'alphalattice/_runtime/config/release/runtime-requirements.txt')); "
     "Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read("
     "'alphalattice/_runtime/config/release/runtime-overrides.txt'))\"",
-    "uv tool install --python 3.12 ./alphalattice-{version}-py3-none-any.whl "
+    "uv tool install --python 3.14 ./alphalattice-{version}-py3-none-any.whl "
     "--with-requirements alphalattice-runtime-requirements.txt "
     "--constraints alphalattice-runtime-requirements.txt "
     "--overrides alphalattice-runtime-overrides.txt",
@@ -1559,6 +1578,13 @@ def agent_setup() -> dict[str, dict[str, Any]]:
     `alphalattice` command its specialists run (`tool_setup`) and the retrieval runtime.
     """
     retrieval: dict[str, Any] = {"present": True}
+    from alphalattice.interface.local_application.retrieval_environment import (  # lazy: setup
+        LOCKED_SETUP_DISCLOSURE,
+        LOCKED_SETUP_WORDS,
+        fill_command,
+        load,
+    )
+
     if not load():
         retrieval = {
             "present": False,
@@ -1673,6 +1699,16 @@ SETUP_GATE: Final = ("installed_leg", "retrieval_runtime", "project_trust")
 and on Codex the project's trust, without which Codex loads none of its specialists."""
 
 
+def setup_missing_words() -> str:
+    """The first use's setup refusal in the command's language, naming the caller's installation:
+    a checkout, a uvx run or an installed release. A forwarded command names its caller's
+    (`INSTALLATION_SETTING`), which may differ from the serving Host's; a local one, this
+    process's (`project_layout.installation`)."""
+    named = cli_invocation.environment().get(INSTALLATION_SETTING)
+    kind = named if named in {"checkout", "uvx", "wheel"} else installation()
+    return str(worded(f"first_use.setup_missing.{kind}"))
+
+
 def first_use_setup(workspace: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """This agent Session's setup and, while an item it fills is missing, the first use's refusal.
 
@@ -1686,7 +1722,7 @@ def first_use_setup(workspace: Path) -> tuple[dict[str, Any], dict[str, Any] | N
         return setup, None
     code = "local_client.first_use_setup_missing"
     words = client_refusal(code)
-    refused = {"status": "REFUSED", "failure_code": code, "detail": words.detail}
+    refused = {"status": "REFUSED", "failure_code": code, "detail": setup_missing_words()}
     return setup, {**refused, "next_action": words.next_action, "missing": missing}
 
 

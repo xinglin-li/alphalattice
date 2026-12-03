@@ -175,6 +175,26 @@ class WorkspaceMutationGate:
                 ],
             }
 
+    def has_waiters(self) -> bool:
+        """Tell idle work when another operation is waiting to acquire the gate."""
+        with self._observation:
+            return bool(self._waiters)
+
+    def _wait_for_writer(self, deadline: float | None) -> bool:
+        """Record a contended acquisition until it succeeds or its deadline expires."""
+        thread = current_thread()
+        operation, task_id = _SUBJECT.get() or (None, None)
+        with self._observation:
+            self._waiters[thread] = (operation, task_id, thread.name, monotonic())
+        try:
+            if deadline is None:
+                return self._lock.acquire()
+            remaining = deadline - monotonic()
+            return remaining > 0 and self._lock.acquire(timeout=remaining)
+        finally:
+            with self._observation:
+                self._waiters.pop(thread, None)
+
     @contextmanager
     def _held(self) -> Iterator[None]:
         # Runs with the lock held, so the depth and holder are this owner's alone.
@@ -221,22 +241,13 @@ class WorkspaceMutationGate:
         Raises:
             GateBusy: Another thread held the gate throughout the bounded wait.
         """
-        if _BACKGROUND.get():
-            if not self._lock.acquire(blocking=False):
-                thread = current_thread()
-                operation, task_id = _SUBJECT.get() or (None, None)
-                with self._observation:
-                    self._waiters[thread] = (operation, task_id, thread.name, monotonic())
-                try:
-                    self._lock.acquire()
-                finally:
-                    with self._observation:
-                        self._waiters.pop(thread, None)
-        else:
-            deadline = _DEADLINE.get()
-            remaining = DEFAULT_WAIT_SECONDS if deadline is None else deadline - monotonic()
-            got = self._lock.acquire(timeout=remaining) if remaining > 0 else False
-            if not got and not self._lock.acquire(blocking=False):
+        if not self._lock.acquire(blocking=False):
+            deadline = None
+            if not _BACKGROUND.get():
+                deadline = _DEADLINE.get()
+                if deadline is None:
+                    deadline = monotonic() + DEFAULT_WAIT_SECONDS
+            if not self._wait_for_writer(deadline) and not self._lock.acquire(blocking=False):
                 raise GateBusy(self.holder())
         try:
             with self._held():
@@ -246,11 +257,12 @@ class WorkspaceMutationGate:
 
     @contextmanager
     def try_hold(self, *, timeout_seconds: float = 30.0) -> Iterator[None]:
-        """Wait for a bounded interval without stealing a live writer lock."""
+        """Wait for a bounded interval, visible to the workspace writer."""
         if timeout_seconds <= 0.0:
             raise ValueError("workspace mutation timeout must be positive")
-        acquired = self._lock.acquire(timeout=timeout_seconds)
-        if not acquired:
+        if not self._lock.acquire(blocking=False) and not self._wait_for_writer(
+            monotonic() + timeout_seconds
+        ):
             raise GateBusy(self.holder())
         try:
             with self._held():

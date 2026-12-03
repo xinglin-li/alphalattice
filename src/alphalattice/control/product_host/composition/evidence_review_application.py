@@ -27,10 +27,6 @@ from alphalattice.control.product_host.composition.answer_turns import ANSWER_FI
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.evidence_analysis_submit import (
-    answer_refusal_action,
-    submit_analyst_analysis,
-)
 from alphalattice.control.product_host.composition.evidence_review_resume import (
     CURRENT_WITHIN,
     answered_units,
@@ -45,10 +41,6 @@ from alphalattice.control.product_host.composition.evidence_review_resume import
     same_preparation,
     unanswered,
     units_short_of_sources,
-)
-from alphalattice.control.product_host.composition.evidence_review_workspace import (
-    EVIDENCE_INSTALL_TASK_KIND,
-    on_official_source,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
     PACKAGE_RULE,
@@ -66,7 +58,6 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     offered_installs as source_offered_installs,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.composition.retrieval_recipe import retrieval_recipe_view
 from alphalattice.control.product_host.composition.task_kinds import (
     EVIDENCE_REVIEW_RUNTIME_FILE,
 )
@@ -182,6 +173,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     CarriedReading,
@@ -488,6 +480,20 @@ def with_analyst_bundles(requests: dict[str, dict[str, str]]) -> dict[str, dict[
 
 
 @dataclass(frozen=True, slots=True)
+class _PreparedAnalystWork:
+    task: TaskRecord
+    units: tuple[str, ...]
+
+    @property
+    def detail(self) -> str:
+        return (
+            "Prepared Evidence units "
+            + ", ".join(self.units)
+            + " still await an accepted Analyst answer."
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
 
@@ -531,6 +537,8 @@ def agent_answer_result(
     accepted or finished with the answer -- the receipt it returns to its lead,
     which is all the lead receives, with the exact accepted record reference.
     """
+    from .evidence_analysis_submit import answer_refusal_action  # lazy: not at start
+
     answer = body.get("answer")
     if body.get("status") == "CORRECT" and isinstance(answer, dict):
         return {
@@ -700,6 +708,7 @@ class AlternativeEvidenceRefreshCommand:
         Raises:
             PortfolioEvidenceReviewError: Required adapter, contract or prepared review is absent.
         """
+
         envelope, goal, plan = self.contract()
         now = self.application.clock()
         admission = self.application.session.task_control_registry.admit(
@@ -712,6 +721,9 @@ class AlternativeEvidenceRefreshCommand:
                 if self.run is None
                 else same_preparation(self.run, prepare_only=self.prepare_only)
             ),
+            # A fresh request supersedes the same preparation owed its recovery: Task Control
+            # cancels it as it admits this one, and the new run carries what still reads.
+            supersede_owed=self.run is not None,
         )
         record = admission.record
         if self.subject is not None:
@@ -890,10 +902,11 @@ class EvidenceTaskAdmission(AlternativeEvidenceContract):
     selector: dict[str, str]
     selection: Literal["EXPLICIT", "DEFAULT"]
     context: EvidenceTaskContext | None = None
-    admission_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_admission(self) -> Self:
+
         if self.selector.keys() - BookSelector.__dataclass_fields__.keys():
             raise ValueError("alternative_evidence.artifact_tampered")
         TypeAdapter(BookSelector).validate_python(self.selector)
@@ -911,6 +924,7 @@ class EvidenceReviewApplication:
 
     def replan_request(self, task: TaskRecord) -> dict[str, object]:
         """Ask for the book selector the evidence-only Task does not retain."""
+
         return refused("evidence_review.replan_book_selection_required")
 
     def record_task_admission(
@@ -970,6 +984,7 @@ class EvidenceReviewApplication:
 
     def task_subject(self, task: TaskRecord) -> dict[str, object]:
         """Read admitted books and independent grouping from this Task's owner."""
+
         scope: dict[str, object] = {}
         context: dict[str, object] = {}
         subjects: list[dict[str, object]] = []
@@ -1142,6 +1157,8 @@ class EvidenceReviewApplication:
             self._use_source(admission)
 
     def _use_source(self, admission: OfficialSourceAdmission | None) -> None:
+        from .evidence_review_workspace import on_official_source  # lazy: not at start
+
         adapter = self.evidence_task_adapter
         if adapter is None or self.recorded_policy is None:
             return
@@ -1331,6 +1348,7 @@ class EvidenceReviewApplication:
         read once at the cutoff before packing (a preview, read on every page,
         packs from what is already known and requests nothing).
         """
+
         adapter = self.evidence_task_adapter
         if adapter is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_task_adapter_absent")
@@ -1405,6 +1423,7 @@ class EvidenceReviewApplication:
 
         Delegation changes the offered control action; both effective permissions still hold.
         """
+
         if self.network_access is None:
             return None
         now = self.clock()
@@ -1548,6 +1567,7 @@ class EvidenceReviewApplication:
         What a person is choosing between. Expired analyses are left out because
         selecting one could not produce a review anyway.
         """
+
         service = self.evidence_publications
         if service is None:
             return ()
@@ -1581,6 +1601,7 @@ class EvidenceReviewApplication:
         The record is appended, never overwritten, so the previous answer and
         both publications remain readable.
         """
+
         resolved = self.resolve_book(selector)
         eligible = {
             view.publication.publication_hash: (question, view)
@@ -1736,6 +1757,7 @@ class EvidenceReviewApplication:
         self, *, question: ResolvedEvidenceQuestion
     ) -> AlternativeEvidenceAnalysisPublicationView | None:
         """The one current publication answering this exact obligation, or nothing."""
+
         now = self.clock()
         matches = current_answers(self, {question.obligation.obligation_hash}, now=now)
         if len(matches) > 1:
@@ -1871,6 +1893,7 @@ class EvidenceReviewApplication:
         closes the section over a current one. The reviewed publication itself
         still refuses by name when it is the orphan.
         """
+
         service = self._require_evidence_publications()
         now = self.clock()
         current = []
@@ -1917,6 +1940,8 @@ class EvidenceReviewApplication:
 
     def offered_installs(self) -> list[list[str]]:
         """Every exact install this book offers under the person's daily consent."""
+        from .evidence_review_workspace import EVIDENCE_INSTALL_TASK_KIND  # lazy: not at start
+
         book = self.default_selector(None)
         quiet = [
             task.input.payload["arguments"]
@@ -1942,6 +1967,7 @@ class EvidenceReviewApplication:
     def _resumable_preparation(
         self, selector: BookSelector, scope: PortfolioIssuerScope, *, now: datetime
     ) -> tuple[TaskRecord, AlternativeEvidenceCoverageRun] | None:
+
         return resumable_preparation(
             self,
             scope,
@@ -1955,6 +1981,8 @@ class EvidenceReviewApplication:
         self, selector: BookSelector | None = None, *, caller: str = "HUMAN"
     ) -> dict[str, object]:
         """Explain source preparation independently of optional managed inference."""
+        from .retrieval_recipe import retrieval_recipe_view  # lazy: not at start
+
         self.refresh_source()
         chosen = self._review_selector(selector)
         if isinstance(chosen, ReviewOutcome):
@@ -2491,6 +2519,7 @@ class EvidenceReviewApplication:
         the input is the identity. A delivery part of a packet is never this
         request.
         """
+
         if not self.refresh_source():
             return self._source_pending()
         chosen = self._review_selector(selector)
@@ -2667,6 +2696,7 @@ class EvidenceReviewApplication:
         The packet request(s) a preparation Task answers: one for a single
         preparation, one per unit for a coverage run that no current analysis answers yet.
         """
+
         chosen = self.default_selector(selector)
         if chosen is None:
             return {}
@@ -2749,6 +2779,8 @@ class EvidenceReviewApplication:
         Admit one answer to one prepared packet: screened item by item,
         refused with every problem in plain words, or its findings bound.
         """
+        from .evidence_analysis_submit import submit_analyst_analysis  # lazy: not at start
+
         return cast(
             ReviewOutcome | dict[str, object],
             submit_analyst_analysis(
@@ -3038,10 +3070,15 @@ class EvidenceReviewApplication:
         *,
         evidence_as_of: datetime | None = None,
         read_at: datetime | None = None,
+        resolved: ResolvedBookScope | None = None,
     ) -> PortfolioReviewDossier | ReviewOutcome:
         """Read the dossier at the same cutoff its delivery and submission bind."""
-        dossier, _cutoff = self._review_dossier_read(
-            chosen, evidence_as_of=evidence_as_of, read_at=read_at
+        dossier, _cutoff, _awaiting = self._review_dossier_read(
+            chosen,
+            evidence_as_of=evidence_as_of,
+            read_at=read_at,
+            resolved=resolved,
+            for_review=True,
         )
         return dossier
 
@@ -3051,12 +3088,17 @@ class EvidenceReviewApplication:
         *,
         evidence_as_of: datetime | None = None,
         read_at: datetime | None = None,
-    ) -> tuple[PortfolioReviewDossier | ReviewOutcome, datetime | None]:
+        resolved: ResolvedBookScope | None = None,
+        for_review: bool = False,
+    ) -> tuple[
+        PortfolioReviewDossier | ReviewOutcome, datetime | None, _PreparedAnalystWork | None
+    ]:
         """The book's review dossier. With no run and no current analysis its cutoff is the
         time it is read: ``read_at``, the time a bundle or a first part sealed, so every later
         read of that review resolves the same dossier; the clock only for a first read.
         """
-        resolved = self.resolve_book(chosen)
+        if resolved is None:
+            resolved = self.resolve_book(chosen)
         active = self.active_evidence_refresh(scope=resolved.scope)
         if active is not None:
             return (
@@ -3067,6 +3109,7 @@ class EvidenceReviewApplication:
                     lifecycle=str(active.lifecycle.value),
                 ),
                 None,
+                None,
             )
         try:
             selections = self._select_evidence_for_review(resolved, evidence_as_of=evidence_as_of)
@@ -3075,6 +3118,7 @@ class EvidenceReviewApplication:
                 ReviewOutcome(
                     disposition="REFUSED_EVIDENCE_SELECTION_AMBIGUOUS", detail=AMBIGUOUS_EXPLANATION
                 ),
+                None,
                 None,
             )
         current = [
@@ -3098,6 +3142,7 @@ class EvidenceReviewApplication:
                 default=read_at or self.clock(),
             )
         )
+        awaiting = self._prepared_without_answers(resolved.scope, run, selections)
         issues = self.review_publications.open_issues(
             frozenset(resolved.scope.ordered_entity_ids), as_of=cutoff
         )
@@ -3126,6 +3171,7 @@ class EvidenceReviewApplication:
                         ),
                     ),
                     cutoff,
+                    awaiting,
                 )
             if "SUPERSEDED" in dispositions:
                 return (
@@ -3138,13 +3184,26 @@ class EvidenceReviewApplication:
                         ),
                     ),
                     cutoff,
+                    awaiting,
                 )
             return (
                 ReviewOutcome(
                     disposition="REFUSED_AWAITING_ALTERNATIVE_EVIDENCE",
-                    detail="No current Alternative Evidence analysis answers this issuer scope.",
+                    detail=awaiting.detail
+                    if awaiting is not None
+                    else "No current Alternative Evidence analysis answers this issuer scope.",
                 ),
                 cutoff,
+                awaiting,
+            )
+        if awaiting is not None and for_review:
+            return (
+                ReviewOutcome(
+                    disposition="REFUSED_AWAITING_ALTERNATIVE_EVIDENCE",
+                    detail=awaiting.detail,
+                ),
+                cutoff,
+                awaiting,
             )
         nothing_filed = () if run is None else run.nothing_filed
         if len(selections) == 1 and not nothing_filed and not carried and not lost and not issues:
@@ -3161,9 +3220,10 @@ class EvidenceReviewApplication:
                         evidence=selected.evidence,
                     ),
                     cutoff,
+                    awaiting,
                 )
             except ValidationError as error:
-                return (_dossier_refused(chosen, error), cutoff)
+                return (_dossier_refused(chosen, error), cutoff, awaiting)
         # A book wider than one unit: every unit with a current analysis is read exactly; every unit
         # without one is named, with its reason, and stays in the coverage denominator. Complete and
         # partial are told apart by the coverage the dossier reports, never by rounding.
@@ -3186,7 +3246,7 @@ class EvidenceReviewApplication:
             unreviewed.append((unit_id, entities, reason))
         mixed = _cutoffs_differ(chosen, children, carried)
         if mixed is not None:
-            return (mixed, cutoff)
+            return (mixed, cutoff, awaiting)
         try:
             return (
                 compile_portfolio_coverage_dossier(
@@ -3201,9 +3261,39 @@ class EvidenceReviewApplication:
                     open_issues=issues,
                 ),
                 cutoff,
+                awaiting,
             )
         except ValidationError as error:
-            return (_dossier_refused(chosen, error), cutoff)
+            return (_dossier_refused(chosen, error), cutoff, awaiting)
+
+    def _prepared_without_answers(
+        self,
+        scope: PortfolioIssuerScope,
+        run: AlternativeEvidenceCoverageRun | None,
+        selections: dict[str, _CurrentEvidenceSelection],
+    ) -> _PreparedAnalystWork | None:
+        """Read the unfinished Analyst work from this preparation's receipts."""
+        adapter = self.evidence_task_adapter
+        if adapter is None or run is None:
+            return None
+        answered = {
+            value.evidence.publication.obligation_hash
+            for value in selections.values()
+            if value.disposition == "CURRENT" and value.evidence is not None
+        }
+        missing = tuple(
+            unit.unit_id for unit in run.units if unit.obligation.obligation_hash not in answered
+        )
+        if not missing:
+            return None
+        for task in self._run_tasks(scope, evidence_as_of=run.evidence_as_of):
+            if task.input.payload.get("run_hash") == run.run_hash:
+                states = adapter.unit_states(task)
+                units = tuple(
+                    unit_id for unit_id in missing if states[unit_id]["state"] == "PREPARED"
+                )
+                return _PreparedAnalystWork(task, units) if units else None
+        return None
 
     def _sealed_run(
         self, scope: PortfolioIssuerScope, *, evidence_as_of: datetime | None
@@ -4465,6 +4555,7 @@ class EvidenceReviewApplication:
 
     def _publication_days(self) -> RecordDays | None:
         """The analysis publications' dated index, where the Evidence runtime keeps one."""
+
         adapter = self.evidence_task_adapter
         return (
             None if adapter is None else adapter.runtime.record_days[ANALYSIS_PUBLICATION_CATEGORY]
@@ -4643,9 +4734,17 @@ class EvidenceReviewApplication:
             )
         return selector
 
-    def _verify_external_review_context(self, dossier: PortfolioReviewDossier) -> None:
+    def _verify_external_review_context(
+        self, dossier: PortfolioReviewDossier, book: SealedBook | None
+    ) -> None:
+        resolved = None
+        if book is not None:
+            projection, scope = compile_portfolio_scope(self.inputs(), book)
+            resolved = ResolvedBookScope(book=book, projection=projection, scope=scope)
         current = self._resolve_review_dossier(
-            self._selector_for_dossier(dossier), read_at=dossier.evidence_as_of
+            self._selector_for_dossier(dossier),
+            read_at=dossier.evidence_as_of,
+            resolved=resolved,
         )
         if (
             not isinstance(current, PortfolioReviewDossier)
@@ -4653,7 +4752,7 @@ class EvidenceReviewApplication:
         ):
             raise PortfolioEvidenceReviewError("chief_risk_officer.external_review_context_changed")
 
-    def _verify_update_subject(self, subject: PortfolioUpdateReviewSubject) -> None:
+    def _verify_update_subject(self, subject: PortfolioUpdateReviewSubject) -> SealedBook:
         book = open_sealed_book(
             self.inputs(),
             BookSelector(
@@ -4666,6 +4765,7 @@ class EvidenceReviewApplication:
             raise PortfolioEvidenceReviewError(
                 "product_host.evidence_review_update_subject_mismatch"
             )
+        return book
 
     def _run(
         self,

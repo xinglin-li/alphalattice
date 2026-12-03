@@ -15,8 +15,8 @@ pointing at the store's packs, so one physical copy serves every workspace
 and the workspace manifest still names a confined path.
 
 The store's location is the user's: `ALPHALATTICE_MODEL_STORE`, else the store
-packs were last installed into (remembered in the user's home, or in the
-legacy platform pointer), else that directory. Downloading is a separate, admitted
+packs were last installed into (remembered in the data root; the user's home and the
+legacy platform pointer are still read), else that directory. Downloading is a separate, admitted
 step (`fetch`): this module verifies, it never reaches the network itself.
 """
 
@@ -28,13 +28,14 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 from collections.abc import Callable
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, BinaryIO, Final
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.capabilities.knowledge.hybrid_contracts import (
     BGE_MODEL_ARTIFACT_SHA256,
     BGE_MODEL_ID,
@@ -66,8 +67,17 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
     TOKENIZER_SHA256,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    Stamp,
+    blake3_digest,
+    integrity_sha256_model_release,
+    record_sealed,
+    seal_read,
+    sealed_pack_proofs,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,13 +312,36 @@ STORE_POINTER = "store.json"
 """In the platform's directory: the store packs were last installed into, when it lies elsewhere."""
 
 
+MODEL_STORE_POINTER = "model-store.json"
+"""In the data root: the store packs were last installed into. Any session the data root's Host
+serves may write it, where a sandboxed agent session may not write the user's home."""
+
+
 def default_store_root() -> Path:
-    """Explicit variable, then the home pointer, then the legacy pointer, then platform."""
+    """Explicit variable, then the data root's pointer, then the home and legacy pointers, then
+    platform. The home pointer, which earlier versions wrote, is read while no newer one is."""
     override = process_config().get("ALPHALATTICE_MODEL_STORE", "").strip()
     if override:
         return Path(override)
     platform = _platform_store_root()
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
+    for pointer in (
+        data_root() / MODEL_STORE_POINTER,
+        Path.home() / ".alphalattice" / MODEL_STORE_POINTER,
+    ):
+        if (remembered := _remembered(pointer)) is not None:
+            return remembered
+    # contract: retain legacy pointer readback while existing installations may hold one.
+    try:
+        remembered = Path(json.loads((platform / STORE_POINTER).read_text("utf-8"))["store"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return platform
+    return remembered if remembered.is_dir() else platform
+
+
+def _remembered(pointer: Path) -> Path | None:
+    """The store a pointer names; None only when the pointer is missing (no such file, or a
+    folder on its path is not a folder). Any other failure to read it is refused by its path,
+    never passed over for a lower pointer."""
     try:
         value = json.loads(pointer.read_text("utf-8"))["store"]
         if not isinstance(value, str) or not value:
@@ -318,22 +351,16 @@ def default_store_root() -> Path:
             raise ValueError("store is not absolute")
         if not remembered.is_dir():
             raise ValueError("store unavailable")
-        return remembered
-    except FileNotFoundError:
-        pass
+    except (FileNotFoundError, NotADirectoryError):
+        return None
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ModelStoreError(f"model_store.pointer_unreadable:{pointer}") from error
-    # contract: retain legacy pointer readback while existing installations may hold one.
-    try:
-        remembered = Path(json.loads((platform / STORE_POINTER).read_text("utf-8"))["store"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return platform
-    return remembered if remembered.is_dir() else platform
+    return remembered
 
 
 def remember_store(store: Path) -> None:
-    """Remember the physical store outside redirected application data."""
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
+    """Remember the physical store in the data root, which the Host and its sessions share."""
+    pointer = data_root() / MODEL_STORE_POINTER
     staged: Path | None = None
     try:
         pointer.parent.mkdir(parents=True, exist_ok=True)
@@ -378,32 +405,26 @@ def _staging_directory(store: Path, pack: PackDefinition) -> Path:
 
 
 def _sha256(path: Path) -> str:
-    digest = integrity_sha256()
     with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
+        return integrity_sha256_model_release(handle)
 
 
 _PACK_CHECK = threading.Lock()
-_verified: dict[tuple[Path, PackDefinition], tuple[tuple[int, ...], ...]] = {}
 
 
-def _file_stamp(path: Path) -> tuple[int, ...]:
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-
-
-def verify_directory(directory: Path, pack: PackDefinition) -> str | None:
+def verify_directory(
+    directory: Path, pack: PackDefinition, *, reuse_installed: bool = True
+) -> str | None:
     """Verify that a pack directory contains exactly its pinned files and digests.
 
     None when every consumed file is present with its hash and nothing
     else is there; otherwise what is wrong, naming the first file.
-    A process reuses a successful check while the pinned files keep their identity and stamps.
+    Installed packs can reuse each pinned proof while that file keeps its identity and stamp.
 
     Args:
         directory: Local pack directory to verify.
         pack: Exact expected file names and SHA-256 digests.
+        reuse_installed: Disable kept proofs for import sources even if their layout matches.
 
     Returns:
         None for an exact verified pack, otherwise the first verification problem.
@@ -411,24 +432,40 @@ def verify_directory(directory: Path, pack: PackDefinition) -> str | None:
     if not directory.is_dir():
         return "directory is absent"
     present = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-    expected = {name for name, _digest in pack.files}
+    expected = frozenset(name for name, _digest in pack.files)
     missing = sorted(expected - present)
     if missing:
         return f"missing {missing[0]}"
     unexpected = sorted(present - expected)
     if unexpected:
         return f"unadmitted file {unexpected[0]}"
-    key = directory.resolve(), pack
-    with _PACK_CHECK:
-        stamps = tuple(_file_stamp(directory / name) for name, _ in pack.files)
-        if _verified.get(key) == stamps:
-            return None
-        for name, digest in pack.files:
-            if _sha256(directory / name) != digest:
+    installed = reuse_installed and directory == pack_directory(directory.parent.parent, pack)
+    root = directory.resolve()
+    with (
+        _PACK_CHECK,
+        sealed_pack_proofs(root, expected) if installed else nullcontext(),
+        ExitStack() as opened_files,
+    ):
+        stamps: dict[Path, Stamp] = {}
+        fresh: list[tuple[Path, str, BinaryIO, Stamp]] = []
+        for name, pin in pack.files:
+            path = root / name
+            handle = opened_files.enter_context(path.open("rb"))
+            seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
+            reusable, stamp = seal_read(path, seal, handle) if installed else (False, None)
+            stamps[path] = (
+                stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
+            )
+            if reusable:
+                continue
+            if integrity_sha256_model_release(handle) != pin:
                 return f"hash differs for {name}"
-        if stamps != tuple(_file_stamp(directory / name) for name, _ in pack.files):
+            if stamp is not None:
+                fresh.append((path, seal, handle, stamp))
+        if any(FileDigestTrust.stamp(path) != stamp for path, stamp in stamps.items()):
             return "pack changed during verification"
-        _verified[key] = stamps
+        for path, seal, handle, stamp in fresh:
+            record_sealed(path, seal, opened=stamp, handle=handle)
     return None
 
 
@@ -614,7 +651,7 @@ def hub_fetcher(
                             f"model_store.download_interrupted:{name}; "
                             "installing again continues it"
                         ) from error
-                    time.sleep(min(30.0, 2.0**attempt))
+                    pause(min(30.0, 2.0**attempt))
         os.replace(partial, destination)
         return destination
 

@@ -16,12 +16,16 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal
 
-from alphalattice.foundation.factor_research.experiments.authoring import FACTOR_EXPERIMENT_KIND
+from alphalattice.foundation.factor_research.experiments.authoring import (
+    FACTOR_EXPERIMENT_KIND,
+    factor_horizon,
+)
 from alphalattice.foundation.factor_research.experiments.development_evidence import (
     FACTOR_DEVELOPMENT_CURATION_CATEGORY,
 )
 from alphalattice.investment.alpha_research.experiments.authoring import ALPHA_EXPERIMENT_KIND
-from alphalattice.investment.risk_research.experiments.compiler import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.kernel.identity import blake3_from_filename
 
 Flow = Literal["FACTOR_STUDY", "ALPHA_STUDY", "RISK_STUDY", "BOOK", "FEATURE_TRIAL", "BOOK_REVIEW"]
 
@@ -151,6 +155,7 @@ def holdings(
         "RISK_STUDY": [],
         "BOOK": [],
         "CURATED_FACTOR_STUDY": [],
+        "ALPHA_FACTOR_STUDY": [],
     }
     for task in sorted(tasks, key=lambda value: value.admitted_at, reverse=True):
         plan = plan_of(task)
@@ -165,11 +170,15 @@ def holdings(
             result = "FACTOR_STUDY"
             folder = workspace / plan.document["experiment"]["output_workspace"]
             row["curation_receipt_hashes"] = sorted(
-                path.stem
+                digest
                 for path in (folder / FACTOR_DEVELOPMENT_CURATION_CATEGORY).rglob("*.json")
+                if (digest := blake3_from_filename(path.stem)) is not None
             )
-            if row["curation_receipt_hashes"] and len(held["CURATED_FACTOR_STUDY"]) < _SHOWN:
-                held["CURATED_FACTOR_STUDY"].append(row)
+            if factor_horizon(plan.document.get("factor", {})) == 1:
+                if len(held["ALPHA_FACTOR_STUDY"]) < _SHOWN:
+                    held["ALPHA_FACTOR_STUDY"].append(row)
+                if row["curation_receipt_hashes"] and len(held["CURATED_FACTOR_STUDY"]) < _SHOWN:
+                    held["CURATED_FACTOR_STUDY"].append(row)
         elif kind == ALPHA_EXPERIMENT_KIND and plan.alpha_source is not None:
             result = "ALPHA_STUDY"
             row["factor_task_id"] = str(plan.alpha_source.factor_task_id)
@@ -201,7 +210,7 @@ def prerequisites(
         `flow`, `needs`, `present` (the results the flow reads, by result), `missing`, `detail`
         and `next_requests`, each request ready to send, a choice it leaves named as None.
     """
-    factors = held.get("FACTOR_STUDY", [])
+    factors = held.get("ALPHA_FACTOR_STUDY", [])
     # Over every study, not the newest shown: an older curation still opens Alpha.
     curated = held.get("CURATED_FACTOR_STUDY", [])
     alphas = held.get("ALPHA_STUDY", [])

@@ -15,12 +15,17 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
 
 from alphalattice.capabilities.knowledge import model_store
-from alphalattice.interface.local_application import native_bridge, workbench_assets
+from alphalattice.interface.local_application import (
+    native_bridge,
+    retrieval_environment,
+    workbench_assets,
+)
 from alphalattice.interface.local_application import native_setup as setup
 from alphalattice.interface.local_application.client import (
     LocalResearchClient,
@@ -349,7 +354,7 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
     transport = workspace_connection_key(workspace)
     assert codex["exporter"]["otlp-http"]["headers"]["X-Alphalattice-Workspace"] == transport
     assert (
-        f"X-Alphalattice-Workspace={transport}"
+        f"X-Alphalattice-Workspace={quote(transport, safe='')}"
         in preview["claude_env"]["OTEL_EXPORTER_OTLP_HEADERS"]
     )
     written = setup.agent_exporters(tmp_path, connection, configure_claude=True)
@@ -592,7 +597,11 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
                 str(project.resolve() / ".agents/skills/alphalattice-research/SKILL.md"),
             ]
             assert here["specialists"] == str(project.resolve() / ".codex/agents")
-            assert here["open_session"] == f'codex -C "{project.resolve()}"'
+            assert here["open_session"].startswith("codex exec --json --skip-git-repo-check -C ")
+            directory = (
+                project.resolve().as_posix() if setup.shell() == "posix" else str(project.resolve())
+            )
+            assert directory in here["open_session"]
             assert here["open_session"] in here["disclosure"]
             assert here["disclosure"] == str(setup.worded("native_setup.specialist_route")).replace(
                 "{command}", here["open_session"]
@@ -656,7 +665,9 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     assert configured["status"] == "LOCAL_DECLARATIONS_VALIDATED"
     here = configured["continue_here"]
     assert configured["next"] == setup.worded("native_setup.specialist_next")
-    assert here["open_session"] == f'cd "{project.resolve()}"; claude'
+    assert "claude --print --output-format json" in here["open_session"]
+    directory = project.resolve().as_posix() if setup.shell() == "posix" else str(project.resolve())
+    assert directory in here["open_session"]
     assert here["open_session"] in here["disclosure"]
     assert here["disclosure"] == str(setup.worded("native_setup.specialist_route")).replace(
         "{command}", here["open_session"]
@@ -746,23 +757,25 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
     from alphalattice.interface.local_application import cli, client, host_lookup
 
     good, stale = tmp_path / "workspaces" / "served", tmp_path / "workspaces" / "stale"
-    for directory in (good, stale):
+    launched = tmp_path / "alphalattice-workspace"  # the documented launch's own folder
+    for directory in (good, stale, launched):
         directory.mkdir(parents=True)
         (directory / "research-workspace.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("", encoding="utf-8")  # a file is no workspace
 
     class Host:
         def __init__(self, workspace, **_):
             self.workspace = workspace
 
         def request(self, document):
-            return {"status": "SERVING" if self.workspace == good else "REFUSED"}
+            return {"status": "SERVING" if self.workspace in {good, launched} else "REFUSED"}
 
     monkeypatch.setattr(client, "LocalResearchClient", Host)
     monkeypatch.chdir(tmp_path)
     items = {item["key"]: item for item in setup.host_readiness(tmp_path, "codex", None)}
     assert "windows_long_paths" in items and "model_store_scope" in items
     assert "serving_workspaces" in items
-    assert items["serving_workspaces"]["facts"]["workspaces"] == [str(good)]
+    assert items["serving_workspaces"]["facts"]["workspaces"] == sorted([str(launched), str(good)])
     cli._refused("local_client.service_not_running", 0, workspace=tmp_path)
     refusal = json.loads(capsys.readouterr().out)
     assert str(good) in refusal["detail"]
@@ -793,20 +806,53 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
         assert store["facts"]["applicable"] is False
 
 
-@pytest.mark.parametrize("missing", (None, *READINESS_KEYS), ids=lambda value: value or "none")
+@pytest.mark.parametrize(
+    "missing",
+    (
+        None,
+        "recorded-data-root",
+        "installed-workbench",
+        "installed-missing-workbench",
+        *READINESS_KEYS,
+    ),
+    ids=lambda value: value or "none",
+)
 def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeypatch, missing):
-    """Each missing dependency has a way to fill it and Host facts override the caller's PATH."""
+    """Host facts override PATH, and only the checkout can build the Workbench."""
     python = tmp_path / "bin/python"
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
+    installed = missing in {"installed-workbench", "installed-missing-workbench"}
+    if not installed:
+        (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
     monkeypatch.setattr(setup, "RESOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(setup, "INSTALLED", installed)
     monkeypatch.setattr(setup.sys, "executable", str(python))
     monkeypatch.setattr(
         setup,
         "recorded_environment",
-        lambda: {"python": "3.11.0" if missing == "python" else "3.12.0"},
+        lambda: {"python": "3.12.0" if missing == "python" else "3.14.0"},
     )
     monkeypatch.setattr(os, "cpu_count", lambda: 0 if missing == "cpu" else 4)
-    monkeypatch.setattr(workbench_assets, "workbench_current", lambda: missing != "workbench_build")
+    if installed:
+        assets = tmp_path / "wheel/assets"
+        current = workbench_assets.workbench_current
+        monkeypatch.setattr(
+            workbench_assets,
+            "__file__",
+            str(
+                tmp_path
+                / "wheel/site-packages/alphalattice/interface/local_application/workbench_assets.py"
+            ),
+        )
+        for asset in (*workbench_assets.TYPES, "workbench-manifest.json"):
+            if asset != "workbench.html" or missing == "installed-workbench":
+                path = assets / asset
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"packaged")
+        monkeypatch.setattr(workbench_assets, "workbench_current", lambda: current(assets))
+    else:
+        monkeypatch.setattr(
+            workbench_assets, "workbench_current", lambda: missing != "workbench_build"
+        )
     monkeypatch.delenv("UV", raising=False)
 
     def which(name, **_):  # no `alphalattice` resolves where the installed leg is missing
@@ -819,9 +865,19 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
         read_text=lambda _: json.dumps({"url": tmp_path.as_uri()}),
     )
     monkeypatch.setattr(importlib.metadata, "distribution", lambda _: distribution)
-    monkeypatch.setattr(native_bridge, "load", lambda: missing != "retrieval_runtime")
+    monkeypatch.setattr(retrieval_environment, "load", lambda: missing != "retrieval_runtime")
     monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "packs")
-    monkeypatch.setattr(model_store, "recipe_readiness", lambda *_: {"ready": True})
+
+    def installed_pack(store, pack):
+        present = pack in model_store.RETRIEVAL_STORE_PACKS
+        return model_store.PackStatus(
+            pack,
+            model_store.PACK_INSTALLED if present else model_store.PACK_ABSENT,
+            None,
+            model_store.pack_directory(store, pack),
+        )
+
+    monkeypatch.setattr(model_store, "pack_status", installed_pack)
     # Linux, here, without libgomp1: the locked Node finds libatomic, LightGBM finds no OpenMP.
     linux = {sys.platform: setup.SYSTEM_LIBRARIES["linux"]}
     monkeypatch.setattr(setup, "SYSTEM_LIBRARIES", linux if missing == "system_libraries" else {})
@@ -870,7 +926,11 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     capacity = {"measured_data_bytes": 1, "cap_bytes": 2, "free_disk_bytes": free}
     replies = {
         "STORAGE_CAP_SHOW": {"capacity": capacity, "recovery_headroom_bytes": 2 * 1024**3},
-        "CPU_BUDGET_SHOW": {"status": "CPU_BUDGET", "cores": 4},
+        "CPU_BUDGET_SHOW": {
+            "status": "CPU_BUDGET",
+            "cores": 4,
+            "machine": {"open_file_limit": {"soft": 8192, "hard": 32_768}},
+        },
         "NETWORK_ACCESS": None if missing == "network" else {"network_allowed": False},
         "GOAL_LIST": {"goals": [{"goal_id": opened, "state": "OPEN"}]},
         "TASKS": {"tasks": []},
@@ -881,21 +941,47 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     queue = {"present": missing != "background_notices", "reason": None}
     monkeypatch.setattr(client, "activity", lambda _self, **_: {"observer": {"codex_queue": queue}})
     workspace = tmp_path / "workspace"
+    recorded = None
+    if missing == "recorded-data-root":
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-appdata"))
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+        monkeypatch.delenv("ALPHALATTICE_DATA_ROOT", raising=False)
+        recorded = tmp_path / "recorded-data"
+        recorded.mkdir()
+        workspace.mkdir()
+        (workspace / "research-workspace.json").write_text(
+            json.dumps({"data_root": str(recorded)}), encoding="utf-8"
+        )
     connection = LocalResearchConnection(
         str(workspace), "qa-readiness", "http://127.0.0.1:1", "i" * 16, "t" * 32
     )
-    descriptor = LocalResearchConnection.path(workspace)
+    descriptor = LocalResearchConnection.path(workspace, root=recorded)
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(connection.to_json(), encoding="utf-8")
     binding = NativeResearchBinding("parent", workspace, ("alphalattice_cro",))
     items = {item["key"]: item for item in setup.host_readiness(tmp_path, "codex", binding)}
+    assert items["cpu"]["facts"]["open_file_limit"] == {"soft": 8192, "hard": 32_768}
+    if recorded is not None:
+        assert items["cpu"]["facts"]["host_scope"] == "WORKSPACE_HOST"
+        assert "ALPHALATTICE_DATA_ROOT" not in setup.process_config().public
     gate = session_setup(tmp_path, None)  # a first use reads what the doctor reads
     fillable = ("installed_leg", "retrieval_runtime")
     assert [key in gate for key in fillable] == [items[key]["present"] is False for key in fillable]
-    if missing is None:
+    if missing in {None, "recorded-data-root", "installed-workbench"}:
         assert all(item["present"] is True for item in items.values())
-    else:
+    elif not installed:
         assert items[missing]["present"] is (None if missing == "network" else False)
+    if missing == "installed-workbench":
+        packs = items["retrieval_runtime"]["facts"]["packs"]
+        assert (packs["recipe"], packs["ready"]) == (model_store.RETRIEVAL_STORE, True)
+        assert (packs["encoder"]["pack"], packs["reranker"]["pack"]) == tuple(
+            pack.pack_id for pack in model_store.RETRIEVAL_STORE_PACKS
+        )
+    if missing == "retrieval_runtime":
+        assert (
+            "-m alphalattice.control.product_host.composition.retrieval_pack_setup"
+            " --install retrieval-store --network" in items[missing]["how_to_fill"]
+        )
     if missing == "installed_leg":
         commands = items[missing]["facts"]["commands"]
         assert (
@@ -939,7 +1025,16 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     if missing == "system_libraries":
         assert items[missing]["facts"]["install"] == "sudo apt install libgomp1"
         assert items[missing]["who_decides"] == "PERSON"
-    assert all(item["what_it_enables"] and item["how_to_fill"] for item in items.values())
+    assert all(item["what_it_enables"] for item in items.values())
+    assert {key for key, item in items.items() if not item.get("how_to_fill")} == (
+        {"workbench_build"} if missing == "installed-workbench" else set()
+    )
+    if installed:
+        workbench = items["workbench_build"]
+        assert "command" not in workbench["facts"]
+        assert workbench["present"] is (missing == "installed-workbench")
+        if missing == "installed-missing-workbench":
+            assert workbench["how_to_fill"] == items["installed_leg"]["how_to_fill"]
     assert items["network"]["facts"]["scope"] == "WORKSPACE_HOST"
 
 
@@ -1332,7 +1427,7 @@ def test_binding_collection_keeps_exact_readable_slots_and_reports_each_bad_reco
     selected = NativeResearchBinding.read(project, session=("codex", "fixture-second"))
     before = selected.record_path(project).read_bytes()
     directory = project / ".codex" / BINDING_DIRECTORY
-    bad = directory / ("0" * 64 + ".json")
+    bad = directory / ("blake3-" + "0" * 64 + ".json")
     if problem == "malformed_json":
         bad.write_bytes(b"{broken")
     elif problem == "oversized":

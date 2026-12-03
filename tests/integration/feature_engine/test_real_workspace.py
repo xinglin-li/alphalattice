@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -24,6 +25,8 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_contracts imp
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
 )
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
@@ -92,20 +95,41 @@ def test_return_surface_reads_back_through_the_production_reader(
     assert float(returns.std()) > 0.0
 
 
-def test_panel_manifest_resolves_through_the_same_resolver_production_uses(tmp_path: Path) -> None:
-    """Resolve the content-addressed URI written by the Panel publisher."""
+def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the prepared composition until the published manifest is durable."""
 
     manifest, provider = development_panel_inputs()
-    as_of, spy = SESSIONS[275], "a" * 64
+    as_of, spy = SESSIONS[275], fixture_digest("panel resolver SPY")
     workspace = panel_workspace(tmp_path, manifest, end=as_of, spy=spy, provider=provider)
-    build_and_publish(
-        workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
+    panel_root = workspace.resolver.root / "feature-panel"
+    staging = panel_root / "composition-staging"
+    manifests = panel_root / "manifests"
+
+    def interrupted(directory: Path) -> None:
+        assert directory == panel_root
+        assert len(list(manifests.glob("*.json"))) == 1
+        raise OSError("simulated manifest directory sync failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(artifacts, "fsync_directory", interrupted, raising=False)
+        with pytest.raises(OSError, match="simulated manifest directory sync failure"):
+            build_and_publish(
+                workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
+            )
+    assert len(list(staging.rglob("*.json"))) == 1
+    assert not list(manifests.glob("*.tmp"))
+
+    workspace.publisher.publish(
+        manifest=manifest, history_start=SESSIONS[0], as_of_session=as_of, observed_at=NOW
     )
     active = workspace.panel_state.feature_panel_snapshot_for_active(
         manifest.profile.market_profile_id
     )
     assert active is not None
     payload = workspace.resolver.load_feature_panel_manifest(str(active["manifest_uri"]))
+    assert not list(staging.rglob("*.json")), "the published manifest consumed its composition"
     assert payload["snapshot_hash"] == active["snapshot_hash"]
     assert payload["as_of_session"] == as_of.isoformat()
     assert payload["active_listing_count"] == len(manifest.listings)
@@ -192,14 +216,13 @@ def test_the_host_refuses_a_panel_without_feature_clock_authority(
     private = tmp_path / "legacy-shaped"
     shutil.copytree(real_risk_workspace.artifact_root, private / "artifacts")
     manifests = private / "artifacts" / "feature-panel" / "manifests"
-    payload = json.loads(
-        (manifests / f"{real_risk_workspace.panel_snapshot_hash}.json").read_text(encoding="utf-8")
-    )
+    snapshot_name = blake3_filename(real_risk_workspace.panel_snapshot_hash)
+    payload = json.loads((manifests / f"{snapshot_name}.json").read_text(encoding="utf-8"))
     payload.pop("snapshot_hash")
     for entry in payload["safe_summary"]["factor_catalog_summary"].values():
         entry.pop("observation_clock_hash", None)
     forged = canonical_hash(payload)
-    (manifests / f"{forged}.json").write_text(
+    (manifests / f"{blake3_filename(forged)}.json").write_text(
         json.dumps(
             {**payload, "snapshot_hash": forged},
             ensure_ascii=False,
@@ -334,6 +357,7 @@ def test_the_golden_key_binds_the_interpreter_and_the_installed_distributions(
     assert _golden_key(catalog, kernels, SYMBOLS) != key
 
 
+@pytest.mark.proves("testing.a_golden_builds_only_where_declared")
 def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
     tmp_path, monkeypatch
 ):
@@ -343,38 +367,74 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
     from types import SimpleNamespace
 
     from tests import conftest as hooks
+    from tests.researcher_methodology_surface import external_factor_method as method
     from tests.researcher_methodology_surface import session_workspace as session
+    from tests.researcher_methodology_surface.golden_variants import F120_SYMBOLS, FACTOR_SCALE
 
-    # Collection warms the selected seven-listing variant, and preserves the default in mixed runs.
-    members = SYMBOLS[:7]
-    member = SimpleNamespace(
-        fixturenames=["stopped_change"], module=SimpleNamespace(MEMBERS=members)
+    # Collection warms each declared variant its items read (golden_variants.GOLDEN_VARIANTS), and
+    # the default for an item that reads none; an undeclared reader stops the session before any
+    # build, and a cached build no variant warms is refused before its key.
+
+    def item(*fixtures, params=None, path="tests/integration/x/test_case.py", name="test_case"):
+        return SimpleNamespace(
+            nodeid="case",
+            originalname=name,
+            fixturenames=list(fixtures),
+            callspec=SimpleNamespace(params=params or {}),
+            path=tmp_path / path,
+        )
+
+    here = "tests/integration/feature_engine/test_real_workspace.py"
+    alpha = "tests/integration/alpha_research/test_alpha_development_execution.py"
+    membership = item(
+        "stopped_change_seed",
+        path="tests/integration/product_host/test_membership_change_recovery.py",
     )
-    ordinary = SimpleNamespace(fixturenames=[], module=SimpleNamespace())
-    external = SimpleNamespace(fixturenames=["external_factor_workspace"], module=SimpleNamespace())
-    readiness = SimpleNamespace(fixturenames=["revision_seed"], module=SimpleNamespace())
     with monkeypatch.context() as patch:
         calls = []
         fake = SimpleNamespace(
             _golden_root=lambda: tmp_path / "warmup",
-            warm_real_risk_golden=lambda **kw: calls.append(kw),
-            READINESS_UNIVERSE=(members, 6),
+            warm_real_risk_golden=lambda *names: calls.append(names),
         )
         patch.setitem(sys.modules, "tests.researcher_methodology_surface.real_workspace", fake)
         patch.setattr(hooks.environment, "project_scope", lambda *_: nullcontext())
         config = SimpleNamespace(option=SimpleNamespace(collectonly=False))
         for items, expected in (
-            ([member], [{"symbols": members, "sector_size": 7}]),
-            ([member, member], [{"symbols": members, "sector_size": 7}]),
-            ([member, ordinary], [{"external": False}, {"symbols": members, "sector_size": 7}]),
-            ([member, external], [{"external": True}, {"symbols": members, "sector_size": 7}]),
-            ([ordinary], [{"external": False}]),
-            ([external], [{"external": True}]),
-            ([readiness], [{"external": False}, {"symbols": members, "sector_size": 6}]),
+            ([membership], ("membership",)),
+            ([membership, item("external_factor_workspace")], ("external", "membership")),
+            ([item("input_seed", params={"input_seed": "f120"}), item()], ("default", "f120")),
+            ([item("real_risk_workspace", path=alpha)], ("factor_scale",)),  # its own override
+            ([item("real_risk_workspace")], ("default",)),
+            (
+                [
+                    item(
+                        path=here,
+                        name="test_a_golden_that_disagrees_with_its_sidecar_is_refused_not_repaired",
+                    ),
+                    item(
+                        path=here,
+                        name="test_cache_environment_tracks_thread_settings_in_the_current_process",
+                    ),
+                ],
+                ("default", "development"),
+            ),
         ):
             calls.clear()
             hooks.pytest_collection_finish(SimpleNamespace(config=config, items=items))
-            assert calls == expected
+            assert calls == [expected]
+        undeclared = [item("input_seed", params={"input_seed": "f121"})]
+        with pytest.raises(pytest.UsageError, match=r"^golden\.variant_undeclared: case asks"):
+            hooks.pytest_collection_finish(SimpleNamespace(config=config, items=undeclared))
+        assert calls == [expected]
+    with pytest.raises(LookupError, match=r"^golden\.variant_undeclared: 9 symbols .* no declared"):
+        build_real_risk_workspace(tmp_path / "nine", symbols=SYMBOLS[:9])
+    with pytest.raises(LookupError, match=r"kernels are not the pair f120 warms"):
+        build_real_risk_workspace(
+            tmp_path / "kernels",
+            symbols=F120_SYMBOLS,
+            standard=FACTOR_SCALE,
+            feature_kernels=method.external_kernel_registry(),
+        )
 
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     factory, attempts, value = SimpleNamespace(getbasetemp=lambda: tmp_path), [], ["original"]
@@ -636,18 +696,23 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
 
 
 def test_a_cold_cache_build_refuses_an_unbound_source_read(tmp_path, monkeypatch):
+    """An unbound source read refuses the build, by the source's name when bytecode is written."""
     from tests.researcher_methodology_surface import real_workspace as cache
 
     source = tmp_path / "src/alphalattice/unbound.py"
-    source.parent.mkdir(parents=True)
+    (source.parent / "__pycache__").mkdir(parents=True)
     source.write_text("VALUE = 1\n", encoding="utf-8")
     monkeypatch.setattr(cache, "ROOT", tmp_path)
     monkeypatch.setattr(cache, "_source_files", lambda: ())
-    with (
-        pytest.raises(GoldenWorkspaceError, match="undeclared build source reads"),
-        cache._checked_build_sources(),
+    for read in (
+        source.read_bytes,
+        (source.parent / "__pycache__/unbound.cpython-312.pyc.1772932261296").touch,
     ):
-        source.read_bytes()
+        with (
+            pytest.raises(GoldenWorkspaceError, match=r"reads: src.alphalattice.unbound\.py$"),
+            cache._checked_build_sources(),
+        ):
+            read()
     assert cache._BUILD_SOURCE_READS is None
 
 
@@ -817,10 +882,13 @@ def test_the_persistent_golden_root_follows_its_shared_setting(tmp_path, monkeyp
     assert persistent_golden_root(tmp_path / "own") == tmp_path / "shared"
     scopes = []
     monkeypatch.setattr(
-        builder, "warm_real_risk_golden", lambda: scopes.append(environment.PROJECT_ROOT.get())
+        builder,
+        "warm_real_risk_golden",
+        lambda *names: scopes.append((names, environment.PROJECT_ROOT.get())),
     )
     builder.warm_before_tests()
-    assert scopes == [(tmp_path / "shared").resolve()] and (tmp_path / "shared").is_dir()
+    assert scopes == [(("default",), (tmp_path / "shared").resolve())]
+    assert (tmp_path / "shared").is_dir()
     # The warm-up and a pytest session (src on its path) share that golden only with one key; a
     # separate installation of the same version is still another key.
     import importlib.metadata

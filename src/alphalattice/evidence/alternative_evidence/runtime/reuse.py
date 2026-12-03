@@ -45,6 +45,8 @@ from pydantic import BaseModel
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current, latest
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
+from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 from ..analysis.contracts import (
     CONTEXT_COMPLETE_SELECTION_RULES_ID,
@@ -135,7 +137,9 @@ class RecordDays:
         if self._known is None:
             known: dict[str, date | None] = {}
             for path in self._days.iterdir() if self._days.is_dir() else ():
-                day, _, identity = path.name.partition(".")
+                day, _, filename = path.name.partition(".")
+                if (identity := blake3_from_filename(filename)) is None:
+                    continue
                 try:
                     known[identity] = date.fromisoformat(day)
                 except ValueError:
@@ -149,7 +153,7 @@ class RecordDays:
         known = self._index()
         if known.get(identity) != day:
             self._days.mkdir(parents=True, exist_ok=True)
-            (self._days / f"{day.isoformat()}.{identity}").touch()
+            (self._days / f"{day.isoformat()}.{blake3_filename(identity)}").touch()
             known[identity] = day
 
     def by_day(self, moment: datetime | None) -> tuple[tuple[str, ...], ...]:
@@ -159,7 +163,12 @@ class RecordDays:
         when ``moment`` is ``None``. Place unknown days first.
         """
         names = (
-            [path.stem for path in self._records.glob("*.json")] if self._records.is_dir() else []
+            [
+                AlternativeEvidenceArtifactStore.file_identity(path)
+                for path in self._records.glob("*.json")
+            ]
+            if self._records.is_dir()
+            else []
         )
         known = self._index()
         for identity in names:
@@ -435,6 +444,7 @@ class SealedSelections:
         self._policy_hash = selection_policy_hash
         self._program_hash = program_hash
         self._by_key: dict[SelectionKey, AlternativeEvidenceRetrievalAccessReceipt] | None = None
+        self._unchecked_lineage: set[str] = set()
         self.reused = 0
         self.scanned = 0
 
@@ -450,12 +460,14 @@ class SealedSelections:
         """
         if not isinstance(generation, AlternativeEvidenceRetrievalGeneration):
             return None
-        references = canonical_hash(
+        references = seal_payload_digest(  # one stage's find and add key it once
+            "selection_references",
             {
                 "documents": [item.model_dump(mode="json") for item in document_set.documents],
                 "rejections": [item.model_dump(mode="json") for item in document_set.rejections],
                 "reading_depth": document_set.reading_depth.value,
-            }
+            },
+            digest=canonical_hash,
         )
         return (
             generation.index_id,
@@ -501,20 +513,25 @@ class SealedSelections:
     def _index(self) -> dict[SelectionKey, AlternativeEvidenceRetrievalAccessReceipt]:
         if self._by_key is None:
             index: dict[SelectionKey, AlternativeEvidenceRetrievalAccessReceipt] = {}
-            root = self._artifacts.root / RECEIPT_CATEGORY
-            for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-                try:
-                    receipt = self._artifacts.load(
-                        RECEIPT_CATEGORY, path.stem, AlternativeEvidenceRetrievalAccessReceipt
-                    )
-                except (ValueError, FileNotFoundError):
-                    continue
+            seen: set[str] = set()
+            multiple: set[str] = set()
+            for receipt in self._artifacts.iter_values(
+                RECEIPT_CATEGORY, AlternativeEvidenceRetrievalAccessReceipt
+            ):
                 self.scanned += 1
+                if receipt.request_hash in seen:
+                    multiple.add(receipt.request_hash)
+                seen.add(receipt.request_hash)
                 if not self._eligible(receipt):
                     continue
                 key = self._key_of(receipt)
                 if key is not None:
                     self._hold(index, key, receipt)
+            self._unchecked_lineage = {
+                receipt.receipt_hash
+                for receipt in index.values()
+                if receipt.request_hash in multiple and receipt.reused_from_receipt_hash is None
+            }
             self._by_key = index
         return self._by_key
 
@@ -559,6 +576,15 @@ class SealedSelections:
             key = self.key(document_set, generation, receipt_matter_selection_id(receipt))
             if key is not None:
                 self._hold(self._index(), key, receipt)
+                self.lineage_checked(receipt)
+
+    def needs_lineage_check(self, receipt: AlternativeEvidenceRetrievalAccessReceipt) -> bool:
+        """A retained origin may have stopped between its receipt and its change record."""
+        return receipt.receipt_hash in self._unchecked_lineage
+
+    def lineage_checked(self, receipt: AlternativeEvidenceRetrievalAccessReceipt) -> None:
+        """Remember a lineage the serving writer has completed or checked."""
+        self._unchecked_lineage.discard(receipt.receipt_hash)
 
     def find(
         self,
@@ -758,7 +784,7 @@ class SealedReadings:
     revision is read again (the review of a36e210c4). Such a filing is
     not read again while it stays in the window: the selection passes over it
     and its findings carry with the publication that read it. A publication
-    under another tuple read under another policy and proves nothing here.
+    under another tuple or query program proves nothing here.
     Each reading is as of its analysis's cutoff, so a run at an earlier cutoff
     never takes a reading made after it.
 
@@ -775,12 +801,14 @@ class SealedReadings:
         publisher: AlternativeEvidenceDocumentPublisher,
         *,
         expected_bindings: tuple[str, ...],
+        program_hash: str,
         days: RecordDays,
     ) -> None:
         """Read publications under the expected bindings and dated index."""
         self._artifacts = artifacts
         self._publisher = publisher
         self._expected = expected_bindings
+        self._program_hash = program_hash
         self._days = days
         self._by_entity: dict[str, list[_Reading]] | None = None
         self._since: datetime | None = None
@@ -800,6 +828,13 @@ class SealedReadings:
                         not bindings_current(self._bindings(publication), self._expected)
                         or publication.published_at < since
                     ):
+                        continue
+                    receipt = self._artifacts.load(
+                        RECEIPT_CATEGORY,
+                        publication.access_receipt_hash,
+                        AlternativeEvidenceRetrievalAccessReceipt,
+                    )
+                    if receipt.query_program_hash != self._program_hash:
                         continue
                     request = self._artifacts.load(
                         "requests", publication.request_hash, AlternativeEvidenceRequest
@@ -910,7 +945,9 @@ def sealed_field(
     """
 
     def read(identity: str) -> datetime:
-        body = json.loads((artifacts.root / category / f"{identity}.json").read_bytes())
+        body = json.loads(
+            (artifacts.root / category / f"{blake3_filename(identity)}.json").read_bytes()
+        )
         return datetime.fromisoformat(str(body[field]))
 
     return read

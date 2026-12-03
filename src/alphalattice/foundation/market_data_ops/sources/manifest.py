@@ -19,7 +19,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     ResearchWhitelistStandard,
     membership_fingerprint,
 )
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
@@ -204,7 +204,7 @@ def read_market_profile(path: Path) -> MarketProfileDocument:
 
 def _canonical_hash(value: object) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return identity_sha256(payload.encode("utf-8")).hexdigest()
+    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
 
 
 def default_qualification_policy_hash(
@@ -381,6 +381,7 @@ def build_quality_filtered_research_manifest(
             "calendar_id": acquisition_manifest.profile.calendar_id,
             "provider": acquisition_manifest.profile.provider,
             "daily_price_basis": acquisition_manifest.profile.daily_price_basis,
+            "manifest_as_of": acquisition_manifest.profile.manifest_as_of.isoformat(),
             "data_validity_class": acquisition_manifest.profile.data_validity_class,
         },
         "listing_ids": requested,

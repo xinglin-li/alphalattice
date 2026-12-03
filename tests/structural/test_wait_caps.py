@@ -47,14 +47,23 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_wait_for_goal",
         "_wait",
         "_chain",
+        "_flow_allowance",
         "_committee_wait",
+        "run",
     }, capped
     assert sleeps == {"_sleep_before_read"}, sleeps
     # A Codex wake is sent by the Host from the Task's journal, never by the client. An agent
     # verb's chain (the chained verbs) takes one deadline from its cap in `_chain` and
     # waits only through `_follow`, in its `followed` method, reviewed with the deadline owners.
-    for name in capped - {"_sleep_before_read", "_wait", "_chain"}:
-        assert "_sleep_before_read" in calls[name], name
+    # A goal's and a floor's waits wait at the Host (its long poll), each read through restarts.
+    hosted = {"_wait_for_goal", "_committee_wait"}
+    # The CLI's one cap covers _follow and the single storage read after it.
+    # test_status_follow checks the remaining budget and the no-read outcomes.
+    assert "_follow" in calls["run"]
+    # This helper only reads the clock and refuses expired requests.
+    assert not calls["_flow_allowance"] & {"pause", "_sleep_before_read", "_read_through_restarts"}
+    for name in capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"}:
+        assert ("_sleep_before_read" in calls[name]) != (name in hosted), name
         if name != "_read_through_restarts":
             assert "_read_through_restarts" in calls[name], name
     assert {"_follow", "_wait_for_goal", "_read_through_restarts"} <= calls["_wait"]
@@ -89,7 +98,12 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # the chained verbs: one deadline bounds every follow of a verb's Tasks, and each
             # follow takes that deadline as it is.
             "_chain",
+            "_flow_allowance",
             "_committee_wait",
+            # The transport spends one deadline on connect, request and reply.
+            "_exchange",
+            # Gives its cap to _follow and spends only the remainder on a storage read.
+            "run",
         )
     }
     # Status and lock acquisition both re-read after their bounded pause. Joins inspect
@@ -109,6 +123,13 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
                 "submit_evidence_analysis",
             ),
             ("control/product_host/composition/portfolio_research_operations.py", "_moved_on"),
+            # A goal's narrative and a member's floor read wait on their goal's events (and the
+            # floor's next moment) within the request's wait_seconds, re-reading each wake.
+            ("control/product_host/composition/goals.py", "_narrative_moved"),
+            ("control/product_host/composition/committee.py", "read_addressed"),
+            # A detached start spends one deadline on its Host's ready byte, its exit and the
+            # serving check, and stops a Host that said neither by it.
+            ("control/product_host/composition/web_launcher.py", "_heard_from"),
             ("control/workspace_runtime/database.py", "_acquire"),
             # An access outside the engine waits for a live instance on the one deadline it sets,
             # re-reading the books at each wake, and refuses by name at its end.
@@ -116,16 +137,31 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/workspace_runtime/database.py", "wait"),
             # Sets and restores the request's deadline; it does not wait itself.
             ("control/workspace_runtime/mutation_gate.py", "request_deadline"),
-            # Foreground waits are bounded; background Tasks wait because no person awaits them.
+            # A foreground hold sets its deadline. The shared acquisition uses the time
+            # left for both hold and try_hold, and only background holds wait without it.
             ("control/workspace_runtime/mutation_gate.py", "hold"),
+            ("control/workspace_runtime/mutation_gate.py", "_wait_for_writer"),
             ("interface/local_application/dispatcher.py", "close"),
+            # The launcher sets one deadline, then spends its remainder on drain and teardown.
+            ("control/product_host/composition/web_launcher.py", "begin_stop"),
+            ("control/product_host/composition/web_launcher.py", "stopping"),
+            ("control/product_host/composition/web_launcher.py", "_serve"),
+            # A failed start uses the same deadline as the attached launcher's final teardown.
+            ("control/product_host/composition/local_web_session.py", "start"),
+            # Shutdown spends one allowance across its owners. A live owner keeps the lease.
+            ("control/product_host/composition/local_web_session.py", "stop"),
+            ("control/product_host/composition/local_web_session.py", "_teardown"),
+            # The socket constructor and HTTP factory pass along the deadline. Connecting
+            # spends its remainder. Retiring an old Host also uses a single deadline.
+            ("interface/local_application/thin_cli.py", "__init__"),
+            ("interface/local_application/thin_cli.py", "loopback_connection"),
+            ("interface/local_application/thin_cli.py", "_connect_by"),
+            ("interface/local_application/thin_cli.py", "_retire"),
             # A refused body's drain reads chunks within the socket's timeout and stops, closing
             # the connection, at its own overall deadline; it reads no shared state.
             ("interface/local_application/web.py", "_discard_announced_body"),
             ("interface/local_application/web.py", "join_request_threads"),
             ("interface/local_application/web.py", "stop"),
-            # A detached launch's readiness wait: bounded, reread each pause, refused at its end.
-            ("control/product_host/composition/web_launcher.py", "_detach"),
             (
                 "control/product_host/composition/evidence_review_application.py",
                 "_refresh_coverage",

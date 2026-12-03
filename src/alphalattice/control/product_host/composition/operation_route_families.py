@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from alphalattice.interface.local_application.operations import OPERATIONS
 from alphalattice.kernel.door import CLI_OPERATION, Door, DoorRefusal, FamilyRoute
@@ -89,6 +89,7 @@ _ROUTES = (
             "MODEL_TRAINING_INPUT_PLAN",
             "MODEL_TRAINING_INPUT_PREPARE",
             "MODEL_TRAINING_INPUT_READBACK",
+            "PREPARATION_PREVIEW",
             "RESEARCH_INPUTS",
             "RESEARCH_INPUT_CONFIRM",
             "RESEARCH_INPUT_PLAN",
@@ -244,10 +245,12 @@ _ROUTES = (
             "EXPERIENCE_READ",
             "EXPERIENCE_RECALL",
             "EXPERIENCE_RECORD",
+            "EXPERIENCE_SQL",
         ),
         "experience_read",
         "route",
     ),
+    FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),
     FamilyRoute(
         (
             "COMMITTEE_DAILY_SET",
@@ -274,6 +277,7 @@ _ROUTES = (
             "NETWORK_ACCESS",
             "NETWORK_ACCESS_SET",
             "PENDING_DECISIONS",
+            "DECISION_ANSWER",
             "PORTFOLIO_READBACK",
             "RESEARCH_HISTORY",
             "STRATEGY_ACTIVATE",
@@ -287,7 +291,11 @@ _ROUTES = (
 )
 
 
-def host_door() -> Door[WorkspaceOperationCall[object] | ForwardedCli, dict[str, object]]:
+type HostCall = WorkspaceOperationCall[Any] | ForwardedCli
+"""What the Host's door dispatches: any family owner's operations call, or a forwarded CLI."""
+
+
+def host_door() -> Door[HostCall, dict[str, object]]:
     """Bind the existing operation vocabulary to composition's lazy family registrations."""
     families = (
         FamilyRoute(route.operations, f"{__package__}.{route.module}", route.handler)
@@ -296,9 +304,7 @@ def host_door() -> Door[WorkspaceOperationCall[object] | ForwardedCli, dict[str,
     invocation = FamilyRoute(
         (CLI_OPERATION,), "alphalattice.interface.local_application.cli", "execute_forwarded"
     )
-    door: Door[WorkspaceOperationCall[object] | ForwardedCli, dict[str, object]] = Door(
-        (*families, invocation)
-    )
+    door: Door[HostCall, dict[str, object]] = Door((*families, invocation))
     public = {*OPERATIONS, CLI_OPERATION}
     if missing := public - door.operations:
         raise DoorRefusal("door.operation_unregistered", min(missing))

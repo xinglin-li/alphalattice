@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
 )
+from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.control.product_host.research_authoring.factor_inputs import read_factor_bundle
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
@@ -37,6 +39,8 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel.execution import Events
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
 from tests.pytest_environment import upgraded
@@ -44,6 +48,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     FACTOR_SCALE,
     OBSERVED_AT,
     _source_loader_for,
+    build_real_risk_workspace,
 )
 from tests.workspace_task_runner.task_control_support import task_execution
 
@@ -60,7 +65,9 @@ def test_initialization_creates_real_factor_inputs_and_reopens_without_strategie
     # the Host composed from it keeps the input here, as it would on another machine.
     with LocalPortfolioWebSession.from_workspace(root, clock=lambda: OBSERVED_AT):
         bundle = read_factor_bundle(root, manifest.experiment_inputs[0].binding_hash)
-    assert bundle.database_snapshot_hash is not None
+    # It binds the catalog selection it read, never a copy of the database (a version 3 binding).
+    assert bundle.binding_version == 3 and bundle.market_selection is not None
+    assert bundle.database_snapshot_hash is None
     with WorkspaceApplicationSession.acquire(root) as session:
         app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
         assert app.readback() == view
@@ -80,8 +87,14 @@ def test_initialization_creates_real_factor_inputs_and_reopens_without_strategie
 def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
     tmp_path: Path,
     at_cutoff: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: Operator storage caps leave preparation identity and dated admission unchanged."""
+    """Storage caps leave preparation identity unchanged; pending cleanup precedes admission."""
+    from alphalattice.control.product_host.storage.retention import (
+        BoundedStorageRetentionOwner,
+        StorageRetentionError,
+        file_content_hash,
+    )
     from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
     from tests.workspace_maintenance.local_data_provider import recording_provider
 
@@ -118,6 +131,40 @@ def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
             requested - timedelta(days=1) if at_cutoff else requested
         )
         assert previews[0]["plan_hash"] == previews[1]["plan_hash"]
+        if not at_cutoff:
+            relative = "artifacts/feature-panel/chunks/obsolete.parquet"
+            chunk = tmp_path / relative
+            chunk.parent.mkdir(parents=True, exist_ok=True)
+            chunk.write_bytes(b"obsolete panel chunk")
+            targets = {relative: file_content_hash(chunk)}
+            retention = BoundedStorageRetentionOwner(tmp_path)
+            references = fixture_digest("cleanup references")
+            plan_hash = retention.publish_input_plan(
+                {"references_hash": references, "targets": targets}
+            )
+            unlink = Path.unlink
+
+            def chunk_in_use(path, *args, **kwargs):
+                if path == chunk:
+                    raise PermissionError("chunk held open")
+                return unlink(path, *args, **kwargs)
+
+            with monkeypatch.context() as held:
+                held.setattr(Path, "unlink", chunk_in_use)
+                with pytest.raises(PermissionError, match="chunk held open"):
+                    retention.apply_input_plan(
+                        plan_hash, references_hash=references, eligible_targets=targets
+                    )
+            with pytest.raises(StorageRetentionError, match="Resume approved cleanup") as refused:
+                app.confirm(previews[0]["plan_hash"], caller="HUMAN")
+            assert refused.value.failure_code == "storage.cleanup_recovery_required"
+            assert session.task_control_registry.tasks() == ()
+            assert (
+                retention.apply_input_plan(
+                    plan_hash, references_hash=references, eligible_targets=targets
+                )
+                == 1
+            )
         tasks = []
         for gib, preview in zip((10, 20), previews, strict=True):
             store.write(gib * 1024**3, chosen_by="HUMAN", chosen_at=OBSERVED_AT)
@@ -226,7 +273,7 @@ def test_historical_frozen_budget_is_fully_checked_but_never_grants_current_capa
         bad_receipt = json.loads(sealed)
         budget = bad_receipt["budget_upper_bound"]
         if budget_defect == "policy_hash":
-            budget["policy_hash"] = "0" * 64
+            budget["policy_hash"] = fixture_digest("wrong budget policy")
         else:
             budget["managed_cap_bytes"] += 1024**3
             if budget_defect == "resealed_derivation":
@@ -264,8 +311,10 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
     from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
     from tests.workspace_maintenance.local_data_provider import recording_provider
 
-    publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("retry"))
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    workspace = tmp_path / "held  twice"  # a valid folder name a collapsed cause would change
+    workspace.mkdir()
+    publish_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("retry"))
+    with WorkspaceApplicationSession.acquire(workspace) as session:
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: OBSERVED_AT,
@@ -286,7 +335,7 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
             real_replace(source, destination)
 
         monkeypatch.setattr(persistence.os, "replace", flaky)
-        monkeypatch.setattr(persistence.time, "sleep", lambda _: None)
+        monkeypatch.setattr(persistence, "pause", lambda _: None)
         values = app._save(task, "progress", {"completed": 1}, progress=True)
         assert len(calls) == 3
         assert app._load(task.task_id, "progress") == values
@@ -309,13 +358,21 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
         assert target.read_bytes() == before
         assert list(target.parent.iterdir()) == [target]
 
-        # Drive the real Task runner only as far as the refused source receipt.
-        # No data download or Feature build is necessary to prove the boundary.
+        # The real Task runner records the refused source receipt. This path does no
+        # compute and needs no worker process or queue before the first stage.
+        monkeypatch.setattr(WorkspaceApplicationSession, "task_resources", lambda *_: nullcontext())
         app.execute(task.task_id)
         failed = session.task_control_registry.task(task.task_id)
         assert failed.lifecycle is TaskLifecycle.BLOCKED
         assert failed.failure_code == "catalog.replace_blocked"
-        assert not (tmp_path / "market-data.duckdb").exists()
+        (cause,) = (
+            item.failure_cause
+            for item in session.task_control_registry.work_items(task.task_id)
+            if item.failure_code == "catalog.replace_blocked"
+        )
+        assert cause is not None and cause.exception_type == "PermissionError"
+        assert str(calls[-1]) in cause.detail  # the held file's whole path, as written
+        assert not (workspace / "market-data.duckdb").exists()
         assert list(target.parent.iterdir()) == [target]
         assert target.read_bytes() == before
 
@@ -373,11 +430,16 @@ def test_an_agent_resumes_a_granted_preparation_from_its_own_answer(
 
 
 @pytest.mark.parametrize(
-    ("failure_code", "decisions_ready"),
+    ("failure_code", "decisions_ready", "stop_at_verification"),
     [
-        ("data.truth_review_required", False),
-        ("data.truth_review_required", True),
-        ("catalog.replace_blocked", False),
+        pytest.param(
+            "data.truth_review_required", False, False, id="data.truth_review_required-False"
+        ),
+        pytest.param(
+            "data.truth_review_required", True, False, id="data.truth_review_required-True"
+        ),
+        pytest.param("catalog.replace_blocked", False, False, id="catalog.replace_blocked-False"),
+        pytest.param("catalog.replace_blocked", False, True, id="final-verification"),
     ],
 )
 def test_a_preparation_with_pending_truth_decisions_offers_issues_before_confirmation(
@@ -385,8 +447,13 @@ def test_a_preparation_with_pending_truth_decisions_offers_issues_before_confirm
     monkeypatch: pytest.MonkeyPatch,
     failure_code: str,
     decisions_ready: bool,
+    stop_at_verification: bool,
 ) -> None:
     """A preparation with pending truth decisions offers issues before confirmation."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceExperimentInput,
+    )
+    from alphalattice.control.product_host.data_preparation import application as preparation_owner
     from alphalattice.control.product_host.data_preparation.remediation import (
         WorkspaceDataIssueApplication,
     )
@@ -416,27 +483,52 @@ def test_a_preparation_with_pending_truth_decisions_offers_issues_before_confirm
         )
         plan = app.plan()
         admitted = app.confirm(plan["plan_hash"], caller="HUMAN")
-        monkeypatch.setattr(
-            app,
-            "execute_stage",
-            lambda **_kwargs: StageExecutionResult(
-                StageDisposition.BLOCKED, failure_code=failure_code
-            ),
-        )
+        manifest_expected = manifest_before
+        bundle_reads = []
+        if stop_at_verification:
+            binding = ResearchWorkspaceExperimentInput(
+                input_id="factor-development", binding_hash=fixture_digest("factor binding")
+            )
+            manifest_expected = manifest_before.with_bindings(experiment_inputs=(binding,))
+            publish_research_workspace_manifest(tmp_path, manifest_expected)
+            # Retain the earlier checkpoints so the real runner reaches the final Factor verifier.
+            task = session.task_control_registry.task(admitted.task_id)
+            for stage in preparation_owner.STAGES[:-1]:
+                app._save(task, stage, {"binding_hash": binding.binding_hash})
+
+            def refuse_bundle(_workspace, binding_hash):
+                bundle_reads.append(binding_hash)
+                raise ValueError(failure_code)
+
+            monkeypatch.setattr(preparation_owner, "read_factor_bundle", refuse_bundle)
+        else:
+            monkeypatch.setattr(
+                app,
+                "execute_stage",
+                lambda **_kwargs: StageExecutionResult(
+                    StageDisposition.BLOCKED, failure_code=failure_code
+                ),
+            )
         app.execute(admitted.task_id)
         blocked = session.task_control_registry.task(admitted.task_id)
         assert blocked.lifecycle is TaskLifecycle.BLOCKED
+        if stop_at_verification:
+            assert bundle_reads == [binding.binding_hash]
+            assert app._path(admitted.task_id, preparation_owner.STAGES[-1]).is_file()
         view = app.readback(admitted.task_id)
         pending = failure_code == "data.truth_review_required" and not decisions_ready
         assert view["status"] == "BLOCKED"
         assert view["task_id"] == str(admitted.task_id)
         assert view["plan_hash"] == plan["plan_hash"]
         assert view["failure_code"] == failure_code
+        assert view["inputs"] == [] and view["published_binding_hash"] is None
         assert view["execution_binding_changed"] is False
         assert view["next_action"] == ("DATA_ISSUES" if pending else None)
         assert view["next_requests"] == (
             {"issues": {"operation": "DATA_ISSUES"}}
             if pending
+            else {}
+            if stop_at_verification
             else {
                 "confirm": {
                     "operation": "WORKSPACE_PREPARE_CONFIRM",
@@ -452,7 +544,7 @@ def test_a_preparation_with_pending_truth_decisions_offers_issues_before_confirm
             session.task_control_registry.task(admitted.task_id).record_hash == blocked.record_hash
         )
         assert app.tasks() == (blocked,)
-        assert read_research_workspace_manifest(tmp_path) == manifest_before
+        assert read_research_workspace_manifest(tmp_path) == manifest_expected
         assert provider.calls == []
         assert not (tmp_path / "market-data.duckdb").exists()
 
@@ -560,7 +652,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             real_replace(source, destination)
 
         monkeypatch.setattr(persistence.os, "replace", refused)
-        monkeypatch.setattr(persistence.time, "sleep", lambda _: None)
+        monkeypatch.setattr(persistence, "pause", lambda _: None)
         confirmed = agent.request(continuation)
         assert confirmed["task_id"] == str(stopped.task_id), confirmed
         live.dispatcher.drain_for_tests(timeout=900)
@@ -888,8 +980,24 @@ def test_listing_activity_is_bound_bounded_and_optional(
             if len(refused) == 2:
                 raise WorkspaceConflictError("log delivery refused", code="catalog.replace_blocked")
         real_record(path, data)
+        if sidecar_path and path == sidecar_path[0] and len(refused) == 1:
+            # Read at the first delivery, while the stage still runs.
+            seen.setdefault(("delivered",), app.readback())
+            seen.setdefault(("preview",), app.preview())
 
     monkeypatch.setattr(TaskTelemetry, "record_json", staticmethod(refuse_second_sidecar_write))
+    rates: list[dict[str, Any]] = []
+    progress_writes: list[tuple[int, int | None]] = []
+    real_replace = TaskTelemetry.replace_json
+
+    def keep_rates(path, data, **kwargs):
+        rates.extend([data["hydration"]] if "hydration" in data else [])
+        kept = real_replace(path, data, **kwargs)
+        if "raw_ready" in data:  # the data stage's listing counts, and as a follow reads them
+            progress_writes.append((data["raw_ready"], app.listings_loaded(task.task_id)))
+        return kept
+
+    monkeypatch.setattr(TaskTelemetry, "replace_json", staticmethod(keep_rates))
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         app = WorkspacePreparationApplication(
             session,
@@ -911,7 +1019,19 @@ def test_listing_activity_is_bound_bounded_and_optional(
             return fetch(symbols_requested, **kwargs)
 
         provider.fetch_daily = observe_from_the_network_edge  # type: ignore[method-assign]
-        app.execute(task.task_id)
+        from alphalattice.control.product_host.data_preparation import (
+            application as preparation_owner,
+        )
+
+        events = Events()  # the preparation's own events, apart from the Task Control rows'
+        monkeypatch.setattr(preparation_owner, "EVENTS", events)
+        with events.subscribed(("task", str(task.task_id))) as chunks:
+            app.execute(task.task_id)
+        # Each listing count the data stage keeps (its "0 of N", then each chunk's) is an
+        # event a STATUS follow hears, and the follow reads that count back.
+        assert chunks.heard == len(progress_writes) >= 2
+        assert progress_writes[0] == (0, 0) and progress_writes[-1] == (3, 3)
+        assert all(kept == read for kept, read in progress_writes)
 
         # The initial denominator precedes the first hydration and activity delivery.
         first = seen[("AAA",)]
@@ -942,13 +1062,17 @@ def test_listing_activity_is_bound_bounded_and_optional(
                 "last_delivered_at": None,
             },
         }
-        # The fifth transition advances activity while the durable chunk count stays zero.
-        during = seen[("FAIL",)]["listing_activity"]
-        work_timing = seen[("FAIL",)]["activity_timing"]
+        # A chunk's listings are staged, qualified and audited together once fetched, so
+        # nothing is announced while they are fetched.
+        assert seen[("FAIL",)]["listing_activity"]["availability"] == "NONE"
+        assert seen[("FAIL",)]["activity_timing"]["last_work_at"] is None
+        # The fifth transition delivers activity while the durable chunk count stays zero.
+        during = seen[("delivered",)]["listing_activity"]
+        work_timing = seen[("delivered",)]["activity_timing"]
         sampled, worked = (
             datetime.fromisoformat(work_timing[key]) for key in ("sampled_at", "last_work_at")
         )
-        assert sampled > worked > OBSERVED_AT
+        assert sampled >= worked > OBSERVED_AT
         assert worked == max(datetime.fromisoformat(row["noted_at"]) for row in during["rows"])
         assert during["availability"] == "BOUND"
         assert during["stage"] == "prepare_data"
@@ -956,43 +1080,106 @@ def test_listing_activity_is_bound_bounded_and_optional(
             session.task_control_registry.task(task.task_id).latest_execution_id
         )
         assert (during["observed"], during["retained"], during["dropped"]) == (5, 5, 0)
-        assert (during["delivery"]["attempts"], during["delivery"]["delivered"]) == (1, 1)
+        assert during["delivery"]["attempts"] == 1
         assert during["counts"] == {
             "candidates": 4,
-            "raw_ready": 2,
-            "quality_eligible": 2,
-            "feature_ready": 1,
-            "failed": 0,
+            "raw_ready": 3,
+            "quality_eligible": 1,
+            "feature_ready": 0,
+            "failed": 1,
             "exclusion_counts": {
-                "acquisition_failure": 0,
+                "acquisition_failure": 1,
                 "history_ineligible": 0,
                 "quality_rejection": 0,
             },
         }
-        assert seen[("FAIL",)]["progress"]["raw_ready"] == 0, "the chunk record waits"
+        assert seen[("delivered",)]["progress"]["raw_ready"] == 0, "the chunk record waits"
         assert all(r["noted_at"] and r["observed_at"] for r in during["rows"])
+
+        # The preview while the stage ran: the universe its sources froze and the listings the
+        # store recorded as audited by then (all three of the chunk), said as preliminary.
+        during_preview = seen[("preview",)]
+        assert (during_preview["status"], during_preview["preliminary"]) == ("PREVIEW", True)
+        assert during_preview["universe"]["listings"] == 4
+        assert (during_preview["market"]["candidates"], during_preview["market"]["loaded"]) == (
+            4,
+            3,
+        )
+        assert during_preview["state"].startswith("3 of 4 listings loaded; preliminary")
 
         # Completed stage activity remains history, with each transition's origin and cause.
         after = app.readback()
+        # The stage's per-chunk progress record carries its measured hydration rate.
+        assert rates and rates[-1]["listings"] == 3 and rates[-1]["seconds"] >= 0
+        # The preview after the stage: every loaded listing's recent moves; reading it writes
+        # nothing of the Task's.
+        records = app._path(task.task_id, "progress").parent
+        kept = {p: p.read_bytes() for p in records.rglob("*") if p.is_file()}
+        preview = app.preview(task.task_id)
+        assert {p: p.read_bytes() for p in records.rglob("*") if p.is_file()} == kept
+        market = preview["market"]
+        assert (market["candidates"], market["loaded"]) == (4, 3)
+        assert sorted(row["symbol"] for row in market["listings"]) == ["AAA", "BBB", "CCC"]
+        assert all(row["last_close"] > 0 and row["last_session"] for row in market["listings"])
+        assert market["breadth"]["listings_with_a_month"] == 3
+        # Bound to the onboarding this Task ran: a later maintenance retry of its failed
+        # candidate shares its candidate manifest, and the preview still reads its own.
+        from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+            CurrentUniverseOnboarding,
+        )
+        from alphalattice.foundation.market_data_ops.sources.universe import (
+            bootstrap_from_candidate_manifest_document,
+        )
+        from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+        from tests.researcher_methodology_surface.real_workspace import PROFILE_PATH
+
+        store = MarketDataRepository(session.workspace)
+        owned = json.loads(app._path(task.task_id, "onboarding").read_text("utf-8"))
+        run = store.current_universe_onboarding_run(owned["onboarding_id"])
+        frozen = json.loads(app._path(task.task_id, "freeze_sources").read_text("utf-8"))
+        (failed,) = (
+            item.listing_id
+            for item in store.current_universe_onboarding_listings(run.onboarding_id)
+            if item.symbol == "FAIL"
+        )
+        retry = CurrentUniverseOnboarding(
+            store=store,
+            bootstrap=bootstrap_from_candidate_manifest_document(frozen["candidate"]),
+            profile_path=PROFILE_PATH,
+            provider=provider,
+            as_of_session=run.as_of_session,
+            history_start=run.history_start,
+            requested_listing_ids=(failed,),
+            retry_of=run.onboarding_id,
+        )
+        retry.admit(observed_at=observed[0] + timedelta(hours=1))
+        later = store.current_universe_onboarding_run(retry.onboarding_id)
+        assert later.candidate_manifest_hash == run.candidate_manifest_hash
+        assert later.onboarding_id != run.onboarding_id and later.created_at > run.created_at
+        market = app.preview(task.task_id)["market"]
+        assert (market["candidates"], market["loaded"]) == (4, 3), "the retry's, not its own"
+        assert (store.onboarding_preview(retry.onboarding_id) or {}).get("candidates") == 1
         activity = after["listing_activity"]
         assert after["activity_timing"]["last_work_at"] is None
         assert activity["availability"] == "NOT_CURRENT"
         assert (activity["observed"], activity["retained"], activity["dropped"]) == (10, 10, 0)
         rows = activity["rows"]
+        # In chunk order: the failure as it happens, then the chunk's acquisitions, quality
+        # verdicts and audits.
         assert [(r["symbol"], r["state"], r["origin"]) for r in rows] == [
-            ("AAA", "RAW_READY", "ACQUIRED"),
-            ("AAA", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("AAA", "FEATURE_READY", "LOCAL"),
-            ("BBB", "RAW_READY", "ACQUIRED"),
-            ("BBB", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("BBB", "FEATURE_READY", "LOCAL"),
-            ("CCC", "RAW_READY", "ACQUIRED"),
-            ("CCC", "QUALITY_ELIGIBLE", "LOCAL"),
-            ("CCC", "FEATURE_READY", "LOCAL"),
             ("FAIL", "RAW_FAILED", None),
+            ("AAA", "RAW_READY", "ACQUIRED"),
+            ("BBB", "RAW_READY", "ACQUIRED"),
+            ("CCC", "RAW_READY", "ACQUIRED"),
+            ("AAA", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("BBB", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("CCC", "QUALITY_ELIGIBLE", "LOCAL"),
+            ("AAA", "FEATURE_READY", "LOCAL"),
+            ("BBB", "FEATURE_READY", "LOCAL"),
+            ("CCC", "FEATURE_READY", "LOCAL"),
         ]
-        assert rows[0]["raw_through"] is not None and rows[0]["observed_at"].startswith("2026-")
-        assert rows[-1]["failure_code"] == "data.provider_fetch_failed"
+        assert rows[1]["raw_through"] is not None and rows[1]["observed_at"].startswith("2026-")
+        assert rows[0]["failure_code"] == "data.provider_fetch_failed"
         assert all(len(r["listing_id"]) > 8 for r in rows), "the exact listing, not only a symbol"
         assert (
             activity["age_seconds"]
@@ -1172,7 +1359,7 @@ def test_listing_delivery_stays_cheap_under_persistent_refusal(
         real_record(path, data)
 
     monkeypatch.setattr(TaskTelemetry, "record_json", staticmethod(record))
-    monkeypatch.setattr(persistence.time, "sleep", sleeps.append)
+    monkeypatch.setattr(persistence, "pause", sleeps.append)
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         app = WorkspacePreparationApplication(
             session,
@@ -1327,6 +1514,36 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
         "verified_source_checkpoint_retained": False,
         "network_requests": "UNKNOWN_UNTIL_EXECUTION",
     }
+
+
+@pytest.mark.proves("product_host.a_preparation_reusing_local_data_shows_no_preliminary_view")
+def test_a_preparation_reusing_qualified_local_data_has_no_preliminary_view(tmp_path: Path):
+    """A preparation over the workspace's qualified local data loads no listings, so its preview
+    answers that none exists, naming the source mode, never a universe it did not freeze."""
+    root = build_real_risk_workspace(tmp_path).workspace
+    publish_research_workspace_manifest(root, ResearchWorkspaceManifest.research_only("reused"))
+    bind_existing_data_workspace(root)
+    with WorkspaceApplicationSession.acquire(root) as session:
+        app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
+        task = app.confirm(app.plan()["plan_hash"], caller="HUMAN")
+        verify = app.verify_stage
+
+        def stop_after_the_sources(**kwargs):
+            # The view is the sources' to decide; the later stages are not this test's.
+            value = verify(**kwargs)
+            if kwargs["work_item"].stage_id == "freeze_sources":
+                raise ConnectionError("simulated interruption after the sources froze")
+            return value
+
+        app.verify_stage = stop_after_the_sources
+        with pytest.raises(ConnectionError, match="after the sources froze"):
+            app.execute(task.task_id)
+        preview = app.preview(task.task_id)
+    assert (preview["status"], preview["source_mode"]) == (
+        "PREVIEW_UNAVAILABLE",
+        "REUSED_QUALIFIED_LOCAL_DATA",
+    ), preview
+    assert "universe" not in preview and "market" not in preview
 
 
 def test_missing_source_authority_refuses_before_task_or_market_database(tmp_path: Path):
@@ -1585,16 +1802,19 @@ def test_explicit_qualified_data_binding_creates_its_manifest_without_manual_jso
         assert market.manifest_raw_range(data.manifest) == market.market_reference_raw_range("SPY")
         listing_id = data.manifest.listings[0].listing_id
         for table, field, served in (
-            ("raw_daily_bar_current", "data_through", market.raw_bars),
+            ("raw_daily_bar_current", "data_through", market.raw_bar_sessions),
             (
                 "provider_adjusted_close_current",
                 "adjusted_through",
-                market.provider_adjusted_closes,
+                lambda listing, *, through: tuple(
+                    row.session_date
+                    for row in market.provider_adjusted_closes(listing, through=through)
+                ),
             ),
         ):
             with future_sample(market, live.session.mutation_gate, table, listing_id, late):
                 # The later row is world's, where the Host serves it, not only the stage's buffer.
-                assert late in {row.session_date for row in served(listing_id, through=late)}
+                assert late in served(listing_id, through=late)
                 mutated = held_bytes()
                 refused = live.operations.preparation.plan(requested_formation_session=through)
                 assert refused["source_inputs"][field] == str(through)
@@ -1821,8 +2041,8 @@ def test_cancel_requested_during_hydration_is_honoured_at_the_chunk_boundary(tmp
             goal=goal,
             plan=ResearchPlan.create(
                 goal_hash=goal.goal_hash,
-                workflow_definition_hash="1" * 64,
-                verifier_catalog_hash="2" * 64,
+                workflow_definition_hash=fixture_digest("foreign workflow"),
+                verifier_catalog_hash=fixture_digest("foreign verifier catalog"),
                 work_items=(
                     WorkItemDefinition.create(
                         stage_id="only", dependency_ids=(), verifier_id="qa.only"
@@ -1855,6 +2075,15 @@ def test_cancel_requested_during_hydration_is_honoured_at_the_chunk_boundary(tmp
         ("BLOCKED", NO_READY, None, False, False),
         ("BLOCKED", NO_READY, None, False, True),
     ],
+    ids=(
+        "cancelled",
+        "fixed-fixture-on-new-binding",
+        "blocked-on-same-binding",
+        "truth-choice-awaiting",
+        "truth-choice-ready",
+        "no-ready-listings",
+        "dated-no-ready-listings",
+    ),
 )
 def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
     tmp_path, monkeypatch, terminal, failure_code, decisions_ready, same_binding, dated
@@ -1908,7 +2137,11 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
         first.execute(task.task_id)
         assert registry.task(task.task_id).lifecycle.value == terminal
         if terminal == "BLOCKED" and not same_binding:
-            monkeypatch.setattr(preparation_owner, "_implementation", lambda: "f" * 64)
+            monkeypatch.setattr(
+                preparation_owner,
+                "_implementation",
+                lambda: fixture_digest("updated implementation"),
+            )
         if decisions_ready is not None:
             monkeypatch.setattr(
                 WorkspaceDataIssueApplication,
@@ -1993,6 +2226,7 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
                 proposed["next_requests"]["confirm"]
             ).to_operation_request()
         )
+        assert confirmation["task_id"], confirmation
         resumed = registry.task(UUID(confirmation["task_id"]))
         assert registry.recovery_links(task.task_id)[-1].successor_task_id == resumed.task_id
         with pytest.raises(ValueError, match=r"workspace_preparation\.resume_scope_changed"):
@@ -2023,7 +2257,7 @@ def test_a_plan_confirmed_while_its_task_runs_answers_that_task(tmp_path, lifecy
     running = SimpleNamespace(
         task_id=task_id,
         lifecycle=TaskLifecycle(lifecycle),
-        input=SimpleNamespace(payload={"plan": {"plan_hash": "a" * 64}}),
+        input=SimpleNamespace(payload={"plan": {"plan_hash": fixture_digest("preparation plan")}}),
     )
 
     class Preparation:
@@ -2047,7 +2281,8 @@ def test_a_plan_confirmed_while_its_task_runs_answers_that_task(tmp_path, lifecy
         operations.dispatcher = Dispatcher()  # type: ignore[assignment]
         answer = operations._workspace_operation(
             PortfolioResearchOperationRequest(
-                operation="WORKSPACE_PREPARE_CONFIRM", preparation_plan_hash="a" * 64
+                operation="WORKSPACE_PREPARE_CONFIRM",
+                preparation_plan_hash=fixture_digest("preparation plan"),
             ),
             caller="HUMAN",
         )
@@ -2102,7 +2337,7 @@ def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monk
     deferred = SimpleNamespace(
         task_id=uuid4(),
         lifecycle=TaskLifecycle.DEFERRED,
-        input=SimpleNamespace(payload={"plan": {"plan_hash": "a" * 64}}),
+        input=SimpleNamespace(payload={"plan": {"plan_hash": fixture_digest("preparation plan")}}),
     )
     sent: list[object] = []
 
@@ -2124,12 +2359,14 @@ def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monk
         monkeypatch.setattr(live.dispatcher, "submit", submit)
         answer = live.operations._workspace_operation(
             PortfolioResearchOperationRequest(
-                operation="WORKSPACE_PREPARE_CONFIRM", preparation_plan_hash="a" * 64
+                operation="WORKSPACE_PREPARE_CONFIRM",
+                preparation_plan_hash=fixture_digest("preparation plan"),
             ),
             caller="HUMAN",
         )
     (command,) = sent
-    assert isinstance(command, WorkspacePreparationCommand) and command.plan_hash == "a" * 64
+    assert isinstance(command, WorkspacePreparationCommand)
+    assert command.plan_hash == fixture_digest("preparation plan")
     assert answer is not None and answer["status"] == "REFUSED_INVALID_COMMAND", answer
     assert answer["failure_code"] == "workspace_preparation.retry_not_due"
     assert "`retry_after_at`" in str(answer["detail"])

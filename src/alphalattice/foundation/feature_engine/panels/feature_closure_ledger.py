@@ -10,11 +10,12 @@ from typing import cast
 import pyarrow as pa
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-    arrow_table_logical_hash,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     PanelBaseValueClosureManifest,
@@ -36,6 +37,7 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_contracts imp
     SectorRevisionMapActivationReceipt,
 )
 from alphalattice.foundation.feature_engine.panels.sector_classification import classified
+from alphalattice.kernel.identity import blake3_filename
 
 
 class FeatureClosureLedger:
@@ -326,7 +328,7 @@ class FeatureClosureLedger:
         table: pa.Table,
     ) -> FeatureBaseClosurePatch:
         """Publish immutable patch rows and their sealed patch record."""
-        logical_hash = arrow_table_logical_hash(table)
+        logical_hash = arrow_table_content_hash(table)
         artifact = self._store.publish_parquet(
             category="feature-ledger/patch-rows",
             content_hash=logical_hash,
@@ -523,11 +525,11 @@ class FeatureClosureLedger:
 
     @staticmethod
     def _pointer_name(group: str, identity: str) -> str:
-        if len(identity) != 64 or any(
-            character not in "0123456789abcdef" for character in identity
-        ):
-            raise ValueError("Feature closure pointer identity is invalid")
-        return f"feature-ledger/operational/{group}/{identity}.json"
+        try:
+            name = blake3_filename(identity)
+        except ValueError as error:
+            raise ValueError("Feature closure pointer identity is invalid") from error
+        return f"feature-ledger/operational/{group}/{name}.json"
 
     def _pointer(self, group: str, identity: str) -> dict[str, object] | None:
         """The pointer's payload, or None when the ledger holds none."""
@@ -571,7 +573,8 @@ def _identified[Model: BaseModel](
 ) -> Model:
     provisional = model.model_construct(**values, **{identity_field: "0" * 64})
     identity = durable_payload(provisional, exclude={identity_field})
-    return cast(Model, model.model_validate({**values, identity_field: canonical_hash(identity)}))
+    digest = seal_payload_digest(identity_field, identity, digest=canonical_hash)
+    return cast(Model, model.model_validate({**values, identity_field: digest}))
 
 
 def sector_history_as_of(store: PanelClosureArtifactStore, sector_revision: str) -> SectorHistory:

@@ -15,7 +15,10 @@ from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.data.calendar import (
+    materialize_calendar_schedule,
+    us_session_day_window,
+)
 from alphalattice.control.data_platform.candidate_requalification import (
     CandidateDataRequalification,
 )
@@ -62,7 +65,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 
 class WorkspaceReadinessStatus(StrEnum):
@@ -263,7 +266,7 @@ def _transition_id(
             "workspace-readiness-manifest-transition",
         )
     )
-    return identity_sha256(payload.encode("utf-8")).hexdigest()
+    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
 
 
 def daily_source_ready_at(session_close: datetime) -> datetime:
@@ -485,6 +488,7 @@ class WorkspaceReadinessGate:
         current = self._active_manifest(record)
         existing = {item.listing_id for item in current.listings}
         raw_qualified = {item.listing_id for item in parent.listings}
+        _, session_end = us_session_day_window(_utc(observed_at))
         due = tuple(
             sorted(
                 {
@@ -496,7 +500,7 @@ class WorkspaceReadinessGate:
                         qualification_domain=domain,
                     )
                     if item.listing_id in raw_qualified - existing
-                    and item.recheck_after_at <= _utc(observed_at)
+                    and item.recheck_after_at < session_end
                 }
             )
         )

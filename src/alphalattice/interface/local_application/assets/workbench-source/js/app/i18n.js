@@ -250,14 +250,18 @@ const I18N = (() => {
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
-    for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing']) {
+    for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
+      'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
+      'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
+      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
-      const parts = words.en.split('{subject}');
+      const slot = id === 'research_workspace.data_root_conflict.detail' ? '{root}' : '{subject}';
+      const parts = words.en.split(slot);
       if (!s.startsWith(parts[0])) continue;
       const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
       const match = s.match(new RegExp(pattern));
-      if (match) { let i = 0; return words['zh-CN'].replace(/\{subject\}/g, () => match[++i]); }
+      if (match) { let i = 0; return words['zh-CN'].replaceAll(slot, () => match[++i]); }
     }
     // The unit's recorded cause and way on follow this registered sentence.
     const unitStop = MESSAGE_WORDS['evidence.unit_stopped'];

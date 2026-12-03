@@ -21,6 +21,7 @@ from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
+from alphalattice.kernel.identity import is_blake3
 
 
 def _alpha_part_link(read: Callable[..., Any], content_hash: str, layout: str) -> Any:
@@ -92,13 +93,13 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
         flush()
 
 
-def _read_collected_alpha_part(digest: str, path: Path) -> bytes:
+def _read_collected_alpha_part(digest: str, path: Path) -> memoryview:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
     payload = path.read_bytes()
     if arrays.packed_digest(payload) != digest:
         raise DataError("the staged Alpha part body changed", code="data_layer.part_invalid")
-    return payload
+    return memoryview(payload)
 
 
 def _collect_alpha_part(
@@ -106,7 +107,7 @@ def _collect_alpha_part(
     parts: AlphaParts,
     content_hash: str,
     layout: str,
-    payload: bytes,
+    payload: bytes | memoryview,
     capacity: Callable[[int], None] | None,
 ) -> str:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
@@ -131,7 +132,7 @@ def _collect_alpha_part(
 def keep_alpha_part(
     content_hash: str,
     layout: str,
-    payload: bytes,
+    payload: bytes | memoryview,
     *,
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
@@ -214,7 +215,7 @@ def keep_alpha_part(
         return digest
 
 
-def read_alpha_part(content_hash: str, layout: str) -> bytes:
+def read_alpha_part(content_hash: str, layout: str) -> memoryview:
     """Resolve the typed Alpha part relation and read its verified packed body."""
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
@@ -305,10 +306,7 @@ def _import_alpha_parts(root: Path, log: HostLog, folder: Path, workspace: str) 
             if (
                 not isinstance(content, str)
                 or not isinstance(digest, str)
-                or any(
-                    len(v) != 64 or any(c not in "0123456789abcdef" for c in v)
-                    for v in (content, digest)
-                )
+                or any(not is_blake3(v) for v in (content, digest))
                 or not isinstance(layout, str)
                 or not layout
                 or (content, layout) in seen

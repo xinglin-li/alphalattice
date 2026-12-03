@@ -27,6 +27,10 @@ class RequestFields(RequestFieldModel):
     domain schemas; the other specialists supply bounded `text` and exact
     `references` listed in the bundle. The Host checks shape and bindings,
     never scientific content, and names each problem."""
+    decision_id: UUID | None = None
+    """The exact decision ID the workspace asked the person to answer."""
+    decision_answer: Literal["approve", "decline"] | None = None
+    """The person's choice for this pending activation."""
     network_enabled: bool | None = Field(default=None, strict=True)
     """true lets this workspace reach the network; false keeps it offline."""
     usage_reading_enabled: bool | None = Field(default=None, strict=True)
@@ -36,6 +40,8 @@ class RequestFields(RequestFieldModel):
     """How the lead reads a review's Analyst bundles: each by its own subagent, or itself."""
     analyst_reads_bundles: int | None = Field(default=None, ge=1, le=10_000, strict=True)
     """The Analyst bundles a review hands out, or the count the person's answer covers."""
+    analyst_reads_bytes: int | None = Field(default=None, ge=0, strict=True)
+    """The total UTF-8 bytes of the prepared Analyst files being offered for reading."""
     upgrade_set_hash: str | None = None
     """The installed identity set an upgrade overview showed, when acknowledging it."""
     after: str | None = Field(default=None, min_length=1, max_length=256)
@@ -47,6 +53,11 @@ class RequestFields(RequestFieldModel):
     display gave reads as its whole id."""
     event: dict[str, Any] | None = None
     """The event this client declares about its own work (`ExternalActivityEventDocument`)."""
+    capability: str | None = Field(default=None, min_length=1, max_length=200)
+    """The installed capability to run, as `plugin list` names it."""
+    params: dict[str, Any] | None = None
+    """The capability's parameters as a JSON object, inline or `@` and a file; checked against its
+    input schema before it runs."""
     wake_thread: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,128}$")
     """The Codex thread to wake (`CODEX_THREAD_ID`)."""
     wake_read: str | None = Field(

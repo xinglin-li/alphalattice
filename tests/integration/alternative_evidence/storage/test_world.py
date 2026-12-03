@@ -5,9 +5,9 @@ workspaces hold one document."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceClass,
     seal_contract,
@@ -180,7 +181,10 @@ def host(tmp_path: Path) -> Iterator[Path]:
 
 
 @pytest.mark.proves("alternative_evidence.world_holds_each_document_once")
-def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, host):
+@pytest.mark.parametrize(
+    "commit_form", ["sealed", "truncated", "other-schema", "array-source-set", "null-source-set"]
+)
+def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, host, commit_form):
     """Each document is one world row with 0.2.7's facts and its body under blobs/, and an
     amendment is linked by its next version once its link and original are both known."""
     bodies = {"10-K": b"<html>annual</html>", "10-K/A": b"<html>part iii</html>", "note": b"n"}
@@ -189,6 +193,32 @@ def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, hos
         filing(AMENDMENT, "10-K/A", bodies["10-K/A"], AMENDED),
         recorded(bodies["note"]),
     )
+    if commit_form != "sealed":
+        artifacts = AlternativeEvidenceArtifactStore(tmp_path / "w1" / "runtime" / "artifacts")
+        category = SOURCE_COMMIT_CATEGORY
+        commit = sorted((artifacts.root / category).glob("*.json"))[0]
+        if commit_form == "truncated":
+            commit.write_bytes(commit.read_bytes()[:-10])
+        elif commit_form == "other-schema":
+            payload = json.loads(commit.read_bytes())
+            payload["kind"] = "AcquiredEvidenceSourceCommitV2"
+            commit.write_text(json.dumps(payload), encoding="utf-8")
+        else:
+            category = world.SETS
+            commit = artifacts.root / category / commit.name
+            commit.parent.mkdir()
+            commit.write_bytes(b"[]" if commit_form == "array-source-set" else b"null")
+        identity = AlternativeEvidenceArtifactStore.file_identity(commit)
+        damaged = commit.read_bytes()
+        with pytest.raises(
+            ValueError,
+            match=rf"alternative_evidence\.source_commitment_corrupt: "
+            rf"{category}/{identity}.*Restore the verified sealed record",
+        ):
+            admit(tmp_path / "w1", "w1")
+        assert commit.read_bytes() == damaged
+        assert history.store().lake.execute(ROWS).fetchall() == []
+        return
     acquire(tmp_path / "w2", filing(ORIGINAL, "10-K", bodies["10-K"], ACCEPTED))
     admitted = [admit(tmp_path / "w1", "w1")]
     # The link is published after the amendment's admission.
@@ -357,8 +387,56 @@ def test_an_acquisition_admits_its_documents_and_they_are_read_through_world(
     with pytest.raises(ValueError, match="source_object_missing"):
         read(reference, as_of=before)
     refused.append(runtime.documents.holds_source_object(reference, as_of=before))
-    assert sha256(served).hexdigest() == reference.content_sha256
+    assert "blake3:" + blake3(served).hexdigest() == reference.content_digest
     assert refused == [False, False]
+
+
+@pytest.mark.proves("alternative_evidence.evidence_reads_through_world")
+@pytest.mark.proves("alternative_evidence.source_objects_kept_under_one_lock")
+def test_a_source_set_is_kept_under_one_lock_and_read_in_one_statement_each_step(
+    tmp_path, host, monkeypatch
+):
+    """A source set's bytes are kept under one acquisition of the store's writer lock;
+    canonicalizing it finds its references' world versions in one statement, and its document
+    set's original reader in one more: the same bytes one reference at a time reads."""
+    runtime = _runtime(tmp_path / "evidence")
+    plan(runtime.artifacts)
+    request = _request(("AAPL",))
+    second = _recorded_document(revision="issuer-release-2026-q2", claims=())  # its own body
+    locks = []
+    acquire = WorkspaceLock.acquire
+
+    def counted(lock):
+        locks.append(lock.path)
+        return acquire(lock)
+
+    monkeypatch.setattr(WorkspaceLock, "acquire", counted)
+    _, source_set = runtime.acquire_recorded(
+        request=request, registry=_registry(("AAPL",)), published_at=_NOW,
+        documents=(_recorded_document(), second),
+    )  # fmt: skip
+    assert locks.count(runtime.documents.workspace.lock().path) == 1
+    as_of = request.evidence_as_of
+    alone = [
+        runtime.documents.resolve_source_object(value, as_of=as_of).content
+        for value in source_set.documents
+    ]
+    statements = []  # each world read's own cursor, by the read that opens it
+
+    def opened(cursor):
+        statements.append(sys._getframe(1).f_code.co_name)
+        return closing(cursor)
+
+    closing = world_reads.closing
+    monkeypatch.setattr(world_reads, "closing", opened)
+    document_set = runtime.canonicalize(source_set=source_set, published_at=as_of, as_of=as_of)
+    canonicalized = len(statements)
+    original = runtime.original_reader(document_set, as_of=as_of)
+    read = [original(value.workspace_document_id) for value in document_set.documents]
+    # The version reads alone: before them, "body" read its own for each reference.
+    found = [name in ("versions", "body") for name in statements]
+    assert (sum(found[:canonicalized]), sum(found)) == (1, 2)
+    assert len(set(alone)) == 2 and sorted(value[0] for value in read) == sorted(alone)
 
 
 @pytest.mark.proves("alternative_evidence.world_holds_each_document_once")

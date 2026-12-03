@@ -36,6 +36,8 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecEdgarSource,
     SecOfficialResponse,
 )
+from tests._support.identity_fixtures import fixture_digest
+from tests._support.module_view import module_view
 from tests.alternative_evidence_desk.document_intelligence_support import live_admission
 from tests.alternative_evidence_desk.sec_fixture_transport import NOW, SecFixtureTransport
 
@@ -71,7 +73,7 @@ def _registry() -> SecIssuerRegistrySnapshot:
                 entity_id="MSFT", ticker="MSFT", cik="0000789019", legal_name="Microsoft"
             ),
         ),
-        source_content_hash="1" * 64,
+        source_content_hash=fixture_digest("SEC registry bytes"),
     )
 
 
@@ -150,7 +152,7 @@ def test_recorded_material_beyond_an_issuers_capacity_is_deferred_and_named(
             )
             for index in range(8)
         ),
-        source_content_hash="1" * 64,
+        source_content_hash=fixture_digest("SEC registry bytes"),
     )
     snapshot, documents = service.build_recorded_evidence(
         request=request, registry=registry, documents=library, published_at=NOW
@@ -422,7 +424,7 @@ def test_mutable_companyfacts_requires_prior_as_of_snapshot() -> None:
                 accession="0000320193-26-000001",
             ),
         ),
-        source_content_hash="a" * 64,
+        source_content_hash=fixture_digest("SEC company facts bytes"),
     )
     with pytest.raises(ValueError, match="mutable_companyfacts_historical_rejected"):
         SecEdgarSource.companyfacts_citation(
@@ -489,6 +491,7 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
         CpuBudget,
         CpuBudgetStore,
         MachineLoad,
+        budget_cores,
         parse_cpu_budget,
         plan_execution,
     )
@@ -526,6 +529,10 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
         1,
         1,
     )
+    assert [
+        budget_cores(CpuBudget(), machine(load), polite=True)[0] for load in (0.0, 12.1, 31.0)
+    ] == [24, 17, 1]
+    assert budget_cores(CpuBudget(cpu_budget=28), machine(31.0), polite=True)[0] == 28
     assert parse_cpu_budget("8") == 8 and parse_cpu_budget("auto") == "auto"
     for refused in ("0", "eight", -1, True, 1.5, 4096):
         with pytest.raises(ValueError, match=r"execution.cpu_budget_invalid"):
@@ -555,7 +562,9 @@ def test_auto_reads_the_load_on_the_processors_it_may_use(monkeypatch: pytest.Mo
         assert percpu
         return list(shares)
 
-    monkeypatch.setattr(process_metrics.psutil, "cpu_percent", cpu_percent)
+    monkeypatch.setattr(
+        process_metrics, "psutil", module_view(process_metrics.psutil, cpu_percent=cpu_percent)
+    )
     assert process_metrics.busy_logical_processors(0.0, processor_ids=(4, 5, 6, 7)) == 0.5
     capacity = process_metrics.runtime_machine_capacity().model_copy(
         update={"allowed_logical_processor_ids": (4, 5, 6, 7)}
@@ -585,7 +594,11 @@ def test_memory_is_read_by_each_platforms_own_measure(monkeypatch, system) -> No
 
     gib = 2**30
     memory = SimpleNamespace(total=16 * gib + 1, available=9 * gib)
-    monkeypatch.setattr(process_metrics.psutil, "virtual_memory", lambda: memory)
+    monkeypatch.setattr(
+        process_metrics,
+        "psutil",
+        module_view(process_metrics.psutil, virtual_memory=lambda: memory),
+    )
     if system == "win32":
         assert process_metrics.runtime_machine_capacity().total_memory_bytes != memory.total
         return

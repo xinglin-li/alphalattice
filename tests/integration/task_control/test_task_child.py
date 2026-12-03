@@ -2,38 +2,81 @@
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
+import pickle
 import subprocess
 import sys
+import threading
 import time
-from concurrent.futures import Future, ProcessPoolExecutor
-from datetime import UTC, datetime
+import tomllib
+from collections.abc import Callable
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import psutil
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, host_stop_scope
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    open_source_role_acquisition,
+    source_role_acquisition,
+)
+from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.product_host.plugins import registry as plugins
 from alphalattice.control.task_control import child
 from alphalattice.control.task_control.child import (
-    ONE_THREAD_VARIABLES,
     ChildInterrupted,
     ChildRefused,
     ChildStartFailed,
+    KeptWorker,
     child_calls,
     run_in_child,
 )
+from alphalattice.control.task_control.plugin_staging import (
+    ARROW_OUTPUT,
+    PluginStaging,
+    StagedCommit,
+    StagingRefused,
+)
+from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import create_data_root, reading
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from alphalattice.kernel.execution import (
     CANCELLED,
+    ExecutionStopped,
     cancel_execution,
+    child_process,
     execution_cancellation,
+    interruptible,
     stop_reason,
 )
-from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.kernel.identity import blake3_digest, blake3_from_filename, canonical_hash
+from alphalattice.kernel.resources import (
+    NATIVE_THREAD_VARIABLES,
+    ResourceAmounts,
+    ResourceLease,
+    use_resource_lease,
+)
+from alphalattice.protocols.plugin_contract import (
+    ActionReceipt,
+    CatalogRead,
+    EffectMode,
+    ReceiptStatus,
+)
+from tests._support.identity_fixtures import fixture_digest
 
 HERE = __spec__.name if __spec__ else __name__
 
@@ -153,8 +196,10 @@ def _check_alpha_child_parts(tmp_path: Path, *, interruption: str | None) -> Non
                 (store.root / "current/candidate-numerical-fold-by-binding").glob("*.json")
             )
             assert len(pointers) == 1
+            binding_hash = blake3_from_filename(pointers[0].stem)
+            assert binding_hash is not None
             try:
-                recovered = store.find_candidate_numerical_fold_result(pointers[0].stem)
+                recovered = store.find_candidate_numerical_fold_result(binding_hash)
             except FileNotFoundError as error:
                 pytest.fail(f"the visible fold has no catalog score: {error}", pytrace=False)
             assert recovered is not None and recovered.score_chunk is not None
@@ -229,6 +274,8 @@ def _no_kept_workers():
     retire()
     yield
     retire()
+    # A retired worker leaves no pending idle retirement holding its executor's descriptors.
+    assert not child._IDLE, child._IDLE
 
 
 @pytest.mark.parametrize("spread", [False, True])
@@ -241,10 +288,9 @@ def test_child_creation_refuses_by_name_and_the_next_call_replaces_it(
     # Retire even a warm worker through the public boundary before injecting at its next start.
     with pytest.raises(ChildInterrupted):
         run_in_child(f"{HERE}:ended", {})
-    error = error_type("fixture child start refused")
 
     def fail(*args, **kwargs):
-        raise error
+        raise error_type("fixture child start refused")
 
     with monkeypatch.context() as patch:
         if at == "constructor":
@@ -259,8 +305,12 @@ def test_child_creation_refuses_by_name_and_the_next_call_replaces_it(
                     calls.make({"value": 21})
             else:
                 run_in_child(f"{HERE}:doubled", {"value": 21})
-        assert stopped.value.__cause__ is error
-        assert stopped.value.type_name == error_type.__name__
+        # The refusal and its cause hold tracebacks back to this frame; held here, either keeps its
+        # call's pool alive until a collection, so only plain values stay.
+        cause = stopped.value.__cause__
+        refusal = (type(cause), cause.args, stopped.value.type_name)
+        del stopped, cause
+        assert refusal == (error_type, ("fixture child start refused",), error_type.__name__)
     assert run_in_child(f"{HERE}:doubled", {"value": 21})["value"] == 42
 
 
@@ -274,8 +324,22 @@ def doubled(*, value: int, cancelled) -> dict[str, object]:  # type: ignore[no-u
     return {"value": value * 2, "pid": os.getpid(), "root": str(data_root())}
 
 
+_DIGESTED: list[str] = []
+_ACQUIRED: list[object] = []
+
+
+def digested(*, key: str, cancelled: Callable[[], bool]) -> tuple[int, bool, bool]:
+    """Digest `key` in the worker's phase; answer how many times the worker hashed it, and
+    whether the call observes its sources in an acquisition no earlier call held."""
+    stage_digest(("phase-probe", key), key, lambda value: _DIGESTED.append(value) or value)
+    acquired = open_source_role_acquisition()
+    fresh = acquired is not None and all(acquired is not held for held in _ACQUIRED)
+    _ACQUIRED.append(acquired)
+    return _DIGESTED.count(key), fresh, child._PHASE is not None
+
+
 def thread_variables(*, cancelled) -> dict[str, str | None]:  # type: ignore[no-untyped-def]
-    return {name: os.environ.get(name) for name in ONE_THREAD_VARIABLES}
+    return {name: os.environ.get(name) for name in NATIVE_THREAD_VARIABLES}
 
 
 def numerical_product(*, cancelled) -> dict[str, object]:  # type: ignore[no-untyped-def]
@@ -320,6 +384,27 @@ def until_cancelled(*, seconds: float, cancelled) -> str:  # type: ignore[no-unt
     return "ran out"
 
 
+def until_interrupted(*, seconds: float, cancelled: Callable[[], bool]) -> str:
+    """Block in one interruptible operation until its interrupt, as a process the call runs
+    does: a stop accepted before it registered is read at its start."""
+    interrupted = threading.Event()
+    with interruptible(interrupted.set):
+        stopped = stop_reason() is not None or interrupted.wait(seconds)
+    return "interrupted" if stopped else "ran out"
+
+
+def interrupted_at(*, seconds: float, holds: bool, cancelled: Callable[[], bool]) -> object:
+    """With ``holds``, an operation that registers no interrupt and answers "held" at its end;
+    else `until_interrupted`, answering the wall time its interrupt came, or None."""
+    if holds:
+        threading.Event().wait(seconds)
+        return "held"
+    interrupted = threading.Event()
+    with interruptible(interrupted.set):
+        stopped = stop_reason() is not None or interrupted.wait(seconds)
+    return time.time() if stopped else None
+
+
 def ended(*, cancelled) -> None:  # type: ignore[no-untyped-def]
     os._exit(7)
 
@@ -327,13 +412,128 @@ def ended(*, cancelled) -> None:  # type: ignore[no-untyped-def]
 def sized(*, value: int, size: int, cancelled) -> dict[str, object]:  # type: ignore[no-untyped-def]
     if value < 0:
         raise ValueError("fixture.refused_by_name")
-    return {"value": value, "pid": os.getpid(), "payload": b"x" * size}
+    return {
+        "value": value,
+        "pid": os.getpid(),
+        "payload": b"x" * size,
+        "priority": psutil.Process().nice(),
+    }
 
 
-def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_answers() -> None:
+@pytest.mark.proves(
+    "task_control.a_trusted_plugin_stages_its_answer_in_a_kept_worker",
+    "product_host.a_trusted_call_requires_the_verified_entry",
+)
+@pytest.mark.parametrize(
+    ("case", "code", "name"),
+    [
+        pytest.param("spread", "", "", id="spread"),
+        pytest.param("live-width", "", "", id="live-width"),
+        pytest.param("trusted-arrow", "", "", id="trusted-arrow"),
+        pytest.param("trusted-commit-cancel", "", "", id="trusted-commit-cancel"),
+        pytest.param("trusted-output-schema", "", "", id="trusted-output-schema"),
+        pytest.param("invoke-staging", "", "", id="invoke-staging"),
+        pytest.param("callable", "dispatch_unverified", "arbitrary", id="trusted-callable"),
+        pytest.param("missing", "capability_unlisted", "test.missing", id="trusted-missing"),
+        pytest.param("unverified", "closure_changed", "test.registered", id="trusted-unverified"),
+        pytest.param("changed", "closure_changed", "test.registered", id="trusted-changed"),
+        pytest.param(
+            "unlisted", "plugin_registry.capability_unlisted", "test.missing", id="invoke-unlisted"
+        ),
+        pytest.param(
+            "missing-required",
+            "task_control.plugin_input_invalid",
+            "test.registered",
+            id="invoke-missing-required",
+        ),
+        pytest.param(
+            "wrong-type",
+            "task_control.plugin_input_invalid",
+            "test.registered",
+            id="invoke-wrong-type",
+        ),
+        pytest.param(
+            "undeclared",
+            "task_control.plugin_input_invalid",
+            "test.registered",
+            id="invoke-undeclared",
+        ),
+        pytest.param(
+            "ledger",
+            "plugin_registry.ledger_commit_unavailable",
+            "test.registered",
+            id="invoke-ledger",
+        ),
+        pytest.param(
+            "unconfirmed",
+            "plugin_registry.confirmation_required",
+            "user.staged",
+            id="invoke-unconfirmed",
+        ),
+        pytest.param(
+            "confirmed",
+            "plugin_registry.workspace_run_unavailable",
+            "user.staged",
+            id="invoke-confirmed",
+        ),
+    ],
+)
+def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_answers(
+    case, code, name, tmp_path, monkeypatch
+) -> None:
     """requirement (PF #1, W10): independent calls run on up to N kept workers and answer in
     the order made; an answer of megabytes comes back whole, through the calls' folder, where a
     worker's pipe refused one under load (WinError 1450); a refusal answers in its turn."""
+
+    if case == "trusted-arrow":
+        _check_trusted_arrow(tmp_path, monkeypatch)
+        return
+    if case == "trusted-commit-cancel":
+        _check_cancel_at_commit_gate(tmp_path, monkeypatch)
+        return
+    if case == "trusted-output-schema":
+        _check_readonly_output_schema(tmp_path, monkeypatch)
+        return
+    if case == "invoke-staging":
+        _check_invoke_staging(tmp_path, monkeypatch)
+        return
+    if code.startswith(("plugin_registry.", "task_control.")):
+        _check_invoke_refusal(tmp_path, monkeypatch, case, code, name)
+        return
+    if case == "live-width":
+        from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+        from alphalattice.kernel.resources import task_resource_lifetime
+
+        width = 1
+        leases = TaskCpuLeases()
+        with (
+            leases.lease(uuid4(), 1, 3, workers=3),
+            task_resource_lifetime(strict=True, parallel_width=lambda: width),
+            child.warm_child_workers(0, modules=()),
+            child_calls(f"{HERE}:sized", workers=3) as calls,
+        ):
+            assert leases.current() == 1
+            for value in range(4):
+                if value == 2:
+                    width = 2
+                calls.make({"value": value, "size": 8})
+            answers = [calls.answer() for _ in range(4)]
+        assert [answer["value"] for answer in answers] == list(range(4))
+        assert answers[0]["pid"] == answers[1]["pid"]
+        assert len({answer["pid"] for answer in answers}) <= 2
+        if sys.platform == "win32":
+            assert all(
+                answer["priority"]
+                in (psutil.IDLE_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS)
+                for answer in answers
+            )
+        else:
+            assert all(answer["priority"] >= 5 for answer in answers)
+        _check_falling_child_width(monkeypatch)
+        return
+    if case != "spread":
+        _check_trusted_refusal(tmp_path, monkeypatch, case, code, name)
+        return
 
     with child_calls(f"{HERE}:sized", workers=3) as calls:
         for value in range(6):
@@ -345,6 +545,66 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
     assert [answer["value"] for answer in answers] == list(range(6))
     assert len({answer["pid"] for answer in answers}) == 3
     assert answers[4]["payload"] == b"x" * 12_000_000
+
+
+def _check_falling_child_width(monkeypatch) -> None:
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+    from alphalattice.kernel.resources import task_resource_lifetime
+
+    width = 1
+    replies = []
+    waited = []
+    workers = []
+    slots = 0
+
+    class Reply(Future):
+        def __init__(self, value, answer):
+            super().__init__()
+            self.value = value
+            self.answer = answer
+
+        def result(self, timeout=None):
+            if not self.done():
+                waited.append(self.value)
+                self.answer.write_bytes(pickle.dumps(self.value))
+                self.set_result({"status": "OK"})
+            return super().result(timeout)
+
+    class Pool:
+        def __init__(self, **_kwargs):
+            nonlocal slots
+            slots += 1
+            self.slot = slots
+
+        def submit(self, _call, _target, arguments, _flag, _threads, answer, *_context):
+            active = sum(not reply.done() for reply in replies)
+            assert active < width, "new work was submitted above the lowered worker limit"
+            reply = Reply(arguments["value"], Path(answer))
+            replies.append(reply)
+            workers.append(self.slot)
+            return reply
+
+        def shutdown(self, *, wait, cancel_futures):
+            pass
+
+    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    leases = TaskCpuLeases()
+    with (
+        leases.lease(uuid4(), 1, 3, workers=3),
+        task_resource_lifetime(strict=True, parallel_width=lambda: width),
+        child.warm_child_workers(0, modules=()),
+        child_calls(f"{HERE}:sized", workers=3) as calls,
+    ):
+        calls.make({"value": 0})
+        width = 3
+        for value in (1, 2):
+            calls.make({"value": value})
+        assert workers == [1, 2, 3]
+        assert not waited
+        width = 1
+        calls.make({"value": 3})
+        assert waited == [0, 1, 2]
+        assert [calls.answer() for _ in range(4)] == [0, 1, 2, 3]
 
 
 @pytest.mark.proves("task_control.alpha_child_returns_parts_to_host")
@@ -367,6 +627,13 @@ def test_a_call_runs_in_one_kept_worker_and_answers_its_failures_by_kind(
     second = run_in_child(f"{HERE}:doubled", {"value": 1})
     assert (first["value"], second["value"]) == (42, 2)
     assert first["pid"] == second["pid"] != os.getpid()
+    # The calls of one caller phase share its digests and each observes its sources afresh; a
+    # call outside a phase holds its own digests.
+    key = uuid4().hex
+    with source_role_acquisition():
+        calls = [run_in_child(f"{HERE}:digested", {"key": key}) for _ in "ab"]
+    assert calls == [(1, True, True), (1, True, True)]
+    assert run_in_child(f"{HERE}:digested", {"key": key}) == (2, True, False)
     assert (first["root"], second["root"]) == (str(tmp_path / "first"), str(tmp_path / "second"))
     with pytest.raises(ChildRefused, match=r"^fixture.refused_by_name$") as refusal:
         run_in_child(f"{HERE}:refused", {})
@@ -377,9 +644,54 @@ def test_a_call_runs_in_one_kept_worker_and_answers_its_failures_by_kind(
     assert failure.value.failure_class == "OPERATIONAL_FAILURE"
 
 
-def test_a_cancellation_reaches_the_worker_and_a_worker_that_ends_is_replaced() -> None:
+@pytest.mark.proves("task_control.a_stop_reaches_a_kept_workers_operation_when_accepted")
+@pytest.mark.parametrize("call", ["run", "calls", "spread"])
+def test_a_tasks_stop_interrupts_its_workers_operation_when_accepted(monkeypatch, call) -> None:
+    """requirement: a Task's accepted stop reaches each kept worker's running operation of the
+    call set through its flag and the worker's bell, with no period on either side, while the
+    parent waits on another call (its answer wait set longer than the call)."""
+    if call == "run":  # run_in_child's worker 0 is up before the window; no call set uses it
+        assert run_in_child(f"{HERE}:doubled", {"value": 1})["value"] == 2
+    monkeypatch.setattr(child, "POLL_SECONDS", 60.0)
+    execution = UUID(int=41)
+    stop = threading.Timer(0.5, cancel_execution, (execution,))
+    with execution_cancellation(execution):
+        if call != "run":  # the call set's kept workers (from 1; run_in_child's is 0) are up
+            width = 2 if call == "spread" else 1  # before the window, which times only the stop
+            with child_calls(f"{HERE}:interrupted_at", workers=width) as warm:
+                for _ in range(width):
+                    warm.make({"seconds": 0.0, "holds": True})
+                assert [warm.answer() for _ in range(width)] == ["held"] * width
+        stop.start()
+        began, wall = time.monotonic(), time.time()
+        if call == "run":
+            answer = run_in_child(f"{HERE}:until_interrupted", {"seconds": 20.0})
+        elif call == "calls":
+            with child_calls(f"{HERE}:until_interrupted", workers=1) as calls:
+                calls.make({"seconds": 20.0})
+                answer = calls.answer()
+        else:
+            with child_calls(f"{HERE}:interrupted_at", workers=2) as calls:
+                calls.make({"seconds": 6.0, "holds": True})
+                calls.make({"seconds": 20.0, "holds": False})
+                assert calls.answer() == "held"
+                at = calls.answer()
+            answer = "interrupted" if at is not None and at - wall < 4.0 else f"at {at}"
+        stop.join(5)
+    assert answer == "interrupted" and time.monotonic() - began < 10
+
+
+@pytest.mark.proves("task_control.a_cancel_ends_the_trusted_workers_tree")
+@pytest.mark.parametrize("case", ["ordinary", "trusted"])
+def test_a_cancellation_reaches_the_worker_and_a_worker_that_ends_is_replaced(
+    case, request
+) -> None:
     """requirement (W10): the parent relays the Task's cancellation while the call runs; a
     worker that ends without answering is an interruption, and the next call starts a new one."""
+
+    if case == "trusted":
+        _check_cancel_ends_tree(request)
+        return
 
     asked = []
 
@@ -399,6 +711,419 @@ def test_a_cancellation_reaches_the_worker_and_a_worker_that_ends_is_replaced() 
     assert run_in_child(f"{HERE}:doubled", {"value": 5})["value"] == 10
 
 
+def _bounded_grandchild() -> None:
+    threading.Event().wait(20)
+
+
+def _open_capability_tree(*, cancelled) -> tuple[int, int]:
+    leaf = multiprocessing.get_context("spawn").Process(target=_bounded_grandchild)
+    leaf.start()
+    assert leaf.pid is not None
+    return os.getpid(), leaf.pid
+
+
+def _check_cancel_ends_tree(request) -> None:
+    """The OS settles a live worker and its descendant within one second of accepted cancel."""
+    worker = KeptWorker()
+    first, leaf = worker.call(f"{HERE}:_open_capability_tree", {})
+    assert psutil.pid_exists(first) and psutil.pid_exists(leaf)
+    execution = uuid4()
+    checks = 0
+    began = 0.0
+
+    def accept_during_call() -> bool:
+        nonlocal began, checks
+        checks += 1
+        if checks == 2:
+            began = time.monotonic()
+            cancel_execution(execution)
+        return False
+
+    try:
+        with (
+            execution_cancellation(execution),
+            pytest.raises(ExecutionStopped, match=r"execution\.cancelled"),
+        ):
+            worker.call(f"{HERE}:until_cancelled", {"seconds": 20.0}, cancelled=accept_during_call)
+        elapsed = time.monotonic() - began
+        request.node.user_properties.append(("trusted_cancel_seconds", elapsed))
+        assert 0 < elapsed < 1.0
+        assert not psutil.pid_exists(first) and not psutil.pid_exists(leaf)
+        assert not worker.is_alive()
+        assert worker.call(f"{HERE}:doubled", {"value": 5})["pid"] != first
+    finally:
+        if psutil.pid_exists(first):
+            spawn.stop_tree(first)
+
+
+def _installed_fixture(tmp_path, monkeypatch, name, effect, body, required, schema=None):
+    """Give the registry installed group metadata and real package bytes to verify."""
+    package = tmp_path / "alphalattice"
+    source = package / "control/product_host/plugins/sample.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(body, encoding="utf-8")
+    source.with_name(f"{name}.json").write_text(
+        json.dumps(
+            {
+                "effect_mode": effect,
+                "lease": {"memory_bytes": 1 << 28, "threads": 1, "timeout_ms": 10000},
+                "input_schema": schema or {"type": "object"},
+                "output_schema": {
+                    "type": "object",
+                    "required": required,
+                    "properties": {"values": {"type": "array"}},
+                },
+                "files": [source.relative_to(package).as_posix()],
+            }
+        ),
+        encoding="utf-8",
+    )
+    info = tmp_path / "alphalattice-0.dist-info"
+    info.mkdir()
+    (info / "entry_points.txt").write_text(
+        "[alphalattice.capabilities]\n"
+        f"{name} = alphalattice.control.product_host.plugins.sample:run\n",
+        encoding="utf-8",
+    )
+    distribution = metadata.PathDistribution(info)
+    monkeypatch.setattr(plugins, "product_entry_points", lambda: distribution.entry_points)
+    return plugins.PluginRegistry(tmp_path), source
+
+
+def _check_trusted_refusal(tmp_path, monkeypatch, case, code, name) -> None:
+    """Every inadmissible trusted invocation names the entry before starting a worker."""
+    registry, source = _installed_fixture(
+        tmp_path, monkeypatch, "test.registered", "READ_ONLY", "def run(params): return {}\n", ()
+    )
+    spec = registry.trusted_spec("test.registered")
+
+    def arbitrary():
+        pytest.fail("an arbitrary callable reached execution")
+
+    def no_worker(*_args, **_kwargs):
+        pytest.fail("an inadmissible request started a worker")
+
+    monkeypatch.setattr(KeptWorker, "calling", no_worker)
+    if case == "missing":
+        spec = spec.model_copy(update={"capability_id": name})
+    elif case == "unverified":
+        spec = spec.model_copy(update={"code_role_hash": "blake3:" + "1" * 64})
+    elif case == "changed":
+        source.write_text("def run(params): return {'changed': True}\n", encoding="utf-8")
+    request = (
+        arbitrary
+        if case == "callable"
+        else spec.invoke({}, CatalogRead(snapshot_id="lake:1", input_versions={}))
+    )
+    with pytest.raises(plugins.PluginRefused, match=rf"plugin_registry\.{code}: {name}"):
+        registry.run_trusted(request)
+
+
+def _check_invoke_staging(tmp_path, monkeypatch) -> None:
+    """A staging write invoked on request commits through the Host's staging owner under its
+    gate, and its receipt is the one the committed provenance records."""
+    registry = _staging_registry(tmp_path, monkeypatch)
+    snapshot = CatalogRead(snapshot_id="lake:1", input_versions={})
+    held = []
+
+    class Gate(WorkspaceMutationGate):
+        @contextmanager
+        def hold(self):
+            held.append(True)
+            with super().hold():
+                yield
+
+    resolver = ArtifactResolver(tmp_path / "artifacts")
+    staging = PluginStaging(tmp_path, tmp_path, resolver, Gate(), lambda _tables, _at: snapshot)
+    receipt = registry.invoke(
+        "test.stage",
+        {},
+        catalog=lambda _tables: snapshot,
+        as_of=date(2026, 11, 28),
+        attended=False,
+        staging=lambda: staging,
+    )
+    keyed = registry.trusted_spec("test.stage").invoke({}, snapshot)
+    assert (receipt.idempotency_key, receipt.status, held) == (
+        keyed.idempotency_key,
+        ReceiptStatus.OK,
+        [True],
+    )
+    assert receipt.output["values"] == (2, 3) and receipt.output["pid"] != os.getpid()
+    (folder,) = (tmp_path / "artifacts").rglob("provenance.json")
+    recorded = json.loads(folder.read_text(encoding="utf-8"))["receipt"]
+    assert recorded == receipt.model_dump(mode="json")
+    # The same key once its run completed: the run's code runs again, but the committed folder
+    # stays the first run's, so the answer is that folder's receipt, the first one.
+    again = registry.invoke(
+        "test.stage",
+        {},
+        catalog=lambda _tables: snapshot,
+        as_of=date(2026, 11, 28),
+        attended=False,
+        staging=lambda: staging,
+    )
+    assert (again, held) == (receipt, [True, True])
+    assert [p.name for p in (tmp_path / "artifacts").rglob("provenance.json")] == [
+        "provenance.json"
+    ]
+
+
+def _check_invoke_refusal(tmp_path, monkeypatch, case, code, name) -> None:
+    """A request the Host cannot run is refused by name before any worker starts: a capability
+    not listed, parameters the schema refuses, a ledger write, a workspace plugin."""
+    schema = {
+        "type": "object",
+        "required": ["window"],
+        "properties": {"window": {"type": "integer"}},
+    }
+    registry, _ = _installed_fixture(
+        tmp_path,
+        monkeypatch,
+        "test.registered",
+        "LEDGER_COMMIT" if case == "ledger" else "READ_ONLY",
+        "def run(params): return {}\n",
+        (),
+        schema,
+    )
+    if name == "user.staged":
+        folder = tmp_path / "plugins" / name
+        folder.mkdir(parents=True)
+        source, manifest = (
+            b"def run(context, invocation): pass\n",
+            json.dumps(
+                {
+                    "entry": "staged:run",
+                    "files": ["staged.py"],
+                    "effect_mode": "STAGING_WRITE",
+                    "lease": {"memory_bytes": 1024, "threads": 1, "timeout_ms": 1000},
+                    "input_schema": schema,
+                    "output_schema": {"type": "object"},
+                }
+            ).encode(),
+        )
+        (folder / "staged.py").write_bytes(source)
+        (folder / "plugin.json").write_bytes(manifest)
+        digest = canonical_hash(
+            {
+                "form": "plugin-closure-v1",
+                "name": name,
+                "entry": "staged:run",
+                "manifest": blake3_digest(manifest),
+                "sources": {"staged.py": blake3_digest(source)},
+            }
+        )
+        (tmp_path / "plugins.toml").write_text(f'[enabled]\n"{name}" = "{digest}"\n', "utf-8")
+        registry = plugins.PluginRegistry(tmp_path)
+    if case == "confirmed":
+        with pytest.raises(plugins.PluginRefused) as asked:
+            registry.admit_workspace(name, attended=True)
+        question = asked.value.decision
+        Decisions(tmp_path / DECISIONS_DATABASE, lambda: question.id).answer(
+            question, "approve", by_person=True
+        )
+
+    def no_worker(*_args, **_kwargs):
+        pytest.fail("an inadmissible request started a worker")
+
+    monkeypatch.setattr(KeptWorker, "calling", no_worker)
+    params = {
+        "missing-required": {},
+        "wrong-type": {"window": "twenty"},
+        "undeclared": {"window": 20, "universe": ["A"]},
+    }.get(case, {"window": 20})
+    with pytest.raises((plugins.PluginRefused, StagingRefused)) as refused:
+        registry.invoke(
+            name,
+            params,
+            catalog=lambda tables: CatalogRead(snapshot_id="lake:1", input_versions={}),
+            as_of=date(2026, 11, 28),
+            attended=False,
+            staging=no_worker,
+        )
+    assert refused.value.code == code
+    if case == "unconfirmed":
+        assert refused.value.decision is None and not (tmp_path / DECISIONS_DATABASE).exists()
+
+
+def _check_trusted_arrow(tmp_path, monkeypatch) -> None:
+    """A verified installed entry crosses the process boundary and commits its mapped answer."""
+    group = "alphalattice.capabilities"
+    manifest = Path(__file__).resolve().parents[3] / "pyproject.toml"
+    installed = tomllib.loads(manifest.read_text("utf-8"))["project"]["entry-points"][group]
+    entry, target = next(iter(installed.items()))
+    entries = metadata.EntryPoints([metadata.EntryPoint(entry, target, group)])
+    monkeypatch.setattr(plugins, "product_entry_points", lambda: entries)
+    snapshot = CatalogRead(snapshot_id="lake:1", input_versions={})
+    shipped = plugins.PluginRegistry(tmp_path)
+    spec = shipped.trusted_spec(entry)
+    assert spec.effect_mode is EffectMode.READ_ONLY
+    monkeypatch.setitem(sys.modules, target.partition(":")[0], None)  # never execute in this Host
+    with pytest.raises(StagingRefused, match=r"plugin_input_invalid.*factor.session_dollar_volume"):
+        shipped.run_trusted(spec.invoke({"close_raw": 2.0, "volume_raw": 4.0}, snapshot))
+    assert shipped.state(entry) is plugins.PluginState.VERIFIED
+    assert shipped.run_trusted(
+        spec.invoke({"close_raw": [2.0, 3.0], "volume_raw": [4.0, 5.0]}, snapshot)
+    ) == {"values": [8.0, 15.0]}
+    assert shipped.state(entry) is plugins.PluginState.ACTIVE
+
+    registry = _staging_registry(tmp_path, monkeypatch)
+    stage_spec = registry.trusted_spec("test.stage")
+    staged = stage_spec.invoke({}, snapshot, is_speculative=True)
+    resolver = ArtifactResolver(tmp_path / "artifacts")
+    staging = PluginStaging(
+        tmp_path, tmp_path, resolver, WorkspaceMutationGate(), lambda _tables, _at: snapshot
+    )
+
+    def write_json(context):
+        (context.staging_dir / "output.json").write_text("{}", encoding="utf-8")
+        return ActionReceipt(
+            invocation_id=context.invocation_id,
+            idempotency_key=staged.idempotency_key,
+            status=ReceiptStatus.OK,
+            wall_ms=0,
+            peak_bytes=0,
+        )
+
+    with pytest.raises(StagingRefused, match=r"task_control\.plugin_staged_entry_invalid"):
+        staging.request(stage_spec, staged, write_json).result()
+
+    native_map = pa.memory_map
+    mapped = []
+
+    def map_output(path, mode):
+        mapped.append((Path(path).name, mode))
+        return native_map(path, mode)
+
+    monkeypatch.setattr(pa, "memory_map", map_output)
+    result = registry.run_trusted(staged, staging=staging)
+    assert isinstance(result, StagedCommit) and isinstance(result.output, dict)
+    assert result.output == {"pid": result.output["pid"], "values": [2, 3], "speculative": True}
+    assert result.output["pid"] != os.getpid()
+    assert mapped == [(ARROW_OUTPUT, "r")]
+    assert sorted(p.name for p in resolver.resolve_plugin_result(result.artifact).iterdir()) == [
+        "output.json",
+        "provenance.json",
+    ]
+    worker = psutil.Process(result.output["pid"])
+    worker.kill()
+    wait_until(lambda _: not worker.is_running(), timeout=3, what="the exited idle worker")
+    assert registry.state("test.stage") is plugins.PluginState.EVICTED
+    again = registry.trusted_spec("test.stage").invoke({"second": True}, snapshot)
+    replacement = registry.run_trusted(again, staging=staging)
+    assert replacement.output["pid"] != result.output["pid"]
+
+
+def _staging_registry(tmp_path, monkeypatch):
+    registry, _ = _installed_fixture(
+        tmp_path,
+        monkeypatch,
+        "test.stage",
+        "STAGING_WRITE",
+        "import os\n"
+        "from alphalattice.protocols.plugin_contract import ActionReceipt, ReceiptStatus\n"
+        "def run(context, invocation):\n"
+        "    return ActionReceipt(invocation_id=context.invocation_id, "
+        "idempotency_key=invocation.idempotency_key, status=ReceiptStatus.OK, "
+        "output={'pid': os.getpid(), 'values': [2, 3], "
+        "'speculative': context.is_speculative}, wall_ms=0, peak_bytes=0)\n",
+        ("pid", "values", "speculative"),
+    )
+    return registry
+
+
+def _check_readonly_output_schema(tmp_path, monkeypatch) -> None:
+    registry, _ = _installed_fixture(
+        tmp_path,
+        monkeypatch,
+        "test.read",
+        "READ_ONLY",
+        "def run(params): return {'values': 3}\n",
+        ("values",),
+    )
+    snapshot = CatalogRead(snapshot_id="lake:1", input_versions={})
+    invocation = registry.trusted_spec("test.read").invoke({}, snapshot)
+    with pytest.raises(StagingRefused, match=r"plugin_output_invalid.*test.read"):
+        registry.run_trusted(invocation)
+
+
+def _check_cancel_at_commit_gate(tmp_path, monkeypatch) -> None:
+    """A Task's durable cancel prevents publication even before its live signal arrives."""
+    from alphalattice.control.task_control import registry as task_control
+    from alphalattice.control.task_control.contracts import TaskLifecycle
+    from alphalattice.control.task_control.runner import TaskControlRunner
+    from tests.workspace_task_runner.task_control_support import FixtureTaskAdapter, task_contract
+
+    gate_wait = threading.Event()
+    owner = threading.current_thread()
+
+    class HeldGate(WorkspaceMutationGate):
+        @contextmanager
+        def hold(self):
+            if threading.current_thread() is not owner:
+                gate_wait.set()
+            with super().hold():
+                yield
+
+    registry = _staging_registry(tmp_path, monkeypatch)
+    snapshot = CatalogRead(snapshot_id="lake:1", input_versions={})
+    invocation = registry.trusted_spec("test.stage").invoke({}, snapshot)
+    gate = HeldGate()
+    staging = PluginStaging(
+        tmp_path,
+        tmp_path,
+        ArtifactResolver(tmp_path / "artifacts"),
+        gate,
+        lambda _tables, _at: snapshot,
+    )
+
+    class Stage(FixtureTaskAdapter):
+        def execute_stage(self, *, task, execution, work_item):
+            registry.run_trusted(invocation, staging=staging)
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    authority = task_control.DuckDbTaskControlRegistry(
+        task_control.resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="trusted-commit-cancel")
+    now = datetime.now(UTC)
+    admitted = authority.admit(
+        input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+    ).record
+    stage = Stage()
+    runner = TaskControlRunner(
+        registry=authority,
+        adapters={stage.task_kind: stage},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: now,
+    )
+    # The publisher must honor the committed command even if the dispatch signal is delayed.
+    dispatched: list[UUID | None] = []
+    monkeypatch.setattr(
+        task_control, "execution_port", lambda: SimpleNamespace(cancel=dispatched.append)
+    )
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with gate.hold():
+            pending = executor.submit(runner.run_next)
+            assert gate_wait.wait(timeout=8), "the worker never reached the commit gate"
+            (answer,) = (tmp_path / "staging/plugin-runs").glob("*/output.json")
+            process = psutil.Process(json.loads(answer.read_text("utf-8"))["pid"])
+            current = authority.task(admitted.task_id)
+            requested, _command = authority.request_cancel(
+                task_id=current.task_id, expected_task_hash=current.record_hash, observed_at=now
+            )
+            assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
+            assert dispatched == [current.latest_execution_id]
+        completed = pending.result(timeout=5)
+    assert not list((tmp_path / "artifacts/plugin-result").glob("*")), (
+        "cancelled artifact published"
+    )
+    assert completed.lifecycle is TaskLifecycle.CANCELLED
+    assert not process.is_running()
+    assert not list((tmp_path / "staging/plugin-runs").iterdir())
+    assert registry.state("test.stage") is plugins.PluginState.EVICTED
+
+
 def test_stage_plans_keep_both_consumers_canonical_work_items() -> None:
     """The shared stage constructor preserves both consumers' complete plans and work items."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -408,13 +1133,14 @@ def test_stage_plans_keep_both_consumers_canonical_work_items() -> None:
     )
     from alphalattice.control.task_control.contracts import ResearchPlan, WorkItemDefinition
 
+    goal_hash = fixture_digest("stage plan goal")
     for owner, namespace in (
         (research_experiments, "research_experiment"),
         (strategy_calibration, "portfolio_calibration"),
     ):
         stages = owner.STAGES
         expected = ResearchPlan.create(
-            goal_hash="0" * 64,
+            goal_hash=goal_hash,
             workflow_definition_hash=canonical_hash(stages),
             verifier_catalog_hash=canonical_hash(stages),
             work_items=tuple(
@@ -426,7 +1152,7 @@ def test_stage_plans_keep_both_consumers_canonical_work_items() -> None:
         )
         assert (
             ResearchPlan.from_stages(
-                goal_hash="0" * 64, stages=stages, verifier_namespace=namespace
+                goal_hash=goal_hash, stages=stages, verifier_namespace=namespace
             )
             == expected
         )
@@ -559,7 +1285,7 @@ threadpoolctl.ThreadpoolController = original
         counts = numerical_thread_counts()
     assert counts and all(isinstance(api, str) and threads >= 1 for api, threads in counts)
     record = {
-        "program_hash": "a" * 64,
+        "program_hash": fixture_digest("fit execution program"),
         "cpu_budget": "auto",
         "cores": 4,
         "lightgbm_threads": 4,
@@ -581,16 +1307,17 @@ threadpoolctl.ThreadpoolController = original
 def test_a_spread_worker_loads_its_numerical_libraries_on_one_thread(monkeypatch) -> None:
     """A spread worker loads its numerical libraries on one thread."""
 
-    for name in ONE_THREAD_VARIABLES:
+    for name in NATIVE_THREAD_VARIABLES:
         monkeypatch.setenv(name, "2")
-    parent = {name: os.environ.get(name) for name in ONE_THREAD_VARIABLES}
+    parent = {name: os.environ.get(name) for name in NATIVE_THREAD_VARIABLES}
     assert run_in_child(f"{HERE}:thread_variables", {}) == parent
-    with child_calls(f"{HERE}:thread_variables", workers=2) as calls:
-        for _ in range(2):
-            calls.make({})
-        answers = [calls.answer() for _ in range(2)]
-    spread = [a for a in answers if a != parent]
-    assert spread and all(set(a.values()) == {"1"} for a in spread)
+    grant = ResourceLease("feature-spread", ResourceAmounts(cpu=2, workers=2))
+    with use_resource_lease(grant), child.warm_child_workers(2, modules=("numpy",)) as warm:
+        warm()
+        with child_calls(f"{HERE}:thread_variables", workers=2) as calls:
+            for _ in range(2):
+                calls.make({})
+            assert all(set(calls.answer().values()) == {"1"} for _ in range(2))
 
 
 def test_spread_numerical_calls_hold_one_thread_and_leave_normal_calls_unchanged() -> None:
@@ -665,7 +1392,9 @@ def test_a_later_start_refusal_cancels_an_already_running_child(monkeypatch, tmp
     assert time.monotonic() - refused_at < 3
     assert stopped.read_text(encoding="utf-8") == "cancelled"
     # The first worker is intentionally kept idle; its next answer proves no owned call remains.
-    assert run_in_child(f"{HERE}:doubled", {"value": 21})["pid"] == worker
+    with child_calls(f"{HERE}:doubled", workers=2) as follow_up:
+        follow_up.make({"value": 21})
+        assert follow_up.answer()["pid"] == worker
     with child_calls(f"{HERE}:doubled", workers=2) as calls:
         calls.make({"value": 21})
         calls.make({"value": 22})
@@ -689,6 +1418,149 @@ def shared_length(value: int, payload: _Counted, cancelled) -> dict[str, int]:
     return {"value": value, "length": len(payload.data)}
 
 
+def _check_spare_workers(monkeypatch, case: str) -> None:
+    """A finished Task's idle workers are the Host's spares: the next Task adopts one started as
+    its own, a stop accepted meanwhile keeps it with the Task, and one unfit, idle, past the cap
+    or at the Host's stop retires, a start publishing none until each shutdown succeeds; one whose
+    shutdown fails stays for the Host's stop to join. A stop accepted before a spare's transfer
+    leaves it with the Host. Under a short memory meter the Task joins them."""
+    pools, order, exits, failing = [], [], threading.Event(), set()
+    exits.set()  # a spare's process exits at once, unless a case holds it
+
+    class Pool:
+        def __init__(self, **_):
+            self._processes = {1: self}
+            self.alive, self.joined = True, False
+            pools.append(self)
+
+        def is_alive(self):
+            return self.alive
+
+        def submit(self, call, *args):
+            future = Future()
+            future.set_result(None)
+            return future
+
+        def shutdown(self, *, wait, cancel_futures):
+            exits.wait(10)
+            if self in failing:  # its tree outlives this shutdown
+                failing.discard(self)
+                raise child_process.TreeNotStopped("spawn.tree_not_stopped: a fixture tree")
+            self.joined = True
+            order.append("joined")
+            self._processes.clear()
+
+    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: None)
+    idle = 0.0 if case in {"idle", "retiring"} else 180
+    monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", idle)
+    meter = child._MEMORY_METER.get("short")
+
+    def task(number, during=None):
+        execution = UUID(int=number)
+        lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=2))
+        with (
+            use_resource_lease(lease),
+            execution_cancellation(execution),
+            child.warm_child_workers(2, modules=("fixture",)) as start,
+        ):
+            (during or start)()
+            held = list(child._TASK_WORKERS[lease].pools.values())
+            child.spare_task_workers()
+        return held
+
+    def stop_while_metered():  # the stop is accepted after the entry check, before a transfer
+        cancel_execution(UUID(int=2))
+        return False
+
+    def cancelled():
+        child.install_memory_check(stop_while_metered)
+        with pytest.raises(ExecutionStopped):
+            child._worker(1, threads=1, warm=(("fixture",), None, None))
+        child._worker(0, threads=1)  # stopped: it starts none and retires no spare
+
+    def start_beside():  # a start beside spares whose idle expiry is retiring them
+        child._worker(1, threads=1)
+        order.append("started")
+
+    def failing_start():  # a start retires the spares; one's shutdown fails
+        failing.add(first[0])
+        child._worker(1, threads=1)
+
+    def unwarmed():  # a start without the spares' warm imports adopts none; every spare retires
+        child._worker(1, threads=1)
+        assert all(pool.joined for pool in first)
+
+    def narrower():  # a Task of one worker hands back one: the spares keep the newest
+        child._worker(1, threads=1, warm=(("fixture",), None, None))
+
+    try:
+        if case == "retiring":
+            exits.clear()  # each retirement stays in flight
+        if case == "short":
+            child.install_memory_check(lambda: True)
+        first = task(1)
+        if case == "short":  # none is handed back; the Task joins each
+            assert not child._SPARES and len(first) == 2 and all(pool.joined for pool in first)
+            return
+        if case == "retiring":
+            retiring = lambda _: len(child._RETIRING) == 2
+            wait_until(retiring, timeout=10, what="the spares' idle expiry")
+            starter = threading.Thread(target=start_beside, daemon=True)
+            starter.start()
+            starter.join(1.0)
+            assert starter.is_alive()  # it waits for the retiring shutdowns
+            assert child._WORKERS.get(1) is None  # and publishes nothing a caller could take
+            exits.set()
+            starter.join(10)
+            assert order == ["joined", "joined", "started"] and not child._RETIRING
+            return
+        if case == "idle":  # each spare's wait ends at once
+            joined = lambda _: all(pool.joined for pool in first)
+            wait_until(joined, timeout=10, what="the spares' idle wait")
+            assert not child._SPARES
+            return
+        assert list(child._SPARES) == first and not any(pool.joined for pool in first)
+        if case == "adopted":
+            child._BELLS[first[0]].set()  # an earlier Task's cancel rang it
+            assert task(2) == first and len(pools) == 2
+            assert not child._BELLS[first[0]].is_set()
+        elif case in {"unhealthy", "phase-changed"}:
+            if case == "unhealthy":
+                first[0].alive = False
+            else:
+                child._PHASES[first[0]] = "an earlier caller's phase"
+            assert task(2) == [first[1], pools[2]] and first[0].joined
+        elif case == "cancelled-adoption":
+            with pytest.raises(ExecutionStopped):
+                task(2, cancelled)
+            assert list(child._SPARES) == first and len(pools) == 2
+            assert not any(pool.joined for pool in first)
+        elif case == "stop-fails":
+            with pytest.raises(child_process.TreeNotStopped):
+                task(2, failing_start)
+            assert list(child._RETIRING) == first and not any(pool.joined for pool in first)
+            assert len(pools) == 2  # nothing started beside them
+            child.retire_idle_workers()
+            assert not child._RETIRING and all(pool.joined for pool in first)
+        elif case == "started":
+            assert task(2, unwarmed) == [pools[2]]
+        elif case == "priority":  # workers that lower their priority adopt no spare that did not
+            monkeypatch.setattr(child, "task_has_parallel_policy", lambda: True)
+            assert task(2) == [pools[2], pools[3]] and all(pool.joined for pool in first)
+        elif case == "cap":
+            assert task(2, narrower) == [first[0]]
+            assert list(child._SPARES) == [first[0]] and first[1].joined
+        else:  # the Host stops with its spares alive
+            child.retire_idle_workers()
+            assert not child._SPARES and all(pool.joined for pool in first)
+    finally:
+        exits.set()
+        child.install_memory_check(meter or (lambda: False))
+        child.retire_idle_workers()
+        pools.clear()
+
+
 def _check_idle_worker_retirement(monkeypatch) -> None:
     """Kept workers are capped however many cores, and one idle past its wait ends; the next
     call starts it again with the same answer."""
@@ -698,6 +1570,21 @@ def _check_idle_worker_retirement(monkeypatch) -> None:
     )
 
     assert worker_processes(64) <= RuntimeCapacityRequest().maximum_kept_workers
+    with child_calls(f"{HERE}:doubled", workers=1) as calls:
+        calls.make({"value": 1})
+        assert calls.answer()["value"] == 2
+    pool = child._WORKERS[1]  # a call set's first place; 0 is the Task's own
+    deadline = time.monotonic() + 30
+    while pool not in child._IDLE and time.monotonic() < deadline:
+        time.sleep(0.01)
+    waiting = child._IDLE[pool]
+    # A replaced wait's callback, already past its cancel, leaves the pool and the wait in place.
+    child._retire_idle(1, pool)
+    assert child._WORKERS[1] is pool and child._IDLE[pool] is waiting
+    # A call that takes the pool takes it out of its wait before it is counted busy.
+    assert child._worker(1, threads=1) is pool and pool not in child._IDLE
+    child._retire_idle(1, pool)
+    assert child._WORKERS[1] is pool
     monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", 0.5)
     with child_calls(f"{HERE}:doubled", workers=2) as calls:
         calls.make({"value": 2})
@@ -712,15 +1599,99 @@ def _check_idle_worker_retirement(monkeypatch) -> None:
         calls.make({"value": 5})
         assert calls.answer()["value"] == 10
 
+    monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", 180)
+    worker = KeptWorker()
+    try:
+        first = worker.call(f"{HERE}:doubled", {"value": 4})
+        assert first["value"] == 8 and worker.is_alive()
+        child.retire_idle_workers()
+        assert not worker.is_alive()
+        resumed = worker.call(f"{HERE}:doubled", {"value": 4})
+        assert resumed["value"] == first["value"] and resumed["pid"] != first["pid"]
+    finally:
+        child.retire_idle_workers()
+
+
+def _check_bounded_host_calls(case: str) -> None:
+    """Two admitted tasks keep their calls and stop signals separate without spawning."""
+    first_stop = {
+        "host-call": None,
+        "host-call-cancelled": ExecutionStopped,
+        "host-call-stopped": HostStopping,
+    }[case]
+    first = UUID(int=5)
+    second = UUID(int=6)
+    stopping = threading.Event()
+    with (
+        use_resource_lease(ResourceLease(first, ResourceAmounts(cpu=1, workers=1))),
+        execution_cancellation(first),
+        host_stop_scope(stopping.is_set),
+        child_calls(
+            f"{HERE}:doubled", workers=1, preload_models=False, opens=(), in_host=True
+        ) as a,
+    ):
+        a.make({"value": 1})
+        with (
+            use_resource_lease(ResourceLease(second, ResourceAmounts(cpu=1, workers=1))),
+            execution_cancellation(second),
+            host_stop_scope(lambda: False),
+            child_calls(
+                f"{HERE}:doubled", workers=1, preload_models=False, opens=(), in_host=True
+            ) as b,
+        ):
+            b.make({"value": 2})
+            if first_stop is ExecutionStopped:
+                cancel_execution(first)
+            if first_stop is HostStopping:
+                stopping.set()
+            result = b.answer()
+            assert (result["value"], result["pid"]) == (4, os.getpid())
+        if first_stop is None:
+            assert a.answer()["value"] == 2
+        else:
+            with pytest.raises(first_stop):
+                a.answer()
+
 
 @pytest.mark.proves("task_control.ahead_children_follow_their_owner")
 @pytest.mark.parametrize(
-    "case", ["idle", "used", "unused", "cancelled-during-start", "worker-dies", "reader-dies"]
+    "case",
+    [
+        "idle",
+        "used",
+        "unused",
+        "cancelled-during-start",
+        "deferred-start",
+        "worker-dies",
+        "reader-dies",
+        "host-call",
+        "host-call-cancelled",
+        "host-call-stopped",
+        "spare-adopted",
+        "spare-unhealthy",
+        "spare-phase-changed",
+        "spare-cancelled-adoption",
+        "spare-idle",
+        "spare-retiring",
+        "spare-stop-fails",
+        "spare-short",
+        "spare-started",
+        "spare-priority",
+        "spare-cap",
+        "spare-host-stop",
+    ],
 )
 def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path, monkeypatch, case):
-    """Start ahead, use the same leased worker, and join or replace at the owner's boundary."""
+    """Start ahead, use the same leased worker, join or replace at the owner's boundary, and hand
+    a finished Task's idle workers to the next Task or retire them."""
     if case == "idle":
         _check_idle_worker_retirement(monkeypatch)
+        return
+    if case.startswith("spare-"):
+        _check_spare_workers(monkeypatch, case.removeprefix("spare-"))
+        return
+    if case.startswith("host-call"):
+        _check_bounded_host_calls(case)
         return
     if case == "reader-dies":
         create_data_root(tmp_path)
@@ -753,14 +1724,16 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path,
             self.joined = False
             pools.append(self)
 
-        def submit(self, call, *_):
+        def submit(self, call, *args):
             future = Future()
             if call is child.os.getpid:
                 self.started = True
                 return future  # the start can still be in flight when the Task ends
             if self.broken:
                 raise child.BrokenProcessPool
-            future.set_result({"status": "OK", "result": self})
+            # Spread replies travel through the call's answer file.
+            Path(args[4]).write_bytes(pickle.dumps(pools.index(self)))
+            future.set_result({"status": "OK"})
             return future
 
         def terminate(self):
@@ -771,28 +1744,36 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path,
             self._processes.clear()
 
     monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool: pool.terminate())
+    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: pool.terminate())
     execution = UUID(int=3)
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))
     with use_resource_lease(lease), execution_cancellation(execution):
         with child.warm_child_workers(4, modules=("fixture",)) as start:
+            if case == "deferred-start":
+                assert not pools
+                child.warm_task_workers()
             start()
             assert len(pools) == 3 and all(pool.started for pool in pools)
             if case == "cancelled-during-start":
                 cancel_execution(execution)
                 assert stop_reason() == CANCELLED
-            elif case == "worker-dies":
-                pools[0].broken = True
-                with pytest.raises(
-                    child.ChildInterrupted, match=r"^task_control\.child_process_ended$"
-                ):
-                    child.run_in_child("fixture:work", {})
-                assert child.run_in_child("fixture:work", {}) is pools[3]
-            elif case == "used":
-                assert child.run_in_child("fixture:work", {}) is pools[0]
-                assert len(pools) == 3
+            elif case in {"worker-dies", "used"}:
+                with child_calls("fixture:work", workers=4) as calls:
+                    if case == "worker-dies":
+                        pools[0].broken = True
+                        with pytest.raises(
+                            child.ChildInterrupted, match=r"^task_control\.child_process_ended$"
+                        ):
+                            calls.make({})
+                    calls.make({})
+                    replacement = case == "worker-dies"
+                    assert calls.answer() == (3 if replacement else 0)
+                    assert len(pools) == (4 if replacement else 3)
         assert all(pool.joined and not pool._processes for pool in pools)
         assert all(pool.stopped for pool in pools[1:])
+    # The fake's class closes over this list, a cycle that would keep each fake and its real
+    # doorbell (five semaphores) until a collection.
+    pools.clear()
 
 
 def test_a_shared_argument_ships_once_to_each_worker_of_a_call_set() -> None:
@@ -822,3 +1803,190 @@ def test_a_shared_argument_ships_once_to_each_worker_of_a_call_set() -> None:
             assert first.answer()["length"] == 1_000_000
             second.make({"value": value}, shared={"payload": ("payload-key", small)})
             assert second.answer()["length"] == 10
+
+
+def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
+    """Take a late reply inside the close budget and name a worker still live at its end."""
+    monkeypatch.setattr(child, "task_scratch_directory", lambda: tmp_path)
+    retained = []
+    monkeypatch.setattr(child, "retain_task_scratch_until", retained.append)
+    calls = child.ChildCalls("owner:call", workers=1)
+
+    class Pool:
+        """Provide the weak-referenceable identity the relay addresses."""
+
+    class Reply(Future):
+        def result(self, timeout=None):
+            if entry == "host-stop" and self.running():
+                assert calls._flag.is_file() and timeout is not None and timeout > 0
+                if not finishes:
+                    raise child.FutureTimeout
+                self.set_result({"status": "OK", "result": "settled"})
+            return super().result(timeout=timeout)
+
+    future = Reply()
+    assert future.set_running_or_notify_cancel()
+    calls._pending.append(child._Submitted(1, Pool(), future))
+    wait = child.futures.wait
+
+    def draining(pending, *, timeout=None):
+        assert calls._flag.is_file() and timeout is not None and timeout > 0
+        if finishes:
+            future.set_result({"status": "OK"})
+        return wait(pending, timeout=0)
+
+    monkeypatch.setattr(child, "futures", SimpleNamespace(wait=draining))
+    if entry == "host-stop":
+        with host_stop_scope(lambda: True):
+            if finishes:
+                assert calls.answer() == "settled"
+            else:
+                with pytest.raises(ChildInterrupted, match=r"task_control\.child_stop_deadline"):
+                    calls.answer()
+        if finishes:
+            calls.close()
+            return
+    if finishes:
+        calls.close()
+        assert future.result(timeout=0) == {"status": "OK"}
+        assert not calls._flag.exists() and not retained
+    else:
+        with pytest.raises(ChildInterrupted, match=r"task_control\.child_stop_deadline.*worker 1"):
+            calls.close()
+        assert calls._flag.is_file()
+        assert len(retained) == 1 and not retained[0]()
+        future.set_result({"status": "OK"})
+        assert retained[0]()
+        calls.close()
+
+
+@pytest.mark.proves("task_control.ahead_children_follow_their_owner")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "flag",
+        "first-pool",
+        "broken-before-close",
+        "breaks-in-teardown",
+        "close-reply",
+        "close-deadline",
+        "host-stop-reply",
+        "host-stop-deadline",
+    ],
+)
+def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_path, fault):
+    """Closing keeps shared paths until both live call users have drained despite a stop error."""
+    from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
+
+    if fault.endswith(("-reply", "-deadline")):
+        entry, _, outcome = fault.rpartition("-")
+        _check_child_call_deadline(tmp_path, monkeypatch, outcome == "reply", entry)
+        return
+    failure = OSError("cancel_failed")
+    task, epoch, next_epoch = uuid4(), str(uuid4()), str(uuid4())
+    can_join = False
+
+    class Pool:
+        """A distinct weak-referenceable pool identity."""
+
+        def shutdown(self, **_options):
+            if self is pool_a and fault == "broken-before-close" and not can_join:
+                raise failure
+            joined.append(self)
+
+    pool_a, pool_b = Pool(), Pool()
+    touch, wait = Path.touch, child.futures.wait
+    stopped, joined = [], []
+    first, second = Future(), Future()
+    assert first.set_running_or_notify_cancel() and second.set_running_or_notify_cancel()
+
+    def wait_for_users(pending, *, timeout):
+        assert timeout > 0
+        for user in pending:
+            if user is second or fault == "flag":
+                user.set_result(
+                    answer.read_bytes()
+                )  # A live user's last access precedes its result.
+        return wait(pending, timeout=0)
+
+    def signal(path, *args, **options):
+        if fault == "flag" and path == calls._flag:
+            raise failure
+        touch(path, *args, **options)
+
+    def stop(pool, *, deadline):
+        assert deadline > 0
+        stopped.append(pool)
+        if pool is pool_a and not can_join and fault in {"first-pool", "breaks-in-teardown"}:
+            if fault == "breaks-in-teardown":
+                first.set_exception(BrokenProcessPool("worker lost its reply during teardown"))
+            raise failure
+
+    monkeypatch.setattr(Path, "touch", signal)
+    monkeypatch.setattr(spawn, "stop_pool", stop)
+    monkeypatch.setattr(child, "stop_reason", lambda: CANCELLED if fault != "flag" else None)
+    monkeypatch.setattr(child, "futures", SimpleNamespace(wait=wait_for_users))
+    lease = ResourceLease(task, ResourceAmounts(workers=2))
+    answer: Path
+    calls: child.ChildCalls | child._HostCalls
+
+    def unwind_calls():
+        nonlocal answer, calls
+        with (
+            own_task_scratch(tmp_path, task, epoch),
+            use_resource_lease(lease),
+            child.warm_child_workers(0, modules=()),
+            child_calls("unused:call", workers=1) as active,
+        ):
+            calls = active
+            answer = Path(calls._folder.name) / "answer"
+            answer.write_bytes(b"partial answer")
+            calls._pending.extend(
+                (child._Submitted(1, pool_a, first), child._Submitted(2, pool_b, second))
+            )
+            child._TASK_WORKERS[lease].pools.update({1: pool_a, 2: pool_b})
+            if fault == "broken-before-close":
+                first.set_exception(BrokenProcessPool("worker lost its reply before close"))
+
+    try:
+        missed_reply = fault in {"first-pool", "breaks-in-teardown"}
+        error = ChildInterrupted if missed_reply else OSError
+        match = "task_control.child_stop_deadline" if missed_reply else "cancel_failed"
+        with pytest.raises(error, match=match) as raised:
+            unwind_calls()
+        if missed_reply:
+            assert any("cancel_failed" in note for note in raised.value.__notes__)
+        else:
+            assert raised.value is failure
+        assert second.result(timeout=10) == b"partial answer"
+        assert set(stopped) == {pool_a, pool_b}
+        if fault != "flag":
+            assert joined == [pool_b]
+            assert answer.is_file()
+            assert answer.read_bytes() == b"partial answer"
+            with (
+                pytest.raises(ValueError, match=r"task_scratch\.users_unsettled"),
+                own_task_scratch(tmp_path, task, epoch),
+            ):
+                pytest.fail("a live call still owns the original Task paths")
+            assert reclaim_task_scratch(tmp_path, next_epoch)["removed"] == []
+            assert calls._flag.is_file()
+            if fault == "first-pool":
+                assert not first.done()
+                first.set_result(answer.read_bytes())
+            else:
+                assert isinstance(first.exception(timeout=10), BrokenProcessPool)
+                can_join = True
+                with use_resource_lease(lease):
+                    child.stop_task_workers()
+                assert joined == [pool_b, pool_a]
+            if fault == "broken-before-close":
+                with own_task_scratch(tmp_path, task, epoch):
+                    assert not answer.parent.exists()
+            else:
+                assert reclaim_task_scratch(tmp_path, next_epoch)["removed"] == [str(task)]
+        else:
+            assert first.result(timeout=10) == b"partial answer"
+    finally:
+        child._TASK_WORKERS.pop(lease, None)
+    assert not answer.parent.exists()

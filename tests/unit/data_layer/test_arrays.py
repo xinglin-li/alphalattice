@@ -3,20 +3,26 @@ its profile, and what start does with a staged body."""
 
 from __future__ import annotations
 
-import hashlib
 import json
+import os
 import struct
+import threading
+from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 import numpy as np
 import pandas  # noqa: F401  # Arrow's NumPy conversion loads it: at collection, not in a test
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays
+from alphalattice.kernel.identity import blake3_digest, blake3_filename, file_facts
+from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
 NAN = np.frombuffer(struct.pack("<Q", 0x7FF8000000000123), dtype="<f8")[0]  # a NaN with a payload
@@ -51,16 +57,22 @@ def _packed(columns: dict[str, Any]) -> bytes:
 @pytest.mark.parametrize("kind", list(KINDS), ids=list(KINDS))
 def test_every_lane_kind_reads_back_bit_exact(tmp_path: Path, kind: str) -> None:
     """Columns keep their dtype and bits, NaN payloads and signed zeros included, under the digest
-    a document cites, read back flat as columns and whole as packed bytes."""
+    a document cites, read back flat as columns and whole as packed bytes, a read-only view; the
+    body written to its file is the body made in memory."""
     columns = KINDS[kind]
     array = arrays.describe(columns)
-    assert array.content_digest == hashlib.sha256(_packed(columns)).hexdigest()
-    _path, read = _kept(tmp_path, array)
+    packed = _packed(columns)
+    assert array.content_digest == "blake3:" + blake3(packed).hexdigest()
+    path, read = _kept(tmp_path, array)
+    written = tmp_path / "written"
+    assert array.write(written) == path.stat().st_size
+    assert written.read_bytes() == path.read_bytes()
     back = arrays.read_columns(tmp_path, read, array.content_digest)
     assert {name: (v.dtype.str, v.tobytes()) for name, v in back.items()} == {
         name: (v.dtype.str, v.tobytes()) for name, v in columns.items()
     }
-    assert arrays.read_packed(tmp_path, read, array.content_digest) == _packed(columns)
+    view = arrays.read_packed(tmp_path, read, array.content_digest)
+    assert view == packed and view.readonly
     with pytest.raises(DataError) as refused:
         arrays.read_packed(tmp_path, read, array.content_digest, packed_only=True)
     assert refused.value.failure.code == "data_layer.array_profile_mismatch"
@@ -69,9 +81,13 @@ def test_every_lane_kind_reads_back_bit_exact(tmp_path: Path, kind: str) -> None
 @pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
 def test_a_legacy_packed_lane_reads_back_as_its_bytes_alone(tmp_path: Path) -> None:
     """A lane known only by its packed bytes reads back as those bytes, never as columns."""
-    array = arrays.describe_packed(b"\x00\x01legacy lane")
-    _path, read = _kept(tmp_path, array)
-    assert arrays.read_packed(tmp_path, read, array.content_digest) == b"\x00\x01legacy lane"
+    array = arrays.describe_packed(memoryview(b"\x00\x01legacy lane"))
+    path, read = _kept(tmp_path, array)
+    written = tmp_path / "written"
+    assert array.write(written) == path.stat().st_size
+    assert written.read_bytes() == path.read_bytes()
+    view = arrays.read_packed(tmp_path, read, array.content_digest)
+    assert view == b"\x00\x01legacy lane" and view.readonly
     assert (
         arrays.read_packed(tmp_path, read, array.content_digest, packed_only=True)
         == b"\x00\x01legacy lane"
@@ -157,11 +173,8 @@ def test_a_lane_file_read_in_place_proves_its_name(tmp_path: Path, suffix: str) 
     """A carried lane file reads back under its name and is refused once its bytes change."""
     lane = np.array([1.0, -0.0])
     array = arrays.describe({"value": lane})
-    path = tmp_path / f"{array.content_digest}{suffix}"
-    if suffix == ".bin":
-        path.write_bytes(lane.tobytes())
-    else:
-        _rewrite(path, lane, [2])
+    path = tmp_path / f"{blake3_filename(array.content_digest)}{suffix}"
+    path.write_bytes(lane.tobytes() if suffix == ".bin" else array.body())
     found = arrays.read_file(path)
     assert (found if isinstance(found, bytes) else found["value"].tobytes()) == lane.tobytes()
     if suffix == ".bin":
@@ -174,36 +187,277 @@ def test_a_lane_file_read_in_place_proves_its_name(tmp_path: Path, suffix: str) 
 
 
 @pytest.mark.proves("data_layer.array_start_places_only_a_committed_staged_body")
+def test_a_body_its_capacity_refuses_leaves_nothing_staged(tmp_path: Path) -> None:
+    """requirement: a body's exact size is admitted before any of it is written, so a capacity
+    refusal stages nothing, charges no disk and records no profile."""
+    (tmp_path / "blobs").mkdir()
+    payload = b"\x00\x01a lane its budget refuses"
+    admitted: list[tuple[int, list[Path]]] = []
+
+    def refuse(size: int) -> None:
+        admitted.append((size, list((tmp_path / "blobs").iterdir())))
+        raise DataError("over budget", code="storage.managed_capacity_exceeded")
+
+    class Log:
+        def read(self, _sql: str, _args: tuple[Any, ...]) -> list[Any]:
+            return []
+
+        def record(self, *_args: Any, **_kwargs: Any) -> None:
+            raise AssertionError("a refused body records no profile")
+
+    with pytest.raises(DataError, match="over budget"):
+        arrays.keep_packed(tmp_path, cast(Any, Log()), payload, workspace=None, capacity=refuse)
+    assert admitted == [(len(arrays.describe_packed(payload).body()), [])]
+    assert list((tmp_path / "blobs").iterdir()) == []
+
+
+@pytest.mark.proves("data_layer.array_start_places_only_a_committed_staged_body")
 @pytest.mark.parametrize(
-    ("committed", "placed"),
+    ("kind", "committed"),
     [
-        pytest.param(False, False, id="its profile never committed: collected"),
-        pytest.param(True, True, id="its profile committed: placed"),
+        pytest.param(arrays.TYPE, False, id="array not committed"),
+        pytest.param(arrays.TYPE, True, id="array committed"),
+        pytest.param("research_input", True, id="UUID-named input committed"),
     ],
 )
 def test_start_places_a_staged_body_only_when_its_profile_committed(
-    tmp_path: Path, committed: bool, placed: bool
+    tmp_path: Path, kind: str, committed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A body a crash left staged goes into place when the log holds its profile, and is handed to
-    the collector when it does not."""
-    array = arrays.describe({"value": np.array([1.0, -0.0])})
-    staged = tmp_path / "blobs" / f".{array.artifact_id}.4242{arrays.STAGED}"
+    """A body a crash left staged goes into place when the log holds its profile, and is handed
+    to the collector when it does not. A placed input's content digest is recorded with the
+    file-trust port; an array is sealed only by its first read's proof."""
+    sealed: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        arrays, "record_sealed", lambda path, digest: sealed.append((path.name, digest))
+    )
+    array = arrays.describe_packed(b"staged body") if kind == arrays.TYPE else None
+    artifact = array.artifact_id if array is not None else str(uuid4())
+    staged = tmp_path / "blobs" / f".{artifact}.4242{arrays.STAGED}"
     staged.parent.mkdir()
-    staged.write_bytes(array.body())
-    rows = [("present",)] if committed else []
+    payload = array.body() if array is not None else b"staged body"
+    staged.write_bytes(payload)
+    digest = array.content_digest if array is not None else blake3_digest(payload)
     collected: list[str] = []
+
+    def read(_sql, args):
+        if not committed:
+            return []
+        if args == (artifact,):
+            return [("present", digest, kind)]
+        assert array is not None
+        return [(artifact, "present", json.dumps(array.profile))]
 
     def collect(handle: str) -> bool:
         collected.append(handle)
         (tmp_path / handle).unlink()
         return True
 
-    report = arrays.settle(tmp_path, lambda _sql, _args: rows, collect)
-    handle = f"blobs/{array.artifact_id}" if placed else f"blobs/{staged.name}"
+    report = arrays.settle(tmp_path, read, collect)
+    handle = f"blobs/{artifact}" if committed else f"blobs/{staged.name}"
     assert report == {
-        "placed": [handle] if placed else [],
-        "collected": [] if placed else [handle],
+        "placed": [handle] if committed else [],
+        "collected": [] if committed else [handle],
         "waiting": [],
     }
     left = [path.name for path in staged.parent.iterdir()]
-    assert left == ([array.artifact_id] if placed else [])
+    assert left == ([artifact] if committed else [])
+    assert sealed == ([(artifact, digest)] if committed and kind != arrays.TYPE else [])
+    if committed:
+        assert (tmp_path / handle).read_bytes() == payload
+
+
+class _Record:
+    """The trust record's store, as its composer keeps it across a process's restart."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, TrustEntry] = {}
+
+    def place(self, path: Path) -> tuple[dict[str, TrustEntry], str]:
+        return self.entries, str(path)
+
+    def kept(self, path: Path, key: str, entry: TrustEntry) -> None:
+        """Kept already: `entries` is the record."""
+
+
+class _Center:
+    """The kernel's trust record bound as the composer binds it, on a driven clock: a writer's
+    seal is kept, and a read asks it before reading the bytes."""
+
+    def __init__(self, record: _Record, now: int = 0) -> None:
+        self.record, self.now = record, now
+        self.trust = FileDigestTrust(
+            store=record,
+            lock=threading.Lock(),
+            span=lambda _kind, _name: nullcontext(),
+            time_ns=lambda: self.now,
+            trusting=lambda: True,
+        )
+        file_facts.bind_sealed(self.trust.sealed, self.read)
+
+    def read(self, path: Path, digest: str, handle: Any) -> file_facts.SealRead:
+        if (stamp := self.trust.reuse_stamp(handle)) is None:
+            return False, None
+        return self.trust.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+
+    def settle(self, path: Path) -> None:
+        """Past the racy tick of `path`'s newest clock, without waiting."""
+        self.now = max(self.now, max(file_stamp(path)[-2:]) + 10**10)
+
+
+@pytest.fixture
+def center() -> Any:
+    """A trust record bound for the test, the composer's binding restored after it."""
+    sealed, reads = list(file_facts._SEALED), list(file_facts._READS)
+    yield _Center(_Record())
+    file_facts._SEALED[:], file_facts._READS[:] = sealed, reads
+
+
+def _counted_proofs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Each proof of a body's bytes by its artifact_id: the one BLAKE3 of the bytes it takes (a
+    read takes no other)."""
+    proofs: list[bool] = []
+    hasher = arrays.integrity_blake3
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        proofs.append(True)
+        return hasher(*args, **kwargs)
+
+    monkeypatch.setattr(arrays, "integrity_blake3", counted)
+    return proofs
+
+
+def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _Center) -> None:
+    """The door's first read rewrites the body with its own bytes under a new stamp, settled,
+    after the door read them and before it looks at the stamp again."""
+    opened, rewrites = pq.ParquetFile, [True]
+
+    class Rewritten:
+        def __init__(self, source: Any, **options: Any) -> None:
+            self.reader = opened(source, **options)
+
+        def read(self) -> Any:
+            table = self.reader.read()
+            if rewrites:
+                rewrites.pop()
+                _rewritten(path, path.read_bytes())
+                center.settle(path)
+            return table
+
+        def close(self) -> None:
+            self.reader.close()
+
+    monkeypatch.setattr(arrays.pq, "ParquetFile", Rewritten)
+
+
+def _rewritten(path: Path, body: bytes) -> None:
+    """`body` written in place, its stamp moved past the last one: a rewrite inside one clock
+    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock."""
+    before = path.stat().st_mtime_ns
+    path.write_bytes(body)
+    os.utime(path, ns=(before, before + 10**9))
+
+
+def _changed(path: Path, center: _Center) -> None:
+    """The body rewritten in place with other values of its shape, under a new stamp."""
+    scores = np.array([[9.0, 9.0], [9.0, 9.0]])
+    table = pq.read_table(path)
+    sink = pa.BufferOutputStream()
+    pq.write_table(
+        table.set_column(0, "scores", pa.array(scores.reshape(-1))), sink, use_dictionary=False
+    )
+    _rewritten(path, sink.getvalue().to_pybytes())
+    center.settle(path)
+
+
+FORMS = {
+    "a fresh write then reads: proved while its stamp is inside the racy tick": ("fresh", 3, None),
+    "a read after a restart: the writer's seal holds, no proof": ("restart", 0, None),
+    "a stamp change, the same bytes: proved once, then trusted under its new stamp": (
+        "stamp",
+        1,
+        None,
+    ),
+    "no seal (an older writer's): recorded by its first proof past the racy tick": (
+        "unsealed",
+        2,
+        None,
+    ),
+    "a body changed under a new stamp: proved and refused": (
+        "changed",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "a torn body: refused before any proof": ("torn", 0, "data_layer.array_tampered"),
+    "a body rewritten while it is read: proved, then trusted after a read under one stamp": (
+        "observed",
+        2,
+        None,
+    ),
+    "a recovered body rewritten with other values: refused after a restart": (
+        "placed",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "an older release's seal over other values of its shape: proved and refused": (
+        "legacy",
+        1,
+        "data_layer.array_tampered",
+    ),
+    "no record bound: every read proves": ("unbound", 3, None),
+}
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+@pytest.mark.parametrize("name", list(FORMS), ids=list(FORMS))
+def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
+    tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """requirement: a body sealed by its writer or a proving read is trusted only while its
+    settled stamp holds across the read; else it is proved, and other values are refused."""
+    form, proofs, code = FORMS[name]
+    columns = KINDS["three columns of one 2-D shape"]
+    array = arrays.describe(columns)
+    path, read = _kept(tmp_path, array)
+    if form == "legacy":
+        _changed(path, center)  # other values of its shape, which no proof sealed
+    elif form not in ("unsealed", "placed"):
+        file_facts.record_sealed(path, arrays._artifact_seal(array.artifact_id))
+    if form == "placed":
+        path.replace(path.with_name(f".{array.artifact_id}.4242{arrays.STAGED}"))
+
+        def recovery_read(sql, args):
+            if args == (array.artifact_id,):
+                return [("present", array.content_digest, arrays.TYPE)]
+            return read(sql, args)
+
+        arrays.settle(tmp_path, recovery_read, lambda _handle: False)
+        _changed(path, center)
+    if form == "legacy":
+        file_facts.record_sealed(path, f"blake3:{array.artifact_id}")  # its seal's old form
+    if form not in ("fresh", "unsealed"):
+        center.settle(path)
+    if form in ("restart", "placed"):
+        center = _Center(center.record, center.now)  # the next process, its record kept
+    if form == "stamp":
+        _rewritten(path, path.read_bytes())
+        center.settle(path)
+    if form == "changed":
+        _changed(path, center)
+    if form == "torn":
+        path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+        center.settle(path)
+    if form == "unbound":
+        file_facts._READS[:] = []
+    if form == "observed":
+        _rewritten_while_read(monkeypatch, path, center)
+    counted = _counted_proofs(monkeypatch)
+    for index in range(3):
+        if code is not None:
+            with pytest.raises(DataError) as refused:
+                arrays.read_packed(tmp_path, read, array.content_digest)
+            assert refused.value.failure.code == code
+            break
+        assert arrays.read_packed(tmp_path, read, array.content_digest) == _packed(columns)
+        if form == "unsealed" and index == 0:
+            center.settle(path)
+    assert len(counted) == proofs

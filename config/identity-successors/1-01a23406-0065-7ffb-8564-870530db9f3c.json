@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:f4992db52d683a6cf36b267fb8a052c240991d786b8baa062c628c26ae39e95e",
+   "successor": "blake3:793f946765172869901e422df7929c8d796bfd05b756196c526bef13b44fdfcc",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:22f51326c8c160f8e913c93eb435bc6d5f7f30cf69b0b5e5d673c89a54b9ac9d",
+   "successor": "blake3:cf178bef825d421c2f6febc1a059bbb719b07f17103c6498f10332d22c13fcae",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:3bb17508d3768bb8fa32a9b445c854e1b60b8bfdc8b1fc5d4184bdadc3912fba",
+   "successor": "blake3:aa2b1e0d8d28bb5bd4a2af4ef00f5c2350aa6bd79019d464118b8c4756e6cec4",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0254846d0aedf052e987a49832fc91ca42b66601f0dc6d35b04607013c7f4963",
+   "successor": "blake3:9fa85c5b20e5f9b03621000b34fd9b1813f5930292846fc66b86c2d503e8974d",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e70584af68e57e45763ca4c904efc965bb0fd4339c432be99b0d849ea4f514b1",
+   "successor": "blake3:15ab732c215247219714159c64455d0c5df18efb73bdb2767bbd012bb13eacb3",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:734c4435f0dc264805c0f61ea5f497e42e1c1ddd1062a933f11fdc340cfb9631",
+   "successor": "blake3:cb3b08b3b47f37af91aa09a51351da7e0931df6a0e1bd933e6c51ed5da5b6d3d",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:acea6c01c859e4dc45a78f72f6b35e7228bd93d5b349e6a8078e125794f72ec2",
+   "successor": "blake3:493889793b112f3573160c506e1d929e8f97379bf642c479884479a9461c924c",
+   "change": "Refuse closed-session bars and avoid duplicate universe storage",
+   "reason": "Equal values: the requested calendar range is now bound into the bar-admission seal, and the head is composed with the current develop. The same seven roles take new implementation identities. Paired clean runs on fresh development workspaces, in both orders, read this exact head against the previously proved head all equal: 11 listing families, 47,370 records and the first-use and next-day answers. That chain reaches the develop base, which read all equal earlier."
+  }
+ ]
+}

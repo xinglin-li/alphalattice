@@ -29,6 +29,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 from alphalattice.investment.risk_research.experiments.execution import (
     RiskDevelopmentExecution,
 )
+from alphalattice.kernel.identity import blake3_from_filename
 from alphalattice.protocols.research_authoring.contracts import (
     ResearchExecutionEvidence,
     ResolvedResearchAuthority,
@@ -36,6 +37,7 @@ from alphalattice.protocols.research_authoring.contracts import (
 )
 from devtools.architecture.evidence_roots import PLAYPEN_ROOT
 from tests._support import development_universe
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest
 from tests.researcher_methodology_surface.factor_web_support import (
@@ -138,8 +140,8 @@ def risk_development_run(
     )
     program = SealedResearchProgram.create(
         kind=RISK_EXPERIMENT_KIND,
-        envelope_hash="0" * 64,
-        desk_program_hash="1" * 64,
+        envelope_hash=fixture_digest("risk fixture envelope"),
+        desk_program_hash=fixture_digest("risk fixture program"),
         resolved_sessions=requested,
         catalog_hash=binding.catalog_hash,
         method_binding_hash=binding.development_binding_hash,
@@ -289,7 +291,9 @@ def alpha_seed(factor_seed, tmp_path_factory):
         copy_workspace(factor_seed[0], root)
         factor_task, report, _export = factor_seed[1:]
         baseline = Path(report["document"]["experiment"]["baseline_workspace"])
-        original = read_factor_bundle(root, baseline.parent.name)
+        binding_hash = blake3_from_filename(baseline.parent.name)
+        assert binding_hash is not None, baseline
+        original = read_factor_bundle(root, binding_hash)
         source, _ = factor_input_paths(root, original.binding_hash)
         manifest = read_research_workspace_manifest(root)
         history.open_history(manifest.workspace_id, manifest.workspace_id, root)

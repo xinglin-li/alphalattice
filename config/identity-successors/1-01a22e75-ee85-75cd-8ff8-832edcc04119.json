@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7eb134dbe44596ed924b975c98d3b582cc891cf83da228054cb8a2c0c4bca343",
+   "successor": "blake3:f063d066219bd93a0ec84c34e446a0b10f56e64eef40828fe557f34ee6a462c0",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:98a44d6099f051c8a6ad6886bcde57e52f4da2ccc2e6aad929cf6072731f0bbe",
+   "successor": "blake3:a0c3e51804849fefa95c103374b3189cb8c1d67aa945485c1d5fcd1da26b5424",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:5558c4b52290688e16f18b7db050ad742badf315b36528182648f90f524e6367",
+   "successor": "blake3:a1d669343869f6e10125a1db57302a0a66226f5ae3e2d677c0deee0fcdf40624",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:a8f25d2017f0078531360cd15333830bef9c22641f31ae6e6f8b5234479cba6e",
+   "successor": "blake3:dd439be099fa265e377b28082f5ee892f37189646a7e7441d4722fd087ed2e02",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:848eb0c783cf77d946658364143c1a4f5219ab9af5f4a1525f64a1c6dd8e25e0",
+   "successor": "blake3:a9004783dd5075e21a17dca2ea058b7661781d4df2f8fbc78551b229ee320c29",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:547497eab2fcfa07669fb7d0136ae7e517c72ccfe6d0252942ed0632ad64e3be",
+   "successor": "blake3:58fc0fba1c12e16afcb834906f1857938040baab7d3e0006518a3eb24e41f7f2",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:062a1537f7dc73f3ea18ecf3e8ef9ba4daa11176b8eff0e6b9054db11be4d687",
+   "successor": "blake3:05189d1e0346406e680b208800bd7f28f87efaee11ef33893fecc2f4d80f8471",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6ea338e844d0c90e431d7d9cce42c446c6f9b1f56af671eb75a84af0ef81d0ad",
+   "successor": "blake3:a25d861b48ec71b47c4b8bbf802e164d526d66d3b875a51d9c46ba3ab60b370b",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6ea338e844d0c90e431d7d9cce42c446c6f9b1f56af671eb75a84af0ef81d0ad",
+   "successor": "blake3:a25d861b48ec71b47c4b8bbf802e164d526d66d3b875a51d9c46ba3ab60b370b",
+   "change": "Reduce memory used by Feature and Panel availability and history reads",
+   "reason": "Feature values reach training in bounded Arrow batches; the clean replay at this head found every stored result and Panel file equal, so the nine roles move by source only"
+  }
+ ]
+}

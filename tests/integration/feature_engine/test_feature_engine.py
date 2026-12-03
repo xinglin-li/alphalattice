@@ -7,10 +7,12 @@ import math
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 import pytest
@@ -18,9 +20,10 @@ import pytest
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildCalls, ChildRefused
+from alphalattice.control.task_control.child import ChildCalls, ChildRefused, warm_child_workers
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import (
     FeatureCatalogLayer,
@@ -63,6 +66,7 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
     SectorRevisionMapActivationCoordinator,
 )
+from alphalattice.foundation.feature_engine.runtime import service as feature_service
 from alphalattice.foundation.feature_engine.runtime.service import (
     FeatureFoundationService,
 )
@@ -82,7 +86,9 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
+from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support import development_universe, sufficient_universe
+from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
@@ -173,9 +179,9 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
 
     manifest = fixture_manifest()
     as_of = SESSIONS[300]
-    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy="a" * 64)
+    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     _outcome, manifest_one = build_and_publish(
-        held, manifest, spy="a" * 64, as_of=as_of, observed_at=NOW, refresh_sector=True
+        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
     )
     shipped = FeatureCatalog.load()
     listings = tuple(item.listing_id for item in manifest.listings)
@@ -185,7 +191,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         start=SESSIONS[0],
         end=as_of,
         include_lineage=False,
-    )
+    ).to_pylist()
     extended, layer, column, spec = extended_formula_layer(shipped)
     assert layer.base.binding.catalog_hash == shipped.binding.catalog_hash
     source = FeatureClosureSourceRepository(held.market_data.database.path)
@@ -230,7 +236,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     _outcome, manifest_two = build_and_publish(
         replace(held, feature_state=feature_state, service=service, publisher=publisher),
         manifest,
-        spy="a" * 64,
+        spy=fixture_digest("a"),
         as_of=as_of,
         observed_at=NOW + timedelta(hours=1),
         invalidations=(
@@ -246,7 +252,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
             start=SESSIONS[0],
             end=as_of,
             include_lineage=False,
-        )
+        ).to_pylist()
     }
     assert len(after) == len(before)
     for row in before:
@@ -347,9 +353,9 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
 
     manifest = fixture_manifest()
     as_of = SESSIONS[300]
-    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy="a" * 64)
+    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     build_and_publish(
-        held, manifest, spy="a" * 64, as_of=as_of, observed_at=NOW, refresh_sector=True
+        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
     )
     shipped = FeatureCatalog.load()
     extended, layer, column, _spec = extended_formula_layer(shipped)
@@ -385,7 +391,7 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
     request = FeatureBuildRequest.create(
         manifest_revision=manifest.revision_sha256,
         catalog=extended.binding,
-        spy_revision="a" * 64,
+        spy_revision=fixture_digest("a"),
         history_start=SESSIONS[0],
         as_of_session=as_of,
         invalidations=(
@@ -401,7 +407,7 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
             catalog_hash=column_hash,
             start=SESSIONS[0],
             end=as_of,
-        )
+        ).to_pylist()
         return {(row["listing_id"], row["session_date"]): str(row["row_hash"]) for row in rows}
 
     def interrupted(self, catalog_hashes, *, connection):
@@ -646,11 +652,27 @@ def test_an_activated_catalog_is_layered_on_the_shipped_one() -> None:
     assert FeatureCatalogLayer.over(narrowed).parts == (narrowed,)
 
 
-def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
+@pytest.mark.parametrize(
+    ("base_factor_count", "closed_rows", "column_factor"),
+    [
+        pytest.param(2, 0, "formula_x", id="ordinary"),
+        pytest.param(53, 4096, "formula_x", id="reopened-year"),
+        pytest.param(2, 0, "_part_cutoffs_0", id="alias-collision"),
+    ],
+)
+def test_a_layered_catalog_reads_its_rows_composed_from_its_parts(
+    base_factor_count: int, closed_rows: int, column_factor: str
+) -> None:
     """A layered catalog reads its rows composed from its parts."""
 
-    base, column, layered = "a" * 64, "c" * 64, "b" * 64
-    connection = duckdb.connect(":memory:")
+    base, column, layered = ("blake3:" + digit * 64 for digit in "acb")
+    base_factors = (
+        "factor_a",
+        "factor_m",
+        *(f"factor_n{i:02}" for i in range(base_factor_count - 2)),
+    )
+    factors = (*base_factors, column_factor)
+    connection = connect_duckdb(":memory:", read_only=False)
     try:
         connection.execute(
             "CREATE TABLE feature_daily_current (listing_id VARCHAR NOT NULL, "
@@ -668,20 +690,20 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
         ensure_feature_current_schema(
             connection,
             catalog_hash=base,
-            factor_ids=("factor_a", "factor_m"),
+            factor_ids=base_factors,
             activated_at=datetime(2026, 8, 14, tzinfo=UTC),
         )
         assert connection.execute(
             "SELECT constraint_column_names FROM duckdb_constraints() "
             "WHERE table_name = 'feature_daily_current' AND constraint_type = 'PRIMARY KEY'"
         ).fetchone() == (["listing_id", "session_date", "catalog_hash"],)
-        base_cutoffs = json.dumps(
-            {"factor_a": "2026-08-13", "factor_m": None}, sort_keys=True, separators=(",", ":")
-        )
-        column_cutoffs = json.dumps({"formula_x": "2026-08-12"}, separators=(",", ":"))
+        base_cutoffs = {factor: "2026-08-13" for factor in base_factors}
+        base_cutoffs["factor_m"] = None
+        base_json = json.dumps(base_cutoffs, sort_keys=True, separators=(",", ":"))
+        column_cutoffs = json.dumps({column_factor: "2026-08-12"}, separators=(",", ":"))
         connection.execute(
-            "INSERT INTO feature_input_cutoff_set VALUES ('cb', ?, 2), ('cx', ?, 1)",
-            [base_cutoffs, column_cutoffs],
+            "INSERT INTO feature_input_cutoff_set VALUES ('cb', ?, ?), ('cx', ?, 1)",
+            [base_json, base_factor_count, column_cutoffs],
         )
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
@@ -690,31 +712,35 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
             "'x', 'm', 'cb', 'hb', TIMESTAMP '2026-08-14 00:00:00', 1.0, 2.0)",
             [base],
         )
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash=layered,
-            factor_ids=("factor_a", "factor_m", "formula_x"),
-            activated_at=datetime(2026, 8, 15, tzinfo=UTC),
-            parts=((base, ("factor_a", "factor_m")), (column, ("formula_x",))),
-        )
+        try:
+            ensure_feature_current_schema(
+                connection,
+                catalog_hash=layered,
+                factor_ids=factors,
+                activated_at=datetime(2026, 8, 15, tzinfo=UTC),
+                parts=((base, base_factors), (column, (column_factor,))),
+            )
+        except duckdb.BinderException as error:
+            pytest.fail(f"The layered cutoff projection could not bind. {error}")
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
             "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, formula_x) VALUES ('L', DATE '2026-08-13', ?, 'r2', 'x', "
+            f'row_hash, updated_at, "{column_factor}") '
+            "VALUES ('L', DATE '2026-08-13', ?, 'r2', 'x', "
             "'m', 'cx', 'hx', TIMESTAMP '2026-08-15 00:00:00', 3.0)",
             [column],
         )
         connection.execute(
             "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
             "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, factor_a, factor_m, formula_x) VALUES ('L', "
+            f"row_hash, updated_at, factor_a, factor_m, \"{column_factor}\") VALUES ('L', "
             "DATE '2026-08-13', ?, 'r', 'x', 'm', 'cb', 'whole', "
             "TIMESTAMP '2026-08-12 00:00:00', 9.0, 9.0, 9.0)",
             [layered],
         )
         composed = connection.execute(
-            "SELECT session_date, factor_a, factor_m, formula_x, input_cutoffs_json, row_hash, "
-            "updated_at, raw_input_hash, source_verification_receipt_hash "
+            f'SELECT session_date, factor_a, factor_m, "{column_factor}", input_cutoffs_json, '
+            "row_hash, updated_at, raw_input_hash, source_verification_receipt_hash "
             "FROM feature_daily_runtime WHERE catalog_hash = ?",
             [layered],
         ).fetchall()
@@ -725,7 +751,7 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
                 2.0,
                 3.0,
                 json.dumps(
-                    {"factor_a": "2026-08-13", "factor_m": None, "formula_x": "2026-08-12"},
+                    {**base_cutoffs, column_factor: "2026-08-12"},
                     sort_keys=True,
                     separators=(",", ":"),
                 ),
@@ -746,6 +772,36 @@ def test_a_layered_catalog_reads_its_rows_composed_from_its_parts() -> None:
             )
         connection.execute("DELETE FROM feature_daily_current WHERE catalog_hash = ?", [layered])
         assert_rows_carry_installed_catalog(connection, catalog_hash=layered, parts=(base, column))
+        if closed_rows:
+            connection.execute("SET threads = 1")
+            connection.execute("SET memory_limit = '96 MiB'")
+            connection.execute(
+                """
+                INSERT INTO feature_daily_current (
+                    listing_id, session_date, catalog_hash, raw_input_hash, action_set_hash,
+                    market_reference_revision, cutoff_set_hash, row_hash, updated_at
+                )
+                SELECT 'closed-' || n, DATE '2025-12-31', catalog_hash, 'r', 'x', 'm',
+                       cutoff_set_hash, 'h', TIMESTAMP '2026-01-01'
+                FROM range(?) AS generated(n)
+                CROSS JOIN (VALUES (?, 'cb'), (?, 'cx')) AS parts(catalog_hash, cutoff_set_hash)
+                """,
+                [closed_rows, base, column],
+            )
+            try:
+                cutoff_rows = connection.sql(
+                    """
+                    SELECT input_cutoffs_json FROM feature_daily_runtime
+                    WHERE catalog_hash = ?
+                      AND session_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
+                    ORDER BY session_date, listing_id
+                    """,
+                    params=[layered],
+                ).to_arrow_table()
+            except duckdb.OutOfMemoryException as error:
+                pytest.fail(f"The reopened-year cutoff projection exceeded its grant. {error}")
+            assert cutoff_rows.num_rows == closed_rows
+            assert cutoff_rows.column(0).unique().to_pylist() == [composed[0][4]]
     finally:
         connection.close()
 
@@ -769,23 +825,13 @@ def test_current_feature_storage_rejects_duplicate_axis() -> None:
 
 def test_panel_history_eligibility_exposes_warmup_without_dropping_partial_history() -> None:
     factor_ids = ("factor-a", "factor-b")
-    availability = [
+    availability = pa.table(
         {
-            "session_date": "2024-01-02",
-            "factor_id": factor_id,
-            "status": "unavailable",
-            "coverage": 0.0,
+            "session_date": [date(2024, 1, 2)] * 2 + [date(2024, 1, 3)] * 2,
+            "factor_id": factor_ids * 2,
+            "status": ["unavailable", "unavailable", "available", "available"],
+            "coverage": [0.0, 0.0, 1.0, 1.0],
         }
-        for factor_id in factor_ids
-    ]
-    availability.extend(
-        {
-            "session_date": "2024-01-03",
-            "factor_id": factor_id,
-            "status": "available",
-            "coverage": 1.0,
-        }
-        for factor_id in factor_ids
     )
 
     eligibility = derive_feature_panel_history_eligibility(
@@ -798,6 +844,9 @@ def test_panel_history_eligibility_exposes_warmup_without_dropping_partial_histo
     assert eligibility.warmup_session_count == 1
     assert eligibility.observed_session_count == 2
     assert eligibility.safe_summary()["eligibility_hash"] == eligibility.eligibility_hash
+    duplicate = pa.concat_tables([availability, availability.slice(0, 1)])
+    with pytest.raises(ValueError, match="contains duplicate availability"):
+        derive_feature_panel_history_eligibility(duplicate, factor_ids=factor_ids)
 
 
 class FailingFixturePanelRecoveryBinding:
@@ -1064,10 +1113,15 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     )
     prior, today = SESSIONS[400:402]
     workspace = panel_workspace(
-        tmp_path / "partial", manifest, end=prior, spy="a" * 64, provider=provider
+        tmp_path / "partial", manifest, end=prior, spy=fixture_digest("a"), provider=provider
     )
     _first, original = build_and_publish(
-        workspace, manifest, spy="a" * 64, as_of=prior, observed_at=NOW, refresh_sector=True
+        workspace,
+        manifest,
+        spy=fixture_digest("a"),
+        as_of=prior,
+        observed_at=NOW,
+        refresh_sector=True,
     )
     missing = manifest.listings[-1].listing_id
     usable = replace(manifest, listings=manifest.listings[:-1])
@@ -1077,7 +1131,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
         listing_id=MarketReference.spy(manifest).listing_id,
         provider=workspace.provider.name,
         symbol="SPY",
-        revision_hash="b" * 64,
+        revision_hash=fixture_digest("b"),
         action_audit_receipt_hash=None,
         latest_session=today,
         observed_at=NOW + timedelta(days=1),
@@ -1085,7 +1139,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     outcome, partial = build_and_publish(
         workspace,
         manifest,
-        spy="b" * 64,
+        spy=fixture_digest("b"),
         as_of=today,
         observed_at=NOW + timedelta(days=1),
         invalidations=new_session_invalidations(manifest, today),
@@ -1162,7 +1216,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     _resumed, complete = build_and_publish(
         workspace,
         manifest,
-        spy="b" * 64,
+        spy=fixture_digest("b"),
         as_of=today,
         observed_at=NOW + timedelta(days=1),
         invalidations=new_session_invalidations(recovered, today),
@@ -1230,7 +1284,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     _masked, restricted = build_and_publish(
         workspace,
         manifest,
-        spy="b" * 64,
+        spy=fixture_digest("b"),
         as_of=today,
         observed_at=NOW + timedelta(days=1),
         invalidations=(
@@ -1285,7 +1339,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
 
     manifest, provider = development_panel_inputs()
     day_one, day_two = SESSIONS[-2], SESSIONS[-1]
-    spy_one, spy_two = "a" * 64, "b" * 64
+    spy_one, spy_two = fixture_digest("a"), fixture_digest("b")
     workspace = panel_workspace(
         tmp_path / "daily", manifest, end=day_one, spy=spy_one, provider=provider
     )
@@ -1470,7 +1524,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         workspace=workspace.market_data.workspace, resolver=workspace.resolver
     ).close(
         protected_panel_snapshot_hashes=(str(manifest_two["snapshot_hash"]),),
-        cutover_acceptance_marker_hash="c" * 64,
+        cutover_acceptance_marker_hash=fixture_digest("cutover acceptance"),
         completed_at=NOW + timedelta(days=1, hours=1),
     )
     assert availability_bindings() == before
@@ -1505,7 +1559,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
                 affected_sessions=(correction_session,),
                 source_fields=("provider_adjusted_close",),
                 factor_ids=("rev_21",),
-                source_receipt_hash="e" * 64,
+                source_receipt_hash=fixture_digest("adjusted return correction"),
             ),
         ),
         refresh_sector=False,
@@ -1622,6 +1676,9 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     assert outcome.status is FeatureBuildStatus.BLOCKED
     assert outcome.failure_code == "feature.materialization_failed"
     failure = outcome.coverage_summary["materialization_failure"]
+    frames = failure.pop("traceback", ())
+    assert frames and frames[-1].endswith(" in fail_materialization")
+    assert all("/" not in frame and "\\" not in frame for frame in frames)
     assert failure == {
         "stage": "base_feature_materialization",
         "exception_type": "ValueError",
@@ -1685,6 +1742,7 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
             progress_sink=updates.append,
             session_authority_resolver=fixture_session_authority,
             feature_workers=workers,
+            prepare_in_host=workers == 3,
         )
         request = FeatureBuildRequest.create(
             manifest_revision=manifest.revision_sha256,
@@ -1710,7 +1768,64 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
 
         monkeypatch.setattr(feature_state, "feature_source_inputs_by_listing", counted_set)
         monkeypatch.setattr(feature_state, "feature_source_inputs", counted_single)
-        service.build(request, observed_at=NOW, refresh_sector=False)
+        # The 15 candidates fit the source check, but this fixture has more than two years
+        # of history. The Feature owner must start the held workers before materialization.
+        warmed = []
+        stopped = []
+        stop_workers = feature_service.stop_task_workers
+        seal_years = feature_state.seal_closed_feature_years
+        lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
+        with (
+            use_resource_lease(lease),
+            warm_child_workers(workers, modules=()) as start,
+            monkeypatch.context() as patch,
+        ):
+
+            def start_fallback(updates=updates, start=start, warmed=warmed):
+                assert not updates
+                start()
+                warmed.append(True)
+
+            def stop_before_seal(stop=stop_workers, stopped=stopped):
+                stop()
+                stopped.append(True)
+
+            def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
+                assert stopped == [True]
+                return seal(*args, **kwargs)
+
+            patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
+            if workers > 1:
+                from alphalattice.control.task_control.child import ChildCalls
+
+                first_listing_progress = []
+                make = ChildCalls.make
+
+                def count_start(
+                    calls,
+                    arguments,
+                    *,
+                    shared=None,
+                    recorded=first_listing_progress,
+                    updates=updates,
+                    make=make,
+                ):
+                    recorded.append(
+                        any(
+                            update.stage_id == "base_feature_materialization"
+                            and update.completed_units == 1
+                            for update in updates
+                        )
+                    )
+                    return make(calls, arguments, shared=shared)
+
+                patch.setattr(ChildCalls, "make", count_start)
+            patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
+            patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
+            service.build(request, observed_at=NOW, refresh_sector=False)
+            if workers > 1:
+                assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
+        assert warmed == ([True] if workers == 3 else [])
         budget = math.ceil(len(listed) / 25)
         assert reads == {"sets": budget, "fallbacks": 0}, (
             f"COUNT STOP op=healthy_build_reads observed={reads} budget={budget}/0 "
@@ -1750,7 +1865,7 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
     written: dict[int, tuple[object, ...]] = {}
     for workers in (1, 3):
         workspace = panel_workspace(
-            tmp_path / f"workers-{workers}", manifest, end=as_of, spy="a" * 64
+            tmp_path / f"workers-{workers}", manifest, end=as_of, spy=fixture_digest("a")
         )
         workspace.provider.sectors = {
             item.symbol: f"Sector-{index // 10}" for index, item in enumerate(manifest.listings)
@@ -1758,7 +1873,12 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
         workspace.provider.sectors["SPY"] = "Reference"
         workspace.service.feature_workers = workers
         outcome, published = build_and_publish(
-            workspace, manifest, spy="a" * 64, as_of=as_of, observed_at=NOW, refresh_sector=True
+            workspace,
+            manifest,
+            spy=fixture_digest("a"),
+            as_of=as_of,
+            observed_at=NOW,
+            refresh_sector=True,
         )
         chunks = published["chunks"]
         assert isinstance(chunks, list) and chunks
@@ -1787,33 +1907,50 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
     assert written[1] == written[3]
 
 
-def test_panel_fails_closed_below_coverage_and_small_sector() -> None:
+@pytest.mark.parametrize(
+    ("values", "sector_sizes", "reason"),
+    [
+        pytest.param(tuple(range(8)), (4, 4), "sector_sample_below_5", id="small-sector"),
+        pytest.param((1,), (1,), "sector_sample_below_5", id="one-listing"),
+        pytest.param(tuple(range(8)), (4, 3), "missing-sector", id="missing-sector"),
+        pytest.param((2,) * 10, (5, 5), "feature_mad_zero", id="ties"),
+        pytest.param((*range(11), float("nan")), (6, 6), "coverage_below_98_percent", id="nan"),
+    ],
+)
+def test_panel_fails_closed_below_coverage_and_small_sector(
+    values: tuple[float, ...], sector_sizes: tuple[int, ...], reason: str
+) -> None:
     catalog = FeatureCatalog.load()
     materializer = SectorNeutralPanelMaterializer(catalog)
-    rows = []
-    for index in range(8):
-        rows.append(
+    axis = tuple(f"l{index}" for index in range(len(values)))
+    sectors = [f"sector-{index}" for index, size in enumerate(sector_sizes) for _ in range(size)]
+    inputs = dict(
+        feature_rows=[
             {
-                "listing_id": f"l{index}",
+                "listing_id": listing_id,
                 "session_date": "2026-08-03",
-                **{factor: float(index) for factor in catalog.factor_ids},
+                **dict.fromkeys(catalog.factor_ids, float(value)),
             }
-        )
-    panel = materializer.materialize(
-        feature_rows=rows,
-        active_listing_ids=tuple(f"l{index}" for index in range(8)),
-        manifest_revision="a" * 64,
-        sector_revision="s" * 64,
-        sector_by_listing_id={
-            f"l{index}": "sector-a" if index < 4 else "sector-b" for index in range(8)
-        },
-        spy_revision="p" * 64,
+            for listing_id, value in zip(axis, values, strict=True)
+        ],
+        active_listing_ids=axis,
+        manifest_revision=fixture_digest("a"),
+        sector_revision=fixture_digest("s"),
+        sector_by_listing_id=dict(zip(axis, sectors, strict=False)),
+        spy_revision=fixture_digest("p"),
     )
+    if reason == "missing-sector":
+        with pytest.raises(ValueError, match="no complete active sector revision"):
+            materializer.materialize(**inputs)
+        return
+    panel = materializer.materialize(**inputs)
     assert not panel.complete
     assert not panel.admission.research_admissible
-    assert "active_sector_sample_below_5" in panel.admission.structural_failure_reasons
     assert {item["status"] for item in panel.availability} == {"unavailable"}
-    assert {item["reason"] for item in panel.availability} == {"sector_sample_below_5"}
+    assert {item["reason"] for item in panel.availability} == {reason}
+    assert panel.rows.loc[:, list(catalog.factor_ids)].isna().all().all()
+    if reason == "sector_sample_below_5":
+        assert "active_sector_sample_below_5" in panel.admission.structural_failure_reasons
 
 
 def test_sector_token_budget_defers_without_sleep(tmp_path) -> None:
@@ -1846,12 +1983,12 @@ def test_panel_fails_closed_at_97_point_5_percent_coverage() -> None:
     panel = SectorNeutralPanelMaterializer(catalog).materialize(
         feature_rows=rows,
         active_listing_ids=active,
-        manifest_revision="m" * 64,
-        sector_revision="s" * 64,
+        manifest_revision=fixture_digest("m"),
+        sector_revision=fixture_digest("s"),
         sector_by_listing_id={
             listing_id: f"sector-{index % 5}" for index, listing_id in enumerate(active)
         },
-        spy_revision="p" * 64,
+        spy_revision=fixture_digest("p"),
     )
     assert {item["reason"] for item in panel.availability} == {"coverage_below_98_percent"}
 
@@ -1867,9 +2004,14 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
 
     manifest = fixture_manifest()
     as_of = SESSIONS[-1]
-    workspace = panel_workspace(tmp_path / "stale", manifest, end=as_of, spy="a" * 64)
+    workspace = panel_workspace(tmp_path / "stale", manifest, end=as_of, spy=fixture_digest("a"))
     _built, published = build_and_publish(
-        workspace, manifest, spy="a" * 64, as_of=as_of, observed_at=NOW, refresh_sector=True
+        workspace,
+        manifest,
+        spy=fixture_digest("a"),
+        as_of=as_of,
+        observed_at=NOW,
+        refresh_sector=True,
     )
     snapshot = str(published["snapshot_hash"])
 
@@ -1927,9 +2069,9 @@ def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_pat
 
     manifest = fixture_manifest()
     as_of = SESSIONS[300]
-    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy="a" * 64)
+    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     build_and_publish(
-        held, manifest, spy="a" * 64, as_of=as_of, observed_at=NOW, refresh_sector=True
+        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
     )
     shipped = FeatureCatalog.load()
     connection = duckdb.connect(str(held.market_data.path))
@@ -1986,7 +2128,7 @@ def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_pat
     _outcome, published = build_and_publish(
         replace(held, feature_state=feature_state, service=service, publisher=publisher),
         manifest,
-        spy="a" * 64,
+        spy=fixture_digest("a"),
         as_of=as_of,
         observed_at=NOW + timedelta(hours=1),
         invalidations=(

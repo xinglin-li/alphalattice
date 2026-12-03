@@ -26,6 +26,7 @@ from alphalattice.foundation.data_layer.reading import (
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
+from alphalattice.kernel import storage
 
 
 def write_execution_outcome(
@@ -110,10 +111,12 @@ def write_execution_outcome(
             log.flush()
         else:  # another workspace's equal outcome: this one keeps it too
             _hold_existing_result(log, artifact)
-        count = port.lake.execute(
-            "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?",
-            (artifact,),
-        ).fetchone()[0]
+        count = storage.first(
+            port.lake.execute(
+                "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?",
+                (artifact,),
+            )
+        )[0]
         if count == 0:
             with stage(
                 root,
@@ -127,10 +130,10 @@ def write_execution_outcome(
         else:
             columns = ", ".join('"' + name.replace('"', '""') + '"' for name in table.column_names)
             held = (
-                port.lake.execute(
+                port.lake.sql(
                     f"SELECT {columns} FROM lake.results.execution_outcome WHERE artifact_id = ? "
                     "ORDER BY formation_session, listing_id",
-                    (artifact,),
+                    params=(artifact,),
                 )
                 .to_arrow_table()
                 .cast(table.schema)
@@ -205,7 +208,7 @@ def read_execution_outcome(content_hash: str, columns: list[str] | None = None) 
     else:
         with closing(connection):
             artifact = execution_outcome_artifact_id(content_hash)
-            table = connection.execute(query, (artifact,)).to_arrow_table()
+            table = connection.sql(query, params=(artifact,)).to_arrow_table()
     if table.num_rows == 0:
         raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
     return table if columns is None else table.select(columns)

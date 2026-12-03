@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2befe8209e2eb2afcda2830c2f56cf83117dd67788536dc82dd9fa4df02e106b",
+   "successor": "blake3:ac35228647dc939e84546096001f37cf15aa0df069f1d59eeaae309307e9d092",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:7e694a49354179536b72650ea6ab07382361fb86f9983bed22bfc11eb8cb2afe",
+   "successor": "blake3:dd358eddf11ca1c80ae1106004df63abc2f8f49855e3f21db06f6f5342ce2276",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e5e326c3ea64c50a9d79e17894364f6db653b13ad9e53b1ccd5f9e8366e8c408",
+   "successor": "blake3:e5389819c5730d1c48fc97bbb203a1e1b6c5ce0972c95fd2497c5b989ca7f55e",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:1a0560771ae06431a2e5f475956836f67739c14658c2eee3ea4e8987381c0cb0",
+   "successor": "blake3:c12c7c959ccf870b52da7d41dbf7bf8e62884ea1f37472a9a6b79d55eb0962b5",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1cac5bffe956cfc730b57b840d4e996761b5b06fabcd06e0977fa6e12d3e888c",
+   "successor": "blake3:73a170ee2fb17045e9fd9202445016668750ac7f1beab43cbf3716d8e9de67cb",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f941db0fd07943142e8d28323f96fdb2a540da684004dec6108a4c6f3ed68c05",
+   "successor": "blake3:bd95f82886ec2d7fb53ab86845eba9af07383e85e14c6566bfa0b8d96610f4f1",
+   "change": "Book updates read the Feature catalog with your activated factors",
+   "reason": "Equal values: a book whose workspace holds a Feature the person activated updates again after an upgrade, because the score inputs prove and read under the one catalog hash their workspace binds. Six roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers."
+  }
+ ]
+}

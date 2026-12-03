@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from collections import Counter
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pydantic import create_model
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime import content_store
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -19,6 +21,7 @@ from alphalattice.investment.alpha_research.experiments.development_artifacts im
     AlphaDevelopmentArtifactStore,
 )
 from alphalattice.investment.alpha_research.scores import model_renewal
+from alphalattice.kernel.identity import blake3_digest
 
 
 def _store_with_arrays(root, payload: bytes) -> tuple[AlphaDevelopmentArtifactStore, str]:
@@ -88,7 +91,7 @@ def test_full_proof_rehashes_bytes_even_when_mtime_is_restored(tmp_path):
         model_renewal._arrays(store, identity)
         damaged = bytearray(payload)
         damaged[len(damaged) // 2] ^= 0x01
-        path.write_bytes(arrays._packed_body(bytes(damaged)))
+        path.write_bytes(arrays.describe_packed(bytes(damaged)).body())
         os.utime(path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
         with (
             content_store.full_content_proof(),
@@ -107,7 +110,7 @@ def test_identical_content_at_another_store_root_has_a_distinct_cache_key(tmp_pa
     payload = _payload()
     first_store, first_hash = _store_with_arrays(tmp_path / "one", payload)
     second_store, second_hash = _store_with_arrays(tmp_path / "two", payload)
-    assert first_hash == second_hash == sha256(payload).hexdigest()
+    assert first_hash == second_hash == blake3_digest(payload)
     load = np.load
     calls = 0
     reads = Counter()
@@ -322,7 +325,7 @@ def test_discard_only_npz_proof_rehashes_and_binds_each_store(tmp_path, monkeypa
     before = path.stat()
     damaged = bytearray(payload)
     damaged[len(damaged) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(damaged)))
+    path.write_bytes(arrays.describe_packed(bytes(damaged)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with (
         content_store.full_content_proof(),
@@ -400,7 +403,7 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
     before = path.stat()
     payload = bytearray(history.read_alpha_part(identity, "current/lifecycle-arrays"))
     payload[len(payload) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(payload)))
+    path.write_bytes(arrays.describe_packed(bytes(payload)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with (
         content_store.full_content_proof(),
@@ -408,3 +411,45 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
         pytest.raises(AlphaDevelopmentArtifactReadbackError, match="content_invalid"),
     ):
         model_renewal._verify_prepared_values(store, prepared)
+
+
+_Sealed = create_model("_Sealed", note=(str, ...), content_hash=(str, ...))
+
+
+@pytest.mark.proves("alpha_research.lifecycle_documents_named_once")
+@pytest.mark.parametrize(
+    "form", ["source", "no source", "other bytes", "no links", "current after experiment"]
+)
+def test_a_lifecycle_store_names_its_source_document_instead_of_writing_it_again(
+    tmp_path, monkeypatch, form
+):
+    assert "source" in inspect.signature(AlphaDevelopmentArtifactStore).parameters  # its owner
+    record = _Sealed(note="observations", content_hash=canonical_hash({"note": "observations"}))
+    if form == "current after experiment":  # a renewal publishes what an experiment holds
+        (tmp_path / "research-workspace.json").write_text("{}", encoding="utf-8")
+        stores = [
+            AlphaDevelopmentArtifactStore(tmp_path / "research-experiments/x/alpha-lifecycle"),
+            AlphaDevelopmentArtifactStore(tmp_path / "artifacts"),  # the current store
+        ]
+        paths = []
+        for store in stores:
+            store._publish("lifecycle-model-sets", record, "content_hash")
+            paths.append(store._path("current/lifecycle-model-sets", record.content_hash, "json"))
+        assert os.path.samefile(*paths)
+        return
+    first = AlphaDevelopmentArtifactStore(tmp_path / "one", sharing_workspace=tmp_path)
+    first._publish("lifecycle-training-observations", record, "content_hash")
+    held = first._path("current/lifecycle-training-observations", record.content_hash, "json")
+    body = held.read_bytes()
+    if form == "other bytes":  # a file held under the identity with other bytes is never named
+        held.write_bytes(body + b" ")
+    if form == "no links":  # a volume without links: the bytes are copied, as before
+        monkeypatch.setattr(
+            os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError("no links"))
+        )
+    second = AlphaDevelopmentArtifactStore(
+        tmp_path / "two", sharing_workspace=tmp_path, source=None if form == "no source" else first
+    )
+    second._publish("lifecycle-training-observations", record, "content_hash")
+    copy = second._path("current/lifecycle-training-observations", record.content_hash, "json")
+    assert copy.read_bytes() == body and os.path.samefile(held, copy) is (form == "source")

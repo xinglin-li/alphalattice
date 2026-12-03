@@ -28,17 +28,19 @@ from typing import Any, Literal, Self
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_value_group_items
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.data_layer import history
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 type FloatArray = npt.NDArray[np.float64]
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 ALPHA_SELECTED_SCORE_SEMANTICS = "PREDICTED_RESIDUAL_Z_CANONICAL_TARGET"
 """What the values are. Named so a consumer cannot mistake them for a return."""
@@ -160,7 +162,7 @@ def predicted_z_values_hash(values: FloatArray) -> str:
     """Byte identity of the predicted-Z matrix, NaNs included."""
 
     contiguous = np.ascontiguousarray(values, dtype=np.float64)
-    return identity_sha256(contiguous.tobytes()).hexdigest()
+    return tagged_blake3(identity_blake3(contiguous.tobytes()))
 
 
 def _resolve_selected_folds(
@@ -174,7 +176,8 @@ def _resolve_selected_folds(
     tuple[str, ...],
     dict[str, Any],
     list[AlphaSelectedFold],
-    list[tuple[tuple[str, ...], tuple[float, ...]]],
+    pa.Table,
+    tuple[int, ...],
 ]:
     """Resolve which trial each outer fold selected, and read its predictions.
 
@@ -209,7 +212,7 @@ def _resolve_selected_folds(
         if int(value["horizon_sessions"]) == horizon_sessions
     )
     folds: list[AlphaSelectedFold] = []
-    per_fold: list[tuple[tuple[str, ...], tuple[float, ...]]] = []
+    per_fold: list[pa.Table] = []
     for record in sorted(
         (
             value
@@ -251,13 +254,25 @@ def _resolve_selected_folds(
             raise AlphaSelectedScoreError(
                 "alpha_research.selected_scores_prediction_schema_invalid"
             )
-        row_ids = tuple(str(value) for value in table.column("row_id").to_pylist())
-        predictions = tuple(float(value) for value in table.column("prediction").to_pylist())
-        if len(row_ids) != len(predictions):
-            raise AlphaSelectedScoreError("alpha_research.selected_scores_prediction_axis_invalid")
-        if len(set(row_ids)) != len(row_ids):
+        row_ids = table["row_id"]
+        predictions = table["prediction"]
+        if row_ids.null_count or predictions.null_count:
+            raise AlphaSelectedScoreError(
+                "alpha_research.selected_scores_prediction_schema_invalid"
+            )
+        if len(pc.unique(row_ids)) != table.num_rows:
             raise AlphaSelectedScoreError("alpha_research.selected_scores_row_duplicated")
-        per_fold.append((row_ids, predictions))
+        axis = pc.split_pattern(row_ids, "|", max_splits=1)
+        sessions = pc.list_element(axis, 0)
+        per_fold.append(
+            pa.table(
+                {
+                    "formation_session": sessions,
+                    "listing_id": pc.list_element(axis, 1),
+                    "prediction": predictions,
+                }
+            )
+        )
         folds.append(
             AlphaSelectedFold(
                 fold_index=int(record["fold_index"]),
@@ -267,20 +282,25 @@ def _resolve_selected_folds(
                 inner_selection_record_hash=str(record["record_hash"]),
                 prediction_artifact_hash=str(trial["prediction_artifact_hash"]),
                 prediction_value_hash=str(trial["prediction_value_hash"]),
-                formation_session_count=len({key.split("|", 1)[0] for key in row_ids}),
+                formation_session_count=len(pc.unique(sessions)),
             )
         )
     if not folds:
         raise AlphaSelectedScoreError("alpha_research.selected_scores_horizon_absent")
+    rows = pa.concat_tables(per_fold)
+    if (
+        sum(fold.formation_session_count for fold in folds)
+        != pc.count_distinct(rows["formation_session"]).as_py()
+    ):
+        raise AlphaSelectedScoreError("alpha_research.selected_scores_fold_overlap")
+    counts = tuple(table.num_rows for table in per_fold)
+    return dossier_payload, decision_payload, admitted, horizon, folds, rows, counts
 
-    claimed: dict[str, int] = {}
-    for index, (row_ids, _predictions) in enumerate(per_fold):
-        for key in row_ids:
-            session = key.split("|", 1)[0]
-            owner = claimed.setdefault(session, index)
-            if owner != index:
-                raise AlphaSelectedScoreError("alpha_research.selected_scores_fold_overlap")
-    return dossier_payload, decision_payload, admitted, horizon, folds, per_fold
+
+def _axis_codes(column: pa.ChunkedArray) -> tuple[list[str], npt.NDArray[np.int32]]:
+    labels = pc.unique(column)
+    indices = pc.index_in(column, value_set=labels)
+    return labels.to_pylist(), indices.to_numpy(zero_copy_only=False)
 
 
 def project_alpha_selected_scores(
@@ -298,24 +318,26 @@ def project_alpha_selected_scores(
     predicting the same cell with no rule for which wins.
     """
 
-    dossier_payload, decision_payload, admitted, horizon, folds, per_fold = _resolve_selected_folds(
+    dossier_payload, decision_payload, admitted, horizon, folds, rows, _ = _resolve_selected_folds(
         dossier=dossier,
         decision=decision,
         horizon_sessions=horizon_sessions,
     )
-    sessions = tuple(
-        sorted({date.fromisoformat(key.split("|", 1)[0]) for keys, _ in per_fold for key in keys})
+    session_labels, session_indices = _axis_codes(rows["formation_session"])
+    session_days = [date.fromisoformat(label) for label in session_labels]
+    listing_labels, listing_indices = _axis_codes(rows["listing_id"])
+    sessions = tuple(sorted(set(session_days)))
+    listings = tuple(sorted(listing_labels))
+    session_positions = {day: position for position, day in enumerate(sessions)}
+    listing_positions = {listing: position for position, listing in enumerate(listings)}
+    sorted_sessions = np.asarray([session_positions[day] for day in session_days], dtype=np.intp)
+    sorted_listings = np.asarray(
+        [listing_positions[listing] for listing in listing_labels], dtype=np.intp
     )
-    listings = tuple(sorted({key.split("|", 1)[1] for keys, _ in per_fold for key in keys}))
-    session_position = {value: index for index, value in enumerate(sessions)}
-    listing_position = {value: index for index, value in enumerate(listings)}
     matrix: FloatArray = np.full((len(sessions), len(listings)), np.nan, dtype=np.float64)
-    for row_ids, predictions in per_fold:
-        for key, prediction in zip(row_ids, predictions, strict=True):
-            session, listing = key.split("|", 1)
-            matrix[session_position[date.fromisoformat(session)], listing_position[listing]] = (
-                prediction
-            )
+    matrix[sorted_sessions[session_indices], sorted_listings[listing_indices]] = rows[
+        "prediction"
+    ].to_numpy(zero_copy_only=False)
     matrix = np.ascontiguousarray(matrix, dtype=np.float64)
     resolved = int(np.isfinite(matrix).sum())
     projection = AlphaSelectedScoreProjection.create(
@@ -354,35 +376,41 @@ def project_alpha_selected_rows(
     carries its per-row session list, which a consumer can hold this against.
     """
 
-    _dossier_payload, _decision_payload, _admitted, _horizon, folds, per_fold = (
+    _dossier_payload, _decision_payload, _admitted, _horizon, folds, rows, counts = (
         _resolve_selected_folds(
             dossier=dossier,
             decision=decision,
             horizon_sessions=horizon_sessions,
         )
     )
-    sessions: list[date] = []
-    listings: list[str] = []
-    values: list[float] = []
-    for row_ids, predictions in per_fold:
-        for key, prediction in zip(row_ids, predictions, strict=True):
-            session, listing = key.split("|", 1)
-            sessions.append(date.fromisoformat(session))
-            listings.append(listing)
-            values.append(prediction)
-    if not sessions:
+    if not rows.num_rows:
         raise AlphaSelectedScoreError("alpha_research.selected_scores_row_axis_empty")
-    if len(set(zip(sessions, listings, strict=True))) != len(sessions):
+    session_labels, session_indices = _axis_codes(rows["formation_session"])
+    session_days = [date.fromisoformat(label) for label in session_labels]
+    listing_labels, listing_indices = _axis_codes(rows["listing_id"])
+    sessions = tuple(np.asarray(session_days, dtype=object)[session_indices])
+    listings = tuple(np.asarray(listing_labels, dtype=object)[listing_indices])
+    if len(set(session_days)) != len(session_days) and len(
+        set(zip(sessions, listings, strict=True))
+    ) != len(sessions):
         raise AlphaSelectedScoreError("alpha_research.selected_scores_row_duplicated")
-    predicted: FloatArray = np.ascontiguousarray(values, dtype=np.float64)
+    predicted: FloatArray = np.ascontiguousarray(
+        rows["prediction"].to_numpy(zero_copy_only=False), dtype=np.float64
+    )
     if not bool(np.isfinite(predicted).all()):
         raise AlphaSelectedScoreError("alpha_research.selected_scores_row_value_nonfinite")
     predicted.setflags(write=False)
-    counts = tuple(len(row_ids) for row_ids, _ in per_fold)
+    row_ids = pc.binary_join_element_wise(
+        pa.array([day.isoformat() for day in session_days]).take(pa.array(session_indices)),
+        rows["listing_id"],
+        "|",
+    )
+    row_items = canonical_value_group_items(row_ids, (rows.num_rows,))[0].as_py()
+    row_ids_hash = tagged_blake3(identity_blake3(f"[{row_items}]".encode("ascii")))
     return AlphaSelectedRowAxis(
         ordered_folds=tuple(folds),
-        row_sessions=tuple(sessions),
-        row_listing_ids=tuple(listings),
+        row_sessions=sessions,
+        row_listing_ids=listings,
         predicted_z=predicted,
         ordered_fold_row_counts=counts,
         row_axis_hash=str(
@@ -391,12 +419,7 @@ def project_alpha_selected_rows(
                     "kind": "AlphaSelectedRowAxis",
                     "horizon_sessions": horizon_sessions,
                     "ordered_fold_row_counts": list(counts),
-                    "row_ids": canonical_hash(
-                        [
-                            f"{session.isoformat()}|{listing}"
-                            for session, listing in zip(sessions, listings, strict=True)
-                        ]
-                    ),
+                    "row_ids": row_ids_hash,
                 }
             )
         ),

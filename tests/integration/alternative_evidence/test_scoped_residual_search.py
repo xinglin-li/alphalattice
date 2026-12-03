@@ -85,7 +85,7 @@ def test_a_scoped_search_scores_and_returns_only_the_scoped_chunks(tmp_path: Pat
             assert scoped.hits and all(hit.entity_id == "MSFT" for hit in scoped.hits)
             read = session.read_spans(span_handles=tuple(h.span_handle for h in scoped.hits[:4]))
             for span in read:
-                assert span.character_start < note_end and note_start < span.character_end, (
+                assert note_start <= span.character_start < span.character_end <= note_end, (
                     "every scoped hit lies inside the scoped note"
                 )
             # The same question scoped to the legal filing, which never
@@ -103,7 +103,7 @@ def test_a_scoped_search_scores_and_returns_only_the_scoped_chunks(tmp_path: Pat
         runtime.close()
 
 
-@pytest.mark.parametrize("case", ["ordinals", "vector-only", "out-of-window-lexical"])
+@pytest.mark.parametrize("case", ["ordinals", "vector-only", "out-of-window-lexical", "last-line"])
 def test_scope_for_names_the_chunks_that_overlap_the_ranges(tmp_path: Path, case: str) -> None:
     """Overlapping ordinals preserve the exact window of each passage lead."""
     first_sentence = "Inventory fell early in the year."
@@ -125,13 +125,20 @@ def test_scope_for_names_the_chunks_that_overlap_the_ranges(tmp_path: Path, case
                 end = start + len(first_sentence)
                 second = document.text.index(second_sentence)
                 first_scope = session.scope_for({document.document_id: [(start, end)]})
-                session.scope_for({document.document_id: [(second, second + len(second_sentence))]})
+                second_end = second + len(second_sentence)
+                second_scope = session.scope_for({document.document_id: [(second, second_end)]})
+                if case == "last-line":
+                    start, end = second, second_end
+                    scope = second_scope
+                else:
+                    scope = first_scope
                 query = "balance" if case == "vector-only" else "refinanced"
-                result = session.search(query=query, top_k=1, scope=first_scope)
+                result = session.search(query=query, top_k=1, scope=scope)
                 (hit,) = result.hits
                 assert session.span_range(hit.span_handle) == (document.document_id, start, end)
                 (resolved,) = session.read_spans(span_handles=(hit.span_handle,))
-                assert first_sentence in resolved.excerpt
+                assert (resolved.character_start, resolved.character_end) == (start, end)
+                assert resolved.excerpt == document.text[start:end]
                 return
             msft = next(d for d in session.inspect_documents() if d.entity_id == "MSFT")
             whole = session.scope_for({msft.document_id: [(0, len(msft.text))]})

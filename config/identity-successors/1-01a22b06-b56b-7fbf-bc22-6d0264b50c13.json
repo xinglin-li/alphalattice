@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9135907bb445de1c3e83be569383c55d91ec3b7df799304148977c6458a1ce2b",
+   "successor": "blake3:8c713c0f2961939e91c6262270e081acdc26809c3c0833ce00f94ce9cbee6ad6",
+   "change": "First use no longer runs out of memory while sealing its inputs",
+   "reason": "Every DuckDB database now opens with its memory limit set once, so the panel writes no longer hold the whole workspace database at one gigabyte, and the Host's process tree is budgeted at 10 GB; the whole development replay reads all 48,884 records equal, so the three roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e4becd9d5438b3f1547666a3168b283082850255d654ffa1d0c190a50b093aa9",
+   "successor": "blake3:b0d618ca018a3febbbab324f15ec281754faaf043f08774c8b7c55c4b7f72a93",
+   "change": "First use no longer runs out of memory while sealing its inputs",
+   "reason": "Every DuckDB database now opens with its memory limit set once, so the panel writes no longer hold the whole workspace database at one gigabyte, and the Host's process tree is budgeted at 10 GB; the whole development replay reads all 48,884 records equal, so the three roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:09fe920a252a474187e5c072dc3ef9fe2f70bc4fd7bac21c1bd296e5897e90c0",
+   "successor": "blake3:ab12219607c902260bc812b60426412014281faebdeeccbb0b2aca02c670438f",
+   "change": "First use no longer runs out of memory while sealing its inputs",
+   "reason": "Every DuckDB database now opens with its memory limit set once, so the panel writes no longer hold the whole workspace database at one gigabyte, and the Host's process tree is budgeted at 10 GB; the whole development replay reads all 48,884 records equal, so the three roles move because their source changed, never a value a user sees"
+  }
+ ]
+}

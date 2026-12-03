@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
@@ -58,12 +59,16 @@ from alphalattice.control.task_control.runner import (
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.causal_outcomes.execution.readers import read_local_qa_market_snapshot
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
+from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
     PreparedPortfolioBookInput,
+    PreparedPortfolioComponentInput,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    IssuedChainReads,
     PortfolioDecisionCheckpoint,
     PortfolioSourceRevision,
     PortfolioUpdatePublication,
@@ -76,6 +81,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
+)
+from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
+    PortfolioLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
 
@@ -411,13 +419,7 @@ class PortfolioUpdateApplication:
         Returns:
             Exact previous input/checkpoint binding or the initial checkpoint.
         """
-        return (
-            checkpoint
-            if previous is None
-            else self.store.load_decision_checkpoint(
-                previous.input_checkpoint_hash or previous.checkpoint_hash
-            )
-        )
+        return _prior_checkpoint(self.store, previous, checkpoint)
 
     def continued_market(
         self, current: LocalQAMarketSnapshot, previous: PortfolioUpdatePublication | None
@@ -433,15 +435,22 @@ class PortfolioUpdateApplication:
         """
         if previous is None:
             return current
-        old = self.store.load_decision_observation(previous.source_snapshot_hash)
-        raw = self.raw_basis(previous)
-        return continue_issued_observations(old, current, raw_previous=raw)
+        with self.store.decision_observation_reads() as read:
+            old = read(previous.source_snapshot_hash)
+            raw = self.raw_basis(previous, read=read)
+            return continue_issued_observations(old, current, raw_previous=raw)
 
-    def raw_basis(self, previous: PortfolioUpdatePublication) -> LocalQAMarketSnapshot:
+    def raw_basis(
+        self,
+        previous: PortfolioUpdatePublication,
+        *,
+        read: Callable[[str], LocalQAMarketSnapshot] | None = None,
+    ) -> LocalQAMarketSnapshot:
         """Open the exact raw market basis used by a previous publication.
 
         Args:
             previous: Exact retained publication.
+            read: Reader held by the current observation comparison.
 
         Returns:
             Identity-validated raw market snapshot.
@@ -452,22 +461,34 @@ class PortfolioUpdateApplication:
         plan = self._load_plan(previous.plan_hash)
         if plan.raw_market_hash is None and previous.source_revision is not None:
             raise ValueError("portfolio_update.previous_raw_basis_missing")
-        return self.store.load_decision_observation(plan.raw_market_hash or plan.market_hash)
+        acquire = self.store.load_decision_observation if read is None else read
+        return acquire(plan.raw_market_hash or plan.market_hash)
 
     def revision_impact(
-        self, current: LocalQAMarketSnapshot, previous: PortfolioUpdatePublication | None
+        self,
+        current: LocalQAMarketSnapshot,
+        previous: PortfolioUpdatePublication | None,
+        *,
+        continued: LocalQAMarketSnapshot | None = None,
     ) -> PortfolioSourceRevision | None:
         """Ask the deterministic owner for source revision impact against issued raw data.
 
         Args:
             current: Current raw market snapshot.
             previous: Optional previous publication.
+            continued: The sealed continuation a publication values; a plan gives none.
 
         Returns:
-            Declared revision impact or None when no revision is present.
+            Declared revision impact or None (`publication_revision`).
         """
-        old = None if previous is None else self.raw_basis(previous)
-        return source_revision_impact(old, current)
+        return publication_revision(
+            self.store,
+            MarketDataRepository(self.session.workspace),
+            basis=None if previous is None else self.raw_basis(previous),
+            current=current,
+            previous=previous,
+            continued=continued,
+        )
 
     def _market(
         self, checkpoint: PortfolioDecisionCheckpoint, through: date
@@ -517,7 +538,7 @@ class PortfolioUpdateApplication:
         if covered is None:
             raise ValueError("portfolio_update.observations_unavailable")
         through = through or covered[1]
-        history = self.history(checkpoint.content_hash)
+        history = self.store.decision_history(checkpoint.history_hash)
         previous = history[-1] if history else None
         # Same admitted request/source reopens its original plan, not a new child.
         for item in reversed(history):
@@ -874,35 +895,20 @@ class PortfolioUpdateApplication:
                     if plan.prepared_input_hash is None
                     else self.calibration.published_input(plan.prepared_input_hash)
                 )
-                value = advance_decision_state(
+                value = publish_decision_successor(
+                    self.store,
+                    MarketDataRepository(self.session.workspace),
                     checkpoint=self._checkpoint(plan.strategy_package_id),
                     previous=previous,
                     prepared=prepared,
                     observed=observed,
+                    raw=self.store.load_decision_observation(
+                        plan.raw_market_hash or plan.market_hash
+                    ),
+                    basis=None if previous is None else self.raw_basis(previous),
                     plan_hash=plan.plan_hash,
                     published_at=self.clock(),
-                    previous_checkpoint=self.prior_checkpoint(
-                        previous, self._checkpoint(plan.strategy_package_id)
-                    ),
-                    revised_source_hash=plan.raw_market_hash,
-                    source_revision=self.revision_impact(
-                        self.store.load_decision_observation(
-                            plan.raw_market_hash or plan.market_hash
-                        ),
-                        previous,
-                    ),
                 )
-                html_hash, _ = self.store.publish_html(
-                    render_decision_update(self._checkpoint(plan.strategy_package_id), (value,))
-                )
-                values = {
-                    name: getattr(value, name)
-                    for name in type(value).model_fields
-                    if name != "content_hash"
-                }
-                values["html_hash"] = html_hash
-                value = PortfolioUpdatePublication.create(**values)
-                self.store.publish_decision_update(value)
             from alphalattice.control.product_host.composition.rolling_portfolio_report import (
                 publish_rolling_report_heads,
             )
@@ -918,23 +924,30 @@ class PortfolioUpdateApplication:
             raise ValueError("portfolio_update.stage_unknown")
         return StageExecutionResult(StageDisposition.READY, evidence=self._evidence(stage, content))
 
-    def _observed(self, plan: PortfolioUpdatePlan) -> LocalQAMarketSnapshot:
-        value = self.store.load_decision_observation(plan.market_hash)
-        if value.through != plan.observed_through:
-            raise ValueError("portfolio_update.observation_binding_invalid")
-        if plan.raw_market_hash is not None:
-            raw = self.store.load_decision_observation(plan.raw_market_hash)
-            if plan.prior_market_hash is None:
-                raise ValueError("portfolio_update.continuation_parent_missing")
-            old = self.store.load_decision_observation(plan.prior_market_hash)
-            factual = (
-                None
-                if plan.prior_raw_market_hash is None
-                else self.store.load_decision_observation(plan.prior_raw_market_hash)
-            )
-            if continue_issued_observations(old, raw, raw_previous=factual) != value:
-                raise ValueError("portfolio_update.continuation_evidence_invalid")
-        return value
+    def _observed(
+        self,
+        plan: PortfolioUpdatePlan,
+        *,
+        read: Callable[[str], LocalQAMarketSnapshot] | None = None,
+    ) -> LocalQAMarketSnapshot:
+        scope = self.store.decision_observation_reads() if read is None else nullcontext(read)
+        with scope as acquire:
+            value = acquire(plan.market_hash)
+            if value.through != plan.observed_through:
+                raise ValueError("portfolio_update.observation_binding_invalid")
+            if plan.raw_market_hash is not None:
+                raw = acquire(plan.raw_market_hash)
+                if plan.prior_market_hash is None:
+                    raise ValueError("portfolio_update.continuation_parent_missing")
+                old = acquire(plan.prior_market_hash)
+                factual = (
+                    None
+                    if plan.prior_raw_market_hash is None
+                    else acquire(plan.prior_raw_market_hash)
+                )
+                if continue_issued_observations(old, raw, raw_previous=factual) != value:
+                    raise ValueError("portfolio_update.continuation_evidence_invalid")
+            return value
 
     def verify_stage(
         self,
@@ -1007,14 +1020,13 @@ class PortfolioUpdateApplication:
         if not completed and plan.parent_hash is None and publication_hash is None:
             return {"status": task.lifecycle.value, "task_id": str(task.task_id)}
         history = self.history(plan.checkpoint_hash)
+        own = self._publication(plan) if completed else None
         value = (
-            self._publication(plan)
-            if completed and (publication_hash is None or publication_hash != plan.parent_hash)
+            own
+            if own is not None and (publication_hash is None or own.names(publication_hash))
             else next((v for v in history if v.content_hash == plan.parent_hash), None)
         )
-        if publication_hash is not None and (
-            value is None or value.content_hash != publication_hash
-        ):
+        if publication_hash is not None and (value is None or not value.names(publication_hash)):
             raise ValueError("portfolio_update.publication_not_bound_to_task")
         if value is None:
             raise ValueError("portfolio_update.publication_missing")
@@ -1099,6 +1111,106 @@ class PortfolioUpdateApplication:
             "realized_performance": _realized_performance(checkpoint, value, prefix),
             "html": self.store.load_html(value.html_hash) if value.html_hash else None,
         }
+
+
+def _prior_checkpoint(
+    store: PortfolioLedgerStore,
+    previous: PortfolioUpdatePublication | None,
+    checkpoint: PortfolioDecisionCheckpoint,
+) -> PortfolioDecisionCheckpoint:
+    """The checkpoint that governed `previous`, or `checkpoint` at the history origin."""
+    if previous is None:
+        return checkpoint
+    return store.load_decision_checkpoint(
+        previous.input_checkpoint_hash or previous.checkpoint_hash
+    )
+
+
+def _settled_axes(
+    store: PortfolioLedgerStore, previous: PortfolioUpdatePublication
+) -> tuple[tuple[PortfolioUpdatePublication, tuple[str, ...]], ...]:
+    """The issued chain through `previous`, each publication with the listing axis its
+    settlements were valued on: its parent's checkpoint."""
+    initial = store.load_decision_checkpoint(previous.checkpoint_hash)
+    chain = store.decision_history(initial.history_hash)
+    return tuple(
+        (value, _prior_checkpoint(store, parent, initial).ordered_listing_ids)
+        for parent, value in zip((None, *chain[:-1]), chain, strict=True)
+    )
+
+
+def publication_revision(
+    store: PortfolioLedgerStore,
+    market: MarketDataRepository,
+    *,
+    basis: LocalQAMarketSnapshot | None,
+    current: LocalQAMarketSnapshot,
+    previous: PortfolioUpdatePublication | None,
+    continued: LocalQAMarketSnapshot | None,
+) -> PortfolioSourceRevision | None:
+    """The source revision a decision update declares against its issued raw `basis`.
+
+    A plan gives no `continued` and checks the revision alone. A publication gives the
+    continuation it sealed: a split reported after the sessions it moved were issued then adds
+    its disclosure, reading each settlement's issued observations and the chain with its axes
+    from the ledger and the recorded rebases through the market store's own reader.
+    """
+    if previous is None or basis is None:
+        return None
+    last = previous
+
+    def rebases(listing_ids: tuple[str, ...]) -> tuple[RawBarRebase, ...]:
+        with market.database.read_transaction() as read:
+            found: tuple[RawBarRebase, ...] = recorded_rebases(read, listing_ids)
+        return found
+
+    return source_revision_impact(
+        basis,
+        current,
+        continued=continued,
+        reads=IssuedChainReads(
+            issued=store.load_decision_observation,
+            history=lambda: _settled_axes(store, last),
+            rebases=rebases,
+        ),
+    )
+
+
+def publish_decision_successor(
+    store: PortfolioLedgerStore,
+    market: MarketDataRepository,
+    *,
+    checkpoint: PortfolioDecisionCheckpoint,
+    previous: PortfolioUpdatePublication | None,
+    prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput | None,
+    observed: LocalQAMarketSnapshot,
+    raw: LocalQAMarketSnapshot,
+    basis: LocalQAMarketSnapshot | None,
+    plan_hash: str,
+    published_at: datetime,
+) -> PortfolioUpdatePublication:
+    """Advance the issued book on its sealed observations and commit the successor, with its
+    report, under {checkpoint, parent}; `raw` is the current raw snapshot `observed` continues
+    and `basis` the previous publication's raw basis."""
+    value = advance_decision_state(
+        checkpoint=checkpoint,
+        previous=previous,
+        prepared=prepared,
+        observed=observed,
+        plan_hash=plan_hash,
+        published_at=published_at,
+        previous_checkpoint=_prior_checkpoint(store, previous, checkpoint),
+        revised_source_hash=None if raw == observed else raw.content_hash,
+        source_revision=publication_revision(
+            store, market, basis=basis, current=raw, previous=previous, continued=observed
+        ),
+    )
+    html_hash, _ = store.publish_html(render_decision_update(checkpoint, (value,)))
+    fields = {name: getattr(value, name) for name in type(value).model_fields}
+    fields.pop("content_hash")
+    value = PortfolioUpdatePublication.create(**{**fields, "html_hash": html_hash})
+    store.publish_decision_update(value)
+    return value
 
 
 def _realized_performance(

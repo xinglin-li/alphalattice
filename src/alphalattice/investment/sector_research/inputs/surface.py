@@ -14,7 +14,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.domain_contracts.sector_treatment import (
     SECTOR_HISTORY_BACKFILLED,
     SectorHistoryTreatment,
@@ -24,7 +27,7 @@ from alphalattice.capabilities.quant.cross_section import (
     median_mad_winsor,
 )
 from alphalattice.capabilities.quant.sector_history import sector_positions, sector_treatment_of
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3, integrity_blake3, tagged_blake3
 
 from .contracts import (
     SectorContextManifest,
@@ -152,6 +155,11 @@ def _payload(table: pa.Table) -> bytes:
     sink = pa.BufferOutputStream()
     pq.write_table(table, sink, compression="zstd", use_dictionary=False)
     return cast(bytes, sink.getvalue().to_pybytes())
+
+
+def sector_context_table_digest(table: pa.Table) -> str:
+    """Hash the published schema and logical rows in their original canonical form."""
+    return canonical_hash_with_rows({"schema": str(table.schema)}, key="rows", table=table)
 
 
 def compile_sector_context_arrays(
@@ -306,16 +314,20 @@ def compile_sector_context_surface(
                     stable_reduction=True,
                 )
         source_surface_hash = str(
-            canonical_hash(
+            seal_payload_digest(
+                "source_surface_hash",
                 {
                     "source": source_surface_hash,
                     "sessions": event_sessions,
                     "listings": listings,
-                    "reference_mask": identity_sha256(
-                        np.ascontiguousarray(reference_eligible).tobytes()
-                    ).hexdigest(),
+                    "reference_mask": tagged_blake3(
+                        identity_blake3(
+                            memoryview(np.ascontiguousarray(reference_eligible)).cast("B")
+                        )
+                    ),
                     "reference_reduction": "COMPACT_SESSION_ROWS",
-                }
+                },
+                digest=canonical_hash,
             )
         )
 
@@ -367,14 +379,16 @@ def compile_sector_context_surface(
     values.setflags(write=False)
     table = _table(values, output_sessions, sectors)
     payload = _payload(table)
-    rows = table.to_pylist()
-    table_hash = str(canonical_hash({"schema": str(table.schema), "rows": rows}))
+    # The exact Parquet payload already made here binds a repeated table in this stage.
+    table_hash = stage_digest(
+        ("sector_context_table",), payload, lambda _: sector_context_table_digest(table)
+    )
     if ledger := active_ledger():
         for detail, count in (
             ("sector_axes", len(event_values) + len(listing_values)),
             ("sector_clocks", clock_objects),
             ("sector_causal", causal_checks),
-            ("sector_rows", len(rows)),
+            ("sector_rows", table.num_rows),
         ):
             ledger.add("serialize", detail, origin="host", count=count, inclusive=0, exclusive=0)
     manifest = seal_sector_context_contract(
@@ -386,7 +400,7 @@ def compile_sector_context_surface(
         sector_ids=sectors,
         available_row_count=int(np.isfinite(values).all(axis=2).sum()),
         table_content_hash=table_hash,
-        payload_sha256=identity_sha256(payload).hexdigest(),
+        payload_digest=tagged_blake3(integrity_blake3(payload)),
     )
     return SectorContextSurface(manifest=manifest, values=values), table, payload
 

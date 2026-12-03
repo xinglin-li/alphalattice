@@ -67,6 +67,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
 from alphalattice.interface.local_application.questions import person_question
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _cli
 from tests.workspace_task_runner.task_control_support import task_log
@@ -75,9 +76,62 @@ UNKNOWN_ID = "01a1e448-0000-0000-0000-000000000000"  # an event id's shape no ev
 SHAPED_ID, OTHER_ID = UNKNOWN_ID.replace("0", "a"), UNKNOWN_ID.replace("0", "b")
 
 
+@pytest.mark.proves("composition.wake_submission_and_shutdown_are_serial")
+def test_a_wake_submission_and_shutdown_share_the_same_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise the activity's executor boundary while a close starts inside submission."""
+    from alphalattice.control.product_host.composition import workspace_activity
+
+    closing = threading.Event()
+    lock = threading.Lock()
+    events: list[str] = []
+
+    class ObservedLock:
+        def __enter__(self) -> None:
+            if threading.current_thread() is closer:
+                closing.set()
+            lock.acquire()
+
+        def __exit__(self, *_: object) -> None:
+            lock.release()
+
+    class WakeExecutor:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def submit(self, *_: object) -> None:
+            closer.start()
+            assert closing.wait(timeout=5)
+            events.append("submitted")
+
+        def shutdown(self, *, wait: bool) -> None:
+            assert wait
+            events.append("closed")
+            closing.set()
+
+    monkeypatch.setattr(workspace_activity, "Lock", ObservedLock, raising=False)
+    monkeypatch.setattr(workspace_activity, "ThreadPoolExecutor", WakeExecutor)
+    activity = WorkspaceActivity(tmp_path, "wake-workspace", WorkspaceMutationGate(), "wake-host")
+    closer = threading.Thread(target=activity.close)
+    activity.attach(
+        dispatcher=SimpleNamespace(),
+        registry=SimpleNamespace(interrupt_wakes=lambda **_: ()),
+        artifacts=None,
+    )
+    try:
+        activity.replay_wakes()
+    finally:
+        closer.join(timeout=5)
+    assert not closer.is_alive()
+    activity.replay_wakes()
+    assert events == ["submitted", "closed"]
+
+
 @pytest.mark.proves("composition.observation_writes_do_not_wait_for_workspace_mutations")
+@pytest.mark.parametrize("foreground", [False, True], ids=["background", "foreground-pair"])
 def test_observation_entry_and_refusal_do_not_wait_for_workspace_mutations(
-    tmp_path: Path, recording_history: str
+    tmp_path: Path, recording_history: str, foreground: bool
 ) -> None:
     """The Host can record a busy refusal while another workspace mutation is held."""
     gate = WorkspaceMutationGate()
@@ -111,40 +165,45 @@ def test_observation_entry_and_refusal_do_not_wait_for_workspace_mutations(
         assert activity.read(ActivityReadQuery())["items"][0]["payload"]["phase"] == "REQUESTED"
         counts = activity.refusals(days=1)["refusals"]
         assert counts[0]["failure_code"] == "workspace.mutation_busy"
-        entered = threading.Event()
-        acquired = threading.Event()
-        release = threading.Event()
+        operations = (
+            {"EVIDENCE_REFRESH": None, "RESEARCH_UPDATE_PLAN": None}
+            if foreground
+            else {"WAITING_TASK": "waiting-task"}
+        )
+        acquired: list[str] = []
 
-        def wait_for_writer() -> None:
-            with background_task("WAITING_TASK", "waiting-task"):
-                entered.set()
-                with gate.hold():
-                    acquired.set()
-                    release.wait(5)
+        def wait_for_writer(operation: str, task_id: str | None) -> None:
+            scope = gate_subject if foreground else background_task
+            with scope(operation, task_id), gate.hold():
+                acquired.append(operation)
 
-        with gate_subject("REAL_WRITER", "holder-task"), gate.hold():
-            waiter = threading.Thread(target=wait_for_writer, name="waiting-thread")
-            waiter.start()
-            assert entered.wait(2)
-            writer = None
-            for _ in range(100):
-                writer = activity.recent().get("workspace_writer")
-                if writer and writer["waiters"]:
-                    break
-                threading.Event().wait(0.01)
-            assert writer is not None
-            assert writer["holder"]["operation"] == "REAL_WRITER"
-            assert writer["holder"]["task_id"] == "holder-task"
-            assert writer["waiters"][0]["operation"] == "WAITING_TASK"
-            assert writer["waiters"][0]["task_id"] == "waiting-task"
-            assert activity.read(ActivityReadQuery())["workspace_writer"]["waiters"]
+        waiters = [
+            threading.Thread(target=wait_for_writer, args=(operation, task_id))
+            for operation, task_id in operations.items()
+        ]
         try:
-            assert acquired.wait(3)
-            assert "workspace_writer" not in activity.recent()
+            with gate_subject("REAL_WRITER", "holder-task"), gate.hold():
+                for waiter in waiters:
+                    waiter.start()
+                for _ in range(100):
+                    writer = activity.recent().get("workspace_writer")
+                    if writer and len(writer["waiters"]) == len(waiters):
+                        break
+                    threading.Event().wait(0.01)
+                assert writer is not None
+                assert writer["holder"]["operation"] == "REAL_WRITER"
+                assert writer["holder"]["task_id"] == "holder-task"
+                assert gate.has_waiters()
+                assert {row["operation"]: row["task_id"] for row in writer["waiters"]} == operations
+                assert activity.read(ActivityReadQuery())["workspace_writer"]["waiters"]
+                assert not acquired
         finally:
-            release.set()
-            waiter.join(timeout=5)
-        assert not waiter.is_alive()
+            for waiter in waiters:
+                waiter.join(timeout=5)
+        assert sorted(acquired) == sorted(operations)
+        assert not any(waiter.is_alive() for waiter in waiters)
+        assert not gate.has_waiters()
+        assert "workspace_writer" not in activity.recent()
     finally:
         activity.close()
 
@@ -164,8 +223,8 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
     observer.returned(
         span,
         {
-            "answer_reference": "a" * 64,
-            "bundle_reference": "b" * 64,
+            "answer_reference": fixture_digest("sealed answer"),
+            "bundle_reference": fixture_digest("sealed bundle"),
             "text": "Owner prose is not retained in operation receipts.",
         },
     )
@@ -174,8 +233,8 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
     assert requested["payload"]["phase"] == "REQUESTED"
     assert returned["payload"]["phase"] == "RETURNED"
     assert returned["payload"]["subject"] == {
-        "answer_reference": "a" * 64,
-        "bundle_reference": "b" * 64,
+        "answer_reference": fixture_digest("sealed answer"),
+        "bundle_reference": fixture_digest("sealed bundle"),
     }
     assert returned["payload"].get("status") is None
     assert returned["task_id"] is None
@@ -202,7 +261,10 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
     assert question["words"] not in json.dumps(row["payload"])
     monkeypatch.setattr(
         "alphalattice.interface.local_application.activity.person_question",
-        lambda code: {**person_question(code), "catalog_hash": "f" * 64},
+        lambda code: {
+            **person_question(code),
+            "catalog_hash": fixture_digest("changed question catalog"),
+        },
     )
     changed = observer.read(ActivityReadQuery())["items"][-1]
     assert changed["payload"] == row["payload"]
@@ -214,7 +276,7 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
         payload["person_confirmation"] = {
             "question": "Unused metadata",
             "words": "Unused answer",
-            "decision_hash": "a" * 64,
+            "decision_hash": fixture_digest("unused network decision"),
             "question_code": question_code,
         }
     answer = _json(live, "/api/workspace/network", method="POST", payload=payload)
@@ -961,6 +1023,7 @@ def test_cursor_reconnect_restart_and_typed_read_refusals(
     live: LocalPortfolioWebSession, tmp_path: Path, read_only_live, capsys, monkeypatch
 ) -> None:
     from alphalattice.control.product_host.composition import local_web_connection
+    from alphalattice.kernel.execution import spawn as execution_spawn
     from tests.portfolio_strategy_lab.local_web_support import serve_conflict
 
     client = LocalResearchClient(live.workspace)
@@ -993,6 +1056,7 @@ def test_cursor_reconnect_restart_and_typed_read_refusals(
     reused = json.loads(capsys.readouterr().out)
     assert reused["host"] == client.activity(limit=1)["observer"]["host"] == host
     assert type(original).read(live.workspace) == original
+    assert host["memory"] == execution_spawn.held_memory()  # the serving tree's memory policy
 
     # A client that missed pages continues from where it stopped, in order, once.
     ordinals = [i["ordinal"] for i in _json(live, "/api/activity?limit=50")["items"]]
@@ -1270,6 +1334,7 @@ def test_a_sessions_task_listing_reads_each_artifact_from_its_owner_a_page_at_a_
         "COMMITTEE_SUBMIT", session
     )
     assert not opens_goal("AGENT_ANSWER_SUBMIT", session, member=True)
+    assert not opens_goal("STORAGE_PLAN", session)  # the machine's disk care, as `host stop` is
     for row in page["tasks"]:
         assert row["submitted_by"]["goal_id"] is not None
         assert (row["submitted_by"]["vendor"], row["submitted_by"]["session"]) == (
@@ -1417,8 +1482,8 @@ def test_task_and_activity_lists_name_an_unreadable_queue_dependency_without_bla
     )
     plan = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash="a" * 64,
-        verifier_catalog_hash="b" * 64,
+        workflow_definition_hash=fixture_digest("queued Factor workflow"),
+        verifier_catalog_hash=fixture_digest("queued Factor verifiers"),
         work_items=(
             WorkItemDefinition.create(
                 stage_id="resolve_inputs",

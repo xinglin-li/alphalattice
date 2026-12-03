@@ -177,7 +177,9 @@ def test_an_admitted_message_belongs_to_its_expected_floor(change):
 
 # Component and fact aliases spelled like development labels; the public label scan refuses
 # the literal spelling, so they are composed.
-COMPONENT, FACT, UNKNOWN_COMPONENT = (f"{k}{n}" for k, n in (("C", 1), ("S", 1), ("C", 9)))
+COMPONENT, FACT, UNKNOWN_COMPONENT, TENSION_POINT = (
+    f"{k}{n}" for k, n in (("C", 1), ("S", 1), ("C", 9), ("T", 1))
+)
 
 
 @pytest.mark.parametrize(
@@ -194,7 +196,9 @@ COMPONENT, FACT, UNKNOWN_COMPONENT = (f"{k}{n}" for k, n in (("C", 1), ("S", 1),
         ("ruling", None),
         ("unseen_ruling", "unknown_alias"),
         ("blind_ruling", "unknown_alias"),
-        ("exact", "typed_figure_refused"),
+        ("exact", None),
+        ("decision_exact", "typed_figure_refused"),
+        ("pair_alias", "unknown_alias"),
         ("rounded", "figure_not_in_dossier"),
         ("numbered_name", None),
         ("proposed", "position_change_proposed"),
@@ -204,13 +208,13 @@ COMPONENT, FACT, UNKNOWN_COMPONENT = (f"{k}{n}" for k, n in (("C", 1), ("S", 1),
         ("rank_description", None),
         ("unit_description", None),
         ("rationale_request", None),
-        ("entry_time", "typed_figure_refused"),
+        ("entry_time", None),
     ],
 )
 def test_recorded_message_keeps_the_host_contract(change, reason):
     """Member words use known aliases and cannot invent or propose numeric positions."""
     scenario, context, parts, answer = recorded(
-        "decision" if change in {"ruling", "unseen_ruling", "fact"} else "stance"
+        "decision" if change in {"ruling", "unseen_ruling", "fact", "decision_exact"} else "stance"
     )
     aliases = f"{COMPONENT} H1 M1 {FACT} T1 X1 S10000"
     assert ALIAS.findall(aliases) == OWNER_ALIAS.findall(aliases)
@@ -235,6 +239,8 @@ def test_recorded_message_keeps_the_host_contract(change, reason):
             "unseen_ruling": {"text": "Proceed after M7.", "targets": ["M7"]},
             "blind_ruling": {"text": "Reserve after M6.", "targets": ["M6"]},
             "exact": {"text": "Weight is 0.125."},
+            "decision_exact": {"text": "Weight is 0.125."},
+            "pair_alias": {"positions": [["H9", "RESERVE"]]},
             "rounded": {"text": "Weight is 0.13."},
             "numbered_name": {"text": "Read H1."},
             "proposed": {"text": "Set the weight of H1 lower."},
@@ -382,6 +388,32 @@ def test_a_missing_output_contract_does_not_blame_the_reader(supplied, part):
         {"outcome": "ADOPT"},
         {"text": 4},
         {"positions": []},
+        {"positions": [[TENSION_POINT, "RESERVE"], [TENSION_POINT, "RESERVE"]]},
+        {"positions": [{"target": TENSION_POINT, "position": "RESERVE"}]},
+        {
+            "positions": [
+                [TENSION_POINT, "OBJECT"],
+                {"target": TENSION_POINT, "position": "RESERVE"},
+            ]
+        },
+        {"positions": [{"target": TENSION_POINT, "position": "RESERVE", "extra": True}]},
+    ],
+    ids=[
+        "canonical",
+        "extra-field",
+        "empty-text",
+        "long-text",
+        "unknown-kind",
+        "too-many-targets",
+        "unknown-position",
+        "unexpected-reply",
+        "unexpected-outcome",
+        "non-text",
+        "empty-position-list",
+        "repeat-equal-pair",
+        "position-record",
+        "conflicting-list",
+        "extra-key-in-record",
     ],
 )
 def test_portable_shape_matches_the_owner(change):

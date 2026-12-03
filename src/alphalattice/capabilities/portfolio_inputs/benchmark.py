@@ -23,11 +23,13 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     action_set_hash as actions_hash,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 _BENCHMARK_SERIES = ("log_returns", "simple_returns")
 
 
@@ -225,15 +227,17 @@ def _benchmark_source_lineage(
         provider, actions = market._provider_actions(reading, (reference.listing_id,), tables)[
             reference.listing_id
         ]
-        row = reading.execute(
-            f"""
+        row = storage.first(
+            reading.execute(
+                f"""
             SELECT min(session_date)
             FROM {tables["bars"]}
             WHERE listing_id = ? AND provider = ?
               AND session_date BETWEEN ? AND ?
             """,
-            [reference.listing_id, provider, min(formation_sessions), through],
-        ).fetchone()
+                [reference.listing_id, provider, min(formation_sessions), through],
+            )
+        )
         if row is None or row[0] is None:
             raise PortfolioBenchmarkBoundaryError("portfolio_benchmark.axis_unavailable")
     connection = market._connect(read_only=True)
@@ -463,7 +467,7 @@ def portfolio_benchmark_upgrade_family(holder: Callable[[Path], str | None]) -> 
                 if not path.resolve().is_relative_to(workspace):
                     raise ValueError("portfolio_benchmark.upgrade_path_invalid")
                 surface = PortfolioBenchmarkSurface.model_validate_json(path.read_bytes())
-                if surface.surface_hash != path.stem:
+                if surface.surface_hash != blake3_from_filename(path.stem):
                     raise ValueError("portfolio_benchmark.lineage_invalid")
                 yield held, surface
 

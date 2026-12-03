@@ -25,6 +25,8 @@ from alphalattice.capabilities.portfolio_backtesting.reference_marks import Refe
 from alphalattice.foundation.causal_outcomes.execution.methods import build_one_session_recipe
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
     INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    HeterogeneousAlphaComponentRecipe,
+    is_study_component,
 )
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     model_lifecycle_of,
@@ -36,6 +38,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.research_experim
     PortfolioDataExclusion,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
+    ALLOCATION_BASIS_POINTS_TOTAL,
     FrozenSharedMarketInputs,
     ScoreSupport,
     SharedPortfolioArtifactBinding,
@@ -45,16 +48,20 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
+    FrozenHistoricalComponentRecipe,
     resolve_frozen_book_components,
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 CATEGORY = "lifecycle-research-authorities"
 LANES = "lifecycle-research-lanes"
 ARTIFACT_KEY = "LIFECYCLE_RESEARCH_STRATEGY_AUTHORITY"
-_HASH = r"^[0-9a-f]{64}$"
+DRAFTED_STRATEGY_PREFIX = "RESEARCH_"
+"""The prefix of a minted id of a strategy drafted from a promoted study."""
+_HASH = BLAKE3_PATTERN
 type FloatArray = npt.NDArray[np.float64]
 
 
@@ -70,10 +77,21 @@ class LifecycleScoreEvidence(BaseModel):  # type: ignore[misc]
     lifecycle_hash: str = Field(pattern=_HASH)
     formation_sessions: tuple[date, ...]
     scores_hash: str = Field(pattern=_HASH)
+    component_recipe: HeterogeneousAlphaComponentRecipe | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """A promoted study's own component, which no installed recipe names; absent for an
+    installed component, whose evidence keeps its hash."""
+
+    def recipe(self) -> HeterogeneousAlphaComponentRecipe:
+        """The component's recipe: the study's own, else the installed one by its id."""
+        return self.component_recipe or INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(
+            self.component_id
+        )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_frozen_recipe(self) -> Self:
-        """Require installed component/lifecycle recipes and nonempty ordered score support.
+        """Require installed or study component/lifecycle recipes and ordered score support.
 
         An installed lifecycle is the light default or the component's full one.
 
@@ -82,9 +100,14 @@ class LifecycleScoreEvidence(BaseModel):  # type: ignore[misc]
 
         Raises:
             StrategyPackageError: Component/lifecycle recipe hash or sorted unique formation support
-                differs.
+                differs, or a carried recipe is not this component's study.
         """
-        recipe = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(self.component_id)
+        study = self.component_recipe
+        if study is not None and (
+            not is_study_component(study) or study.component_id != self.component_id
+        ):
+            raise StrategyPackageError("portfolio_application.lifecycle_recipe_or_axis_mismatch")
+        recipe = self.recipe()
         if (
             recipe.recipe_hash != self.component_recipe_hash
             or model_lifecycle_of(recipe, self.lifecycle_hash) is None
@@ -258,6 +281,64 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
         return self
 
 
+def lifecycle_authority(
+    manifest_path: Path,
+) -> tuple[PortfolioResearchArtifactStore, LifecyclePortfolioAuthority]:
+    """Reopen a sealed lifecycle manifest from its registered category.
+
+    Args:
+        manifest_path: Exact content-addressed lifecycle authority manifest.
+
+    Returns:
+        Its artifact store and the admitted authority.
+
+    Raises:
+        StrategyPackageError: The manifest's location is not its registered category.
+    """
+    path = manifest_path.resolve()
+    digest = blake3_from_filename(path.stem)
+    if (
+        digest is None
+        or path.suffix != ".json"
+        or path.parent.name != CATEGORY
+        or path.parent.parent.name != "portfolio-strategy-lab"
+    ):
+        raise StrategyPackageError("portfolio_application.lifecycle_manifest_path_invalid")
+    store = PortfolioResearchArtifactStore(path.parents[2])
+    return store, store.load(
+        category=CATEGORY,
+        content_hash=digest,
+        model=LifecyclePortfolioAuthority,
+        identity_field="authority_hash",
+    )
+
+
+def study_book(
+    strategy_id: str, components: tuple[LifecycleScoreEvidence, ...]
+) -> FrozenHistoricalBookRecipe | None:
+    """The research book drafted from a promoted study: its one component, sized by `mu.iv0`.
+
+    Args:
+        strategy_id: The strategy's minted id.
+        components: The lifecycle authority's component evidence.
+
+    Returns:
+        The one-component book when the evidence is a single study component, else None.
+    """
+    if len(components) != 1 or components[0].component_recipe is None:
+        return None
+    return FrozenHistoricalBookRecipe(
+        strategy_id=strategy_id,
+        components=(
+            FrozenHistoricalComponentRecipe(
+                component_id=components[0].component_id,
+                allocation_basis_points=ALLOCATION_BASIS_POINTS_TOTAL,
+                weight_rule="mu.iv0",
+            ),
+        ),
+    )
+
+
 class LifecycleResearchScoreSource:
     """One parameterized historical source for any admitted frozen component book."""
 
@@ -275,17 +356,34 @@ class LifecycleResearchScoreSource:
             StrategyPackageError: Manifest location, required component or common score support is
                 invalid.
         """
-        path = manifest_path.resolve()
-        if path.parent.name != CATEGORY or path.parent.parent.name != "portfolio-strategy-lab":
-            raise StrategyPackageError("portfolio_application.lifecycle_manifest_path_invalid")
-        self.store = PortfolioResearchArtifactStore(path.parents[2])
-        self.recipe = recipe
-        self.manifest = self.store.load(
-            category=CATEGORY,
-            content_hash=path.stem,
-            model=LifecyclePortfolioAuthority,
-            identity_field="authority_hash",
-        )
+        self._admit(*lifecycle_authority(manifest_path), recipe)
+
+    @classmethod
+    def drafted(cls, *, manifest_path: Path, strategy_id: str) -> Self | None:
+        """A strategy drafted from a study: its authority read once, its book drafted from it.
+
+        Args:
+            manifest_path: The drafted strategy's lifecycle authority manifest.
+            strategy_id: The strategy's minted id.
+
+        Returns:
+            The admitted source, or None when the authority holds no single study component.
+        """
+        store, manifest = lifecycle_authority(manifest_path)
+        book = study_book(strategy_id, manifest.components)
+        if book is None:
+            return None
+        source = cls.__new__(cls)
+        source._admit(store, manifest, book)
+        return source
+
+    def _admit(
+        self,
+        store: PortfolioResearchArtifactStore,
+        manifest: LifecyclePortfolioAuthority,
+        recipe: FrozenHistoricalBookRecipe,
+    ) -> None:
+        self.store, self.manifest, self.recipe = store, manifest, recipe
         self._components = {v.component_id: v for v in self.manifest.components}
         if any(v.component_id not in self._components for v in recipe.components):
             raise StrategyPackageError("portfolio_application.lifecycle_component_absent")
@@ -323,8 +421,7 @@ class LifecycleResearchScoreSource:
         hashes = {}
         for value in self.recipe.components:
             evidence = self._components[value.component_id]
-            recipe = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(value.component_id)
-            if model_lifecycle_of(recipe, evidence.lifecycle_hash) != "FULL":
+            if model_lifecycle_of(evidence.recipe(), evidence.lifecycle_hash) != "FULL":
                 hashes[value.component_id] = evidence.lifecycle_hash
         return hashes
 

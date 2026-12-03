@@ -4,13 +4,13 @@
 
 - Run every static check that judges a change at commit, within the hook's 30-second budget, so its red costs seconds rather than a stage; `COLD_AT_STAGE` names the one left to the stage while its cache is cold (strict mypy). The hook records each passing step under the key of what it read (`REUSED_STEPS`: the tree, what the step compares it with, the target, the public ledger and the interpreter), in the Git common folder; a commit stage takes that verdict instead of running the step again, and runs every step with no such record. A merge commit runs no hook, a clone may have none, and the queue runs the composed commit's hook, so nothing else is skipped. Run the guard's steps side by side, one process each, the slowest first, `GUARD_WORKERS` at once.
 - Keep the impact runner's file-per-process default; batch only through its audited safe list and revoke batching on a process-global framework import.
-- Defer `post_merge_only` files from commit while retaining whole post-merge, candidate and nightly standing; a structural file must declare whole-tree scope and contain no fenced guard.
-- Run a structural guard with no declared `reach` in the commit stage only when its own file changed, the tree a
-  fast guard reads changed (`whole_tree_guards`), a slow guard's `selection_readers` row says the change touches
-  what it reads, or a `structural_fence` row names its fence law (public-private, identity, evidence, secrets).
-  Every slow whole-tree guard has its row, or is Large and runs in the nightly; the nightly runs every structural
-  guard whole, and each run's `structural-moved.json` names the guards that moved.
-- Run explicitly required Small and Medium nodes at declared limits, including quarantined nodes, and record them in the same receipt. Measure Large, end-to-end and native tests separately and run them in their scheduled tiers.
+- The commit stage always selects new or edited test functions from the Git diff. These functions keep their
+  registered sizes, test markers and time limits. Unedited tests still follow the usual stage and lane policy.
+- A change under a structural walker's scanned paths selects its test function. The product derives those
+  paths from the test's repository-relative scan and its helpers. Existing structural fence laws and
+  registered reader edges also apply. The nightly runs structural guards over the whole tree.
+- The commit receipt verifies explicitly required tests at their declared limits. Edited functions and
+  matching walkers enter Workshop through its named-test input. Other reached tests follow the existing queue.
 
 ## Verified result reuse
 

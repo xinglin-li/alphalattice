@@ -25,6 +25,7 @@ from alphalattice.control.task_control.runner import (
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
     PortfolioExecutionProgram,
+    PortfolioResearchResult,
     PortfolioResearchSpec,
     PortfolioSupportCoverage,
     ScoreSourceMode,
@@ -36,6 +37,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.executor import 
 from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
     EligiblePoolShort,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 PORTFOLIO_PUBLIC_TASK_KIND = "portfolio_public_development_replay"
 PORTFOLIO_PUBLIC_INPUT_SCHEMA = "portfolio-research-durable-request"
@@ -49,14 +51,14 @@ class PortfolioResearchTaskInput(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     workspace_id: str
-    workspace_manifest_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    workspace_manifest_hash: str = Field(pattern=BLAKE3_PATTERN)
     spec: PortfolioResearchSpec
     selected_strategy_package_id: str
     selected_score_source_mode: ScoreSourceMode
-    selected_strategy_package_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    strategy_catalog_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    selected_strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
+    strategy_catalog_hash: str = Field(pattern=BLAKE3_PATTERN)
     program: PortfolioExecutionProgram
-    admission_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_selection(self) -> Self:
@@ -189,6 +191,7 @@ class PortfolioResearchTaskAdapter:
         strategy_catalog_hash: str,
         selected_strategy_package_id: str,
         executor: PortfolioResearchExecutor,
+        publish_result: Callable[[TaskRecord, PortfolioResearchResult], str | None],
     ) -> None:
         """Bind one portfolio task to exact admitted spec/program/input and executor owners.
 
@@ -204,6 +207,7 @@ class PortfolioResearchTaskAdapter:
             strategy_catalog_hash: Installed strategy declaration catalog.
             selected_strategy_package_id: Explicit selected installed package.
             executor: Numerical execution and durable readback owner.
+            publish_result: Publish verified result lineage, or return its named refusal.
         """
         self.workspace_id = workspace_id
         self.spec = spec
@@ -216,6 +220,7 @@ class PortfolioResearchTaskAdapter:
         self.strategy_catalog_hash = strategy_catalog_hash
         self.selected_strategy_package_id = selected_strategy_package_id
         self.executor = executor
+        self.publish_result = publish_result
 
     def _require_task(self, task: TaskRecord) -> None:
         if self.program.authorities_hash != self.authorities_hash:
@@ -325,8 +330,8 @@ class PortfolioResearchTaskAdapter:
         execution: TaskExecution,
         work_item: WorkItemDefinition,
         evidence: tuple[TaskEvidence, ...],
-    ) -> tuple[TaskEvidence, ...]:
-        """Reopen result, program, execution, economics and report for exact stage evidence.
+    ) -> tuple[TaskEvidence, ...] | StageExecutionResult:
+        """Verify durable result evidence and publish its lineage before stage success.
 
         Args:
             task: Exact admitted portfolio task.
@@ -335,7 +340,7 @@ class PortfolioResearchTaskAdapter:
             evidence: Exactly one result-kind evidence record.
 
         Returns:
-            Original evidence after durable identity and associated-artifact readback.
+            The verified evidence after publication, or the publication's named block.
 
         Raises:
             ValueError: Stage/evidence shape, result program/hash or result URI differs.
@@ -360,6 +365,8 @@ class PortfolioResearchTaskAdapter:
         self.executor.store.load_execution(durable.execution_ledger_hash)
         self.executor.store.load_economics(durable.economic_ledger_hash)
         self.executor.store.load_report(durable.report_hash)
+        if (failure := self.publish_result(task, durable)) is not None:
+            return StageExecutionResult(disposition=StageDisposition.BLOCKED, failure_code=failure)
         return evidence
 
 

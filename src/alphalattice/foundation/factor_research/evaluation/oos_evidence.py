@@ -1,8 +1,9 @@
-"""Complete-fold out-of-sample evidence for one-session Factor Research."""
+"""Complete-fold out-of-sample evidence for Factor Research."""
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -28,9 +29,11 @@ from alphalattice.foundation.factor_research.evaluation.rank_correlation import 
     ordinal_percentile_columns,
     stable_column_orders,
 )
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.inputs.execution_target import FactorTargetSurface
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.foundation.factor_research.programs.walk_forward import FactorWalkForwardPlan
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 type FloatArray = npt.NDArray[np.float64]
 type BoolArray = npt.NDArray[np.bool_]
@@ -45,10 +48,32 @@ class FactorEvidenceClassification(StrEnum):
     """Classification of a factor's validation-only evidence."""
 
     POSITIVE_OOS_EVIDENCE = "POSITIVE_OOS_EVIDENCE"
+    """Positive mean rank IC and spread, confirmed: its BY q-value at or under `fdr_alpha`."""
+    DIRECTIONAL_NOT_CONFIRMED = "DIRECTIONAL_NOT_CONFIRMED"
+    """Positive mean rank IC and spread that BY does not confirm: q-value over `fdr_alpha`."""
     MIXED_OOS_EVIDENCE = "MIXED_OOS_EVIDENCE"
     NO_DETECTABLE_EFFECT = "NO_DETECTABLE_EFFECT"
     NEGATIVE_OOS_EVIDENCE = "NEGATIVE_OOS_EVIDENCE"
     INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+
+
+def _class_counts(
+    items: Sequence[FactorOosEvidenceItem],
+) -> dict[FactorEvidenceClassification, int]:
+    """Each class's item count, as a report seals it.
+
+    DIRECTIONAL_NOT_CONFIRMED came after reports were first sealed, so it is counted only
+    when an item holds it: a report with none seals the counts, and so the hash, it sealed
+    before the class existed, and a report stored then still validates.
+    """
+
+    counts = {
+        classification: sum(item.classification is classification for item in items)
+        for classification in FactorEvidenceClassification
+    }
+    if not counts[FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED]:
+        del counts[FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED]
+    return counts
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -59,7 +84,7 @@ class FactorEvidencePolicy(_Contract):
     """Sealed rules for orientation, coverage and OOS classification."""
 
     kind: Literal["FactorEvidencePolicy"] = "FactorEvidencePolicy"
-    prediction_horizon_sessions: Literal[1] = 1
+    prediction_horizon_sessions: FactorHorizon = 1
     orientation_source: Literal["TRAINING_MEAN_DAILY_SPEARMAN"] = "TRAINING_MEAN_DAILY_SPEARMAN"
     evaluation_source: Literal["VALIDATION_ONLY"] = "VALIDATION_ONLY"
     fdr_method: Literal["BENJAMINI_YEKUTIELI"] = "BENJAMINI_YEKUTIELI"
@@ -67,7 +92,7 @@ class FactorEvidencePolicy(_Contract):
     fdr_alpha: float = Field(default=0.05, gt=0.0, lt=1.0)
     minimum_pair_coverage: float = Field(default=0.8, gt=0.0, le=1.0)
     minimum_cross_section_observations: int = Field(default=100, ge=2)
-    policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    policy_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_policy(self) -> FactorEvidencePolicy:
@@ -99,7 +124,7 @@ class FactorFoldEvidence(_Contract):
     validation_oriented_mean_simple_spread: float | None
     validation_pair_coverage_mean: float
     validation_rank_turnover_mean: float | None
-    fold_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    fold_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_evidence(self) -> FactorFoldEvidence:
@@ -150,7 +175,7 @@ class FactorOosEvidenceItem(_Contract):
     validation_rank_turnover_mean: float | None
     classification: FactorEvidenceClassification
     reason_codes: tuple[str, ...]
-    evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_evidence(self) -> FactorOosEvidenceItem:
@@ -180,16 +205,19 @@ class FactorOosEvidenceReport(_Contract):
     """Sealed factor-axis report of validation-only evidence."""
 
     kind: Literal["FactorOosEvidenceReport"] = "FactorOosEvidenceReport"
-    feature_panel_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    feature_panel_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     feature_panel_manifest_ref: str = Field(min_length=1)
-    target_surface_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    walk_forward_plan_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evidence_policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_surface_hash: str = Field(pattern=BLAKE3_PATTERN)
+    walk_forward_plan_hash: str = Field(pattern=BLAKE3_PATTERN)
+    evidence_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
+    prediction_horizon_sessions: FactorHorizon = Field(
+        default=1, exclude_if=lambda horizon: horizon == 1
+    )
     hypothesis_count: int = Field(ge=1)
     factor_ids: tuple[str, ...] = Field(min_length=1)
     items: tuple[FactorOosEvidenceItem, ...] = Field(min_length=1)
     classification_counts: dict[FactorEvidenceClassification, int]
-    report_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    report_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_report(self) -> FactorOosEvidenceReport:
@@ -207,11 +235,7 @@ class FactorOosEvidenceReport(_Contract):
             raise ValueError("Factor OOS item axis is inconsistent")
         if self.hypothesis_count != len(self.factor_ids):
             raise ValueError("Factor OOS hypothesis family is incomplete")
-        expected_counts = {
-            classification: sum(item.classification is classification for item in self.items)
-            for classification in FactorEvidenceClassification
-        }
-        if self.classification_counts != expected_counts:
+        if self.classification_counts != _class_counts(self.items):
             raise ValueError("Factor OOS classification counts are invalid")
         expected = canonical_hash(self.model_dump(mode="json", exclude={"report_hash"}))
         if self.report_hash != expected:
@@ -240,7 +264,9 @@ class _FactorComputation:
 
 
 def build_factor_evidence_policy(
-    *, minimum_cross_section_observations: int = 100
+    *,
+    minimum_cross_section_observations: int = 100,
+    prediction_horizon_sessions: FactorHorizon = 1,
 ) -> FactorEvidencePolicy:
     """Seal the fixed OOS evidence rules with the requested observation floor.
 
@@ -254,6 +280,7 @@ def build_factor_evidence_policy(
         FactorEvidencePolicy,
         "policy_hash",
         minimum_cross_section_observations=minimum_cross_section_observations,
+        prediction_horizon_sessions=prediction_horizon_sessions,
     )
 
 
@@ -643,12 +670,13 @@ def _classification(
         return FactorEvidenceClassification.INSUFFICIENT_EVIDENCE, tuple(reasons)
     assert mean_ic is not None and mean_spread is not None
     if mean_ic > 0.0 and mean_spread > 0.0:
-        reason = (
-            "DIRECTIONALLY_POSITIVE_BY_CONFIRMED"
-            if q_value <= policy.fdr_alpha
-            else "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED"
+        if q_value <= policy.fdr_alpha:
+            return FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE, (
+                "DIRECTIONALLY_POSITIVE_BY_CONFIRMED",
+            )
+        return FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED, (
+            "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED",
         )
-        return FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE, (reason,)
     if mean_ic <= 0.0 and mean_spread <= 0.0:
         if mean_ic < 0.0 and mean_spread < 0.0 and q_value <= policy.fdr_alpha:
             return FactorEvidenceClassification.NEGATIVE_OOS_EVIDENCE, (
@@ -683,11 +711,18 @@ def compute_factor_oos_evidence(
     raw_p_values: list[tuple[str, float]] = []
     ic_tests = []
     spread_tests = []
+    overlap_lag = policy.prediction_horizon_sessions - 1
     for factor_id, computation in zip(factor_ids, computations, strict=True):
         ic_values: FloatArray = np.asarray(computation.validation_ics, dtype=np.float64)
         spread_values: FloatArray = np.asarray(computation.validation_spreads, dtype=np.float64)
-        ic_test = newey_west_mean_test(ic_values) if ic_values.size else None
-        spread_test = newey_west_mean_test(spread_values) if spread_values.size else None
+        ic_test = (
+            newey_west_mean_test(ic_values, minimum_lag=overlap_lag) if ic_values.size else None
+        )
+        spread_test = (
+            newey_west_mean_test(spread_values, minimum_lag=overlap_lag)
+            if spread_values.size
+            else None
+        )
         ic_tests.append(ic_test)
         spread_tests.append(spread_test)
         raw_p_values.append((factor_id, ic_test.p_value if ic_test is not None else 1.0))
@@ -743,10 +778,7 @@ def compute_factor_oos_evidence(
                 reason_codes=reason_codes,
             )
         )
-    counts = {
-        classification: sum(item.classification is classification for item in items)
-        for classification in FactorEvidenceClassification
-    }
+    counts = _class_counts(items)
     return seal_contract(
         FactorOosEvidenceReport,
         "report_hash",
@@ -755,6 +787,7 @@ def compute_factor_oos_evidence(
         target_surface_hash=target_surface.manifest.surface_hash,
         walk_forward_plan_hash=plan.plan_hash,
         evidence_policy_hash=policy.policy_hash,
+        prediction_horizon_sessions=policy.prediction_horizon_sessions,
         hypothesis_count=len(factor_ids),
         factor_ids=factor_ids,
         items=tuple(items),

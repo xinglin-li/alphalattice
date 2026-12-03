@@ -32,41 +32,13 @@ import yaml  # type: ignore[import-untyped]
 from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.kernel.clock import utc_now
 
-from .saved_object_readback import carry_copy, probe
+from .saved_object_readback import carry_copy, copy_workspace, probe
 
 _TERMINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "BLOCKED", "RECOVERY_REQUIRED"})
 STUDY_SECONDS = 3600.0
 """How long the sandbox waits for its study's Task to end: the cap of any wait. A research
 experiment Task ran 54 s at the median, 736 s at p90 and 2,090 s at most (the release workspace's
 ledger, 11 Tasks)."""
-
-
-def _copy(source: Path, target: Path) -> None:
-    """Copy a workspace keeping its hard links; its writer lock and its Host's connection record
-    stay behind, since no Host of the original serves the copy."""
-    seen: dict[tuple[int, int], str] = {}
-
-    def copy_one(src: str, dst: str) -> str:
-        """Read the captured source document under its admitted contract."""
-        info = os.stat(src)
-        key = (info.st_dev, info.st_ino)
-        if info.st_nlink > 1 and key in seen:
-            os.link(seen[key], dst)
-            return dst
-        shutil.copy2(src, dst)
-        if info.st_nlink > 1:
-            seen[key] = dst
-        return dst
-
-    shutil.copytree(
-        source,
-        target,
-        symlinks=True,
-        copy_function=copy_one,
-        ignore=shutil.ignore_patterns(
-            ".alphalattice-writer.lock", "local-research-connection.json"
-        ),
-    )
 
 
 def _verdicts(path: Path) -> dict[tuple[str, str, str], str]:
@@ -277,7 +249,11 @@ def run_sandbox(
     copy = folder / "workspace"
     try:
         folder.mkdir(parents=True)
-        _copy(workspace, copy)
+        # Its writer lock and its Host's connection record stay behind: no Host of the original
+        # serves the copy.
+        copy_workspace(
+            workspace, copy, ".alphalattice-writer.lock", "local-research-connection.json"
+        )
         carry_copy(workspace, copy)  # the copy opens with what the catalog alone keeps for it
         with own_root(folder / "data-root"):  # the copy's Tasks stay out of the machine's log
             before = _probe(copy, folder / "u0-before", folder / "u0-before.json")

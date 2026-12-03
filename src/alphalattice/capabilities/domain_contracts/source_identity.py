@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import re
+import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
-from functools import cache
-from os import name as os_name
 from pathlib import Path, PurePosixPath
-from stat import S_ISREG
-from threading import Lock
+from threading import Lock, get_ident
 from typing import Any, cast
+from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -23,15 +25,19 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     tracked_path,
 )
 from alphalattice.kernel.clock import wall_time_ns
+from alphalattice.kernel.config import cache_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
+    FileDigestTrust,
     Stamp,
-    change_sha256,
-    file_stamp,
-    identity_sha256,
-    integrity_sha256,
+    blake3_hex,
+    change_xxh3_128_hex,
+    identity_blake3,
+    is_blake3,
+    tagged_blake3,
 )
 
+from .adapter_families import declared, product_entry_points
 from .identity import canonical_hash
 
 _PHYSICAL_NAMESPACE_GROUPS = frozenset(
@@ -134,12 +140,14 @@ def source_component_id_from_tracked_path(tracked_path: str) -> str:
     return component_id
 
 
-_PARSED: dict[tuple[str, str, tuple[tuple[str, str], ...]], tuple[str, tuple[str, ...]]] = {}
-"""A module's syntax digest and imports, by its bytes' SHA-256 and its package: the same bytes
-are parsed once a process, and any edit is a new key, so the cache never answers stale."""
+type SourceSyntaxKey = tuple[bytes, str, tuple[tuple[str, str], ...]]
+type SourceSyntaxValue = tuple[str, tuple[str, ...]]
+type SourceSyntaxProofs = dict[SourceSyntaxKey, SourceSyntaxValue]
+_PARSED: BoundedMemo[SourceSyntaxKey, SourceSyntaxValue] = BoundedMemo(capacity=2048)
+"""Syntax and imports indexed by exact bytes, package and import bindings."""
 
 
-def source_syntax_sha256(path: Path) -> str:
+def source_syntax_digest(path: Path) -> str:
     """Hash a module's executable AST without bare string statements.
 
     A module's identity as its syntax: the parsed tree without its docstrings and other bare
@@ -151,7 +159,7 @@ def source_syntax_sha256(path: Path) -> str:
         path: Python module file to parse.
 
     Returns:
-        SHA-256 digest of the parsed syntax after removing bare string statements.
+        Tagged BLAKE3 of the parsed syntax after removing bare string statements.
     """
     return _parsed(path, "")[0]
 
@@ -169,8 +177,8 @@ def source_module_imports(path: Path, *, package: str) -> tuple[str, ...]:
     return _parsed(path, package)[1]
 
 
-def source_bytes_syntax_sha256(payload: bytes) -> str:
-    """A module's syntax digest from its bytes, as ``source_syntax_sha256`` reads a file's.
+def source_bytes_syntax_digest(payload: bytes) -> str:
+    """A module's syntax digest from its bytes, as ``source_syntax_digest`` reads a file's.
 
     For a version no file holds, such as the parent commit's: the gate's neutral path (GN)
     compares a changed file with it.
@@ -179,7 +187,7 @@ def source_bytes_syntax_sha256(payload: bytes) -> str:
         payload: The module's source bytes.
 
     Returns:
-        The digest ``source_syntax_sha256`` gives a file holding these bytes.
+        The digest ``source_syntax_digest`` gives a file holding these bytes.
     """
     return _parsed_payload(payload, package="", filename="<bytes>")[0]
 
@@ -331,20 +339,40 @@ def _parsed(
     return _parsed_payload(payload, package=package, filename=path.name, bindings=bindings)
 
 
+_SYNTAX_PROOFS = ContextVar[SourceSyntaxProofs | None]("source_syntax_proofs", default=None)
+
+
+@contextmanager
+def source_syntax_proofs(held: SourceSyntaxProofs | None = None) -> Iterator[SourceSyntaxProofs]:
+    """Carry verified syntax to a worker sharing the caller's installed code.
+
+    A lookup uses the worker's actual bytes, package and import binding. A changed source
+    takes its own parse and the receiving owner still checks its full capability.
+    """
+    proofs = {} if held is None else held
+    token = _SYNTAX_PROOFS.set(proofs)
+    try:
+        yield proofs
+    finally:
+        _SYNTAX_PROOFS.reset(token)
+
+
 def _parsed_payload(
     payload: bytes, *, package: str, filename: str, bindings: tuple[tuple[str, str], ...] = ()
 ) -> tuple[str, tuple[str, ...]]:
-    key = (*_bytes_key(payload, package), bindings)
-    kept = _PARSED.get(key)
+    proofs = _SYNTAX_PROOFS.get()
+    exact = (payload, package, bindings)
+    if proofs is not None and (held := proofs.get(exact)) is not None:
+        return held
+    kept = _PARSED.get(exact)
     if kept is None:
-        try:
-            tree = ast.parse(payload, filename=filename)
-        except (SyntaxError, ValueError) as error:
-            raise ValueError("shared_kernel.source_syntax_unreadable") from error
+        tree = _mutable_tree(payload, filename, change_xxh3_128_hex(payload))
         imported = _imports(tree, package=package)
         if bindings:
             _bind_syntax_imports(tree, dict(bindings))
-        kept = _PARSED[key] = (_syntax_digest(tree), imported)
+        kept = _PARSED[exact] = (_syntax_digest(tree), imported)
+    if proofs is not None:
+        proofs[exact] = kept
     return kept
 
 
@@ -494,13 +522,13 @@ def _syntax_digest(tree: ast.Module) -> str:
 
 
 def _text_digest(text: str) -> str:
-    """The SHA-256 of a syntax text: a module's dumped tree, or a canonical module's rendering."""
-    return identity_sha256(text.encode("utf-8")).hexdigest()
+    """Digest a module's dumped tree or a canonical module's rendering."""
+    return tagged_blake3(identity_blake3(text.encode("utf-8")))
 
 
 def _bytes_key(payload: bytes, package: str) -> tuple[str, str]:
-    """A parse cache's key: the module's bytes' SHA-256 and the package it resolves in."""
-    return change_sha256(payload).hexdigest(), package
+    """Key the parse cache by the module's exact bytes and its package."""
+    return change_xxh3_128_hex(payload), package
 
 
 def _dumped(tree: ast.Module) -> str:
@@ -511,7 +539,8 @@ def _dumped(tree: ast.Module) -> str:
         if isinstance(body, list) and body and isinstance(body[0], ast.stmt):
             kept = [statement for statement in body if not _bare_string(statement)]
             node.body = kept or [ast.Pass()]  # type: ignore[attr-defined]
-    return ast.dump(tree, include_attributes=False)
+    # Python 3.13 drops empty fields by default; the identity keeps them, as 3.12 wrote it.
+    return ast.dump(tree, include_attributes=False, show_empty=True)
 
 
 def _bare_string(statement: ast.stmt) -> bool:
@@ -750,16 +779,204 @@ def _components(edges: Mapping[str, tuple[str, ...]]) -> list[list[str]]:
 
 
 def _canonical_walk(path: Path, package: str) -> tuple[_Canonical, tuple[str, ...]]:
-    held = _canonical(path, package)
+    held = _routed(_canonical(path, package))
     return held, held.walked
+
+
+_KIND_GROUP = re.compile(r"keyword\('group',Constant\('(alphalattice\.[^']+)'")
+"""An adapter kind's declaration in a module's canonical form: the entry point group it loads."""
+
+
+def _installed_routes() -> tuple[tuple[str, str, str], ...]:
+    """Every product entry point, by group and name: the table a route reads."""
+    points = product_entry_points()
+    return tuple(sorted((point.group, point.name, point.value) for point in points))
+
+
+def _routed(held: _Canonical) -> _Canonical:
+    """A module that declares an adapter kind, with each installed route of its group bound as
+    an import (``adapter_families``): the walk reaches each selected module, and the digest binds
+    which class each id selects, so changing a route moves every closure that reaches the kind.
+
+    A route is not an import statement, so the rule closure cannot read it from the syntax; the
+    installed distribution's entry points are what the loader takes, and the identity reads the
+    same table. Every other module's form is unchanged.
+    """
+    groups = sorted(set(_KIND_GROUP.findall("".join(held.template[::2]))))
+    if not groups:
+        return held
+    routes = sorted(
+        (group, name, point.module, point.attr)
+        for group in groups
+        for name, point in declared(group).items()
+    )
+    if not routes:
+        return held
+    template, references = list(held.template), list(held.references)
+    for group, name, module, attr in routes:
+        template[-1] += f"\0route:{group}:{name}="
+        template += [str(len(references)), ""]
+        references.append(("from", module, attr))
+    bound = tuple(("from", module, attr) for _, _, module, attr in routes)
+    return _Canonical(
+        key=(f"{held.key[0]}:{_text_digest(repr(routes))}", held.key[1]),
+        walked=(*held.walked, *sorted({module for _, _, module, _ in routes})),
+        template=tuple(template),
+        references=tuple(references),
+        imports=(*held.imports, *bound),
+    )
 
 
 def _canonical(path: Path, package: str) -> _Canonical:
     key, payload = _keyed(path, package)
     kept = _CANONICAL.get(key)
     if kept is None:
-        kept = _CANONICAL[key] = _canonical_tree(_tree(payload, path), key)
+        kept = _CANONICAL[key] = _cached_canonical(payload, key, path.name)
     return kept
+
+
+def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _Canonical:
+    """The module's canonical form as the user's cache keeps it, else parsed and kept there.
+
+    An entry is keyed by everything that decides the form: the BLAKE3 of the module's bytes, its
+    package, the BLAKE3 of this module (the canonicaliser) and the interpreter's cache tag; the
+    folder names the last two, the file `<bytes>-<package>.<the entry's own BLAKE3>.json` the rest.
+    A hit needs the file's bytes to hash to the digest its name holds, the whole key to match and
+    the form to be one the walk can read (`_shaped`). Anything else is a miss, parsed as before and
+    written again beside it: the cache is never an error and never trusted beyond what it proves.
+    """
+    place = _cache_place()
+    if place is None:
+        return _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+    folder, canonicaliser, tag = place
+    named = {
+        "bytes": tagged_blake3(identity_blake3(payload)),
+        "package": key[1],
+        "canonicaliser": canonicaliser,
+        "cache_tag": tag,
+    }
+    stem = f"{blake3_hex(named['bytes'])}-{key[1]}"
+    for entry, digest in _entries(folder, stem):
+        held = _proved(entry, digest)
+        if held is not None and held.get("key") == named and (form := _shaped(held, key)):
+            return form
+    canonical = _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+    _keep(folder, stem, named, canonical)
+    return canonical
+
+
+def _entries(folder: Path, stem: str) -> list[tuple[Path, str]]:
+    """The folder's entries for this stem with the digest each name holds; none when the folder
+    is missing or cannot be listed, which the caller reads as a miss."""
+    found = []
+    try:
+        with os.scandir(folder) as listing:
+            for item in listing:
+                named = _NAMED.fullmatch(item.name)
+                if named is not None and named["stem"] == stem:
+                    found.append((Path(item.path), named["digest"]))
+    except OSError:
+        return []
+    return found
+
+
+def _proved(entry: Path, digest: str) -> dict[str, Any] | None:
+    """The entry's JSON when its bytes, read once, hash to the digest its name holds: the bytes
+    decoded are the very bytes hashed, so a file changed in place cannot pass between the two."""
+    try:
+        data = FileDigestTrust.proven_bytes(entry, digest)
+        if data is None:
+            return None
+        held = json.loads(data)
+    except (OSError, ValueError):
+        return None
+    return held if isinstance(held, dict) else None
+
+
+def _shaped(held: dict[str, Any], key: tuple[str, str]) -> _Canonical | None:
+    """The stored form when the walk can read it: lists of strings, each reference and import a
+    `("module", dotted)` or `("from", module, name)`, and the template's text alternating with
+    the placeholder numbers 0, 1, ..., one per reference in order; else None."""
+
+    def strings(value: object) -> tuple[str, ...] | None:
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return tuple(value)
+        return None
+
+    def bindings(value: object) -> tuple[_Reference, ...] | None:
+        if not isinstance(value, list):
+            return None
+        found: list[_Reference] = []
+        for item in value:
+            match item:
+                case ["module", str()] | ["from", str(), str()]:
+                    found.append(cast(_Reference, tuple(item)))
+                case _:
+                    return None
+        return tuple(found)
+
+    walked, template = strings(held.get("walked")), strings(held.get("template"))
+    references, imports = bindings(held.get("references")), bindings(held.get("imports"))
+    if walked is None or template is None or references is None or imports is None:
+        return None
+    rest = iter(template)
+    if next(rest, None) is None:
+        return None
+    try:  # after the first text, each placeholder number with the text that follows it
+        numbers = [number for number, _text in zip(rest, rest, strict=True)]
+    except ValueError:
+        return None
+    if numbers != [str(index) for index in range(len(references))]:
+        return None
+    return _Canonical(
+        key=key, walked=walked, template=template, references=references, imports=imports
+    )
+
+
+def _own_digest() -> str | None:
+    try:
+        return FileDigestTrust.fresh_digest(Path(__file__))
+    except OSError:
+        return None
+
+
+_CANONICALISER = _own_digest()
+"""The BLAKE3 of this module's bytes, which key every cache entry; None when they cannot be read."""
+
+
+def _cache_place() -> tuple[Path, str, str] | None:
+    """`<cache root>/source-identity/<cache tag>-<canonicaliser digest>`, or None when the
+    interpreter keeps no bytecode cache tag or this module's bytes cannot be read."""
+    tag = sys.implementation.cache_tag
+    if tag is None or _CANONICALISER is None:
+        return None
+    folder = cache_root() / "source-identity" / f"{tag}-{blake3_hex(_CANONICALISER)}"
+    return folder, _CANONICALISER, tag
+
+
+_NAMED = re.compile(r"(?P<stem>[0-9a-f]{64}-[\w.]*)\.(?P<digest>[0-9a-f]{64})\.json")
+"""An entry's file: `<bytes digest>-<package>.<the entry's own BLAKE3>.json`."""
+
+
+def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical) -> None:
+    """Write an entry whole: a partial file, named after its own BLAKE3 as it is renamed into
+    place. Nothing else in the cache is touched; a failed write leaves the next process to parse."""
+    partial = folder / f".{stem}.{os.getpid()}.{get_ident()}.partial"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        text = {
+            "key": named,
+            "walked": canonical.walked,
+            "template": canonical.template,
+            "references": canonical.references,
+            "imports": canonical.imports,
+        }
+        partial.write_text(json.dumps(text, ensure_ascii=False), encoding="utf-8")
+        own = blake3_hex(FileDigestTrust.fresh_digest(partial))
+        os.replace(partial, folder / f"{stem}.{own}.json")
+    except OSError:
+        with suppress(OSError):
+            partial.unlink(missing_ok=True)
 
 
 def _keyed(path: Path, package: str) -> tuple[tuple[str, str], bytes]:
@@ -770,9 +987,24 @@ def _keyed(path: Path, package: str) -> tuple[tuple[str, str], bytes]:
     return _bytes_key(payload, package), payload
 
 
-def _tree(payload: bytes, path: Path) -> ast.Module:
+_TREES: BoundedMemo[tuple[str, bytes], ast.Module] = BoundedMemo()
+_TREE_LOCK = Lock()
+
+
+def _mutable_tree(payload: bytes, filename: str, change_key: str) -> ast.Module:
+    """Return a private tree from the observed source change key and exact bytes."""
+    key = change_key, payload
+    with _TREE_LOCK:
+        tree = _TREES.get(key)
+        if tree is None:
+            tree = _TREES[key] = _tree(payload, filename)
+    return deepcopy(tree)
+
+
+def _tree(payload: bytes, filename: str) -> ast.Module:
+    """A source module's one parse, which the work census names by its bytes."""
     try:
-        return ast.parse(payload, filename=path.name)
+        return ast.parse(payload, filename=filename)
     except (SyntaxError, ValueError) as error:
         raise ValueError("shared_kernel.source_syntax_unreadable") from error
 
@@ -795,7 +1027,7 @@ def _canonical_tree(tree: ast.Module, key: tuple[str, str]) -> _Canonical:
         for name, modules in scan.plain.items()
         if name not in scan.other and name not in scan.named and scan.covered(name)
     }
-    template = _Template(single, rooted, key[1])
+    template = _Template(single, rooted, key[1], scan.leading)
     return _Canonical(
         key=key,
         walked=scan.walked,
@@ -968,6 +1200,39 @@ class _Scan:
                 )
 
 
+def _bound_order(block: list[Any]) -> list[Any]:
+    """A leading import block in the order of the names its imports bind. An import that binds a
+    name an earlier one bound (or any name, through ``*``) stays after it, since the later binding
+    is the one a module reads; only independent imports are free of their order."""
+    names = [set(_binds(statement)) for statement in block]
+    after = [
+        {
+            earlier
+            for earlier in range(index)
+            if names[earlier] & names[index] or "*" in names[earlier] | names[index]
+        }
+        for index in range(len(block))
+    ]
+    ordered: list[Any] = []
+    placed: set[int] = set()
+    while len(ordered) < len(block):
+        free = (i for i in range(len(block)) if i not in placed and after[i] <= placed)
+        index = min(free, key=lambda i: _binds(block[i]))
+        placed.add(index)
+        ordered.append(block[index])
+    return ordered
+
+
+def _binds(statement: ast.Import | ast.ImportFrom) -> tuple[str, ...]:
+    """The names an import binds, in its order: what a module reads, whatever its path's spelling
+    or the statement's place in its block."""
+    return tuple(
+        alias.asname
+        or (alias.name if isinstance(statement, ast.ImportFrom) else alias.name.partition(".")[0])
+        for alias in statement.names
+    )
+
+
 def _leading(body: list[ast.stmt]) -> list[int]:
     """The imports that open a body, before its first statement that is not an import or prose."""
     found: list[int] = []
@@ -1011,13 +1276,20 @@ def _top_level_names(tree: ast.Module) -> frozenset[str]:
     return frozenset(names)
 
 
+_FIELDS_SINCE_312 = frozenset({"default_value"})
+"""Syntax fields Python added after 3.12 (PEP 696's type parameter defaults), written only when
+present."""
+
+
 class _Template:
     """Write a module's tree as text in one pass, each resolvable imported name a placeholder.
 
     A name read at each use is a placeholder there and its import is left out. Any other import
-    keeps its place and the names it binds, its target a placeholder too, so its path's spelling
-    is not read. Every bare string is left out, and an emptied block reads ``Pass()``. The text
-    is split at the placeholders: text, then each placeholder's number and the text after.
+    keeps the names it binds, its target a placeholder too, so its path's spelling is not read;
+    in a leading import block it is written in the order of the names it binds, so sorting the
+    block moves nothing, and elsewhere it keeps its place. Every bare string is left out, and an
+    emptied block reads ``Pass()``. The text is split at the placeholders: text, then each
+    placeholder's number and the text after.
     """
 
     def __init__(
@@ -1025,10 +1297,12 @@ class _Template:
         single: Mapping[str, _Reference],
         rooted: Mapping[str, frozenset[str]],
         package: str,
+        leading: set[int],
     ):
         self.single = single
         self.rooted = rooted
         self.package = package
+        self.leading = leading
         self.parts: list[str] = []
         self.text: list[str] = []
         self.references: list[_Reference] = []
@@ -1061,6 +1335,8 @@ class _Template:
         self.text.append(kind.__name__ + "(")
         for field in kind._fields:
             value = getattr(node, field, None)
+            if value is None and field in _FIELDS_SINCE_312:
+                continue  # an absent newer field writes nothing: one identity on every Python
             if type(value) is list:
                 self.listed(value)
             elif isinstance(value, ast.AST):
@@ -1073,6 +1349,9 @@ class _Template:
 
     def listed(self, values: list[Any]) -> None:
         statements = bool(values) and isinstance(values[0], ast.stmt)
+        if statements and sum(id(item) in self.leading for item in values) > 1:
+            block = iter(_bound_order([v for v in values if id(v) in self.leading]))
+            values = [next(block) if id(item) in self.leading else item for item in values]
         self.text.append("[")
         written = 0
         for item in values:
@@ -1170,33 +1449,70 @@ def number_deciding_rule(root: Path) -> NumberDecidingRule:
 
 
 type _FileVersion = tuple[bool, Stamp | None]
-type _RoleInput = tuple[Path, tuple[str, ...], str, str, NumberDecidingRule]
-type _RoleClosure = tuple[tuple[tuple[Path, _FileVersion], ...], str]
-
-_ROLE_CLOSURES = BoundedMemo[_RoleInput, _RoleClosure](capacity=128)
+type _RoleInput = tuple[
+    Path, tuple[str, ...], str, str, NumberDecidingRule, tuple[tuple[str, str, str], ...]
+]
+_ROLE_CLOSURES = BoundedMemo[_RoleInput, str](capacity=128)
+"""Each role's closure identity as this process first read it: the code it imported."""
 _MODULE_STAMPS = BoundedMemo[tuple[Path, str], tuple[Stamp, _Canonical]](capacity=2048)
 _ROLE_READ = Lock()
+_PHASE_LOCK = Lock()
+
+
+class _RoleSources:
+    def __init__(self) -> None:
+        self.opened: dict[Path, _FileVersion] = {}
+        self.confirmed: dict[Path, _FileVersion] = {}
+        self.phase: str | None = None
+        self.phase_releases: dict[object, Callable[[str], None]] = {}
+
+
+_ACQUIRED_ROLE_SOURCES: ContextVar[_RoleSources | None] = ContextVar(
+    "acquired_role_sources", default=None
+)
+
+
+@contextmanager
+def source_role_acquisition(
+    *, fresh: bool = False, shared: _RoleSources | None = None
+) -> Iterator[None]:
+    """Share source observations among the roles in the current request or Task phase; `shared`
+    carries an open acquisition to work the phase hands to another thread."""
+    if not fresh and shared is None and _ACQUIRED_ROLE_SOURCES.get() is not None:
+        yield
+        return
+    acquired = _RoleSources() if shared is None else shared
+    token = _ACQUIRED_ROLE_SOURCES.set(acquired)
+    try:
+        yield
+    finally:
+        _ACQUIRED_ROLE_SOURCES.reset(token)
+        if shared is None and acquired.phase is not None:
+            with _PHASE_LOCK:
+                releases, acquired.phase_releases = acquired.phase_releases, {}
+            for release in releases.values():
+                release(acquired.phase)
+
+
+def open_source_role_acquisition() -> _RoleSources | None:
+    """The phase's open source acquisition, for work it hands to another thread."""
+    return _ACQUIRED_ROLE_SOURCES.get()
+
+
+def open_source_phase(owner: object, release: Callable[[str], None]) -> str | None:
+    """Share the phase name with an owner and release that owner's values when it ends."""
+    acquired = _ACQUIRED_ROLE_SOURCES.get()
+    if acquired is None:
+        return None
+    with _PHASE_LOCK:
+        if acquired.phase is None:
+            acquired.phase = uuid4().hex
+        acquired.phase_releases.setdefault(owner, release)
+        return acquired.phase
 
 
 def _file_version(path: Path) -> _FileVersion:
-    if os_name == "nt":
-        # Python's path stat reports creation time as st_ctime on Windows.
-        try:
-            stamp = file_stamp(path)
-        except (FileNotFoundError, NotADirectoryError):
-            return False, None
-        except OSError:
-            return path.is_file(), None
-        return True, stamp if stamp[1] else None
-    try:
-        facts = path.stat()
-    except (FileNotFoundError, NotADirectoryError):
-        return False, None
-    if not S_ISREG(facts.st_mode):
-        return False, None
-    if not facts.st_ino:
-        return True, None  # without an identity this file cannot support a kept proof
-    return True, (facts.st_dev, facts.st_ino, facts.st_size, facts.st_mtime_ns, facts.st_ctime_ns)
+    return FileDigestTrust.version(path)
 
 
 def _settled_stamp(stamp: Stamp | None, recorded_at: int) -> bool:
@@ -1206,13 +1522,20 @@ def _settled_stamp(stamp: Stamp | None, recorded_at: int) -> bool:
 class _ClosureInputs:
     """Files and absent import candidates encountered while resolving a role."""
 
-    def __init__(self) -> None:
+    def __init__(self, acquired: _RoleSources | None) -> None:
         self.recorded_at = wall_time_ns()
+        self.acquired = acquired if acquired is not None else _RoleSources()
         self.versions: dict[Path, _FileVersion] = {}
+        self.parsed: dict[tuple[Path, str], tuple[Stamp, _Canonical]] = {}
 
     def is_file(self, path: Path) -> bool:
         if path not in self.versions:
-            self.versions[path] = _file_version(path)
+            version = self.acquired.confirmed.get(path)
+            if version is None:
+                if path not in self.acquired.opened:
+                    self.acquired.opened[path] = _file_version(path)
+                version = self.acquired.opened[path]
+            self.versions[path] = version
         return self.versions[path][0]
 
     def canonical(self, path: Path, package: str) -> tuple[_Canonical, tuple[str, ...]]:
@@ -1223,22 +1546,47 @@ class _ClosureInputs:
         if held is not None and held[0] == stamp:
             parsed = held[1]
         else:
+            # New bytes need their own final check. A retained parse can carry the
+            # observation already confirmed by another role in this acquisition.
+            self.acquired.confirmed.pop(path, None)
             parsed = _canonical(path, package)
-            if settled and stamp is not None and _file_version(path) == (True, stamp):
-                _MODULE_STAMPS[identity] = stamp, parsed
-        return parsed, parsed.walked
+            if settled and stamp is not None:
+                self.parsed[identity] = stamp, parsed
+        routed = _routed(parsed)  # an installed route is identity input, as in canonical_closure
+        return routed, routed.walked
 
     def stable(self) -> bool:
-        return _matches_role(self.versions.items(), self.recorded_at)
+        confirmed = self.acquired.confirmed
+        stable = _matches_role(self.versions.items(), self.recorded_at, confirmed)
+        # The final check can also confirm the modules parsed in this acquisition.
+        # When it stops at a changed input, independently confirm only the unvisited modules.
+        for identity, (stamp, parsed) in self.parsed.items():
+            path, _ = identity
+            if path not in confirmed:
+                confirmed[path] = _file_version(path)
+            if confirmed[path] == (True, stamp):
+                _MODULE_STAMPS[identity] = stamp, parsed
+        return stable
 
 
-def _matches_role(files: Iterable[tuple[Path, _FileVersion]], recorded_at: int) -> bool:
+def _matches_role(
+    files: Iterable[tuple[Path, _FileVersion]],
+    recorded_at: int,
+    acquired: dict[Path, _FileVersion] | None = None,
+) -> bool:
     check = _SOURCE_ADMISSION.get()
     for path, version in files:
         if check is not None:
             check()
         present, stamp = version
-        if (present and not _settled_stamp(stamp, recorded_at)) or _file_version(path) != version:
+        if present and not _settled_stamp(stamp, recorded_at):
+            return False
+        observed = acquired.get(path) if acquired is not None else None
+        if observed is None:
+            observed = _file_version(path)
+            if acquired is not None:
+                acquired[path] = observed
+        if observed != version:
             return False
     return True
 
@@ -1264,17 +1612,22 @@ def source_rule_closure_hash(
         semantic_owner: Stable owner identifier included in the closure binding.
         numerical_role: Stable numerical role identifier included in the closure binding.
 
+    One process reads one identity: a closure is observed at its first read in a process and
+    held for the process's life, since the process runs the code it imported; a process started
+    after an edit observes it again, and a read under ``observe_source_closures`` is always cold.
+
     Returns:
         Canonical identity of the role, owner, numerical module closure and other tracked files.
     """
     with _ROLE_READ:
         rule = number_deciding_rule(root)
-        key = root, tracked_paths, semantic_owner, numerical_role, rule
-        inputs = _ClosureInputs()
+        # A held closure is valid only while the installed route table reads the same.
+        key = root, tracked_paths, semantic_owner, numerical_role, rule, _installed_routes()
         observing = _SOURCE_OBSERVER.get() is not None
         held = None if observing else _ROLE_CLOSURES.get(key)
-        if held is not None and _matches_role(held[0], inputs.recorded_at):
-            return held[1]
+        if held is not None:
+            return held
+        inputs = _ClosureInputs(None if observing else _ACQUIRED_ROLE_SOURCES.get())
         python = {path: path.startswith("src/") and path.endswith(".py") for path in tracked_paths}
         modules = tuple(
             ".".join(PurePosixPath(path).with_suffix("").parts[1:])
@@ -1292,7 +1645,7 @@ def source_rule_closure_hash(
                     "form": CLOSURE_FORM,
                     "modules": sorted(_canonical_digests(parsed, rule).values()),
                     "files": {
-                        source_component_id_from_tracked_path(path): _resource_sha256(
+                        source_component_id_from_tracked_path(path): _resource_digest(
                             root, path, inputs
                         )
                         for path in others
@@ -1300,87 +1653,32 @@ def source_rule_closure_hash(
                 }
             ),
         )
-        if not observing and inputs.stable():
-            _ROLE_CLOSURES[key] = tuple(inputs.versions.items()), digest
+        if observing:
+            return digest
+        # The first accepted identity is the one this process holds. A read inside a stamp's
+        # racy window, or of a file that changed while it was read, cannot be held, so it is
+        # withheld rather than returned: one process never reads two identities.
+        if not inputs.stable():
+            raise ValueError(f"shared_kernel.source_identity_unsettled:{numerical_role}")
+        _ROLE_CLOSURES[key] = digest
         return digest
 
 
-def _resource_sha256(root: Path, relative: str, inputs: _ClosureInputs) -> str:
+def _resource_digest(root: Path, relative: str, inputs: _ClosureInputs) -> str:
     path = resource_path(root, relative)
     if inputs.is_file(path):
-        return integrity_sha256(path.read_bytes()).hexdigest()
+        inputs.acquired.confirmed.pop(path, None)
+        return FileDigestTrust.fresh_digest(path)
     # Development runners are not runtime entries. The wheel carries the
     # accepted tree's byte commitments, preserving the same closure value.
     manifest = root / "config/release/source-hashes.json"
     if inputs.is_file(manifest):
+        inputs.acquired.confirmed.pop(manifest, None)
         hashes = json.loads(manifest.read_text(encoding="utf-8"))
         value = hashes.get(relative)
-        if isinstance(value, str) and len(value) == 64:
+        if isinstance(value, str) and is_blake3(value):
             return value
     raise ValueError(f"shared_kernel.source_resource_missing:{relative}")
-
-
-IDENTITY_SWITCH_PATH = Path("config") / "identity-switch.json"
-"""Each byte closure the rule replaced, with its rule value and the byte value it had then."""
-
-
-@cache
-def identity_switch(root: Path) -> Mapping[str, Mapping[str, str]]:
-    """The switch table: for each switched closure, its rule and byte values at the switch.
-
-    Args:
-        root: The checkout whose ``config`` holds the table.
-
-    Returns:
-        The recorded values by closure key.
-
-    Raises:
-        ValueError: If the table cannot be read.
-    """
-    try:
-        document = json.loads((root / IDENTITY_SWITCH_PATH).read_text(encoding="utf-8"))
-        return {
-            str(key): {"rule": str(value["rule"]), "byte": str(value["byte"])}
-            for key, value in document["components"].items()
-        }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        raise ValueError("shared_kernel.identity_switch_unreadable") from error
-
-
-def switched_identity(key: str, rule_value: str, *, root: Path) -> str:
-    """A closure's identity once its byte closure moved onto the rule (LAWS.md ID3).
-
-    While the closure's rule value is the one the switch recorded, it keeps the byte value it
-    had then, so everything sealed before the switch stays current; a comment or docstring no
-    longer moves it, and a changed rule is a new identity.
-
-    Args:
-        key: The closure's key in the switch table.
-        rule_value: Its rule closure's value now.
-        root: The checkout whose ``config`` holds the table.
-
-    Returns:
-        The identity.
-    """
-    anchor = identity_switch(root).get(key)
-    return anchor["byte"] if anchor is not None and anchor["rule"] == rule_value else rule_value
-
-
-def source_switch_key(
-    sources: Mapping[str, Path], *, semantic_owner: str, numerical_role: str
-) -> str:
-    """The switch table's key for a listed closure: its owner, role and entry names.
-
-    Args:
-        sources: The closure's entries by component id.
-        semantic_owner: Who owns the closure.
-        numerical_role: What kind of number it identifies.
-
-    Returns:
-        The key; a changed entry list is a new key.
-    """
-    entries = identity_sha256("\n".join(sorted(sources)).encode("utf-8")).hexdigest()[:16]
-    return f"{semantic_owner}:{numerical_role}:{entries}"
 
 
 def checkout_root(path: Path) -> Path:
@@ -1406,11 +1704,11 @@ def checkout_root(path: Path) -> Path:
 def switched_source_identity(
     sources: Mapping[str, Path], *, semantic_owner: str, numerical_role: str
 ) -> str:
-    """A listed byte closure moved onto the rule and kept at its switch value (ID3, W9b's sites).
+    """Hash the listed source files through the rule closure.
 
     The listed files are the rule closure's entries (``source_rule_closure_hash``): each module
     and what it imports inside the number-deciding packages, as syntax, and any other listed
-    file by its bytes. ``switched_identity`` keeps the value recorded at the switch.
+    file by its bytes.
 
     Args:
         sources: The closure's entries, each file by its component id.
@@ -1427,14 +1725,12 @@ def switched_source_identity(
         raise ValueError("shared_kernel.source_inventory_invalid")
     root = checkout_root(next(iter(sources.values())))
     tracked = tuple(sorted(tracked_path(root, path) for path in sources.values()))
-    rule = source_rule_closure_hash(
+    return source_rule_closure_hash(
         root=root,
         tracked_paths=tracked,
         semantic_owner=semantic_owner,
         numerical_role=numerical_role,
     )
-    key = source_switch_key(sources, semantic_owner=semantic_owner, numerical_role=numerical_role)
-    return switched_identity(key, rule, root=root)
 
 
 def _valid_component_id(value: str) -> bool:
@@ -1445,21 +1741,17 @@ def _valid_component_id(value: str) -> bool:
 
 __all__ = [
     "IDENTITY_ROLES_PATH",
-    "IDENTITY_SWITCH_PATH",
     "NumberDecidingRule",
     "checkout_root",
     "current_module_name",
-    "identity_switch",
     "number_deciding_closure",
     "number_deciding_rule",
     "observe_source_closures",
-    "source_bytes_syntax_sha256",
+    "source_bytes_syntax_digest",
     "source_component_id",
     "source_component_id_from_tracked_path",
     "source_module_imports",
     "source_rule_closure_hash",
-    "source_switch_key",
-    "source_syntax_sha256",
-    "switched_identity",
+    "source_syntax_digest",
     "switched_source_identity",
 ]

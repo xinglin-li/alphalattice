@@ -1,4 +1,6 @@
-"""The storage port opens nothing itself: an open in a process with no driver is refused."""
+"""The storage port owns driver admission and completion of first-row reads."""
+
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,3 +21,18 @@ def test_an_open_without_a_driver_is_refused_by_name() -> None:
     finally:
         storage.install_driver(previous)
     assert storage.opens() == before
+
+
+@pytest.mark.proves("storage.first_finishes_the_statement")
+@pytest.mark.parametrize("row", [(7,), None], ids=("selected-row", "empty-result"))
+def test_first_finishes_the_statement(row: tuple[int] | None) -> None:
+    """Return the first row and release the pending result for the next statement."""
+    calls: list[str] = []
+
+    def fetchone() -> tuple[int] | None:
+        calls.append("fetchone")
+        return row
+
+    cursor = SimpleNamespace(fetchone=fetchone, complete=lambda: calls.append("complete"))
+    assert storage.first(cursor) == row
+    assert calls == ["fetchone", "complete"]

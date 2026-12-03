@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -56,6 +56,13 @@ from alphalattice.interface.local_application.thin_cli import (
     CLIENT_HEADER as CLIENT_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    DELIVERY_LOST,
+    HOST_ABORTED,
+    HOST_RESIDENT_INVALID,
+    TREE_MEMORY_LIMIT,
+    agent_session_values,
+)
+from alphalattice.interface.local_application.thin_cli import (
     INSTANCE_HEADER as INSTANCE_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -64,12 +71,14 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
-from alphalattice.interface.local_application.thin_cli import agent_session_values
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
 from alphalattice.kernel.door import Outcome as Outcome
 from alphalattice.kernel.door import cli_answer
+
+if TYPE_CHECKING:
+    from argparse import ArgumentParser
 
 
 def _schema_branches(
@@ -86,10 +95,13 @@ def _schema_branches(
     )
 
 
-def _error_path(path: tuple[Any, ...], schema: Mapping[str, Any]) -> list[Any]:
-    """Keep declared properties and array indices, redacting supplied map keys."""
+def schema_error_path(
+    path: tuple[Any, ...], schema: Mapping[str, Any]
+) -> tuple[list[Any], list[str]]:
+    """Keep declared locations and name the schema properties at an undeclared key."""
     definitions = schema.get("$defs", {})
     nodes, field = [schema], []
+    accepted: list[str] = []
     for part in path:
         choices = [choice for node in nodes for choice in _schema_branches(node, definitions)]
         if isinstance(part, int):
@@ -103,8 +115,12 @@ def _error_path(path: tuple[Any, ...], schema: Mapping[str, Any]) -> list[Any]:
             for item in choices
             if isinstance(item.get("additionalProperties"), dict)
         ]
+        if isinstance(part, str) and not nodes:
+            properties = {key for item in choices for key in item.get("properties", {})}
+            if properties:
+                accepted = sorted(properties)
         field.append(part if known else "<unrecognized>")
-    return field
+    return field, accepted
 
 
 def error_projection(
@@ -123,22 +139,24 @@ def error_projection(
     if not row.get("category"):
         return {}
     carried = body.get("error_info") or {}
-    paths = (
-        locations
+    fields = (
+        [schema_error_path(path, schema or {}) for path in locations]
         if locations is not None
-        else [tuple(item["field"]) for item in carried.get("field_violations", [])]
+        else [
+            (list(item["field"]), item.get("accepted_properties", []))
+            for item in carried.get("field_violations", [])
+        ]
     )
-    violations = []
     field_words = str(worded("protocol.error.field"))
-    for path in paths:
-        field = _error_path(path, schema or {}) if locations is not None else list(path)
-        violations.append(
-            {
-                "field": field,
-                "message_id": "protocol.error.field",
-                "message": field_words.format(field=".".join(map(str, field))),
-            }
-        )
+    violations = [
+        {
+            "field": field,
+            "message_id": "protocol.error.field",
+            "message": field_words.format(field=".".join(map(str, field))),
+            **({"accepted_properties": accepted} if accepted else {}),
+        }
+        for field, accepted in fields
+    ]
     candidate = body.get("message_id", row.get("message_id"))
     declared = runtime_json("config/registries/messages.json")["entries"].get(
         candidate if isinstance(candidate, str) else "", {}
@@ -217,11 +235,13 @@ TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  #
 
 AGENT_HOST_WAITS: Final = {
     "claude-code": "on Claude Code, run this command with the Bash tool's run_in_background and "
-    "act on its completion notice; never read its output or check its Task before the notice",
+    "act on its completion notice before reading output or checking its Task. Save the output and "
+    "use head or tail only on the saved file after completion",
     "codex": "on Codex with no active goal, register the wake with --notify codex-queue (activity "
     "wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an "
     "active goal (get_goal), keep this one call and read its output again at each yield: the "
-    "goal's next turn starts before a queued line is taken",
+    "goal's next turn starts before a queued line is taken. Save the output and use head or tail "
+    "only on the saved file after completion",
 }
 """Each vendor's own way to wait for a follow, which its first line names."""
 
@@ -841,6 +861,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         for code in (
             "person_confirmation.question_missing",
             "person_confirmation.question_words_differ",
+            "person_confirmation.analyst_offer_changed",
         )
     ),
     (
@@ -925,6 +946,55 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "NAME_THE_WORKSPACE_ID",
             "A workspace's backups are found by its identity: its manifest cannot be read, "
             "so name it with --workspace-id, as a directory name.",
+        ),
+    ),
+    # A workspace plugin's template and checks: each refusal says the way on (OP12).
+    (
+        "local_client.plugin_unavailable",
+        ClientRefusal(
+            "REFUSED",
+            "RUN_THE_INSTALLED_ENTRY",
+            "local_client.plugin_unavailable",
+        ),
+    ),
+    (
+        "plugin_new.exists:",
+        ClientRefusal(
+            "INVALID_INPUT",
+            "NAME_ANOTHER_PLUGIN_OR_EDIT_ITS_FILES",
+            "plugin_new.exists",
+        ),
+    ),
+    (
+        "plugin_new.name_invalid:",
+        ClientRefusal(
+            "INVALID_INPUT",
+            "NAME_THE_PLUGIN_AGAIN",
+            "plugin_new.name_invalid",
+        ),
+    ),
+    (
+        "plugin_new.outside_workspace:",
+        ClientRefusal(
+            "REFUSED",
+            "REPLACE_THE_LINKED_PLUGINS_FOLDER",
+            "plugin_new.outside_workspace",
+        ),
+    ),
+    (
+        "plugin_new.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "plugin.workspace_absent"),
+    ),
+    (
+        "plugin_verify.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "plugin.workspace_absent"),
+    ),
+    (
+        "plugin_verify.",
+        ClientRefusal(
+            "REFUSED",
+            "CHANGE_THE_PLUGIN_THEN_VERIFY_AGAIN",
+            "plugin_verify.check_failed",
         ),
     ),
     # A model's scaffold and contract (EX): each refusal says the way on (OP12).
@@ -1103,6 +1173,22 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "spawn.tree_memory_limit",
+        ClientRefusal(
+            "NO_HOST",
+            _INSPECT,
+            "spawn.tree_memory_limit.delivery",
+        ),
+    ),
+    (
+        "spawn.host_aborted",
+        ClientRefusal(
+            "NO_HOST",
+            _INSPECT,
+            "spawn.host_aborted.delivery",
+        ),
+    ),
+    (
         "local_client.connection_lost_read",
         ClientRefusal(
             "NO_HOST",
@@ -1110,6 +1196,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "The connection to the Host was lost while this read was in flight. A read changes "
             "nothing, so send the same request again, which this answer offers.",
         ),
+    ),
+    (
+        "local_client.flow_deadline",
+        ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
     ),
     (
         "local_client.connection_unreadable",
@@ -1623,12 +1713,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RUN_THE_SETUP_COMMANDS_THEN_THIS_AGAIN",
-            "This checkout's first use lacks setup its agent fills, so nothing was opened: the "
-            "specialists' routes run the product's own command in fresh shells of their own, "
-            "and the Evidence review reads the retrieval environment. Run each item's `commands` "
-            "under "
-            "`missing`, disclosing them (ask the person once, in one line, for an item that is "
-            "theirs), then run the same command again.",
+            "first_use.setup_missing.checkout",  # named by its installation (`setup_missing`)
         ),
     ),
     (
@@ -1681,6 +1766,12 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {"local_client.workspace_context_mismatch", "local_client.bundle_workspace_invalid"}:
         words = runtime_json(REFUSAL_WORDS_RESOURCE)[code]
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
+    if code == "workspace_backup.generation_before_blake3":
+        words = refusal_words(code)
+        return ClientRefusal("REFUSED", words["next_action"], words["detail"])
+    if code == HOST_RESIDENT_INVALID:
+        words = refusal_words(code)
+        return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
     for prefix, refusal in _CLIENT_REFUSALS:
         # A prefix ends in `_`, `:` or `.`: a code's family, a code's subjects, an owner's codes.
         if code == prefix or (prefix.endswith(("_", ":", ".")) and code.startswith(prefix)):
@@ -1712,6 +1803,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "DATA_ISSUES",
         "DATA_UPDATE_READBACK",
         "COMMITTEE_READ",
+        "PLUGIN_LIST",
         "EVIDENCE_CRO",
         "EVIDENCE_CRO_EXPORT",
         "EVIDENCE_DOCUMENTS",
@@ -1748,6 +1840,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "EXPERIENCE_BRIEF",
         "EXPERIENCE_CLASS",
         "EXPERIENCE_RECALL",
+        "EXPERIENCE_SQL",
         "RESEARCH_INPUTS",
         "RESEARCH_INPUT_READBACK",
         "MODEL_TRAINING_INPUT_READBACK",
@@ -1770,6 +1863,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "ANALYST_READS",
         "PENDING_DECISIONS",
         "WORKSPACE_PREPARE_READBACK",
+        "PREPARATION_PREVIEW",
         "ACTIVITY_REFUSALS",
         "ACTIVITY_LIST",
         "ACTIVITY_RECENT",
@@ -1797,17 +1891,28 @@ OTHER_BOUND: Final = (
 )
 
 
+def add_residency_options(parser: ArgumentParser) -> None:
+    """Expose the same launch mode switches at both Host entry points."""
+    residency = parser.add_mutually_exclusive_group()
+    residency.add_argument(
+        "--resident", action="store_true", help="Keep the Host resident after it becomes idle."
+    )
+    residency.add_argument(
+        "--no-resident", action="store_true", help="Use the default idle shutdown for this launch."
+    )
+
+
 def terminal_serve_command(
     workspace: Path | None, *, port: int = 0, new_research: bool = False
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
-    if prefix == ("alphalattice",) and shutil.which("alphalattice") is None:
+    if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
         sibling = Path(sys.executable).with_name(
             "alphalattice.exe" if os.name == "nt" else "alphalattice"
         )
         if sibling.is_file():
-            prefix = (str(sibling.absolute()),)
+            prefix = (str(sibling.absolute()), *prefix[1:])
     return [
         *prefix,
         "--lang",
@@ -1842,6 +1947,11 @@ def host_checked(detail: str, workspace: Path) -> str:
     return f"{worded(detail)} {words}"
 
 
+def _task_read_after_delivery(document: Mapping[str, Any]) -> dict[str, Any]:
+    task = document.get("task_id")
+    return {"operation": "STATUS", "task_id": task} if task else {"operation": "TASKS"}
+
+
 def client_failure(
     code: str,
     document: Mapping[str, Any],
@@ -1854,7 +1964,7 @@ def client_failure(
     known: dict[str, Any] = {}
     key = document.get("committee_key")
     member_retry = (
-        code == "local_client.connection_lost_task_may_still_run"
+        code == DELIVERY_LOST
         and not answered
         and document.get("operation") == "AGENT_ANSWER_SUBMIT"
         and isinstance(key, str)
@@ -1869,10 +1979,19 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
-    elif code == "local_client.connection_lost_task_may_still_run":
+    elif code == "local_client.flow_deadline":
+        known = {"next_requests": {"read": _task_read_after_delivery(document)}}
+    elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:
+        known = {
+            "transport_state": "CONFIRMED_HOST_LOSS",
+            "host_end_cause": code,
+            "next_requests": {"read": _task_read_after_delivery(document)},
+        }
+    elif code == DELIVERY_LOST:
         read = not answered and document.get("operation") in READ_OPERATIONS
         code = "local_client.connection_lost_read" if read else code
         known = {
+            "transport_state": "AMBIGUOUS",
             "transport_reason": "HTTP_WAIT_EXPIRED"
             if isinstance(cause, TimeoutError)
             else "CONNECTION_INTERRUPTED",
@@ -1884,9 +2003,14 @@ def client_failure(
                 else "Inspect the same Task before resubmitting work. For a read-only "
                 "request, --request-timeout may increase HTTP waiting, not the Task budget."
             ),
-            **({"next_requests": {"read": dict(document)}} if read else {}),
         }
+        if read:
+            known["next_requests"] = {"read": dict(document)}
+        elif not member_retry and (not answered or document.get("task_id")):
+            known["next_requests"] = {"read": _task_read_after_delivery(document)}
     refusal = client_refusal(code)
+    if code == DELIVERY_LOST and isinstance(cause, TimeoutError):
+        refusal = refusal._replace(detail=str(worded("local_client.request_deadline_ambiguous")))
     if member_retry:
         refusal = ClientRefusal(
             "NO_HOST",
@@ -2330,7 +2454,11 @@ def request_problem(request: Mapping[str, object]) -> str | None:
 
 
 def entry(
-    workspace: str | Path, options: tuple[str, ...] = (), *, full: bool = False
+    workspace: str | Path,
+    options: tuple[str, ...] = (),
+    *,
+    full: bool = False,
+    action: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The client's own root command for one workspace, as a printed command starts.
 
@@ -2343,16 +2471,18 @@ def entry(
         workspace: The workspace the command acts on.
         options: The global options the caller gave besides the workspace.
         full: Keep the explicit as-given workspace for another workspace's initial phase.
+        action: A bundle's command with the role's tool and the Host's workspace.
 
     Returns:
         The command, the workspace flag with its value unless bound, and the options.
     """
+    prefix = command_prefix(action=action)
     if full:
-        return (*command_prefix(), "--workspace", str(workspace), *options)
+        return (*prefix, "--workspace", str(workspace), *options)
     resolved = Path(workspace).resolve()
-    if BOUND_WORKSPACE.get() == resolved:
-        return (*command_prefix(), *options)
-    return (*command_prefix(), "--workspace", str(resolved), *options)
+    if not action and BOUND_WORKSPACE.get() == resolved:
+        return (*prefix, *options)
+    return (*prefix, "--workspace", str(resolved), *options)
 
 
 def command(

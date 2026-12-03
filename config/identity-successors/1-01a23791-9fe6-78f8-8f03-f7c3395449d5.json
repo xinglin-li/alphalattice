@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d3cb5c2d5f15d2aaa860bb90fe1cf4e789ac1ea310caef81157d2d00022a9839",
+   "successor": "blake3:5b7a14e1ae0b89939d0c7a82afc05b0221f98df4ac14ea7788ff572e077732cf",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:784841e41c6f28f2f7cd6a9fbd63257d98b26bba8553806f6562bb7b1d36b81e",
+   "successor": "blake3:9ab27ea431d6d873009e4e87f7b3f25267e1df8f6f59a99f7d043e565c803c32",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:1f01965f6873d0076726a81b898ecbf7755a68ea8c922dba1df230f5abc1b6b0",
+   "successor": "blake3:3dc77675a265c578c25bbe2f2c3e33d245507669251f2e14a6cdc82854b984ac",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:51ec3910084e618d1cea8d726a6c9f3a8dfaad18d54568ca84e94e4b8d4d43f7",
+   "successor": "blake3:848b792cbc6a1fcc3c9d9fffcb1c4dac64a9c41d1d5733fbbc16dcaef43f911f",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0f4cec51f80f8cb5a5238a2290e5969c0be95dd9547f87db28f5519412c6caf6",
+   "successor": "blake3:58a5258cef32d32d934e66d621e853ee5b4dd562334a181723c52acb9874798f",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:dcb1469200eeb870508186521f1ccc292dced2b5852b92fd16ba9d92bcdb9da4",
+   "successor": "blake3:f11f285798952c0d8c8dde7897a4abe06306a88c1376a79c9695ddfc1b0db947",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:92e51bf388d6c393b3154c55b143c736a3b03c7224423fa3f9d79e9550c8d9d7",
+   "successor": "blake3:481f02e9434734d1466947504f0db5408a49397f275af169400c757bca3311fc",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:e55723e87889311965568fdc4028815f9e19b0bb16654b01554c97cc39949381",
+   "successor": "blake3:f9982a553f1ab6dd38b9f59422a1e5069a9786d82f6db78bdf3ab2a86c13f74c",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:a8c263002208740e1d7580faa7e6e280a1d31194cdbb4276f5cc8edcc51fcabf",
+   "successor": "blake3:9fb445366b8784c342f43fcf30f72e83692d900fb12e48e6c4f2fec88077f52e",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:f1ff59374d1b183328c629c822da7920251d6e7a05d82c640f094ce520573e1a",
+   "successor": "blake3:d29afd318326e7abc93e8718706276e9b6c407485ef26878c96fb843f6c9e562",
+   "change": "Reduce repeated work in workspace preparation and covariance publication",
+   "reason": "Equal values, faster at lower cost: workspace preparation clears a Feature year seal once per bounded write, the Risk covariance publication gathers its coordinates once, and a Task's parallel work narrows as soon as the machine's live limit falls, leaving the person's machine headroom. Ten roles take new implementation identities only because the changed modules are in their closures. A clean replay at this head matched all 47,371 records across 11 listing families. (carried across composition on f9faa7eebddc10ae688592663e5c0f73b74b24c7)"
+  }
+ ]
+}

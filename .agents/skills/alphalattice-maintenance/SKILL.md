@@ -31,12 +31,10 @@ The shipped [research Skill](../alphalattice-research/SKILL.md) reads its matchi
 
 ## When
 
-- A sealing goal answer returns `RECORD_THE_EXPERIENCE`, with Goal and Task read requests.
-  The Host supplies this completion trigger; the agent starts the maintainer in RECORD mode
-  with those readbacks and the person's corrections, then reports its changes in one line.
-  A date's positions and critical handoff are completed before the goal is sealed. While the
-  layer is over a bound or holds items due for review, its detail lists them first: review
-  (CLEAN), then RECORD.
+- A sealing goal answer offers Goal and Task reads for optional experience recording.
+  If the agent chooses to record, use the maintainer in RECORD mode with those readbacks
+  and the person's corrections. Report its changes in one line. Complete a date's positions
+  and critical handoff before sealing its goal.
 - On the person's correction or requested language or reporting preference: RECORD at once, with their own words. The agent starts `alphalattice_maintainer` to update the matching memory and its `.alphalattice/user/memory/MEMORY.md` index; no extra choice about whether or where to remember it is needed.
 - Before an upgrade: back up (below). After it: CLEAN in full.
 - When a bound is reached: CLEAN before adding; one in, one out.
@@ -126,10 +124,23 @@ count before and after; there is no separate ledger.
 
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
-2. Upgrade: inspect the current installation and use its existing checkout branch (`git pull`) or release-wheel install route, following the upgrade and readiness answers. Ask about a version only when the installation and request leave the target unresolved. A Host serving from the installation holds its files: stop your own with `alphalattice host stop` before installing, and serve it again after. Neither route touches `.alphalattice/user/`.
+2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host with `alphalattice host stop` and wait for it to release its workspace before replacing the installation.
+   - **Moving to 0.2.10:** preserve the old data root, workspace and backups for their original release. 0.2.10 refuses those records and opens only data in its BLAKE3 format. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
+   - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
+   - A detached Host stops when idle by default. If the person chooses residency, pass
+     `--resident` for that launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
    that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
    in full against the new version. Keep the last three backups.
+
+## Read and record experience
+
+Before new work, recall relevant method with `alphalattice experience recall` when the
+assigned workspace and permissions allow it. Check each recalled detail against the current
+Host and the cited result. When a Goal is sealed or a Task or trial has ended, pass a verified
+hypothesis, method, conclusion and lesson to the agent authorized to run
+`alphalattice experience record`. The experience record belongs to the Host's history.
+Keep a separate user-layer lesson only when it changes how the next session should act.
 
 ## Rules
 

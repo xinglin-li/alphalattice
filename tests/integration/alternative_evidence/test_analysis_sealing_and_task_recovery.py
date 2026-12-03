@@ -61,7 +61,9 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     SubmittedEvidenceAnalysis,
     alternative_evidence_document_task_contract,
 )
+from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.actor_execution import ActorKind, seal_actor_submission
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.document_intelligence_support import (
     _obligation,
     _open_recorded,
@@ -175,7 +177,9 @@ def test_the_host_seals_publishes_and_replays_the_analysis(tmp_path: Path) -> No
     with pytest.raises(AlternativeEvidencePublicationError, match="expired"):
         runtime.publications.read(publication_hash, now=later)
 
-    stored = next((tmp_path / "artifacts").rglob(f"{result.brief.brief_hash}.json"))
+    stored = next(
+        (tmp_path / "artifacts").rglob(f"{blake3_filename(result.brief.brief_hash)}.json")
+    )
     payload = json.loads(stored.read_text(encoding="utf-8"))
     payload["executive_summary"] = "tampered"
     stored.write_text(json.dumps(payload), encoding="utf-8")
@@ -264,7 +268,7 @@ def test_forged_host_policy_bindings_are_refused(tmp_path: Path) -> None:
     def _forge(binding: Any) -> Any:
         values = {
             **binding.model_dump(exclude={"binding_hash"}),
-            "validation_source_hash": "b" * 64,
+            "validation_source_hash": fixture_digest("forged validation source"),
         }
         return type(binding)(**values, binding_hash=str(canonical_hash(values)))
 
@@ -437,7 +441,10 @@ def test_external_analysis_reopens_preparation_and_recovers_without_another_retr
     )
     for field in ("packet_hash", "analysis_policy_hash", "decision_policy_hash"):
         with pytest.raises(ValueError, match="external_analysis_binding_changed"):
-            adapter.validate_submission(submitted.model_copy(update={field: "0" * 64}), now=_NOW)
+            adapter.validate_submission(
+                submitted.model_copy(update={field: fixture_digest("wrong submission binding")}),
+                now=_NOW,
+            )
     adapter.validate_submission(submitted, now=_NOW)
     contract = alternative_evidence_document_task_contract(
         request=request,
@@ -580,7 +587,7 @@ def test_a_stage_failure_names_the_owners_own_code(
     ) <= (FAILURE_CODE_MAX_LENGTH)
     legacy = {
         "kind": "AlternativeEvidenceUnitFailure",
-        "run_hash": "a" * 64,
+        "run_hash": fixture_digest("historical analysis run"),
         "unit_id": "u01",
         "ordered_entity_ids": ["AAPL"],
         "stage_id": "build_retrieval_generation",
@@ -630,21 +637,20 @@ def test_a_stage_failure_names_the_owners_own_code(
         )
         monkeypatch.setattr(authority.evidence_runtime, "whole_delivery", lambda *_: False)
         if untyped == "citation":
-            from alphalattice.capabilities.data.errors import DataError
             from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 
-            index_chunks = KnowledgeStore.index_chunks
+            index_passages = KnowledgeStore.index_passages
 
-            def refused_chunks(store: object, *, version_id: str, recipe_id: str, content: str):
-                if content == bad.text:
-                    raise DataError(
-                        "the source chunks differ", code="data_layer.knowledge_source_conflict"
-                    )
-                return index_chunks(
-                    store, version_id=version_id, recipe_id=recipe_id, content=content
-                )
+            def refused_passages(
+                store: KnowledgeStore, sources: dict[str, tuple[str, str]], **kwargs: Any
+            ):
+                changed = {
+                    document: (version, content + " Corrupt." if content == bad.text else content)
+                    for document, (version, content) in sources.items()
+                }
+                return index_passages(store, changed, **kwargs)
 
-            monkeypatch.setattr(KnowledgeStore, "index_chunks", refused_chunks)
+            monkeypatch.setattr(KnowledgeStore, "index_passages", refused_passages)
         if untyped == "need":
             from alphalattice.evidence.alternative_evidence.analysis.contracts import (
                 EvidenceNeedRecord,
@@ -910,5 +916,5 @@ def test_an_obligation_that_disagrees_with_the_request_is_refused_before_a_task(
                 request=request,
                 admission=admission,
                 obligation=obligation,
-                resource_binding_hash="0" * 64,
+                resource_binding_hash=fixture_digest("other evidence resources"),
             )

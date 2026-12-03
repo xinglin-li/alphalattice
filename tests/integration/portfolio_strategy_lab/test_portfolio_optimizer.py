@@ -18,7 +18,6 @@ from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (
     solve_with_cvxpy_oracle,
     stable_rank_buffered_top_k,
     stable_sector_feasible_top_k,
-    stable_top_k,
     validate_covariance_lane,
 )
 
@@ -60,25 +59,6 @@ def test_the_solver_binding_holds_no_thread_variable_of_the_shell(
     assert optimizer_module.solver_numerical_environment() == before
 
 
-def test_top_k_ties_are_deterministic_and_universe_size_is_not_fixed() -> None:
-    scores = np.asarray([1.0, 2.0, 2.0, 0.0, 2.0])
-    eligible = np.asarray([True, True, True, True, True])
-    np.testing.assert_array_equal(stable_top_k(scores, eligible, 3), [1, 2, 4])
-
-    selected = stable_top_k(np.linspace(-1.0, 1.0, 317), np.ones(317, dtype=np.bool_), 20)
-    assert selected.shape == (20,)
-
-    buffered = stable_rank_buffered_top_k(
-        scores=np.asarray([6.0, 5.0, 4.0, 3.0, 2.0]),
-        eligible=np.ones(5, dtype=np.bool_),
-        previous_target_weights=np.asarray([0.0, 0.0, 0.0, 0.5, 0.5]),
-        top_k=2,
-        exit_rank=4,
-    )
-    # Intended target, not the marked-reference book, decides rank retention.
-    np.testing.assert_array_equal(buffered, [0, 1, 3])
-
-
 def test_rank_buffered_recipe_is_fixed_and_installed() -> None:
     from alphalattice.investment.portfolio_strategy_lab.policies.catalog import (
         build_installed_portfolio_policy_catalog,
@@ -108,7 +88,7 @@ def test_rank_buffered_recipe_is_fixed_and_installed() -> None:
         normalization_reference_id="SESSION_ROLE_NORMALIZED_TARGET_Z_SCORE",
     )
     assert historical.recipe_hash == (
-        "72a5f8978431f745e0209f811063374e87fb07d114fdd4cab4a3857f50e415e2"
+        "blake3:fcb838a6c5700386fcb12525d470cf5bcd205639c7e29a1f2b5abfbe179d0163"
     )
 
 

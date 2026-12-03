@@ -13,6 +13,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
 )
+from tests._support.identity_fixtures import fixture_digest
 
 
 def test_readback_route_keeps_current_replay_and_foundation_admission_strict(monkeypatch, tmp_path):
@@ -57,13 +58,13 @@ def test_readback_route_keeps_current_replay_and_foundation_admission_strict(mon
     ):
         response = app.operate(
             PortfolioResearchOperationRequest(
-                operation=operation, foundation_admission_hash="a" * 64
+                operation=operation, foundation_admission_hash=fixture_digest("a")
             ),
             caller="EXTERNAL_AUTOMATION",
         )
         assert response == {
             "status": "REFUSED",
-            "foundation_admission_hash": "a" * 64,
+            "foundation_admission_hash": fixture_digest("a"),
             "failure_code": "research_foundation.admission_artifact_unavailable",
             "numerical_call_count": 0,
             "detail": (
@@ -284,6 +285,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
     portfolio["result"].update(sharpe=0.0000012345, sortino=0.123456789)
     factor_classes = {
         "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
+        "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
         "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
         "NO_DETECTABLE_EFFECT": "No detectable effect",
         "NEGATIVE_OOS_EVIDENCE": "Negative out-of-sample evidence",
@@ -310,7 +312,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
                     zip(
                         (
                             "POSITIVE_OOS_EVIDENCE",
-                            "POSITIVE_OOS_EVIDENCE",
+                            "DIRECTIONAL_NOT_CONFIRMED",
                             "NEGATIVE_OOS_EVIDENCE",
                             "NO_DETECTABLE_EFFECT",
                             "MIXED_OOS_EVIDENCE",

@@ -8,10 +8,62 @@ Callers pass pydantic contract models.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+import json
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, cast
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+
+# Keys sorted: a payload read from its sealed file in canonical order is the same snapshot as
+# the record dumped in field order.
+_PAYLOAD_WIRE = json.JSONEncoder(separators=(",", ":"), default=str, sort_keys=True)
+_FILE_MODEL_SEAL: ContextVar[tuple[type, str, str] | None] = ContextVar(
+    "proved_file_model_seal", default=None
+)
+
+
+@contextmanager
+def proved_file_model_seal(model: type, field: str, identity: str) -> Iterator[None]:
+    """Carry the exact model seal proved for the bytes the store just read."""
+    token = _FILE_MODEL_SEAL.set((model, field, identity))
+    try:
+        yield
+    finally:
+        _FILE_MODEL_SEAL.reset(token)
+
+
+def scoped_model_digest(record: Any, field: str, *, digest: Callable[[object], str]) -> str:
+    """Reuse a contract's digest in this stage only when the complete payload agrees.
+
+    The comparison keeps signed zero and nonfinite values distinct from their alternatives.
+    The supplied digest still encodes the original payload in its canonical form on a miss:
+    a record is hashed once in a stage, and its validator compares the exact payload it holds.
+    """
+    expected: str = getattr(record, field)
+    if _FILE_MODEL_SEAL.get() == (type(record), field, expected):
+        return expected
+    payload = record.model_dump(mode="json", exclude={field})
+    return scoped_payload_digest(payload, field, expected, digest=digest)
+
+
+def scoped_payload_digest(
+    payload: dict[str, object], field: str, expected: str, *, digest: Callable[[object], str]
+) -> str:
+    """Reuse the canonical digest only when the complete payload matches in this stage; a payload
+    sealed in the stage shares its slot, so its proof hashes nothing."""
+    wire = _PAYLOAD_WIRE.encode(payload)
+    # Keyed by the exact wire: one record read in two encodings holds a slot for each, never
+    # evicting the other.
+    return stage_digest(
+        (digest, wire),
+        payload,
+        digest,
+        snapshot=lambda _: wire,
+        canonical_wire=wire if digest is canonical_hash else None,
+    )
 
 
 def _sealed_identity(model: Any, values: Mapping[str, object], field: str) -> dict[str, Any]:
@@ -20,6 +72,35 @@ def _sealed_identity(model: Any, values: Mapping[str, object], field: str) -> di
         mode="json", exclude={field}
     )
     return identity
+
+
+def seal_scoped_model[M](
+    model: type[M],
+    values: Mapping[str, object],
+    *,
+    field: str,
+    digest: Callable[[object], str],
+) -> M:
+    """Give the record's validator the digest of the same canonical payload in this stage."""
+    payload = _sealed_identity(model, values, field)
+    identity = seal_payload_digest(field, payload, digest=digest)
+    constructor: Any = model
+    return cast(M, constructor(**payload, **{field: identity}))
+
+
+def seal_payload_digest(
+    field: str, payload: dict[str, object], *, digest: Callable[[object], str]
+) -> str:
+    """Carry the digest of the exact canonical payload to its validator in this stage. The same
+    payload sealed again in the stage answers the identity it sealed, with no second hash."""
+    wire = _PAYLOAD_WIRE.encode(payload)
+    return stage_digest(
+        (digest, wire),
+        payload,
+        digest,
+        snapshot=lambda _: wire,
+        canonical_wire=wire if digest is canonical_hash else None,
+    )
 
 
 def seal_model[M](model: type[M], values: Mapping[str, object], *, field: str) -> M:
@@ -35,10 +116,11 @@ def seal_model[M](model: type[M], values: Mapping[str, object], *, field: str) -
     Returns:
         The sealed record, validated from `values`.
     """
-    constructor: Any = model
-    return cast(
-        M, constructor(**values, **{field: canonical_hash(_sealed_identity(model, values, field))})
+    identity = seal_payload_digest(
+        field, _sealed_identity(model, values, field), digest=canonical_hash
     )
+    constructor: Any = model
+    return cast(M, constructor(**values, **{field: identity}))
 
 
 def seal_model_from_dump[M](model: type[M], values: Mapping[str, object], *, field: str) -> M:
@@ -52,9 +134,10 @@ def seal_model_from_dump[M](model: type[M], values: Mapping[str, object], *, fie
     Returns:
         The sealed record, validated from the JSON its hash covers.
     """
-    identity = _sealed_identity(model, values, field)
+    payload = _sealed_identity(model, values, field)
+    identity = seal_payload_digest(field, payload, digest=canonical_hash)
     constructor: Any = model
-    return cast(M, constructor(**identity, **{field: canonical_hash(identity)}))
+    return cast(M, constructor(**payload, **{field: identity}))
 
 
 def seal_model_validated[M](model: type[M], field: str, /, **values: object) -> M:
@@ -72,7 +155,8 @@ def seal_model_validated[M](model: type[M], field: str, /, **values: object) -> 
     draft = contract.model_construct(**values, **{field: "0" * 64})
     identity = draft.model_dump(mode="json", exclude={field})
     payload = draft.model_dump(exclude={field})
-    return cast(M, contract.model_validate({**payload, field: canonical_hash(identity)}))
+    digest = seal_payload_digest(field, identity, digest=canonical_hash)
+    return cast(M, contract.model_validate({**payload, field: digest}))
 
 
 def validate_hash_compatible(
@@ -104,8 +188,11 @@ def validate_hash_compatible(
 
 
 __all__ = [
+    "scoped_model_digest",
+    "scoped_payload_digest",
     "seal_model",
     "seal_model_from_dump",
     "seal_model_validated",
+    "seal_payload_digest",
     "validate_hash_compatible",
 ]

@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from itertools import pairwise
+from itertools import compress, pairwise
 from pathlib import Path
 from typing import Any, Literal, cast, overload
 
@@ -23,7 +23,10 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.control.workspace_runtime.content_store import verified_source_proof
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.market_observation import (
     panel_market_observation,
@@ -32,7 +35,10 @@ from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelRea
 from alphalattice.foundation.feature_engine.panels.semantic_index import (
     FeaturePanelSemanticIndexService,
 )
-from alphalattice.foundation.market_data_ops.publication.projection import project_research_series
+from alphalattice.foundation.market_data_ops.publication.projection import (
+    ProjectedBar,
+    project_research_series,
+)
 from alphalattice.foundation.market_data_ops.returns.execution import open_to_open_log_return
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -47,12 +53,26 @@ from alphalattice.investment.risk_research.contracts import (
     RiskUniverseEpoch,
     seal_contract,
 )
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    integrity_blake3,
+    is_blake3,
+    tagged_blake3,
+)
 
 type FloatArray = NDArray[np.float64]
 _PREFIX = "playpen://data-operations/risk-returns/"
 _SCHEMA_ID = "causal-risk-open-return"
 _READ_WINDOW_CACHE_CAP_BYTES = 64 * 1024 * 1024
+
+
+def _chunk_identity(ordered: pa.Table) -> str:
+    return canonical_hash_with_row_lists(
+        {"schema": _SCHEMA_ID},
+        key="rows",
+        table=ordered.select(["formation_session", "listing_id", "row_hash"]),
+    )
 
 
 def _schema() -> pa.Schema:
@@ -121,16 +141,16 @@ class RiskReturnArtifactStore:
 
     @staticmethod
     def _require_hash(value: str) -> None:
-        if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+        if not is_blake3(value):
             raise RiskReturnSurfaceError("risk_research.return_artifact_identity_invalid")
 
     def _chunk_path(self, content_hash: str) -> Path:
         self._require_hash(content_hash)
-        return self.root / "chunks" / f"{content_hash}.parquet"
+        return self.root / "chunks" / f"{blake3_filename(content_hash)}.parquet"
 
     def _manifest_path(self, surface_hash: str) -> Path:
         self._require_hash(surface_hash)
-        return self.root / "manifests" / f"{surface_hash}.json"
+        return self.root / "manifests" / f"{blake3_filename(surface_hash)}.json"
 
     @staticmethod
     def chunk_uri(content_hash: str) -> str:
@@ -177,16 +197,7 @@ class RiskReturnArtifactStore:
         )
         if ordered.num_rows == 0:
             raise RiskReturnSurfaceError("risk_research.return_chunk_empty")
-        identity_rows = tuple(
-            (str(row[0]), str(row[1]), str(row[2]))
-            for row in zip(
-                ordered.column("formation_session").to_pylist(),
-                ordered.column("listing_id").to_pylist(),
-                ordered.column("row_hash").to_pylist(),
-                strict=True,
-            )
-        )
-        content_hash = canonical_hash({"schema": _SCHEMA_ID, "rows": identity_rows})
+        content_hash = _chunk_identity(ordered)
         metadata = {
             b"alphalattice.snapshot_kind": b"CausalRiskReturnChunk",
             b"alphalattice.chunk_hash": content_hash.encode(),
@@ -207,22 +218,26 @@ class RiskReturnArtifactStore:
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
-        sessions = ordered.column("formation_session").to_pylist()
+        sessions = ordered.column("formation_session")
         return CausalRiskReturnChunk(
-            year=sessions[0].year,
+            year=sessions[0].as_py().year,
             row_count=ordered.num_rows,
-            first_formation_session=sessions[0],
-            last_formation_session=sessions[-1],
+            first_formation_session=sessions[0].as_py(),
+            last_formation_session=sessions[-1].as_py(),
             content_hash=content_hash,
-            metadata_hash=integrity_sha256(serialized_metadata).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized_metadata)),
             uri=self.chunk_uri(content_hash),
         )
 
-    def publish_manifest(self, surface: CausalRiskReturnSurface) -> ArtifactDescriptor:
+    def publish_manifest(
+        self, surface: CausalRiskReturnSurface, *, origin: RiskReturnArtifactStore | None = None
+    ) -> ArtifactDescriptor:
         """Publish a sealed return manifest with exact-byte replay admission.
 
         Args:
             surface: Validated causal-return surface to serialize.
+            origin: The store its chunks were taken from: its equal manifest is named again,
+                as the chunks are, never written twice.
 
         Returns:
             Artifact descriptor binding surface identity, serialized metadata digest and URI.
@@ -236,12 +251,15 @@ class RiskReturnArtifactStore:
         target = self._manifest_path(surface.surface_hash)
         if target.exists() and target.read_bytes() != content:
             raise RiskReturnSurfaceError("risk_research.return_surface_identity_reused")
+        held = origin._manifest_path(surface.surface_hash) if origin is not None else None
+        if not target.exists() and held is not None and held.is_file():
+            link_body(held, target, equal_to=content)  # another release's bytes: written below
         if not target.exists():
             self._atomic_write(target, content)
         return ArtifactDescriptor(
             kind="causal-risk-return-surface",
             content_hash=surface.surface_hash,
-            metadata_hash=integrity_sha256(content).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(content)),
             uri=self.manifest_uri(surface.surface_hash),
         )
 
@@ -306,7 +324,10 @@ class RiskReturnArtifactStore:
         """
         root = self.root / "manifests"
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-            surface = self.load_manifest(path.stem)
+            digest = blake3_from_filename(path.stem)
+            if digest is None:
+                raise RiskReturnSurfaceError("risk_research.return_artifact_identity_invalid")
+            surface = self.load_manifest(digest)
             if (
                 surface.epoch.panel_snapshot_hash == panel_snapshot_hash
                 and surface.source_watermark_hash == source_watermark_hash
@@ -316,6 +337,10 @@ class RiskReturnArtifactStore:
 
     def resolve_chunk(self, chunk: CausalRiskReturnChunk) -> Path:
         """Verify chunk URI, metadata, row content identities and declared coverage.
+
+        The proof is a fact of the chunk file's content (`verified_source_proof`): kept through
+        the trust record while the file's stamp holds, so a later read in any process takes it
+        without reading the rows; a changed file, and full proof (LAWS.md EV2), prove it again.
 
         Args:
             chunk: Declared yearly return chunk to resolve and verify.
@@ -330,48 +355,58 @@ class RiskReturnArtifactStore:
         if chunk.uri != self.chunk_uri(chunk.content_hash):
             raise RiskReturnSurfaceError("risk_research.return_chunk_uri_invalid")
         target = self._chunk_path(chunk.content_hash)
-        try:
-            table = pq.read_table(target, columns=_schema().names).combine_chunks()
-        except Exception as error:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
-        metadata = table.schema.metadata or {}
-        if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        serialized = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        if integrity_sha256(serialized).hexdigest() != chunk.metadata_hash:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
-        ordered = table.sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
-        if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        # Every row's identity re-derived from its cells -- the hash the
-        # publisher sealed, computed from the columns rather than from one
-        # Python object per row -- then the chunk's identity from the sequence
-        # of (session, listing, row hash) the publisher hashed.
-        recorded = ordered.column("row_hash")
-        if canonical_row_hashes(ordered.drop_columns(["row_hash"])) != recorded.to_pylist():
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        sessions = ordered.column("formation_session")
-        if not pa.types.is_date(sessions.type) or sessions.null_count:
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
-        identity = pa.table(
-            {
-                "formation_session": sessions,
-                "listing_id": ordered.column("listing_id"),
-                "row_hash": recorded,
-            }
+        declared = (
+            chunk.content_hash,
+            chunk.metadata_hash,
+            chunk.row_count,
+            chunk.first_formation_session.isoformat(),
+            chunk.last_formation_session.isoformat(),
+            chunk.year,
         )
-        if (
-            canonical_hash_with_row_lists({"schema": _SCHEMA_ID}, key="rows", table=identity)
-            != chunk.content_hash
-            or sessions[0].as_py() != chunk.first_formation_session
-            or sessions[-1].as_py() != chunk.last_formation_session
-            or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
-        ):
-            raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+        with verified_source_proof(("risk-return-chunk-proof-v1", *declared), (target,)) as due:
+            if due:  # its bytes read once through the trust record, which keeps their digest
+                try:
+                    content, _ = verified_bytes(target)
+                    table = pq.read_table(
+                        pa.BufferReader(content), columns=_schema().names
+                    ).combine_chunks()
+                except Exception as error:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
+                metadata = table.schema.metadata or {}
+                if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                serialized = json.dumps(
+                    {key.decode(): value.decode() for key, value in sorted(metadata.items())},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+                if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_metadata_tampered")
+                ordered = table.sort_by(
+                    [("formation_session", "ascending"), ("listing_id", "ascending")]
+                )
+                if ordered.num_rows == 0 or ordered.num_rows != chunk.row_count:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                # Every row's identity re-derived from its cells -- the hash the
+                # publisher sealed, computed from the columns rather than from one
+                # Python object per row -- then the chunk's identity from the sequence
+                # of (session, listing, row hash) the publisher hashed.
+                recorded = ordered.column("row_hash")
+                identities = pa.array(
+                    canonical_row_hashes(ordered.drop_columns(["row_hash"])), type=pa.string()
+                )
+                if not recorded.combine_chunks().equals(identities):
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                sessions = ordered.column("formation_session")
+                if not pa.types.is_date(sessions.type) or sessions.null_count:
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
+                if (
+                    _chunk_identity(ordered) != chunk.content_hash
+                    or sessions[0].as_py() != chunk.first_formation_session
+                    or sessions[-1].as_py() != chunk.last_formation_session
+                    or not pc.all(pc.equal(pc.year(sessions), chunk.year)).as_py()
+                ):
+                    raise RiskReturnSurfaceError("risk_research.return_chunk_tampered")
         return target
 
 
@@ -380,7 +415,7 @@ def derive_risk_return_rows(
     manifest: UniverseManifest,
     listing_id: str,
     symbol: str,
-    bars: Sequence[RawDailyBar],
+    bars: Sequence[RawDailyBar] | pa.Table,
     actions: Sequence[CorporateActionEvent],
     required_sessions: tuple[date, ...],
     traded_sessions: Sequence[date] | None = None,
@@ -403,6 +438,30 @@ def derive_risk_return_rows(
         RiskReturnSurfaceError: Price basis is unsupported, projected sessions repeat or a required
             source session is absent.
     """
+    return tuple(
+        _derive_risk_return_table(
+            manifest=manifest,
+            listing_id=listing_id,
+            symbol=symbol,
+            bars=bars,
+            actions=actions,
+            required_sessions=required_sessions,
+            traded_sessions=traded_sessions,
+        ).to_pylist()
+    )
+
+
+def _derive_risk_return_table(
+    *,
+    manifest: UniverseManifest,
+    listing_id: str,
+    symbol: str,
+    bars: Sequence[RawDailyBar] | pa.Table,
+    actions: Sequence[CorporateActionEvent],
+    required_sessions: tuple[date, ...],
+    traded_sessions: Sequence[date] | None,
+) -> pa.Table:
+    """Derive the existing scalar returns and seal their source and result columns."""
     if manifest.profile.daily_price_basis != "split_adjusted":
         raise RiskReturnSurfaceError("risk_research.return_price_basis_unsupported")
     projected = project_research_series(
@@ -413,7 +472,9 @@ def derive_risk_return_rows(
     by_session = {row.session_date: row for row in projected}
     if len(by_session) != len(projected):
         raise RiskReturnSurfaceError("risk_research.return_source_duplicate")
-    rows: list[dict[str, object]] = []
+    entries: list[ProjectedBar] = []
+    exits: list[ProjectedBar] = []
+    returns: list[float] = []
     traded = None if traded_sessions is None else set(traded_sessions)
     for previous_session, formation_session in pairwise(required_sessions):
         previous = by_session.get(previous_session)
@@ -426,49 +487,68 @@ def derive_risk_return_rows(
             ):
                 raise RiskReturnSurfaceError("risk_research.return_source_session_missing")
             continue
-        value = open_to_open_log_return(
-            entry_open=previous.open_split_adjusted,
-            exit_open=current.open_split_adjusted,
-            period_dividend=current.cash_dividend,
+        returns.append(
+            open_to_open_log_return(
+                entry_open=previous.open_split_adjusted,
+                exit_open=current.open_split_adjusted,
+                period_dividend=current.cash_dividend,
+            )
         )
-        entry_hash = canonical_hash(
-            {
-                "listing_id": listing_id,
-                "session": previous_session,
-                "open_split_adjusted": previous.open_split_adjusted,
-                "action_set_hash": previous.action_set_hash,
-            }
-        )
-        exit_hash = canonical_hash(
-            {
-                "listing_id": listing_id,
-                "session": formation_session,
-                "open_split_adjusted": current.open_split_adjusted,
-                "period_dividend": current.cash_dividend,
-                "action_set_hash": current.action_set_hash,
-            }
-        )
-        identity: dict[str, object] = {
-            "formation_session": formation_session,
-            "return_start_session": previous_session,
-            "listing_id": listing_id,
-            "symbol": symbol,
-            "open_total_return_log": value,
-            "entry_source_row_hash": entry_hash,
-            "exit_source_row_hash": exit_hash,
-            "action_set_hash": current.action_set_hash,
+        entries.append(previous)
+        exits.append(current)
+    listing = pa.repeat(pa.scalar(listing_id, type=pa.string()), len(returns))
+    symbols = pa.repeat(pa.scalar(symbol, type=pa.string()), len(returns))
+    entry_days = pa.array([bar.session_date for bar in entries], type=pa.date32())
+    exit_days = pa.array([bar.session_date for bar in exits], type=pa.date32())
+    entry_source = pa.table(
+        {
+            "listing_id": listing,
+            "session": entry_days,
+            "open_split_adjusted": pa.array(
+                [bar.open_split_adjusted for bar in entries], type=pa.float64()
+            ),
+            "action_set_hash": pa.array([bar.action_set_hash for bar in entries], type=pa.string()),
         }
-        rows.append({**identity, "row_hash": canonical_hash(identity)})
-    return tuple(rows)
+    )
+    exit_actions = pa.array([bar.action_set_hash for bar in exits], type=pa.string())
+    exit_source = pa.table(
+        {
+            "listing_id": listing,
+            "session": exit_days,
+            "open_split_adjusted": pa.array(
+                [bar.open_split_adjusted for bar in exits], type=pa.float64()
+            ),
+            "period_dividend": pa.array([bar.cash_dividend for bar in exits], type=pa.float64()),
+            "action_set_hash": exit_actions,
+        }
+    )
+    schema = _schema()
+    rows = pa.Table.from_arrays(
+        [
+            exit_days,
+            entry_days,
+            listing,
+            symbols,
+            pa.array(returns, type=pa.float64()),
+            pa.array(canonical_row_hashes(entry_source), type=pa.string()),
+            pa.array(canonical_row_hashes(exit_source), type=pa.string()),
+            exit_actions,
+        ],
+        schema=pa.schema(list(schema)[:-1]),
+    )
+    return pa.Table.from_arrays(
+        [*rows.columns, pa.array(canonical_row_hashes(rows), type=pa.string())],
+        schema=schema,
+    )
 
 
 def listing_sources(
     store: Any, listings: Sequence[Any], sessions: tuple[date, ...]
-) -> dict[str, tuple[tuple[Any, ...], tuple[Any, ...]]]:
+) -> dict[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]]:
     """Each listing's bars over `sessions` and its actions within them, from the store's bars and
     actions of every listing read at once."""
     ids = [listing.listing_id for listing in listings]
-    bars = store.raw_bars_by_listing(ids, start=sessions[0], through=sessions[-1])
+    bars = store.raw_bar_tables(dict.fromkeys(ids, sessions[0]), through=sessions[-1])
     actions = store.actions_by_listing(ids)
     return {
         listing_id: (
@@ -485,7 +565,7 @@ def listing_returns(
     manifest: UniverseManifest,
     listing: Any,
     sessions: tuple[date, ...],
-    sources: Mapping[str, tuple[tuple[Any, ...], tuple[Any, ...]]],
+    sources: Mapping[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]],
     traded_sessions: Sequence[date] | None = None,
 ) -> tuple[dict[str, object], ...]:
     """One listing's causal returns over `sessions`, from its bars and actions in `sources`."""
@@ -598,41 +678,47 @@ class CausalRiskReturnSurfacePublisher:
             manifest, through=sessions[-1], listing_ids=listing_ids
         )
         source_watermark_hash = str(watermark["watermark_hash"])
-        rows_by_year: dict[int, list[dict[str, object]]] = {}
+        tables_by_year: dict[int, list[pa.Table]] = {}
+        formation_axis = pa.array(sessions[1:], type=pa.date32())
         sources = listing_sources(self.store, listings, sessions)
         omissions: list[RiskReturnOmissions] = []
         for index_value, listing in enumerate(listings, start=1):
             absent = set(absent_sessions.get(listing.listing_id, ()))
-            listing_rows = listing_returns(
-                manifest,
-                listing,
-                sessions,
-                sources,
-                tuple(day for day in sessions if day not in absent) if absent else None,
+            bars, actions = sources[listing.listing_id]
+            listing_rows = _derive_risk_return_table(
+                manifest=manifest,
+                listing_id=listing.listing_id,
+                symbol=listing.symbol,
+                bars=bars,
+                actions=actions,
+                required_sessions=sessions,
+                traded_sessions=tuple(day for day in sessions if day not in absent)
+                if absent
+                else None,
             )
-            absent_formations = {row["formation_session"] for row in listing_rows}
-            pairs = tuple(
-                (start, end) for start, end in pairwise(sessions) if end not in absent_formations
+            observed = listing_rows["formation_session"].combine_chunks()
+            missing = pc.invert(pc.is_in(formation_axis, value_set=observed)).to_numpy(
+                zero_copy_only=False
             )
+            pairs = tuple(compress(pairwise(sessions), missing))
             if pairs:
                 omissions.append(
                     RiskReturnOmissions(
                         listing_id=listing.listing_id, count=len(pairs), pairs=pairs
                     )
                 )
-            for row in listing_rows:
-                formation = row["formation_session"]
-                if not isinstance(formation, date):
-                    raise RiskReturnSurfaceError("risk_research.return_formation_session_invalid")
-                rows_by_year.setdefault(formation.year, []).append(row)
+            years = pc.year(observed)
+            for value in pc.unique(years).to_numpy():
+                year = int(value)
+                tables_by_year.setdefault(year, []).append(
+                    listing_rows.filter(pc.equal(years, year))
+                )
             self.progress(f"risk_return_source {index_value}/{len(listing_ids)}")
         omissions.sort(key=lambda item: listing_ids.index(item.listing_id))
         chunks: list[CausalRiskReturnChunk] = []
         with self.mutation_gate.try_hold(timeout_seconds=30.0):
-            for _year, rows in sorted(rows_by_year.items()):
-                chunks.append(
-                    self.artifacts.publish_chunk(pa.Table.from_pylist(rows, schema=_schema()))
-                )
+            for _year, tables in sorted(tables_by_year.items()):
+                chunks.append(self.artifacts.publish_chunk(pa.concat_tables(tables)))
             surface = seal_contract(
                 CausalRiskReturnSurface,
                 "surface_hash",
@@ -744,7 +830,7 @@ class CausalRiskReturnReader:
         sessions: set[date] = set()
         for chunk in surface.chunks:
             table = pq.read_table(self._resolve_chunk(chunk), columns=["formation_session"])
-            sessions.update(table.column("formation_session").to_pylist())
+            sessions.update(pc.unique(table.column("formation_session")).to_pylist())
         sessions.update(end for item in surface.omissions or () for _start, end in item.pairs)
         ordered = tuple(sorted(sessions))
         if len(ordered) != surface.formation_count:
@@ -801,7 +887,12 @@ class CausalRiskReturnReader:
                 matrix = cached.matrix[start:stop]
                 matrix.setflags(write=False)
         if matrix is None:
-            requested = set(formation_sessions)
+            # A complete axis from verified chunks already names every stored session.
+            filters = (
+                None
+                if self._available_cache == (surface.surface_hash, formation_sessions)
+                else [("formation_session", "in", list(formation_sessions))]
+            )
             chunks = tuple(
                 chunk
                 for chunk in surface.chunks
@@ -812,15 +903,20 @@ class CausalRiskReturnReader:
                 pq.read_table(
                     self._resolve_chunk(chunk),
                     columns=["formation_session", "listing_id", "open_total_return_log"],
-                    filters=[("formation_session", "in", list(formation_sessions))],
+                    filters=filters,
                 )
                 for chunk in chunks
             )
             if not tables:
                 raise RiskReturnSurfaceError("risk_research.return_read_empty")
             table = pa.concat_tables(tables).combine_chunks()
-            sessions = table.column("formation_session").to_pylist()
-            listings = table.column("listing_id").to_pylist()
+            listing_ids = surface.epoch.ordered_listing_ids
+            row_indexes = pc.index_in(
+                table["formation_session"], value_set=pa.array(formation_sessions, type=pa.date32())
+            )
+            column_indexes = pc.index_in(table["listing_id"], value_set=pa.array(listing_ids))
+            if row_indexes.null_count or column_indexes.null_count:
+                raise RiskReturnSurfaceError("risk_research.return_read_axis_mismatch")
             values = np.asarray(
                 pc.cast(table.column("open_total_return_log"), pa.float64()).to_numpy(
                     zero_copy_only=False
@@ -828,21 +924,16 @@ class CausalRiskReturnReader:
                 dtype=np.float64,
             )
             session_positions = {value: index for index, value in enumerate(formation_sessions)}
-            listing_positions = {
-                value: index for index, value in enumerate(surface.epoch.ordered_listing_ids)
-            }
+            listing_positions = {value: index for index, value in enumerate(listing_ids)}
             matrix = np.full(
                 (len(formation_sessions), len(listing_positions)), np.nan, dtype=np.float64
             )
-            seen: set[tuple[int, int]] = set()
-            for row_index, (session, listing_id) in enumerate(zip(sessions, listings, strict=True)):
-                if session not in requested or listing_id not in listing_positions:
-                    raise RiskReturnSurfaceError("risk_research.return_read_axis_mismatch")
-                key = (session_positions[session], listing_positions[listing_id])
-                if key in seen:
-                    raise RiskReturnSurfaceError("risk_research.return_read_duplicate")
-                seen.add(key)
-                matrix[key] = values[row_index]
+            positions = np.ravel_multi_index(
+                (row_indexes.to_numpy(), column_indexes.to_numpy()), matrix.shape
+            )
+            if np.unique(positions).size != table.num_rows:
+                raise RiskReturnSurfaceError("risk_research.return_read_duplicate")
+            matrix.flat[positions] = values
             declared = {
                 (session_positions[end], listing_positions[item.listing_id])
                 for item in surface.omissions or ()
@@ -850,8 +941,8 @@ class CausalRiskReturnReader:
                 if end in session_positions
             }
             if (
-                matrix.size - len(seen) != len(declared)
-                or any(key in seen for key in declared)
+                matrix.size - table.num_rows != len(declared)
+                or any(np.isfinite(matrix[key]) for key in declared)
                 or not np.isfinite(values).all()
             ):
                 raise RiskReturnSurfaceError("risk_research.return_read_incomplete")

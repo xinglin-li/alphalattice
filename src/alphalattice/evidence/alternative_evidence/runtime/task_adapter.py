@@ -12,6 +12,7 @@ that unit; a previously prepared unit reuses its sealed artifacts.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -22,6 +23,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 from pydantic_core import to_jsonable_python
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
@@ -41,7 +43,7 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest, is_blake3
 from alphalattice.protocols.actor_execution import ActorKind, ActorSubmissionBinding
 from alphalattice.protocols.actor_execution.answers import AnswerProblem
 
@@ -86,7 +88,6 @@ from ..retrieval.contracts import (
     WholeFilingsGeneration,
 )
 from ..retrieval.session import MATTER_VIEW_BYTES
-from ..sources.acquisition import AlternativeEvidenceTaskCancelled
 from ..sources.contracts import (
     AcquiredEvidenceSourceReferenceSet,
     AcquiredEvidenceSourceSet,
@@ -177,9 +178,9 @@ class SubmittedEvidenceAnalysis(AlternativeEvidenceContract):
     prepared_unit_id: str | None = Field(default=None, pattern=r"^u[0-9]{2,3}$")
     """The unit of a coverage run whose packet this answers; None for a single
     preparation."""
-    packet_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    analysis_policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    decision_policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    packet_hash: str = Field(pattern=BLAKE3_PATTERN)
+    analysis_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
+    decision_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
     answer: AlternativeEvidenceAnalystAnswer | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -224,9 +225,9 @@ class EvidenceContinuation(AlternativeEvidenceContract):
 
     prepared_task_id: UUID
     prepared_unit_id: str | None = Field(default=None, pattern=r"^u[0-9]{2,3}$")
-    continuation_of: str = Field(pattern=r"^[0-9a-f]{64}$")
+    continuation_of: str = Field(pattern=BLAKE3_PATTERN)
     """The access receipt whose matter record this session continues."""
-    continuation_spans: str = Field(pattern=r"^[0-9a-f]{64}$")
+    continuation_spans: str = Field(pattern=BLAKE3_PATTERN)
     """The resolved span set that receipt delivered."""
     session_limit: int = Field(ge=1, le=99)
     window_limit: int = Field(ge=1, le=4096)
@@ -250,14 +251,10 @@ class AlternativeEvidenceDocumentTaskResources:
         """Validate coverage and optional resource binding hashes."""
         if not 0.0 <= self.minimum_entity_coverage <= 1.0:
             raise ValueError("alternative_evidence.minimum_entity_coverage_invalid")
-        if self.admitted_authority_hash is not None and (
-            len(self.admitted_authority_hash) != 64
-            or any(value not in "0123456789abcdef" for value in self.admitted_authority_hash)
-        ):
+        if self.admitted_authority_hash is not None and not is_blake3(self.admitted_authority_hash):
             raise ValueError("alternative_evidence.admitted_authority_hash_invalid")
-        if self.recorded_document_bundle_hash is not None and (
-            len(self.recorded_document_bundle_hash) != 64
-            or any(value not in "0123456789abcdef" for value in self.recorded_document_bundle_hash)
+        if self.recorded_document_bundle_hash is not None and not is_blake3(
+            self.recorded_document_bundle_hash
         ):
             raise ValueError("alternative_evidence.recorded_document_bundle_hash_invalid")
 
@@ -485,6 +482,7 @@ def _verify_table_view(
     view that cannot be proved refuses the packet by the view's own name;
     nothing is re-read from a source and nothing is interpreted.
     """
+
     binding = span.table_view
     assert binding is not None
     structure = DocumentStructure(text, document_type=reference.document_type)
@@ -501,17 +499,17 @@ def _verify_table_view(
         raise ValueError("alternative_evidence.brief_table_view_placeholder_mismatch")
     if original is None:
         raise ValueError("alternative_evidence.brief_table_view_original_unavailable")
-    content, content_sha256, media_type = original
+    content, content_digest, media_type = original
     if (
-        content_sha256 != binding.parent_source_content_hash
+        content_digest != binding.parent_source_content_hash
         or media_type != binding.parent_media_type
-        or integrity_sha256(content).hexdigest() != content_sha256
+        or blake3_digest(content) != content_digest
     ):
         raise ValueError("alternative_evidence.brief_table_view_original_mismatch")
     try:
         view = render_table_view(
             content,
-            parent_source_content_hash=content_sha256,
+            parent_source_content_hash=content_digest,
             policy=SecTableCarry(reference.document_type)
             if reference.source_name == "SEC_EDGAR"
             else None,
@@ -568,6 +566,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         """Bind the runtime, Task registry, Host resources, and clock."""
+
         self.runtime = runtime
         self.registry = registry
         self.resources = resources
@@ -668,14 +667,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
 
     def preparations_running(self) -> int:
         """Count book preparations currently running in this Host."""
-
-        def alive(task_id: UUID) -> bool:
-            try:
-                return self.registry.task(task_id).lifecycle is TaskLifecycle.RUNNING
-            except (KeyError, ValueError):
-                return False
-
-        return PREPARATIONS.running(alive)
+        return PREPARATIONS.running_on(self.registry)
 
     def execute_stage(
         self,
@@ -685,6 +677,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         work_item: WorkItemDefinition,
     ) -> StageExecutionResult:
         """Execute one planned Task stage and return its evidence."""
+
         del execution
         rank = self._rank(task, work_item.stage_id)
         stage = split_unit_stage(work_item.stage_id)[1]
@@ -712,7 +705,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 return None
             return self.unit_states(current)[first]["state"]
 
-        first_unit_settled(state)
+        first_unit_settled(state, ("task", str(task.task_id)))
 
     def _rank(self, task: TaskRecord, stage_id: str) -> int:
         """A unit's place in its run (heaviest first): who goes first at the writer."""
@@ -725,6 +718,8 @@ class AlternativeEvidenceDocumentTaskAdapter:
     def _execute_stage(
         self, task: TaskRecord, work_item: WorkItemDefinition
     ) -> StageExecutionResult:
+        from ..sources.acquisition import AlternativeEvidenceTaskCancelled  # lazy: not at start
+
         unit_id, stage = split_unit_stage(work_item.stage_id)
         authority = self.unit_authority(task, unit_id)
         request, admission = authority.request, authority.admission
@@ -1284,7 +1279,9 @@ class AlternativeEvidenceDocumentTaskAdapter:
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
             try:
                 plan = self.runtime.artifacts.load(
-                    "sec-selection-plans", path.stem, SecFilingSelectionPlan
+                    "sec-selection-plans",
+                    self.runtime.artifacts.file_identity(path),
+                    SecFilingSelectionPlan,
                 )
             except (ValueError, FileNotFoundError):
                 continue
@@ -1365,11 +1362,12 @@ class AlternativeEvidenceDocumentTaskAdapter:
             index: dict[str, list[AlternativeEvidenceCoverageRun]] = {}
             root = self.runtime.artifacts.root / COVERAGE_RUN_CATEGORY
             for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-                if path.stem in executed:
-                    continue
                 try:
+                    identity = self.runtime.artifacts.file_identity(path)
+                    if identity in executed:
+                        continue
                     run = self.runtime.artifacts.load(
-                        COVERAGE_RUN_CATEGORY, path.stem, AlternativeEvidenceCoverageRun
+                        COVERAGE_RUN_CATEGORY, identity, AlternativeEvidenceCoverageRun
                     )
                 except (ValueError, FileNotFoundError):
                     continue
@@ -1481,6 +1479,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         preparation is not this code's. Seen on a QA copy across two rotations
         in one stage: the reused unit blocked every later analysis by name.
         """
+
         try:
             observed = (
                 self._snapshot(task, unit_id).acquisition_binding_hash,
@@ -1667,6 +1666,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         and the expiry -- so every part of one packet binds the same answer,
         whatever budget it was delivered under.
         """
+
         packet = self.prepared_packet(task_id, now=now, unit_id=unit_id)
         schema = AlternativeEvidenceAnalystAnswer.model_json_schema()
         fields = schema["$defs"]["AlternativeEvidenceAnswerFinding"]["properties"]
@@ -2158,6 +2158,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         through the publications sealed over it, and the next step is to
         prepare again under the current contract.
         """
+
         task = self.registry.task(task_id)
         authority = self.unit_authority(task, unit_id)
         request = authority.request
@@ -2266,6 +2267,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         admitting request already verified; at execution it is opened
         and verified again.
         """
+
         answer = require_answer_format(submitted.answer)
         if packet is None:
             packet = self.prepared_packet(
@@ -2397,6 +2399,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         unit's plan counts (the run's source counts) for its acquisition, one
         unit for its selection; the others learn theirs as they run.
         """
+
         if stage == SELECT:
             return 1
         if stage != ACQUIRE or unit_id is None or not self._is_run(task):
@@ -2613,7 +2616,7 @@ def _evidence(kind: str, identity: str, **parameters: str) -> TaskEvidence:
 
 def _parameter(reference: str, name: str) -> str:
     values = parse_qs(urlparse(reference).query).get(name, ())
-    if len(values) != 1 or len(values[0]) != 64:
+    if len(values) != 1 or not is_blake3(values[0]):
         raise ValueError("alternative_evidence.stage_reference_invalid")
     return values[0]
 
@@ -2770,8 +2773,18 @@ def validate_scoped_obligation(
         raise ValueError("alternative_evidence.task_obligation_sources_unadmitted")
 
 
+_WIRE = json.JSONEncoder(separators=(",", ":"), sort_keys=True)
+
+
 def _hash(value: object) -> str:
-    return str(canonical_hash(to_jsonable_python(value)))
+    """A value's identity, hashed once per stage or request for the same payload."""
+    payload = to_jsonable_python(value)
+    wire = _WIRE.encode(payload)
+    return str(
+        stage_digest(
+            ("alternative-evidence-task", wire), payload, canonical_hash, snapshot=lambda _: wire
+        )
+    )
 
 
 def _authority_moved(
@@ -2801,6 +2814,7 @@ def _stops_the_run(code: str) -> bool:
 
 
 def _failure_code(error: Exception) -> str:
+
     if isinstance(error, HostStopping):
         raise error
     return _diagnostic_failure_code(error)

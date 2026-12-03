@@ -869,13 +869,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`RECORD_THE_EXPERIENCE` only on the answer that seals the goal: start the experience maintainer in RECORD mode using the offered readbacks; while the person's user layer is over a bound or holds items due for review, the detail lists them first, to review before recording."
+    "meaning": "An offered next action to address a refusal, when available."
    },
    {
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "The experience maintainer's instruction, present only on the sealing answer."
+    "meaning": "An optional experience recording offer, present only on the sealing answer."
    },
    {
     "name": "outcome",
@@ -1393,7 +1393,7 @@
     "name": "component_ids",
     "kind": "array",
     "required": true,
-    "meaning": "The component the inputs are for, a list of one: `G2_R0_TREND` or `G6_R0_FAST_REBOUND`."
+    "meaning": "The component the inputs are for, a list of one: `G2_R0_TREND`, `G6_R0_FAST_REBOUND`, or a promoted study's own model as `STUDY_` and the first twelve characters of its plan hash."
    },
    {
     "name": "training_factor_axis_hash",
@@ -1696,6 +1696,12 @@
     "meaning": "The installed kernels a factor may name, each with its `formula_ref`, method family and required fields."
    },
    {
+    "name": "custom_factors",
+    "kind": "array",
+    "required": true,
+    "meaning": "The custom factors this workspace's plugins.toml enables, each with the `formula_ref` a factor names it by (`factor.plugin.<name>`), its plugin's fingerprint and its required fields; empty when none is enabled."
+   },
+   {
     "name": "formula_language",
     "kind": "object",
     "required": true,
@@ -1975,7 +1981,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`ADMITTED` for a new build Task; `REUSED_EXACT` when an identical build finished; else the existing build Task's lifecycle, or `REFUSED_QUEUE_FULL` or `REFUSED_INVALID_COMMAND`."
+    "meaning": "`ADMITTED` for a new build Task; `REUSED_EXACT` when an identical build finished; else the existing build Task's lifecycle, or `REFUSED_QUEUE_FULL` or `REFUSED_INVALID_COMMAND`; `REFUSED`, before any Task, for a custom factor that may not record its values."
    },
    {
     "name": "task_id",
@@ -1988,6 +1994,12 @@
     "kind": "string|null",
     "required": true,
     "meaning": "Why the build Task stopped or the submission was refused, as a code; none otherwise."
+   },
+   {
+    "name": "decision_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `REFUSED` for `feature_research.custom_factor_unconfirmed:<name>` to an attended caller: the question that asks the person to confirm that plugin's fingerprint for recording results."
    },
    {
     "name": "next_requests",
@@ -2813,7 +2825,19 @@
     "name": "strategy_package_ids",
     "kind": "array",
     "required": false,
-    "meaning": "The strategy packages the installation makes selectable, by id. Only after a new installation."
+    "meaning": "The strategy packages the installation makes selectable, by id."
+   },
+   {
+    "name": "book_weight_rules",
+    "kind": "object",
+    "required": false,
+    "meaning": "The frozen sizing rule each installed package uses, keyed by package id."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "How installed sizing differs from Portfolio study draft weighting."
    },
    {
     "name": "default_strategy_package_id",
@@ -3219,7 +3243,7 @@
     "name": "progress",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last progress the Task recorded: phase, status, unit counts and retry time; none before it records any."
+    "meaning": "The last progress the Task recorded: phase, status, unit counts and retry time, and in the data stage its measured `hydration` rate; none before it records any."
    },
    {
     "name": "work_progress",
@@ -3244,6 +3268,76 @@
     "kind": "string|null",
     "required": false,
     "meaning": "When a deferred Task may be confirmed again, in ISO 8601; none without a retry time; carried only when deferred."
+   }
+  ]
+ },
+ "PREPARATION_PREVIEW": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`PREVIEW` once the preparation has frozen its sources, `PREVIEW_WAITING` before, `PREVIEW_UNAVAILABLE` when it reuses the workspace's qualified data and loads nothing, or `REFUSED` when no preparation Task is found."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The preparation Task previewed: the one named, else the latest."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": false,
+    "meaning": "That Task's lifecycle as Task Control holds it."
+   },
+   {
+    "name": "current_stage",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "The stage the Task is in, as STATUS names it."
+   },
+   {
+    "name": "source_mode",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `PREVIEW_UNAVAILABLE`, how the preparation sources its data: `REUSED_QUALIFIED_LOCAL_DATA`."
+   },
+   {
+    "name": "preliminary",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "True until the preparation succeeds: the view is not research inputs, and no stage, study or review reads it."
+   },
+   {
+    "name": "state",
+    "kind": "string",
+    "required": false,
+    "meaning": "One sentence for the person: how many of the universe's listings are loaded and that the view is preliminary, or that the research inputs are ready."
+   },
+   {
+    "name": "universe",
+    "kind": "object",
+    "required": false,
+    "meaning": "The universe the preparation prepares, from its frozen sources: `listings`, the count by source index (`by_index`) and the sources' `as_of`."
+   },
+   {
+    "name": "market",
+    "kind": "object|null",
+    "required": false,
+    "meaning": "Over the listings loaded so far: `candidates`, `loaded`, `as_of_session`, `listings` (each one's `symbol`, `name`, `last_session`, `last_close`, `return_1m`, `return_12m`, `volatility_12m` and `from_12m_high`, on adjusted closes where given) and the loaded set's `breadth`; none before the data stage has started."
+   },
+   {
+    "name": "hydration",
+    "kind": "object|null",
+    "required": false,
+    "meaning": "The data stage's measured rate in this execution, from its progress record: `seconds`, `listings` loaded and `listings_per_second`; none before its first chunk or once a later stage records its own progress."
+   },
+   {
+    "name": "failure_code",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `REFUSED`, why."
    }
   ]
  },
@@ -5499,6 +5593,12 @@
     "meaning": "`PORTFOLIO_DRAFT_READY`: the book's declaration awaits editing."
    },
    {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Portfolio draft's weighting is a study result and cannot be installed. Installed strategies use their frozen sizing."
+   },
+   {
     "name": "document",
     "kind": "object",
     "required": true,
@@ -6113,6 +6213,12 @@
     "kind": "array",
     "required": false,
     "meaning": "The Tasks the Host handed back to its worker to resume, by id. Only when a resume was attempted."
+   },
+   {
+    "name": "previous_stop",
+    "kind": "object",
+    "required": false,
+    "meaning": "For a resumed Task with a recorded stop: the earlier failure code, what caused the stop in words, and the stage's cause if it recorded one."
    },
    {
     "name": "retry",
@@ -7202,7 +7308,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `GIVE_THE_PM_VIEW`, the same request offered), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -8228,7 +8334,7 @@
     "name": "submission_template",
     "kind": "object",
     "required": true,
-    "meaning": "The `CRO_REVIEW_SUBMIT` document an answer completes: the book, dossier hash, policy hash, schema hash and read time."
+    "meaning": "The `CRO_REVIEW_SUBMIT` document an answer completes: the book, dossier hash, policy hash, schema hash and read time. This object is empty while a prepared unit awaits an Analyst answer."
    },
    {
     "name": "claim",
@@ -8240,7 +8346,7 @@
     "name": "coverage_words",
     "kind": "array",
     "required": false,
-    "meaning": "The dossier's coverage in words: reviewed, quiet and unreached kept apart. A quiet holding filed nothing in the window, was checked and had nothing to read; it is not unread and not a finding of no risk. Only the unreached share was not read."
+    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A quiet holding was checked and filed nothing in the window."
    },
    {
     "name": "review_state_words",
@@ -8264,7 +8370,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The exact book's current native CRO bundle request, after its Evidence reading has offered this resolved dossier; fill only bundle_directory."
+    "meaning": "The exact book's current native CRO bundle request when all prepared units have Analyst answers. Fill only bundle_directory."
    },
    {
     "name": "issuer_checks",
@@ -8423,6 +8529,28 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   }
+  ]
+ },
+ "DECISION_ANSWER": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "DECISION_ANSWERED when the workspace records the choice."
+   },
+   {
+    "name": "decision_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The exact activation question answered, as a UUID."
+   },
+   {
+    "name": "decision_answer",
+    "kind": "string",
+    "required": true,
+    "meaning": "The person's recorded choice, approve or decline."
    }
   ]
  },
@@ -9798,13 +9926,13 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Exits are in exit_rows. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10122,13 +10250,13 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Exits are in exit_rows. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10152,7 +10280,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `GIVE_THE_PM_VIEW`, the same request offered), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -10950,7 +11078,7 @@
     "name": "person_questions",
     "kind": "array",
     "required": false,
-    "meaning": "With `ask_now`: the registered question `review.analyst_reads`, its words and its two choices."
+    "meaning": "With `ask_now`: the registered question `review.analyst_reads`, the bundle set size, estimated minutes and the offered choices."
    }
   ]
  },
@@ -11030,7 +11158,7 @@
     "name": "machine",
     "kind": "object",
     "required": true,
-    "meaning": "The machine as found: processors and their load, memory in bytes, and the book preparations running."
+    "meaning": "The machine as found: processors and load, memory in bytes, the effective open-file limit on POSIX, and running book preparations."
    },
    {
     "name": "a_book_now",
@@ -11106,7 +11234,7 @@
     "name": "machine",
     "kind": "object",
     "required": true,
-    "meaning": "The machine as found: processors and their load, memory in bytes, and the book preparations running."
+    "meaning": "The machine as found: processors and load, memory in bytes, the effective open-file limit on POSIX, and running book preparations."
    },
    {
     "name": "a_book_now",
@@ -11219,6 +11347,12 @@
     "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
    },
    {
+    "name": "machine_backups",
+    "kind": "object",
+    "required": true,
+    "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
+   },
+   {
     "name": "attributed_goal_id",
     "kind": "string",
     "required": false,
@@ -11263,6 +11397,12 @@
     "kind": "array",
     "required": true,
     "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
+   },
+   {
+    "name": "machine_backups",
+    "kind": "object",
+    "required": true,
+    "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
    },
    {
     "name": "refusals",
@@ -11417,6 +11557,18 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The strategy owner's sealed-record dates: information_cutoff is the latest over all required component records, or null with information_cutoff_detail and per-source words when any date is unavailable; information_sources names each file, record, field and through date, while latest_dated_information preserves the known lower bound. forward_book_first_decided_session is the active book's first forward decision or a conditional continuation of the sealed book. first_actionable_session is the first planned entry whose entry_at is strictly after activation (or the current clock, conditionally); first_actionable_source names that entry timestamp and the activation or clock. Each has its own basis, source and words. replayed_in_sample_forward_sessions names count, first and last forward sessions before actionable and through the information cutoff; causal replay, never out-of-sample. book_sessions_after_cutoff keeps the readback comparison. model_renewals names each active component's remaining_fit_vintages, next_fit_vintage and renewal_through from its grant, with grant_file/hash; inactive names none in words."
+   },
+   {
+    "name": "manifest_readback",
+    "kind": "object",
+    "required": false,
+    "meaning": "A named allocation refusal during verification after the workspace manifest was replaced. The reply includes the published manifest hash and the first update answers separately."
+   },
+   {
+    "name": "date_readback",
+    "kind": "object",
+    "required": false,
+    "meaning": "A named allocation refusal while reading dates after the activation was published. The strategy stays active and its first update answers separately."
    },
    {
     "name": "review_standing",
@@ -11743,6 +11895,44 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   }
+  ]
+ },
+ "PLUGIN_LIST": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The answer's status: `AVAILABLE`."
+   },
+   {
+    "name": "capabilities",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each installed or enabled capability, by name: its `plugin`, `effect_mode` (`READ_ONLY`, `STAGING_WRITE` or `LEDGER_COMMIT`), whether it is a `workspace` plugin, its `state` (`DISCOVERED`, `VERIFIED`, `ACTIVE` or `EVICTED`) and its `input_schema`, read from its static manifest; no plugin code is read and no worker started."
+   }
+  ]
+ },
+ "PLUGIN_INVOKE": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The answer's status: `COMPLETED` after the run."
+   },
+   {
+    "name": "capability",
+    "kind": "string",
+    "required": true,
+    "meaning": "The capability that ran."
+   },
+   {
+    "name": "receipt",
+    "kind": "object",
+    "required": true,
+    "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`."
    }
   ]
  },

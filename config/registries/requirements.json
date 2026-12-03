@@ -9,6 +9,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_modeling.every_declared_model_keeps_the_adapter_contract": {
+      "description": "Every Alpha model the entry points declare loads to an adapter with a BLAKE3 numerical binding that a catalog installs.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "contract",
+      "seconds": 20
+    },
     "alpha_modeling.sparse_multiplier_counts_from_alpha_max": {
       "description": "If a Lasso or Elastic-Net multiplier counted from a wrong alpha-max, a declared sparse model would fit at a penalty its recipe never named, and the adapter and its reference fit would agree on the wrong value.",
       "owner": "alphalattice.capabilities.alpha_modeling",
@@ -22,19 +28,37 @@
         "decided": "2026-11-17: granted: one unit function with two cases and no fixture world, which turns 11 of 11 planted alpha-max mutants red; it replaces fitted Host journeys of about 100 s each, so the suite's seconds fall while its lines rise"
       }
     },
+    "alpha_research.a_promoted_study_is_a_refittable_component": {
+      "description": "If a promoted model-development study could not become a component, a person on the wheel could not build a strategy on their own model; if any study could, a model the lifecycle cannot refit would reach a strategy.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.canonical_target_reports_the_first_unavailability": {
+      "description": "A canonical target names the first applicable unavailability reason and withholds unavailable target values.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.current_artifacts_full_proof_refuses_tamper": {
-      "description": "If full proof passed an Alpha artifact changed under its name, an export or the scrub would carry bytes its commitment no longer names.",
+      "description": "If full proof passed an Alpha artifact changed under its name, or a first read passed Feature values their preparation does not declare, an export or the scrub would carry bytes its commitment no longer names.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
     "alpha_research.current_artifacts_read_once_per_process": {
-      "description": "If a sealed Alpha observation or feature artifact were read and decoded again for each request, every daily read would pay work its sealed name already settled.",
+      "description": "If a sealed Alpha observation or feature artifact were decoded again for each request, every daily read would repay settled work; a joined observation decodes its blocks once per request, outside the process cache.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
+    },
+    "alpha_research.development_fold_counts_scored_labels": {
+      "description": "Development fold readback counts scored labels across nullable Arrow string chunks.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.foundation_feature_axis_is_frozen": {
       "description": "An Alpha compiler refuses a foundation feature axis that is narrowed, reordered or changed.",
@@ -62,6 +86,25 @@
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
+    "alpha_research.lifecycle_documents_named_once": {
+      "description": "If a lifecycle store wrote again each sealed document its source store in the same workspace holds, every replay would store the same bytes twice.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It publishes real sealed documents whose store records them in SQLite, which the unit layer refuses."
+    },
+    "alpha_research.live_surface_values_hashed_once": {
+      "description": "A live Feature surface hashes its values once, and takes the digest its sealed record declares for values read through the array door, except inside full proof.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.qualification_folds_admit_finite_available_pairs": {
+      "description": "Fold qualification keeps only ordered keys for available finite pairs of scores and returns under both supported target schemas.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.sealed_selection_survives_added_members": {
       "description": "If members added later could move a sealed inner selection, an Alpha study's recorded choice would stop matching the evidence it came from.",
       "owner": "alphalattice.investment.alpha_research",
@@ -74,6 +117,12 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Sector reader is composed at the Host's research-authoring boundary, which the unit layer cannot import."
+    },
+    "alpha_research.total_return_requires_valid_source_keys": {
+      "description": "The total-return target refuses duplicate formation and listing keys and holding ends that are not later than formation.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.verification_hash_covers_every_executed_module": {
       "description": "If an executed scoring or outcome module sat outside the verified hash, changed code would keep an old identity and pass as already verified.",
@@ -92,6 +141,20 @@
         ],
         "why": "The goal's Proof requires one unit test per bounded runtime loop; net source is negative because the card deletes the uncalled PreFactorWorkspaceHost.run.",
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
+      }
+    },
+    "alternative_evidence.a_stopped_preparation_starts_fresh": {
+      "description": "A preparation whose recovery cannot re-verify its verified prefix is offered a fresh start, never RECOVER again, and a fresh request supersedes it instead of joining it.",
+      "lower_layer": "It needs a real coverage run killed in one Host and resumed in a restarted one past its acquisition window, which no single function holds.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 30,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Each input form of the repair needs its own case in the runner's and the Evidence application's existing holders, each proved by a mutation red; the repair itself is small (net source +86).",
+        "decided": "2026-11-29: one journey for the one new path (a stopped preparation superseded), the kill positions as cases of the existing journey through one shared helper, and the verifier's naming as a registry-level case; no fixture world is built twice"
       }
     },
     "alternative_evidence.absent_consent_uses_the_default": {
@@ -204,12 +267,39 @@
       "seconds": 5,
       "lower_layer": "The check opens sealed workspace authority and computes the runtime capability through the product verifier."
     },
+    "alternative_evidence.sec_amendments_resolve_effective_sections": {
+      "description": "For two annual filings in the same period, a partial amendment keeps unaffected sections effective and a full correction names the amendment as the effective source.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "lower_layer": "The wire fixture proves source acceptance and accession provenance through canonicalization and the disclosure packet's verified reader.",
+      "seconds": 10
+    },
+    "alternative_evidence.sec_events_replay_through_http_and_cache": {
+      "description": "SEC filing acquisition honors Retry-After, reuses bodies by CIK after a ticker change, and distinguishes an empty index from a failure.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "lower_layer": "The replay sends SEC responses through the HTTP retry owner and reads the verified source cache across runtime opens.",
+      "seconds": 5
+    },
+    "alternative_evidence.source_objects_kept_under_one_lock": {
+      "description": "A set of documents' original bytes is kept under one acquisition of the workspace writer lock, with the same references and bytes as one document at a time.",
+      "lower_layer": "The writer lock is a real OS file lock whose owner record is written and synced, which a unit double cannot prove.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 1
+    },
     "alternative_evidence.store_hits_delivered_by_matched_line": {
       "description": "A store hit is cut to the lines its question states, one candidate a line, so over the development evidence set every issuer-topic cell the line chunks reached holds evidence and a delivered span is the matched sentence.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "integration",
       "lower_layer": "The selection's cell allocation reads the spans a real review delivers from the Host's retrieval store over the development documents.",
       "seconds": 20
+    },
+    "alternative_evidence.task_cpu_leases_wait_within_budget": {
+      "description": "Task CPU leases wait for unavailable cores and refuse a grant by name when a reduced budget makes it impossible.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
     },
     "alternative_evidence.world_body_reads_refuse_by_name": {
       "description": "A world evidence body is returned only when its bytes match world's digest and size, and an unknown body is refused by name.",
@@ -223,6 +313,19 @@
       "layer": "integration",
       "lower_layer": "The admission reads the workspace's sealed artifacts and source objects and commits through StorePort into a real DuckLake catalog.",
       "seconds": 20
+    },
+    "alternative_evidence.world_versions_read_once_per_batch": {
+      "description": "References find their candidate world versions in one statement per batch, each its own rows in order.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "architecture.an_execute_result_is_never_taken_as_a_frame": {
+      "description": "No read in the product, its tests or scripts takes Arrow, polars or pandas from a DuckDB execute() result; each such form is refused by name.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
+      "seconds": 2
     },
     "architecture.an_unlisted_persisting_writer_is_refused": {
       "description": "A writer that persists bytes and no data family lists is refused by name at commit, while a read and an in-memory database are not.",
@@ -243,6 +346,19 @@
         "why": "The costliest tooling tests were rewritten: shared build-once Git histories, one shared child session and tool stubs replace a child process per case; no test function was added",
         "decided": "2026-11-15: the excess is shared build-once fixtures and tool stubs that remove child processes; every case kept"
       }
+    },
+    "architecture.converged_owners_refuse_a_new_bypass": {
+      "description": "A connection, digest tag, second canonical JSON, file verification, unrecorded placement or catalog write outside its owner is refused by name, a named unit with its reason passes, and a named unit only shrinks.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "architecture.count_classifier_recounts_the_base": {
+      "description": "A changed count classifier measures both Git trees, credits existing occurrences and still refuses additions above the baseline.",
+      "lower_layer": "The commit checker needs a real staged index, immutable parent blobs and a committed merge base.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "seconds": 5
     },
     "architecture.discovered_imports_kept_by_place_and_bytes": {
       "description": "A module's discovered imports are kept in the process by its place under the source root and its bytes, so changed bytes or another place miss and a read or parse error is raised every time.",
@@ -275,8 +391,21 @@
       "layer": "integration",
       "seconds": 5
     },
+    "architecture.input_schema_unions_preserve_frozen_branches": {
+      "description": "The compatibility check accepts inclusive unions with an unchanged frozen branch for request fields only.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "architecture.interface_inventory_tracks_owners": {
+      "description": "The interface inventory follows its code owners, refuses stale or edited output, and reports breaking changes to the published plugin contract.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The generator reads the checkout's actual route and port source files to prove the registered production interfaces agree."
+    },
     "architecture.kernel_ports_enforce_import_boundaries": {
-      "description": "Kernel packages import downward through ports, with only standard-library dependencies and no access to another owner's internals or reserved APIs.",
+      "description": "Kernel packages import downward through ports, with only standard-library dependencies and no access to another owner's internals or reserved APIs such as the file-trust owner's verification primitives.",
       "owner": "devtools.architecture",
       "layer": "integration",
       "seconds": 5,
@@ -287,6 +416,12 @@
       "owner": "devtools.architecture",
       "layer": "integration",
       "seconds": 5
+    },
+    "architecture.row_crossings_only_fall": {
+      "description": "A commit is refused when a file's count of to_pylist, fetchall or another row-wise conversion of columnar data rises, while a single-record read is credited by its named form.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
     },
     "architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap": {
       "description": "A scan's kept per-file fact is served only for the bytes it came from under a valid seal and shape, and its store stays bounded and rebuildable.",
@@ -426,6 +561,22 @@
       "seconds": 10,
       "lower_layer": "The named refusal traverses query parsing and the live feature-extension route."
     },
+    "composition.five_dailies_through_the_wire_store_each_days_events_within_the_daily_bound": {
+      "description": "A first use and five consecutive Dailies through the Host on the wire replay store each day's provider events, owe and run a failed candidate's recheck, and write at most the plan's daily bytes after the first.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 300,
+      "lower_layer": "Its proof is several Dailies in order through the Host's own update route over the real HTTP client, cache and store, which no single-day or single-module test holds.",
+      "exception": {
+        "kinds": [
+          "growth",
+          "large",
+          "over_budget"
+        ],
+        "why": "The one holder of 0.2.11's 5-day scenario and card 13's per-day bytes and admission: several minutes of real updates on the wire replay, with its test support and no product source change.",
+        "decided": "2026-11-27: 0.2.11's 5-day scenario is registered nightly-only in the large list; its growth is admitted as the scenario's single holder."
+      }
+    },
     "composition.goal_export_proves_its_sources": {
       "description": "If a Goal export answered from kept sources, a changed sealed result could leave the workspace without a fresh proof.",
       "owner": "alphalattice.control.product_host.composition",
@@ -452,12 +603,34 @@
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
     },
+    "composition.preparation_tasks_release_market_selection_tables": {
+      "description": "Repeated first-use and model-training input Tasks in one Host process release every nonempty market selection table at Task end, with no surviving table allowed.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 600,
+      "lower_layer": "The Host runs both admitted Tasks over the offline readiness fixture with real catalog readback and keeps only weak references to the Task-made tables.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "Two fresh first-use and training-input pairs need the installed Factor listing and history floors.",
+        "decided": "2026-11-29: the nightly runs the two-kind retention guard because its real preparation tasks exceed the commit-stage bound."
+      }
+    },
     "composition.records_map_to_spans_and_log_records": {
       "description": "Each record the Host keeps is written whole into its history, an operation as one started-then-ended span and every other record as a fact, and each activity read is answered from it.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The mapping runs in a live Host's composition, and only its history's SQLite file shows what a reader reads."
+    },
+    "composition.recovery_catalog_loads_only_the_resumed_kind": {
+      "description": "The Task recovery catalog names the Host's own kinds without importing their command modules; a command's module, and what it imports, loads only when that kind is resumed.",
+      "lower_layer": "The proof reads which modules the catalog's imports reach through the real import system, which the unit layer's contract refuses.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 2
     },
     "composition.replay_refuses_a_tampered_input": {
       "description": "If a replay ran from a tampered input bundle, it would claim to reproduce a result from bytes that were never bound.",
@@ -479,6 +652,13 @@
       "layer": "integration",
       "seconds": 30
     },
+    "composition.serve_offers_the_workbench_step_only_to_an_agent": {
+      "description": "A serve run by a person prints the Workbench link and stop line, while an agent session also reads OPEN_THE_WORKBENCH after them.",
+      "lower_layer": "The step's owner is the Host's launcher, a composition module a unit test may not import.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1
+    },
     "composition.session_observation_attribution": {
       "description": "A named sandbox-bound Session keeps its request attribution while an anonymous request remains unassigned and Activity names that attribution unknown.",
       "owner": "alphalattice.control.product_host.composition",
@@ -492,11 +672,24 @@
       "seconds": 1,
       "lower_layer": "The Evidence composition owner imports Host facilities that the unit layer cannot load."
     },
+    "composition.wake_submission_and_shutdown_are_serial": {
+      "description": "A Task wake already entering submission reaches the Host's executor before close, and a wake after close submits nothing.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It drives the composed workspace Activity and its real public shutdown and replay entry points with a controlled executor."
+    },
     "composition.workspace_binding_usage_unknown": {
       "description": "An unreadable workspace-owned Session binding makes usage unavailable without hiding other readable Session results or treating the binding as absent.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 5
+    },
+    "config.cache_root_is_set_or_the_platform_cache_folder": {
+      "description": "The user's cache folder is ALPHALATTICE_CACHE_ROOT when set, else the platform's cache folder outside the default data root.",
+      "owner": "alphalattice.kernel.config",
+      "layer": "unit",
+      "seconds": 1
     },
     "config.environment_access_uses_the_config_port": {
       "description": "The config port serves one environment snapshot, declares settings changes and keeps secrets out of diagnostics.",
@@ -533,6 +726,12 @@
     },
     "data_layer.a_cache_is_valid_for_exactly_its_inputs": {
       "description": "A cached partition's input digest moves with exactly the admissions, lag rules and cutoff its parts see, and with nothing else.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_carried_binding_names_its_market_selection": {
+      "description": "A carried research input derives the market selection its document names only from its own sealed files, refusing another binding's document or files lacking its index or panel.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -590,6 +789,12 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.a_derived_insert_binds_its_digests_as_values": {
+      "description": "A derived insert names the digests it checks as bound values, one placeholder each, so DuckLake prunes files by them; with no digest it names nothing held.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.a_document_is_keyed_by_its_doc_id": {
       "description": "A legacy evidence document batch names no market and is keyed by its doc_id, so two bodies of one document go in separate admissions.",
@@ -740,6 +945,19 @@
       "seconds": 10,
       "lower_layer": "The contract crosses real DuckLake metadata, Arrow registration and restart persistence."
     },
+    "data_layer.an_agent_answer_is_screened_for_this_machines_paths": {
+      "description": "If the screen missed a path in another separator, case, key or nested cell, an agent's answer would show the machine's layout.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach": {
+      "description": "If an agent's statement could be other than one SELECT, read a file, run unbounded or answer with a path, it would escape the history.",
+      "lower_layer": "DuckDB's parser, its external-access setting and its locked configuration decide each refusal in the reading process; unit tests may not load DuckDB.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30
+    },
     "data_layer.an_ended_trial_awaits_its_review": {
       "description": "If an ended trial with no note read as reviewed or as running, an agent would skip its review or wait on work already done.",
       "lower_layer": "It reads the experience view over real projected trial rows, which no single function holds.",
@@ -792,6 +1010,12 @@
       "layer": "integration",
       "seconds": 3
     },
+    "data_layer.array_body_proved_once_through_the_center": {
+      "description": "A body its writer or a proving read sealed is trusted while its settled stamp holds across the read; otherwise its bytes are proved, and other values are refused, a start's placement or an older release's seal included.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.array_digest_names_one_array": {
       "description": "A digest kept again with another dtype or shape is refused by name, and the array it names stays readable.",
       "lower_layer": "The refusal reads the profile the log holds for the digest.",
@@ -819,7 +1043,7 @@
       "seconds": 1
     },
     "data_layer.array_start_places_only_a_committed_staged_body": {
-      "description": "Start moves a body a crash left staged into place when the log holds its profile, and collects it when it does not.",
+      "description": "Start moves a body a crash left staged into place when the log holds its profile, and collects it when it does not; it seals no array unproved.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -907,6 +1131,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.durable_publication_keeps_referenced_bodies": {
+      "description": "Before publishing a referenced body, the writer syncs the staged bytes and every new directory entry on POSIX, and recovery also proves the staged body's seal.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.each_note_renders_a_versioned_experience": {
       "description": "If the Host's rendering of a note did not make an experience of its own, versioned by renderer and kept when a later note replaces it, a later note or renderer would overwrite the experience an earlier read cited.",
       "lower_layer": "It runs the Host's render over a real log and its stored bodies across a re-render and a replacement.",
@@ -951,6 +1181,26 @@
       "description": "If expiry took the newest snapshot, a young one, or one from an admission whose event the log lacks on, a reader or the next start's repair would lose the commit it reads.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.extension_refusal_offers_the_installations_repair": {
+      "description": "A data extension that cannot load names its own installation's repair, so only a checkout is told to run uv sync.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.failed_open_closes_its_session": {
+      "description": "If opening the store fails, it closes the session it acquired without closing the log or the cursor's owner.",
+      "lower_layer": "The failure injection observes a live DuckDB session and its actual close.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1
+    },
+    "data_layer.failed_stage_cleans_its_files": {
+      "description": "An admission whose staging write fails releases its lock and removes its partial files before returning the write error.",
+      "lower_layer": "The failed writer uses an actual file and its staging lock.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
       "seconds": 1
     },
     "data_layer.family_declares_old_data_by_holds_alone": {
@@ -1055,11 +1305,31 @@
       "seconds": 5
     },
     "data_layer.legacy_rows_are_known_from_their_lag_rule": {
-      "description": "StorePort preserves typed catalog rows, derives legacy knowledge from the market's next session close and lag rule, and keeps market and session identities through MIC changes.",
+      "description": "StorePort preserves typed catalog rows, derives legacy knowledge from the market's next session close and lag rule, keeps market and session identities through MIC changes, and moves a table's version only with its own admissions.",
       "lower_layer": "The lag rule is read from a real log's definition and the session close from a real DuckLake catalog.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.lexical_commit_waits_out_a_held_meta": {
+      "description": "Tantivy's writer commits each indexed chunk exactly once after an antivirus releases meta.json or .managed.json, and a longer hold leaves the Evidence search with a typed conflict naming the index.",
+      "lower_layer": "The refusal is the real tantivy writer's rename over a file a real handle holds, which only the native index and the operating system produce.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires one table-driven case per input form (own reader, foreign under the bound, foreign over it) with a real held handle on Windows, for each of the two owners first use renames through: the view's folder rename and the lexical commit; only a real handle makes Windows refuse, so no deciding-function unit stands in.",
+        "decided": "2026-11-28: granted by the test manager: two three-case tables of about 60 lines each, each case red against the bare rename or commit (two of three cases per table), about 1 s and 3 s; the stage's cause rides on the existing preparation test with no new function"
+      }
+    },
+    "data_layer.lexical_cutoff_keeps_durable_rowids": {
+      "description": "A lexical shortlist keeps the lowest durable chunk rowids among equal scores at its cutoff, including after rebuilding the index in a different order.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.lexical_leaves_out_common_words": {
       "description": "From 10,000 indexed chunks the full-text query leaves out each word at least half the chunks hold, and counts each word again after a chunk is added.",
@@ -1080,6 +1350,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.local_parquet_reads_leave_no_engine_block_cache": {
+      "description": "The data root's DuckDB read policy enables the Parquet metadata cache and leaves local file blocks to the OS cache.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.log_refuses_what_its_rules_forbid": {
       "description": "Each rule of the data root's event log refuses its breach by name and leaves the log unchanged.",
       "lower_layer": "The rules are SQLite triggers and constraints of log.sql; only a real database holds them.",
@@ -1099,6 +1375,19 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The interleaving crosses real SQLite backup steps and a committed DuckLake snapshot with the Host writer active.",
+      "owner": "alphalattice.foundation.data_layer"
+    },
+    "data_layer.machine_backup_keeps_its_newest_generations": {
+      "description": "If machine backups kept every generation, each upgrade would add a full snapshot to the person's disk with no bound and nothing to show or prune them.",
+      "layer": "unit",
+      "seconds": 1,
+      "owner": "alphalattice.foundation.data_layer"
+    },
+    "data_layer.machine_backup_one_writer": {
+      "description": "If two Hosts sharing the machine's backup repository wrote or pruned it at once, one could remove a pooled file the other's new generation names.",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The writer is a real OS file lock held across a real machine backup, which the unit layer refuses.",
       "owner": "alphalattice.foundation.data_layer"
     },
     "data_layer.machine_backup_restores_all_retained_results": {
@@ -1137,6 +1426,12 @@
     },
     "data_layer.native_events_split_an_agents_gap": {
       "description": "The time between a conversation's calls splits by its native records into waits on the person, the agent's tools and model requests, each moment counted once, the remainder unattributed; with no records the whole gap stays inferred.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.offline_otlp_only_to_loopback": {
+      "description": "Offline, the Host admits an OTLP endpoint only at a literal loopback address (127.0.0.0/8 or ::1) and refuses any other host, a name included, by that host.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1254,6 +1549,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.research_input_view_waits_out_a_held_link": {
+      "description": "A binding's folder of hard links is renamed into its view even while a reader keeps the kept body open, and a scanner on one link delays that rename only briefly.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires one table-driven case per input form (own reader, foreign under the bound, foreign over it) with a real held handle on Windows, for each of the two owners first use renames through: the view's folder rename and the lexical commit; only a real handle makes Windows refuse, so no deciding-function unit stands in.",
+        "decided": "2026-11-28: granted by the test manager: two three-case tables of about 60 lines each, each case red against the bare rename or commit (two of three cases per table), about 1 s and 3 s; the stage's cause rides on the existing preparation test with no new function"
+      }
+    },
     "data_layer.research_input_views_go_with_their_bodies": {
       "description": "A view of a research input binding whose bodies were collected is removed with each pooled database no kept binding lists, while kept bindings' views stay.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1282,7 +1590,7 @@
       "seconds": 15
     },
     "data_layer.root_created_twice_is_all_equal": {
-      "description": "Creating a data root with installed data dependencies creates the SQLite DuckLake catalog and runs its views and macros offline; repeating creation leaves every file byte-identical, and another schema version is refused by name.",
+      "description": "Creating a data root makes its DuckLake catalog with relative paths and offline views; creating it again changes no file, the log's version check reads a log being appended or checkpointed, and another version is refused by name.",
       "lower_layer": "Creation writes SQLite databases and folders on disk.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
@@ -1293,6 +1601,12 @@
       "lower_layer": "The seed registry is package data the unit layer may not read; the log a data root is born with holds it.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
+      "seconds": 1
+    },
+    "data_layer.slow_requests_link_their_traces": {
+      "description": "Each Host request's seconds are recorded in the HTTP server duration histogram by method and route, and a point's exemplar is the trace and span of the request that made it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
       "seconds": 1
     },
     "data_layer.spans_are_step_events": {
@@ -1321,12 +1635,25 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.staging_streams_reader_batches": {
+      "description": "Staging writes batches as a reader yields them and preserves every row and its provider lineage.",
+      "lower_layer": "The reader sees actual staged Parquet output as it yields the next batch.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
+    },
     "data_layer.start_collects_what_no_write_owns": {
       "description": "Start collects staging no producer holds and data files the catalog does not name, holding each admission's lock while it does, so a producer's staging is never lost.",
       "lower_layer": "Collection reads a real DuckLake catalog's file tables and deletes files on disk.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.static_encoder_bounds_inference_memory": {
+      "description": "The CPU passage encoder bounds ONNX work to 128 rows, asks the runtime to release idle arena chunks after each large-input batch, and preserves input order and padding.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.store_deletes_only_its_own_files": {
       "description": "StorePort refuses by name to delete anything outside the data root's staging, data and blobs folders, before touching the disk.",
@@ -1375,6 +1702,13 @@
       "seconds": 5,
       "retired": "2026-11-18: the data root makes no index.sqlite and loads no extension; the knowledge store's search lives in log.sqlite as FTS5 and a NumPy matrix, proved by data_layer.knowledge_embedding_cache_survives_its_readers"
     },
+    "data_layer.windows_extension_refusal_offers_short_tool_path": {
+      "description": "A Windows wheel's failed LOAD on a deep extension path names a short tool path and reinstall command.",
+      "lower_layer": "The refusal owner handles the DuckDB binding's actual exception class at the failed LOAD boundary.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 1
+    },
     "data_layer.workspace_copy_carries_its_lanes": {
       "description": "A workspace copy opened on its own data root reads every lane its source held, carried in the old lane form and moved onto its own log when its Host opens.",
       "lower_layer": "The copy opens a second real data root and log in the same process.",
@@ -1402,8 +1736,44 @@
       "layer": "integration",
       "seconds": 2
     },
+    "domain_contracts.a_failed_memory_watch_releases_its_pipe": {
+      "description": "When a memory watch cannot start, both descriptors of its wake pipe close and the start failure remains the cause.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.a_kinds_installed_routes_enter_its_rule_closure": {
+      "description": "A module declaring an adapter kind holds every module its installed routes select in its rule closure, and two ids trading targets move its digest.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "contract",
+      "seconds": 10
+    },
+    "domain_contracts.a_record_is_sealed_once": {
+      "description": "If a record's validator encoded the payload its creator had just sealed, every sealed record would be encoded twice; a record read back still proves its digest.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.a_wait_ends_by_its_deadline_or_its_stop": {
       "description": "A wait returns its check's first result, or ends by name at its deadline or its stop event, and refuses an unbounded deadline.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.an_adapter_family_refuses_by_name_an_id_it_cannot_serve": {
+      "description": "An undeclared id, an unimportable target, an object that is not the kind's adapter, or one answering to another id is refused by the kind's own name.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.arrow_content_hash_reads_logical_values": {
+      "description": "If a table's content hash read the bytes an exporter leaves under a null slot or its batch layout, the same rows read twice could hash apart and a stored proof would move with no value changed.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.census_counts_each_hash_of_bytes": {
+      "description": "If the census missed a hash outside its named owners, or named it at the identity helper instead of its caller, a repeat or a bypass of the verification center would stay invisible to every census reading.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
       "seconds": 1
@@ -1421,6 +1791,31 @@
       "seconds": 10,
       "lower_layer": "The process and its descendant must actually run for the operating system to establish their lifetime and pipe behavior."
     },
+    "domain_contracts.host_warnings_go_to_its_log": {
+      "description": "An attached Host and its pool workers append library warnings to the Host's log, never to the person's terminal.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.installation_kind_read_from_its_record": {
+      "description": "The product reads its installation kind, a checkout, a uvx run or an installed release, from that installation's own source tree and distribution record.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.installed_roles_reach_the_blake3_cutover": {
+      "description": "Each installed role keeps its BLAKE3 cutover anchor and every effective recorded value current.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "The check calls the installed identity owners and reads the actual checkout ledger against a pinned cutover capture."
+    },
+    "domain_contracts.offered_commands_start_with_the_persons_launch": {
+      "description": "Every offered command starts with the person's own launch, their uvx line or the installed command, and names a set data root with --data-root.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.schema_hash_ignores_prose_and_binds_structure": {
       "description": "If a schema hash followed docstrings or missed a structural change, a rewording would rotate every identity or a real change would keep one.",
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -1428,8 +1823,32 @@
       "seconds": 5,
       "lower_layer": "It hashes the schemas pydantic builds from real model classes, which a unit test of one function cannot hold without rebuilding pydantic's schema generation."
     },
+    "domain_contracts.source_identity_cache_keyed_by_what_decides": {
+      "description": "A module's canonical form kept in the user's cache gives the digests a cold parse gives, keyed by its bytes, package, canonicaliser and interpreter; any other entry is parsed again and written back.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.source_identity_reads_alike_on_every_python": {
+      "description": "A module's identity text is the one Python 3.12 wrote on every supported interpreter: empty fields stay written and a type parameter's absent default writes nothing, so moving the interpreter moves no identity.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.source_identity_survives_relocation": {
       "description": "Relocating a module while keeping its body and semantic binding preserves its source closure identities.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.the_catalogs_and_entry_points_name_the_same_built_ins": {
+      "description": "A catalog id no entry point declares, and a declared built-in no catalog lists, are named, so the ordered ids and the module list never drift.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.uv_tool_folder_read_as_uv_reads_it": {
+      "description": "The command prefix reads uv's tool folder from the caller's settings as uv does, without starting uv: a nonempty UV_TOOL_BIN_DIR, relative to the caller's directory, then an absolute XDG_BIN_HOME, the bin beside an absolute XDG_DATA_HOME, and the home's .local/bin.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
       "seconds": 1
@@ -1439,7 +1858,20 @@
       "lower_layer": "The tags are read from the rows each process writes to its own file, by DuckDB's JSON reader and window queries, so the proof needs a real file and a real query engine.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The goal's Proof requires the census test to call each wrapped owner with its current signature; the census wrappers broke a served request when their owner gained a keyword, which no test saw.",
+        "decided": "2026-11-29: granted: one helper in the existing boundary case, no new test function and no fixture world, which calls four real owners' signatures through their wrappers and turns the restored fixed-signature request wrapper red with the Host's own TypeError"
+      }
+    },
+    "domain_contracts.workspace_data_root_respects_the_manifest": {
+      "description": "The workspace uses its recorded data root when available, refuses a conflicting override while that folder exists, and requires an explicit path when the recorded folder is missing.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
     },
     "door.named_operations_preserve_bytes_and_person_authority": {
       "description": "The Door routes registered names without changing request or answer bytes, loads a family on first use, refuses invalid registrations and requests by name, and persists decisions that require a person.",
@@ -1461,6 +1893,18 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
+    },
+    "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
+      "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_stand_in_member_reads_its_printed_route_back": {
+      "description": "A scripted review member reads the submit route its bundle prints, quoted for the served shell, back as the exact arguments the Host joined.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.answer_observer_judges_its_own_hosts": {
       "description": "A test's teardown judges the answers of the Hosts it or a wider fixture started and fails naming their Task; another scope's Host neither fails it nor goes unsaid.",
@@ -1487,6 +1931,18 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The controller's phase loop references the native turn monitor, which imports subprocess, and the unit layer refuses it; the table stands in the owner and the monitor and starts no process."
+    },
+    "evaluation.fresh_upgrade_keeps_the_released_root": {
+      "description": "The fresh-root upgrade report compares every earlier root path and digest before recording byte equality.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.fresh_upgrade_requires_a_named_refusal": {
+      "description": "The fresh-root upgrade proof accepts the earlier root's refusal only when the candidate exits unsuccessfully and names the schema mismatch and the supported next action.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.golden_consumers_queue_behind_their_builder": {
       "description": "Under a parallel run, a session golden's first consumer keeps its place and builds it, and its other consumers are queued where the recorded work ahead passes that build, or last when it is unrecorded, never blocked on its lock.",
@@ -1578,6 +2034,13 @@
       "seconds": 5,
       "lower_layer": "The native leg's driver and the upgrade entry import process facilities that the unit layer cannot load."
     },
+    "evaluation.one_run_fills_a_golden_once_for_its_workers": {
+      "description": "If a run's workers did not share one fill, or shared its cached bytes instead of each getting a private copy, a run would build a golden twice or one worker's writes would reach another's.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Its claim is two separate worker processes contending for one run's golden under its controller, which only child processes can show."
+    },
     "evaluation.persistent_golden_root_follows_its_setting": {
       "description": "The persistent golden cache root is the operator's shared setting when present and the checkout's own folder when absent.",
       "owner": "devtools.evaluation",
@@ -1616,6 +2079,18 @@
       "layer": "integration",
       "seconds": 10
     },
+    "execution.a_kept_call_stops_when_its_bell_rings_with_its_flag": {
+      "description": "A kept call stops once its worker's bell rings with the call's own flag set; a ring for another call leaves it running, and its end releases the listener.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "execution.a_removed_cgroup_reads_as_stopped": {
+      "description": "A killed Linux cgroup whose emptied scope its manager removed, its events file gone or reading ENODEV, has stopped; any other refusal to read it is raised.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.a_wait_ends_on_its_owners_event": {
       "description": "If a wait polled its owner's state, a follow would answer late, and a Host asleep past a due time could run a job more than once.",
       "lower_layer": "The follow, the process's one timer and a maintenance worker are threads that meet on real events and a real deadline, which no single function holds.",
@@ -1623,11 +2098,30 @@
       "layer": "integration",
       "seconds": 5
     },
+    "execution.an_ended_host_says_why_before_it_goes": {
+      "description": "A tree its memory budget ends records the breach, budget and peak before ending, so the next owner can explain the stop.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "execution.an_interrupt_releases_unrelated_resources": {
+      "description": "An in-flight engine interrupt cannot delay the release of a different resource registered to the same execution.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.cancellation_matches_one_execution": {
       "description": "A live cancellation reaches only the named execution and is scoped to that execution's lifetime.",
       "owner": "alphalattice.kernel.execution",
       "layer": "unit",
       "seconds": 1
+    },
+    "execution.heartbeat_settlement_is_required": {
+      "description": "An execution may not report normal settlement while an admitted heartbeat is still running at its stop deadline.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It runs a real heartbeat thread through the installed execution port, which imports the platform's native process owner."
     },
     "execution.orders_tasks_within_the_grant": {
       "description": "Execution starts interactive work before queued background work, starts only the granted width, and terminates a cancelled, timed out or broken execution by name.",
@@ -1643,11 +2137,24 @@
       "seconds": 1,
       "lower_layer": "The installed owner admits both thread and native process pools. This check exercises its real registration binding."
     },
+    "execution.session_input_closes_after_child_exit": {
+      "description": "Closing session input sends EOF once, accepts a broken pipe after child exit and preserves the original close error otherwise.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "factor_research.curation_and_handoff_are_durable_without_execution": {
       "description": "If Factor curation or Alpha handoff trained a model or depended on its actor, a recorded decision would not reopen safely.",
       "owner": "alphalattice.foundation.factor_research",
       "layer": "integration",
       "seconds": 30
+    },
+    "factor_research.declared_horizon_reaches_sealed_evidence": {
+      "description": "A Factor study uses the declared method-bound target horizon to purge its folds and adjust the entire out-of-sample evidence family for overlapping returns.",
+      "owner": "alphalattice.foundation.factor_research",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The case checks the interaction of the installed target method, split policy and out-of-sample estimator."
     },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
@@ -1765,13 +2272,21 @@
       "description": "If a panel chunk's bytes or hash drifted from the binding that wrote it, a reader would accept data under an identity it never had.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "lower_layer": "The writer and reader must verify the same stored chunk on disk."
     },
     "feature_engine.panel_records_sessions_without_a_bar": {
       "description": "A Panel records each listing's sessions without a bar inside its own span, reads its record back only as written, and records nothing when every span is complete.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.panel_writes_keep_the_instance_memory_limit": {
+      "description": "If the panel writes set DuckDB's instance-wide memory limit, every later connection to the workspace database would work under it, and a first use's selection index would fail to seal.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The limit belongs to a real DuckDB instance the storage port opens on a workspace file and every connection shares, which no fake connection holds."
     },
     "feature_engine.retired_tables_mark_a_workspace_before_0_2_7": {
       "description": "Only a base table 0.2.7 retired marks a workspace before 0.2.7 and is refused by name; the view and runs 0.2.7 left pass.",
@@ -1797,6 +2312,12 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
       "seconds": 5
+    },
+    "feature_engine.the_availability_stage_holds_its_cells_column_for_column": {
+      "description": "If the availability stage built by columns differed from one built row by row, a Panel's availability hashes and revisions would move with no change in what was measured.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.the_feature_read_setting_names_one_choice": {
       "description": "The Feature read setting is stored by default, derived when set so, and refused by name otherwise.",
@@ -1832,8 +2353,14 @@
       "seconds": 1,
       "retired": "2026-11-19: the retired retrieval core's per-machine int8 identities are gone; the recipe a new authority takes is proved by knowledge.a_new_authority_takes_the_int8_recipe"
     },
+    "local_application.a_capability_command_takes_its_schemas_options": {
+      "description": "A command that runs a capability makes each scalar property of its input schema, or array of scalars, an option with its type, sends any other property through --params, which the options extend, and lists them in its help.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
-      "description": "When a Host stays unavailable through the wait cap the answer reports that the Task continues.",
+      "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,
@@ -1841,6 +2368,12 @@
     },
     "local_application.a_goal_is_found_by_its_declaration_hash": {
       "description": "A reopened goal is found by its declaration's typed binary hash with its opener and encoding version, never by JSON text.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_goal_or_floor_read_takes_its_wait_and_its_mark": {
+      "description": "A goal's narrative takes the Host's wait and the mark last read, and a floor read takes the wait, each refused by name outside its bounds; no other goal read waits.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -1885,6 +2418,53 @@
       "seconds": 2,
       "lower_layer": "The real HTTP owner calls client admission and Host observation, which import process owners outside the unit layer."
     },
+    "local_application.an_agent_statement_is_answered_through_the_cli": {
+      "description": "If `experience sql` did not reach the Host's reading process through the real CLI entry, or a refusal's data named a path, an agent could not query its history or would learn the machine's layout.",
+      "lower_layer": "The answer crosses the CLI's parser, the Host's operation route and the reading process over the Host's own log; only a served Host shows them together.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 30
+    },
+    "local_application.an_agent_statement_is_bounded_before_the_host_reads_it": {
+      "description": "If an empty, over-long or non-text statement reached the Host, the reading process would parse an unbounded request before the error was named.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.an_ended_host_is_answered_by_its_breach": {
+      "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
+      "lower_layer": "The answer's envelope and words come from the installed answer and refusal tables, files a unit test may not read.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "local_application.an_invalid_data_root_is_refused_before_any_command": {
+      "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",
+      "lower_layer": "The refusal is the console entry's, a composition module a unit test may not import.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1
+    },
+    "local_application.checkout_retrieval_setup_builds_beside_its_lock": {
+      "description": "An editable checkout builds its retrieval environment beside its lock: its own locked sync, then the pinned retrieval lock.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.cli_profile_loads_only_selected_modules": {
+      "description": "A fresh CLI command loads its selected profile modules and reports their canonical composition identity.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only a fresh console process observes the import set without modules from pytest or previous commands."
+    },
+    "local_application.cli_profile_refuses_unregistered_and_duplicate_commands": {
+      "description": "The CLI refuses unknown commands and its profile refuses two registrations claiming the same command, naming the command in each case.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The real CLI parser reads its installed operation table and writes its refusal to the process console."
+    },
     "local_application.cli_request_keeps_read_admission": {
       "description": "The bounded CLI carrier receives read admission through its authenticated operation route, so it never renews the Host idle deadline and remains admissible while writes are stopping.",
       "owner": "alphalattice.interface.local_application",
@@ -1893,6 +2473,12 @@
     },
     "local_application.codex_first_use_names_project_trust": {
       "description": "Codex's trust of a project is read as Codex documents it: an untrusted project gets the person's one step, an explicitly untrusted one names their setting, and a trusted one is ready.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.committee_positions_have_one_reading": {
+      "description": "Committee request forms and their public schema accept canonical mappings and unambiguous position lists and explain conflicting positions by field.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -1929,6 +2515,13 @@
       "seconds": 15,
       "lower_layer": "The span crosses the real CLI, a live Host and its history's SQLite log."
     },
+    "local_application.first_use_carries_the_road": {
+      "description": "One first-use call goes on from its preparation to the review's preparation, building, running, activating and following the date's update as an agent would, and says the person's questions once as its goal opens.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The chain is the client's requests against a scripted Host answering as each owner does, through the real goal store; no unit owns a request sequence."
+    },
     "local_application.first_use_offers_delegated_network": {
       "description": "A first-use plan offers its delegated network action immediately without waiting for the separate coded daily-consent answer.",
       "owner": "alphalattice.interface.local_application",
@@ -1941,8 +2534,33 @@
       "layer": "integration",
       "seconds": 5
     },
+    "local_application.first_use_setup_refusal_names_the_installation": {
+      "description": "The first use's setup refusal names the installation that lacks setup, a checkout, a uvx run or an installed release, in the command's language.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.goal_revisions_enter_the_history": {
       "description": "A new goal is recorded once, a conclusion is drawn, and the person's supporting or rejecting response to one is feedback.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.inflight_host_loss_names_the_evidence": {
+      "description": "Under one exchange deadline the client preserves a Host reply, names a recorded abort or memory stop, or reports uncertain delivery and offers the Task read.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The holder drives the client transport, recorded Host end and loopback socket."
+    },
+    "local_application.installed_launcher_with_retrieval_needs_no_setup": {
+      "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.installed_retrieval_setup_builds_its_own_environment": {
+      "description": "A wheel installed without the retrieval additions builds them, pinned by the release's runtime requirements, into an environment in the user's cache folder that its process then reads, never into the environment that runs it.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -1999,6 +2617,12 @@
       "seconds": 30,
       "lower_layer": "The smoke runs the checkout's real command, its Host and the Host's loopback in child processes, which the unit layer refuses."
     },
+    "local_application.request_digest_transition_has_exact_scope": {
+      "description": "Only a release's recorded request digest pattern replaces its frozen schema, and prior transition receipts remain intact.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.research_runs_are_recorded_as_trials": {
       "description": "A sealed research run is a trial with its selection, recipe, evidence artifact and optional running Task; attribution preserves content identity, a direct rerun has no Task, and the history replays ALL EQUAL.",
       "lower_layer": "The run is the real workflow over a real workspace, and the history a real SQLite log.",
@@ -2019,17 +2643,83 @@
       "seconds": 1,
       "lower_layer": "The smoke module starts its commands through subprocess, which the unit layer refuses; this case calls only its pure diagnostic."
     },
+    "local_application.strategy_build_bounds_flow_requests": {
+      "description": "Strategy build sends each operation within its remaining wait allowance and sends no operation after the flow deadline.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The flow uses the installed client with an injected clock and Host."
+    },
+    "local_application.strategy_build_bounds_host_reconnect": {
+      "description": "A client follow bounds recovery by the Host's launch window, follows a Host that returns in time, and names the Task read without a stale status when the Host stays gone.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The local client composes process and Host facilities outside the unit layer; the probe uses a fake clock and Host."
+    },
     "local_application.strategy_readback_requests_keep_their_scope": {
       "description": "Work planned per strategy retains the strategy package and task selectors on its readback request.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.the_install_smoke_launches_its_build_on_its_python": {
+      "description": "If the install smoke launched the wheel it built on the interpreter the published release declares, an interpreter move would fail every fresh install check before the Host starts.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.the_label_table_reads_as_its_schema_or_is_refused_by_name": {
+      "description": "If the installed label table read with a field its schema lacks, an unknown kind or empty words, the CLI and Workbench would show names nothing checked.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
+      "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_host_reads_its_committed_selection_once": {
+      "description": "If each fresh database instance read the published selection from the shared catalog again, a Host reopening its workspace would repeat that read.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix": {
+      "description": "If a split reported late through the real HTTP client stopped the issued book, or continued it undisclosed, the book would end or hide the issued holdings the split moved.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "Its proof is the real HTTP client, yfinance's parser, the per-acquisition cache and the store together, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
+    },
+    "market_data_ops.a_late_split_through_the_wire_refuses_the_continuation": {
+      "description": "A split the provider reports late, stored through the real HTTP client after approval, leaves the issued observations unable to continue: the continuation refuses it.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "retired": "2026-11-27: a split reported late continues the issued prefix rebased by its ratio, proved by market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix"
+    },
     "market_data_ops.a_membership_transition_is_its_exits_then_entries": {
       "description": "A move from one member set to the next is recorded as its exits and then its entries, numbered on from the given sequence.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.a_moved_selection_is_carried_to_its_new_root": {
+      "description": "A workspace or research input copied to another data root refuses its open until carried, then reads as it read on its own root, and a repeated or conflicting carry changes nothing.",
+      "lower_layer": "The carry reads one root's DuckLake catalog into another's, through the Host's log, the store and a workspace database.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
     },
     "market_data_ops.a_rate_limited_retry_backs_off": {
       "description": "If a rate-limited provider call were retried at once, the retry would hit the same limit and hammer the provider.",
@@ -2043,6 +2733,12 @@
         "why": "The goal's Proof requires one unit test per bounded runtime loop; net source is negative because the card deletes the uncalled PreFactorWorkspaceHost.run.",
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
+    },
+    "market_data_ops.a_refused_audit_group_is_retried_by_halves": {
+      "description": "A refused audit publish is retried by halves, so each unit publishes once and each refused unit is audited alone, ending as it does alone.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.a_research_copy_is_named_by_its_place": {
       "description": "Only a database in a research-input binding's source folder is a copy that reads world through its selection; every other database reads as before.",
@@ -2064,6 +2760,20 @@
       "seconds": 3,
       "lower_layer": "Admission reads a real workspace database into a real catalog, which only an opened data root holds."
     },
+    "market_data_ops.a_sealed_index_hashes_its_values_never_its_file": {
+      "description": "If a sealed index's hash read its file's bytes, the same values written by another writer setting or library would bind as different inputs, and values under nulls would move it between reads.",
+      "lower_layer": "The proof writes two DuckDB files under different storage settings and reads them back through DuckDB's Arrow export.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "market_data_ops.a_sealed_index_streams_to_its_digest": {
+      "description": "If a sealed index's hash held its tables whole, first use would run out of memory while sealing its inputs, and a streamed hash differing in any byte would unseal every index.",
+      "lower_layer": "The proof sorts real DuckDB tables of each column kind and streams them through DuckDB's record batch reader, which no in-memory array reproduces.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5
+    },
     "market_data_ops.a_standard_names_its_history_floor": {
       "description": "If onboarding floored history at a fixed ten years, or a manifest named the original standard whatever floor was applied, a shorter standard would be refused or admitted under a false identity.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -2072,6 +2782,12 @@
     },
     "market_data_ops.an_action_is_one_world_row": {
       "description": "A 0.2.7 corporate action becomes one world row keeping its kind as its id and its original payload digest as source metadata, or is refused by name.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.an_instance_attaches_the_catalog_only_to_read_it": {
+      "description": "If each fresh workspace instance attached the market catalog before its first market read, a Host would load the catalog's extensions again for every instance, even one whose selection it had already read.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
@@ -2118,10 +2834,99 @@
       "lower_layer": "The Host log, backup authorities and DuckLake catalog must verify a real family's durable admission, reader switch and typed old/new value comparison.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
-      "seconds": 25
+      "seconds": 25,
+      "retired": "2026-11-30: 0.2.10 opens only workspaces it wrote; an earlier release's market tables are refused by name, never upgraded"
+    },
+    "market_data_ops.membership_changes_through_the_universe_fetcher": {
+      "description": "An index membership change read through the real universe fetcher and parser, after the source's Retry-After, is stored as the workspace's pending manifest update.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Its proof is the real universe fetch loop, its Retry-After wait and the HTML parser feeding the readiness gate's stored proposal, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
+    },
+    "market_data_ops.provider_actions_reach_the_store_through_the_wire": {
+      "description": "A dividend or split the provider shows, new, late, corrected or several in one history, reaches the store through the real HTTP client and cache.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "Its proof is the real HTTP client, yfinance's parser, the per-acquisition cache and the store together, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
+    },
+    "market_data_ops.provider_exceptions_map_to_failure_codes": {
+      "description": "A provider exception becomes its stable failure code and retry flag: an egress refusal keeps its own, timeouts, rate limits and session instability retry, others do not.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.provider_frame_actions_inside_the_window": {
+      "description": "A history frame's split, dividend and capital gain inside the window become actions with their ratio and amounts, and a negative dividend is refused by name.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.provider_outages_end_as_their_failure_through_the_wire": {
+      "description": "A rate limit, a server error or a timed-out transfer from the provider, seen through the real HTTP client, ends as its retry or its day's failure, and the next daily updates.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "Its proof is the real HTTP client, yfinance's parser, the per-acquisition cache and the store together, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
+    },
+    "market_data_ops.provider_rerounding_stands_through_the_wire": {
+      "description": "Adjusted closes the provider re-sends re-rounded within the data rule's precision stand as stored through the real HTTP client, and the daily discloses the difference it kept.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "Its proof is the real HTTP client, yfinance's parser, the per-acquisition cache and the store together, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
+    },
+    "market_data_ops.provider_sessions_follow_the_calendar_through_the_wire": {
+      "description": "A first use through the real HTTP client stores exactly the exchange calendar's sessions, its half days included and its holidays left out.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "Its proof is the real HTTP client, yfinance's parser, the per-acquisition cache and the store together, which no unit test of one function holds.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The provider's realistic cases must pass through the real HTTP client and cache, which only test support below the client can serve.",
+        "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
+      }
     },
     "market_data_ops.reference_rows_are_known_from_their_valid_date": {
       "description": "StorePort reads the lag rule world admits listings, provider symbols and universe members under as counted from their valid date, and the bars' and corporate actions' from their session's close.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.sector_change_mark_preserves_multiplicity": {
+      "description": "The World sector change mark preserves every occurrence of a typed row and is independent of the source row order and batch boundaries.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
@@ -2138,6 +2943,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "A real DuckDB store and Arrow result are needed to compare the persisted set query with its per-listing readers."
+    },
+    "market_data_ops.split_rebases_compose_in_session_order": {
+      "description": "Each stored bar before a split's ex-date is rebased by the factors after it, in session order, and a move no split explains is no rebase.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.world_holds_the_workspace_market_tables": {
       "description": "A workspace's market rows are published into world equal row for row, and a later correction is known from the time its writer observed it.",
@@ -2228,7 +3039,7 @@
       "retired": "2026-11-16: the observation ledger and its retention retired; the activity's records live in the Host log, whose retention is the data layer's."
     },
     "observation_runtime.process_is_held_to_half_the_machine_or_its_narrower_allowance": {
-      "description": "A runner binds its process to at most half the machine's logical processors, or to the narrower allowance it already inherited, and reads the bound back from the operating system.",
+      "description": "A runner binds its process within its inherited logical processor allowance and reads the bound back from the operating system.",
       "owner": "alphalattice.control.observation_runtime",
       "layer": "integration",
       "seconds": 4.0
@@ -2359,7 +3170,7 @@
       "seconds": 5
     },
     "pipeline.public_manifest_follows_registered_host_routes": {
-      "description": "Public reach follows the Host's registered literal routes and refuses private, missing and invalid route targets.",
+      "description": "Public reach follows the Host's registered routes and installed capability entry points while refusing private, missing and invalid targets.",
       "owner": "devtools.pipeline",
       "layer": "integration",
       "lower_layer": "The end-to-end scanner combines the installed verification inventory, import closure, private classification and final manifest projection, so checking the route parser alone cannot prove publication or refusal.",
@@ -2521,6 +3332,37 @@
       "layer": "integration",
       "seconds": 60
     },
+    "plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog": {
+      "description": "If a run's key read the catalog's global snapshot, any commit would make every result unreusable; it reads the declared inputs' versions, the resolved as-of and the contract version.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "plugin_contract.every_capability_keeps_the_contract": {
+      "description": "Every capability, the suite's sample and each one the seam's entry-point group declares, round-trips its spec strictly, keys each run by its inputs alone and refuses inadmissible runs by name.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "contract",
+      "seconds": 1
+    },
+    "plugin_contract.records_are_strict_and_keyed_by_their_four_inputs": {
+      "description": "The plugin contract's records round-trip, stay frozen and refuse a wrong type or field by name; the idempotency key ignores parameter order and changes with each of its four inputs.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "unit",
+      "seconds": 1,
+      "retired": "2026-11-27: the key reads declared input versions, the resolved as-of and the contract version, not the catalog snapshot, proved by plugin_contract.a_run_is_keyed_by_its_declared_inputs_not_the_catalog"
+    },
+    "portfolio_strategy_lab.a_book_drafted_from_a_study_holds_its_own_model": {
+      "description": "If a study's book held another model's recipe, or evidence for a study's component were admitted without its own recipe, a second strategy would run on a model nobody chose.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_review_names_its_publication_apart_from_its_rendering": {
+      "description": "If a re-render changed the name a review binds, every review of that publication would read as another, and a changed sealed field must name a new one.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.advancement_refuses_an_index_for_another_program": {
       "description": "An advancement receipt index for one program cannot name another program.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -2582,11 +3424,24 @@
       "layer": "integration",
       "seconds": 5
     },
+    "portfolio_strategy_lab.ledger_stores_an_equal_file_once": {
+      "description": "If the ledger wrote again a model both ledger roots publish, or an input lane the data root's array door keeps, every book run would store the same content twice.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It publishes real sealed models and lanes whose stores record file facts and the door's log in SQLite, which the unit layer refuses."
+    },
     "portfolio_strategy_lab.listing_axis_order_is_part_of_a_path": {
       "description": "If reordered listings hashed the same, two different portfolio paths would share one identity and advancement could reuse the wrong one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "integration",
       "seconds": 5
+    },
+    "portfolio_strategy_lab.top_k_selection_is_deterministic": {
+      "description": "If tied scores selected a different top-k from one run to the next, the same inputs would build a different book.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
     },
     "portfolio_strategy_lab.unmoved_workspace_reads_its_own_lane_files": {
       "description": "A workspace that holds lane files the door lacks reads them, the lanes a copy carries in place among them, until the upgrade moves them; the rule is decided once per process per workspace.",
@@ -2595,12 +3450,68 @@
       "layer": "integration",
       "seconds": 5
     },
+    "product_host.a_backup_generation_is_proved_once_in_a_request": {
+      "description": "A backup generation's seal, its validator and a read of it in one request hash its body once, as the request's verification census counts it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
+    },
+    "product_host.a_capability_runs_through_the_door_and_its_projections": {
+      "description": "PLUGIN_LIST names each capability from its manifest and PLUGIN_INVOKE runs a built-in over the Host's route, answering its receipt keyed as the plugin contract keys it; `plugin run` takes its options and its help from the capability's input schema.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The run crosses the served Host's HTTP route, its kept worker and the real CLI entry, which no unit can compose."
+    },
+    "product_host.a_detached_launch_hears_its_host_on_its_ready_pipe": {
+      "description": "A detached launch's readiness wait ends on its Host's ready byte or the Host's end, and at its bound only when the Host does neither.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
+    },
+    "product_host.a_floor_wait_answers_on_its_row_or_next_moment": {
+      "description": "A committee member's floor read with wait_seconds answers on the next addressed row, an offered turn, or the floor's next moment on the clock.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
+    },
+    "product_host.a_hosts_own_process_hands_its_heap_to_its_exit": {
+      "description": "An owned Host raises its POSIX soft open-file limit within its hard limit and OS cap before serving and freezes its heap at exit, while an embedded caller keeps both.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The launcher's serving path composes the Host's session, which the unit layer cannot load."
+    },
+    "product_host.a_narrative_wait_answers_when_its_goal_moves": {
+      "description": "A goal's narrative read with wait_seconds answers at once when its mark moved from the reader's, on the next row its goal keeps or its Tasks' next event, and unchanged at its bound otherwise.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
+    },
+    "product_host.a_preparation_reusing_local_data_shows_no_preliminary_view": {
+      "description": "A preparation over the workspace's qualified local data loads no listings, so its preview answers that no preliminary view exists, naming its source mode, never a universe or market view it did not freeze.",
+      "lower_layer": "The view reads the stage record a real preparation over a real workspace's bound local data writes, which no unit can compose.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10
+    },
     "product_host.a_reopened_goal_is_found_by_its_declaration": {
       "description": "Reopening a goal answers it, a new one under a UUIDv7 and one opened under its old uuid5 once the upgrade step indexes it.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The goal composition imports Host facilities that the unit layer cannot load."
+    },
+    "product_host.a_trusted_call_requires_the_verified_entry": {
+      "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The installed registry verifies real fixture files through the Host product package, which the unit layer cannot import."
     },
     "product_host.an_idle_scrub_never_stalls_the_hosts_requests": {
       "description": "If the Host's idle file-trust scrub ran on a lowered thread, a busy machine would starve it while it holds the interpreter's or the dispatcher's lock, and every request of its Host would stall behind it.",
@@ -2629,6 +3540,34 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The proof uses a published Portfolio catalog, its Evidence log, backup and a second data root; the unit layer cannot hold them."
+    },
+    "product_host.cpu_budget_answers_without_opening_the_review": {
+      "description": "Setting and showing the CPU budget answer this process's preparations running and the machine's load without opening the Evidence review.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It composes a workspace session over a real workspace manifest and Task registry, which a pure unit cannot stand in for."
+    },
+    "product_host.custom_factor_moves_no_built_in_identity": {
+      "description": "If enabling a custom factor moved a built-in factor's implementation hash, every built-in value would be recomputed and its history lost.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The workspace kernel registry is a product_host module, which the layer contract keeps out of unit tests."
+    },
+    "product_host.custom_factor_refuses_each_fault_by_name": {
+      "description": "If a factor not enabled, a lapsed fingerprint, a misaligned answer or a value outside its schema reached storage, research would keep values no reviewed plugin computed.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Two of its faults are answers the plugin's guarded child process gives, which a test in the test process cannot run."
+    },
+    "product_host.custom_factor_runs_once_in_its_guarded_child_as_its_kernel": {
+      "description": "If a custom factor ran once per listing, or its guarded run answered differently from its own kernel, research would be slow or store another value.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
     },
     "product_host.first_start_asks_a_clean_workspace_once": {
       "description": "A start asks the upgrade families once of a workspace folder holding no old data; its next start asks nothing, and another folder or a changed declaration is asked again.",
@@ -2664,12 +3603,54 @@
       "layer": "integration",
       "seconds": 20
     },
+    "product_host.host_stop_spends_one_allowance": {
+      "description": "A Host stop spends one allowance across its live owners and refuses by name if there is no stop owner.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The holder exercises the composed shutdown and the ordinary external stop route."
+    },
+    "product_host.only_explicit_plugins_activate_with_verified_bytes": {
+      "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Discovery uses the installed distribution metadata and workspace files, and startup checks the import set of a fresh serving Host."
+    },
     "product_host.panel_cleanup_keeps_current_and_previous_generations": {
-      "description": "A cleanup keeps the current Panel generation and the one before the last data update, and releases nothing while a Task is busy.",
+      "description": "Panel retention keeps the current generation and releases a sealed update's predecessor only after an idle settlement rereads the holders and finds none.",
       "lower_layer": "The generations are a real workspace's Panel files read under its writer session.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10
+    },
+    "product_host.plugin_activation_answers_share_person_authority": {
+      "description": "The CLI, Host operation and Workbench answer a pending plugin activation in the same store under person authority, and the decision cannot be answered twice.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "The contract spans the CLI relay, Host admission and authenticated loopback route against one real workspace decision."
+    },
+    "product_host.plugin_new_writes_what_verify_passes_in_its_guarded_child": {
+      "description": "If a new plugin failed verify in its real guarded child, or verify's fingerprint did not enable it, an author's first step would fail.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The guarded child, its audit hook and its system's confinement are a child process's own state, which a test in the test process cannot install."
+    },
+    "product_host.plugin_verify_refuses_each_fault_by_name": {
+      "description": "If plugin verify passed one of its seven faults, or named it without the change that fixes it, an agent could not loop to a plugin the Host trusts.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "Verify is a product_host module, which the layer contract keeps out of unit tests; each fault runs the plugin's own code in this process, with no child."
+    },
+    "product_host.pre_blake3_workspace_is_refused": {
+      "description": "Opening an earlier workspace manifest refuses by name before registering or rewriting it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The real manifest reader opens a file and must preserve its exact bytes on refusal."
     },
     "product_host.prepared_score_read_reuses_its_capture_world": {
       "description": "A prepared score read takes the capture's world only at its formation while world is unmoved, equals the full reader's values, and is refused once the store changed.",
@@ -2727,12 +3708,47 @@
       "seconds": 15,
       "lower_layer": "The proof is the probe's own entry over a real Portfolio publication and two real data roots; the unit layer cannot hold them."
     },
+    "product_host.score_inputs_read_the_workspace_catalog": {
+      "description": "A book's score inputs read the Feature catalog its workspace's data update binds, a person's activations included, so a kept history reuses under it; a catalog that truly changed is refused by name.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The capture reads a real workspace's market and Feature stores through the product host's score-input owner, which a unit test may not import."
+    },
+    "product_host.scoring_history_allows_task_heartbeats": {
+      "description": "The Task heartbeat can renew during the scoring history read, and an execution whose heartbeat stops is still observed as stale.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 4,
+      "lower_layer": "The holder runs concurrent scoring and heartbeat work through the real workspace log."
+    },
     "product_host.storage_cleanup_takes_only_confirmed_eligible_targets": {
       "description": "A storage cleanup takes only a person's confirmation of its eligible targets, never a research input, a forged target or a redirected path.",
       "lower_layer": "The plan, its journal and the unlinks are a real workspace's files under its writer session; only they show what a cleanup removes.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 15
+    },
+    "product_host.strategy_controls_offer_each_promoted_study": {
+      "description": "If the strategy controls did not offer each promoted study's own model and its next request, or the plan refused a lone study's lifecycle, a person on the wheel could not build a second strategy without changing source.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The controls and the plan read the workspace manifest and the plan previews the Host owns, which the layer contract keeps out of a unit test."
+    },
+    "product_host.the_hosts_start_imports_no_adapter_module": {
+      "description": "A fresh interpreter importing the Host's entry and its web session holds no module an adapter family's entry point names.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
+    },
+    "product_host.the_research_installation_is_a_list_of_minted_strategies": {
+      "description": "If installing a study's strategy replaced another, or a retired strategy came back, or an old single-slot manifest needed recovery, a second strategy would cost the first or a workspace would stop opening.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The install writes the real workspace manifest under its mutation gate and reopens a sealed lifecycle authority from its store."
     },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",
@@ -2782,6 +3798,12 @@
       "seconds": 30,
       "lower_layer": "The real resolver reads the workspace's bound research data when it checks authority."
     },
+    "resources.arrow_returns_what_it_frees": {
+      "description": "If Arrow kept the bundled pool, every Host process would keep the pages Arrow freed and its tree would grow toward its memory budget; an operator's own choice of pool is kept.",
+      "owner": "alphalattice.kernel.resources",
+      "layer": "unit",
+      "seconds": 1
+    },
     "resources.every_cache_is_registered_with_a_bound": {
       "description": "A cache that names no bound, or that no register row names, holds memory no rule can see grow, until a long Daily runs out of it.",
       "owner": "alphalattice.kernel.resources",
@@ -2794,6 +3816,30 @@
       "owner": "alphalattice.kernel.resources",
       "layer": "unit",
       "seconds": 1
+    },
+    "risk_research.a_replay_admits_its_factor_surfaces_in_bounded_groups": {
+      "description": "A replay's factor store admits nothing while a group has room, admits the held surfaces before one would pass the row bound, and reads a held surface from memory.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "risk_research.every_declared_estimator_keeps_the_capability_contract": {
+      "description": "Every Risk capability the entry points declare owns an adapter with a BLAKE3 binding, and a catalog admits the capability's route.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "contract",
+      "seconds": 10
+    },
+    "risk_research.return_manifest_named_once": {
+      "description": "If a strategy's inputs wrote again the risk task's return manifest it takes with the chunks, every run would store the manifest twice.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "sector_research.every_declared_method_keeps_the_adapter_contract": {
+      "description": "Every Sector method the entry points declare loads to an adapter with a BLAKE3 binding whose one frozen recipe a catalog seals.",
+      "owner": "alphalattice.investment.sector_research",
+      "layer": "contract",
+      "seconds": 10
     },
     "shared_kernel.a_wait_ends_at_its_bound": {
       "description": "If a wait could run without a finite deadline, a hung check or a lost event would hold its caller for good.",
@@ -2846,8 +3892,26 @@
       "seconds": 5,
       "retired": "2026-11-23: shared_kernel moved whole to alphalattice.capabilities.domain_contracts; domain_contracts.work_census_tags_each_repeat_of_an_input proves it there."
     },
+    "storage.a_transaction_keeps_its_own_cause": {
+      "description": "If a COMMIT ran inside the handler that rolls back, a failed COMMIT would be replaced by the ROLLBACK's complaint that no transaction is active, and a failed ROLLBACK would replace the block's own error.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "unit",
+      "seconds": 1
+    },
     "storage.an_open_without_a_driver_is_refused_by_name": {
       "description": "If the storage port opened an engine of its own when no driver was installed, a process could configure DuckDB two ways and the kernel would load a third-party engine.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "storage.duckdb_readers_use_the_completion_owner": {
+      "description": "A source check names every raw DuckDB first-row read outside the storage port so the reader finishes its statement before the next call.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "contract",
+      "seconds": 3
+    },
+    "storage.first_finishes_the_statement": {
+      "description": "Finishing the first-row read releases its DuckDB statement for the next call without converting the rest of its rows into Python objects.",
       "owner": "alphalattice.kernel.storage",
       "layer": "unit",
       "seconds": 1
@@ -2859,12 +3923,50 @@
       "layer": "integration",
       "seconds": 5
     },
+    "task_control.a_cancel_ends_the_trusted_workers_tree": {
+      "description": "An accepted invocation cancel ends its kept worker and descendants within one second, leaving its next activation a fresh worker.",
+      "lower_layer": "The operating system must terminate the real process tree within the bound.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10
+    },
     "task_control.a_duplicated_cancel_never_reaches_a_newer_version": {
       "description": "If a cancel sent again reached the Task version after the one its caller confirmed, a retry or a stale page could stop work nobody asked to stop.",
       "lower_layer": "The cancel's version check and its one command are the registry's transaction on a real SQLite log.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 5
+    },
+    "task_control.a_failed_worker_stop_keeps_its_owner": {
+      "description": "One Task worker's stop failure leaves it owned and does not prevent the other Task workers from stopping.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_guarded_childs_result_counts_only_from_its_clean_exit": {
+      "description": "If the Host accepted a guarded child's answer from a failed exit, an unbounded stream or an unregistered refusal, a failed plugin could commit its files or a verbose one exhaust the Host's memory.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_guarded_plugin_is_refused_each_wrong_reach_by_name": {
+      "description": "If a guarded plugin's network call, subprocess, write outside its staging folder or import from outside the environment passed its audit hook, a wrong plugin could reach the network or change the person's files.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_guarded_plugin_runs_confined_in_its_own_child": {
+      "description": "If a user's or an agent's plugin ran in the Host or unconfined, a wrong plugin's network call, process or write outside its staging folder would reach the machine instead of being refused by name.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Its audit hook and its system's confinement (Low integrity and the Job, Landlock, rlimits) are a child process's own state, which a test in the test process cannot install without changing that process for good."
+    },
+    "task_control.a_held_plugin_run_signals_started_only_from_its_childs_mark": {
+      "description": "If a held plugin run signalled started before its guarded child marked itself running, verify could credit a cancel that only stopped a launch bootstrap.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_killed_import_resumes_with_nothing_lost": {
       "description": "If a kill between a 0.2.7 workspace's move onto the log and the retirement of its store lost or repeated a Task, its history would be wrong the next time it opened.",
@@ -2878,7 +3980,26 @@
       "lower_layer": "It reads real frozen request files and a real SQLite log across a reopened registry, which no single function holds.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Renamed from test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history, whose name stated a rule that no longer holds (every BLOCKED Task now closes on its confirmed version); the test shrank by its refusal branch.",
+        "decided": "2026-11-29: a rename with fewer lines, no new case"
+      }
+    },
+    "task_control.a_plugin_run_commits_only_what_its_staging_proves": {
+      "description": "If a plugin's staged output committed without the Host's checks, foreign code, a wrong answer or a stale input would enter the workspace; one run per key commits atomically or is refused by name.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_plugin_slice_decodes_one_field_at_a_time": {
+      "description": "If the Host's slice decode held more than the buffer budget reserves for it, the fields decoded before plus one field's Arrow column and output, a slice near the limit could pass admission and exceed the budget.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_recovery_execution_carries_nothing_from_the_interrupted_one": {
       "description": "If a recovery execution took what the interrupted execution of its Task had carried in the process, its stages would skip verifying stored work that only the interrupted execution checked.",
@@ -2891,6 +4012,20 @@
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1
+    },
+    "task_control.a_stop_reaches_a_kept_workers_operation_when_accepted": {
+      "description": "A Task's accepted stop interrupts a kept worker's running operation through the call's flag and the worker's bell, with no period on either side.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs a real kept worker process and the bell shared with it across processes, which no in-process unit holds."
+    },
+    "task_control.a_trusted_plugin_stages_its_answer_in_a_kept_worker": {
+      "description": "A verified built-in runs in a kept worker, carrying speculation and handing typed Arrow buffers back for the Host-only staging commit.",
+      "lower_layer": "The PID, IPC map and committed output cross a real kept process boundary.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10
     },
     "task_control.a_wedged_worker_is_ended_by_name": {
       "description": "If the Host waited on a worker that stopped running with no bound, a wedged call would hold its Task forever.",
@@ -2943,11 +4078,51 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.historical_sha256_task_record_is_refused": {
+      "description": "A historical Task carrying an untagged SHA-256 record identity is refused before it can supply a current Task.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "lower_layer": "The replay reads the released Task and its associated bind as serialized on disk.",
+      "seconds": 1
+    },
     "task_control.host_stop_preserves_recovery": {
       "description": "A Host stop finishes the current safe work, retains verified stages and resumes the same Task without treating the stop as a failed attempt.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 10
+    },
+    "task_control.recovery_names_its_verifiers_refusal": {
+      "description": "A recovery whose verifier refuses a verified stage stops with the stage and the verifier's own refusal, its owner code or else its type, in the Task's code.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Each input form of the repair needs its own case, each proved by a mutation red; this is the recovery that cannot re-verify.",
+        "decided": "2026-11-29: one unit function, three cases, over the deciding function alone; the runner's path is proved by the Evidence journey's exact stop code"
+      }
+    },
+    "task_control.task_resources_end_with_the_task": {
+      "description": "The Host closes a Task's leaked resources in reverse order, names each opener and refuses reuse by a later Task.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.task_success_waits_for_resources": {
+      "description": "The Task runner returns its execution resources before publishing the last stage receipt, including on recovery.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Only the integrated runner and registry can prove the actual last receipt stays unpublished when execution or recovery leaks a resource."
+    },
+    "testing.a_golden_builds_only_where_declared": {
+      "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It drives tests/conftest.py's collection hook and the Risk workspace builder's refusal, and folds into the existing holder of that builder, which sits in the integration folder."
     },
     "testing.a_hot_loop_costs_at_most_two_percent_more_with_kernel_owners": {
       "description": "If the kernel's owners plugged into a hot data loop cost more than 2%, the 0.2.9 kernel slows the data path it was meant to keep.",
@@ -3039,6 +4214,24 @@
       "owner": "devtools.testing",
       "layer": "integration",
       "seconds": 5
+    },
+    "testing.host_census_host_exit_is_its_launchers_observation": {
+      "description": "Where the census's launcher process is the Host itself, the Host's exit is observed by the launcher's own poll, so an exited but unreaped Host never reads as alive.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "testing.host_census_never_collects": {
+      "description": "The Host lifecycle census never forces a garbage collection, so every reading, inside and outside the Host, is taken as found and no reading changes the next.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "testing.host_census_unproved_kill_leaves_the_run_incomplete": {
+      "description": "A fault before the killed Host's pre-teardown reading leaves the census run incomplete by name, never complete.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
     },
     "testing.integration_share_only_falls": {
       "description": "A change that raises an area's integration share of test functions is refused by name, and a row added above unit says why a lower layer cannot prove it.",
@@ -3134,6 +4327,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "testing.shared_fixture_has_its_own_hang_guard": {
+      "description": "A wider fixture's fill and the case that triggers it each get the full hang guard, so a slow shared fill never kills that case's worker, while a fill that never ends still is.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
     "testing.size_counts_are_review_signals": {
       "description": "A size or form count over its bound (C901, PLR0912, PLR0915, more than four mocks) never refuses a commit and is named as a signal in a function the change wrote; a blanket type ignore still refuses.",
       "owner": "devtools.testing",
@@ -3148,7 +4347,7 @@
       "seconds": 1
     },
     "testing.test_placement_and_structural_scope": {
-      "description": "New test files must declare their owner and source, and a deferred structural test must have a valid scope before selection.",
+      "description": "New test files must declare their owner and source, each declared seam must have one contract suite, and a deferred structural test must have a valid scope before selection.",
       "owner": "devtools.testing",
       "layer": "integration",
       "lower_layer": "The selection checks read and construct registered policy files, which a unit test cannot access.",
@@ -3224,12 +4423,25 @@
       "seconds": 1,
       "retired": "2026-11-20: the opt-in derived Feature view is retired"
     },
+    "workspace_runtime.a_duckdb_instance_spills_past_its_limit_outside_its_folder": {
+      "description": "The DuckDB driver limits each instance and places its spill outside the database folder so a sealed directory keeps its declared members.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It opens a DuckDB instance and makes it spill, which the unit layer may not import."
+    },
     "workspace_runtime.a_failed_build_is_never_kept": {
       "description": "If a request value whose builder failed were kept, every later read would answer from that refusal instead of building again.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads through the process-wide request cache every test in the process shares, which a unit test may not reach."
+    },
+    "workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound": {
+      "description": "If a full proof kept every value it built, a proof over a whole evidence tree would hold every array it read and end the Host at its memory budget.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
     },
     "workspace_runtime.a_held_file_is_released_where_another_reader_needs_it": {
       "description": "A held file opens once in its declared mode and is let go only for a reader, replacement or call that needs it, by any spelling; device paths are refused, and a new Host waits out an ended one's workers.",
@@ -3252,6 +4464,24 @@
         "decided": "2026-11-15: the excess is the coverage of the second file-system rule; keep every check"
       }
     },
+    "workspace_runtime.a_workspace_connection_asks_no_catalog_for_the_digest": {
+      "description": "If a workspace connection asked DuckDB's function catalog before every digest statement, each availability write would pay a catalog scan of tens of milliseconds for a function its instance installed at open.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.a_writers_times_never_tie_or_run_back": {
+      "description": "If two writes of one data root took the same time, or a clock stepped back before a restart inverted them, its latest-row reads would return a stale row.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.an_equal_held_file_is_named_once": {
+      "description": "If the content store wrote again a body another owner holds with equal bytes, each such content would be stored twice; one with other bytes must never be linked.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.an_interrupt_ends_a_source_check_wait": {
       "description": "If waiting on parallel source checks swallowed an interrupt, Ctrl-C could not stop a verification.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -3271,6 +4501,19 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads through the process-wide request cache every test in the process shares, which a unit test may not reach."
+    },
+    "workspace_runtime.arrow_first_grant_takes_the_process_budget": {
+      "description": "If Arrow's one width exceeded the startup's ceiling or the operator's share, or widened past the pool Arrow loaded with, Arrow would overrun the CPU budget or fail its plans.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.arrow_keeps_one_pool_width_per_process": {
+      "description": "If Arrow's CPU pool widened after a narrow Task's first Acero plan, every later plan in the Host would fail with an out-of-range thread index.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Acero fixes its capacity once per process, so the case needs a fresh child process, which the unit layer may not start."
     },
     "workspace_runtime.background_task_gate_wait_and_cancel": {
       "description": "A background Task waits for a workspace mutation holder, names the holder and preserves its deferred cancellation without duplicating execution.",
@@ -3326,6 +4569,24 @@
       "seconds": 5,
       "lower_layer": "The native DuckDB statement parser and registration APIs define this boundary; an in-memory policy double cannot prove that SQL and method calls reach it."
     },
+    "workspace_runtime.network_control_obeys_the_operator_switch": {
+      "description": "If the written network control ignored the operator's offline switch, a workspace set open would reach the network while the operator held it offline.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.network_control_reads_closed_on_any_other_document": {
+      "description": "If a network control document other than its writer's version-one mapping with a boolean read open or raised, a damaged file would open the network.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.network_delegation_holds_until_its_end": {
+      "description": "If a delegated network setting outlived its end on the Host's clock, first-use delegation would keep the network open after the person's grant ran out.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.panel_bodies_follow_the_workspaces_panels": {
       "description": "Each Panel lifecycle publication roots the available snapshots' chunks, collects other bodies, and evicts unread bodies only while their stored chunk proves its content.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -3370,6 +4631,13 @@
       "seconds": 5,
       "lower_layer": "It drives the shared check pool from several threads at once, which a unit test of one callback cannot exercise."
     },
+    "workspace_runtime.pre_blake3_artifact_names_are_refused": {
+      "description": "Opening an earlier content-addressed store refuses its SHA-256 artifact names.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The store discovers artifact names by walking real directories."
+    },
     "workspace_runtime.seal_record_survives_a_held_file": {
       "description": "A file another process holds neither stops a store's open while the hold is brief nor kills a worker at its close.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -3410,6 +4678,19 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It counts decodes and reads across nested owners on real files through the process memory, beyond one function's reach."
+    },
+    "workspace_runtime.tagged_artifact_paths_are_portable": {
+      "description": "A tagged artifact ID round-trips through its portable filename, and the content store refuses any path component containing a colon before writing.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.the_guard_holds_through_every_door": {
+      "description": "A read-only workspace handle classifies every SQL door before it runs, and a cancel interrupts a relation's read and a streamed reader's batches it returns.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "lower_layer": "The engine's own statement classification and its interrupt of a running query define this boundary; a double cannot run a query that a cancel stops.",
+      "seconds": 2
     }
   }
 }

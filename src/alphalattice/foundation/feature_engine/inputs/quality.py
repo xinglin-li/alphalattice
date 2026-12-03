@@ -10,9 +10,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.contracts import MaterializedFeatureQualification
 from alphalattice.foundation.feature_engine.inputs.gateway import (
@@ -24,6 +27,10 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
+from alphalattice.kernel.identity import is_blake3
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 def qualify_materialized_features(
@@ -32,7 +39,7 @@ def qualify_materialized_features(
     catalog_hash: str,
     factor_ids: Sequence[str],
     listing_ids: Sequence[str],
-    rows: Sequence[Mapping[str, object]],
+    rows: pa.Table,
     ineligibility: Sequence[FeatureIneligibilityRun],
     factor_catalogs: Mapping[str, str] | None = None,
 ) -> MaterializedFeatureQualification:
@@ -44,21 +51,39 @@ def qualify_materialized_features(
     A layered catalog's evidence is recorded by the part that computes each
     factor (``factor_catalogs``).
     """
+    import pyarrow.compute as pc  # lazy: qualification only reads its dated columns
+
     factors, listings = tuple(sorted(set(factor_ids))), tuple(sorted(set(listing_ids)))
     if not factors or not listings:
         raise ValueError("feature.qualification_scope_empty")
-    by_listing: dict[str, Mapping[str, object]] = {}
-    for row in rows:
-        listing = str(row["listing_id"])
+    by_listing: dict[str, int] = {}
+    missing_by_row: dict[int, list[str]] = {}
+    row_hashes = ()
+    if rows.num_rows:
+        required = {"listing_id", "session_date", "catalog_hash", "row_hash", *factors}
+        if not required.issubset(rows.column_names):
+            raise ValueError("feature.qualification_scope_mismatch")
+        by_listing = {
+            key: index
+            for index, key in enumerate(rows["listing_id"].to_numpy(zero_copy_only=False))
+        }
+        row_hashes = rows["row_hash"].to_numpy(zero_copy_only=False)
+        row_sessions = pc.unique(rows["session_date"])
+        row_catalogs = pc.unique(rows["catalog_hash"])
         if (
-            listing not in listings
-            or listing in by_listing
-            or row["session_date"] != session
-            or row["catalog_hash"] != catalog_hash
-            or not set(factors).issubset(row)
+            len(by_listing) != rows.num_rows
+            or not set(listings).issuperset(by_listing)
+            or len(row_sessions) != 1
+            or row_sessions[0].as_py() != session
+            or len(row_catalogs) != 1
+            or row_catalogs[0].as_py() != catalog_hash
         ):
             raise ValueError("feature.qualification_scope_mismatch")
-        by_listing[listing] = row
+        for factor in factors:
+            values = pc.cast(rows[factor], "double")
+            unavailable = pc.or_kleene(pc.is_null(values), pc.invert(pc.is_finite(values)))
+            for index in pc.indices_nonzero(unavailable).to_numpy():
+                missing_by_row.setdefault(index, []).append(factor)
     reasons = {
         (run.listing_id, run.factor_id): run.reason
         for run in ineligibility
@@ -68,16 +93,15 @@ def qualify_materialized_features(
     eligible: list[str] = []
     pending: list[str] = []
     exclusions: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+    hash_rows: list[tuple[str, object]] = []
     for listing in listings:
-        row = by_listing.get(listing)
-        if row is None:
+        index = by_listing.get(listing)
+        if index is None:
             pending.append(listing)
+            hash_rows.append((listing, None))
             continue
-        missing = tuple(
-            factor
-            for factor in factors
-            if row[factor] is None or not isfinite(float(row[factor]))  # type: ignore[arg-type]
-        )
+        hash_rows.append((listing, row_hashes[index]))
+        missing = missing_by_row.get(index, [])
         if any((listing, factor) not in reasons for factor in missing):
             raise ValueError("feature.qualification_unavailability_undocumented")
         if missing:
@@ -93,17 +117,16 @@ def qualify_materialized_features(
         tuple(eligible),
         tuple(pending),
         tuple(exclusions),
-        canonical_hash(
+        seal_payload_digest(
+            "materialized-feature-qualification",
             {
                 "session": session,
                 "catalog_hash": catalog_hash,
                 "factor_ids": factors,
-                "rows": [
-                    (listing, by_listing[listing]["row_hash"] if listing in by_listing else None)
-                    for listing in listings
-                ],
+                "rows": hash_rows,
                 "exclusions": exclusions,
-            }
+            },
+            digest=canonical_hash,
         ),
     )
 
@@ -151,6 +174,26 @@ class RawCloseSeries:
         value = self.sessions[index].item()
         assert isinstance(value, date)
         return value
+
+
+def _series_bytes(raw_closes: RawCloseSeries) -> tuple[str, bytes, str, bytes]:
+    """The exact series: each array's dtype and bytes, so one stage hashes it once."""
+    sessions, closes = raw_closes.sessions, raw_closes.closes
+    return sessions.dtype.str, sessions.tobytes(), closes.dtype.str, closes.tobytes()
+
+
+def _raw_close_identity(raw_closes: RawCloseSeries) -> str:
+    """The series' canonical identity, its dates spelled as the encoder writes a date."""
+    # Spelled for the whole series at once, so the encoder stays in C over ~2,500 points.
+    return canonical_hash(
+        list(
+            zip(
+                np.datetime_as_string(raw_closes.sessions, unit="D").tolist(),
+                raw_closes.closes.tolist(),
+                strict=True,
+            )
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -225,10 +268,7 @@ class FeatureInputQualityEvaluator:
             raise ValueError("feature-input evaluation range is reversed")
         if not len(raw_closes):
             raise ValueError("feature-input evaluation requires raw closes")
-        if action_evidence_hash is not None and (
-            len(action_evidence_hash) != 64
-            or any(c not in "0123456789abcdef" for c in action_evidence_hash)
-        ):
+        if action_evidence_hash is not None and not is_blake3(action_evidence_hash):
             raise ValueError("feature-input action evidence hash is invalid")
         # Unique and ordered is strictly increasing.
         if not bool(np.all(raw_closes.sessions[1:] > raw_closes.sessions[:-1])):
@@ -254,6 +294,7 @@ class FeatureInputQualityEvaluator:
         if extreme.unexplained_sessions:
             reasons.add("UNEXPLAINED_RAW_MOVE")
         failure_code = self._failure_code(reasons)
+        series = _series_bytes(raw_closes)  # the exact arrays: the series' slot and its snapshot
         identity = {
             "listing_id": admission.listing_id,
             "provider": provider,
@@ -264,17 +305,11 @@ class FeatureInputQualityEvaluator:
                 "maximum_consecutive_gap": admission.maximum_consecutive_gap,
                 "reasons": admission.reasons,
             },
-            # ``str(date)`` is what the canonical encoder writes for a date;
-            # spelled here, for the whole series at once, so the encoder stays
-            # in C over ~2,500 points.
-            "raw_close_hash": canonical_hash(
-                list(
-                    zip(
-                        np.datetime_as_string(raw_closes.sessions, unit="D").tolist(),
-                        raw_closes.closes.tolist(),
-                        strict=True,
-                    )
-                )
+            "raw_close_hash": stage_digest(
+                ("raw-close-series", *series),
+                raw_closes,
+                _raw_close_identity,
+                snapshot=lambda _: series,
             ),
             "extreme_move_summary_hash": extreme.summary_hash,
             "action_audit_completed": action_audit_completed,

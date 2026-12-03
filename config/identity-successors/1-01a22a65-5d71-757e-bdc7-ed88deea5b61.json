@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:01d0da4cf38ca4ac404d0093c91257f1180030dec4c140bb31336c42dc82781f",
+   "successor": "blake3:9135907bb445de1c3e83be569383c55d91ec3b7df799304148977c6458a1ce2b",
+   "change": "First-time data setup now prepares listings in batches and runs faster",
+   "reason": "First use reads its onboarding data in columns instead of one bar at a time. The whole first-use replay read all 48,884 records equal across 11 listings, and the review repairs since change only a run's returned status and skip a repeated identical fetch, so the five roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:a49509b7e6e77036fc00e8ca8db9fb44e6524e5c2ffaad6f9098c908c780dfde",
+   "successor": "blake3:e4becd9d5438b3f1547666a3168b283082850255d654ffa1d0c190a50b093aa9",
+   "change": "First-time data setup now prepares listings in batches and runs faster",
+   "reason": "First use reads its onboarding data in columns instead of one bar at a time. The whole first-use replay read all 48,884 records equal across 11 listings, and the review repairs since change only a run's returned status and skip a repeated identical fetch, so the five roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:93ca5d52b5e3500136c3748033e3dbeacff0e5b8ff1dbf03b0471e431cea9dc8",
+   "successor": "blake3:e2eeb4c42647c0dda0072fcbe047bc9fd51de922353d1459bb9ec5b983602a22",
+   "change": "First-time data setup now prepares listings in batches and runs faster",
+   "reason": "First use reads its onboarding data in columns instead of one bar at a time. The whole first-use replay read all 48,884 records equal across 11 listings, and the review repairs since change only a run's returned status and skip a repeated identical fetch, so the five roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:bbbe63a29256c524574de3ac9c89ff429e182c2e21a3135aa210d04170389e4d",
+   "successor": "blake3:09fe920a252a474187e5c072dc3ef9fe2f70bc4fd7bac21c1bd296e5897e90c0",
+   "change": "First-time data setup now prepares listings in batches and runs faster",
+   "reason": "First use reads its onboarding data in columns instead of one bar at a time. The whole first-use replay read all 48,884 records equal across 11 listings, and the review repairs since change only a run's returned status and skip a repeated identical fetch, so the five roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:968189f77c07119c7588a1a9f8343d6d7a5b4f2b2ab9f821a48db0e161264601",
+   "successor": "blake3:4714d679ddc3d323eec961e2f79112ea494aa927b09babdf3bfcbc59e070b3b5",
+   "change": "First-time data setup now prepares listings in batches and runs faster",
+   "reason": "First use reads its onboarding data in columns instead of one bar at a time. The whole first-use replay read all 48,884 records equal across 11 listings, and the review repairs since change only a run's returned status and skip a repeated identical fetch, so the five roles move because their source changed, never a value a user sees"
+  }
+ ]
+}

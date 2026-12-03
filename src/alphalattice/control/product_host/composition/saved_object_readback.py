@@ -33,7 +33,7 @@ from alphalattice.investment.risk_research.experiments.development_artifacts imp
     carry_risk_covariance,
 )
 from alphalattice.kernel.config import Change, process_override
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import blake3_from_filename, integrity_blake3, tagged_blake3
 
 
 def _request(
@@ -139,19 +139,24 @@ def numbers(status: int, body: bytes) -> dict[str, str]:
 
     walk(data, ())
     return {
-        section: integrity_sha256("\n".join(leaves).encode("utf-8")).hexdigest()[:16]
+        section: tagged_blake3(integrity_blake3("\n".join(leaves).encode("utf-8")))
         + f":{len(leaves)}"
         for section, leaves in sorted(sections.items())
     }
 
 
-def _copy(source: Path, target: Path) -> None:
-    """Copy a workspace keeping its hard links.
+def copy_workspace(source: Path, target: Path, *left: str) -> None:
+    """Copy a workspace keeping its hard links, leaving behind each file named `left` and its
+    input door (data_layer.inputs.DOOR), whose bodies the source's log holds: `carry_copy` carries
+    its bindings into the copy, which its own Host keeps.
 
     A file the source holds under several names is copied once and
     linked again, as in the source.
     """
+    from alphalattice.foundation.data_layer.inputs import DOOR  # lazy: BLAKE3
+
     seen: dict[tuple[int, int], str] = {}
+    door = source / DOOR
 
     def copy_one(src: str, dst: str) -> str:
         """Read the captured source document under its admitted contract."""
@@ -165,7 +170,10 @@ def _copy(source: Path, target: Path) -> None:
             seen[key] = dst
         return dst
 
-    shutil.copytree(source, target, symlinks=True, copy_function=copy_one)
+    def left_behind(folder: str, names: list[str]) -> list[str]:
+        return [name for name in names if name in left or Path(folder) / name == door]
+
+    shutil.copytree(source, target, symlinks=True, copy_function=copy_one, ignore=left_behind)
 
 
 def carry_copy(workspace: Path, copy: Path, *, root: Path | None = None) -> None:
@@ -232,7 +240,7 @@ def _read_saved(
         copy = work / f"w{index:03d}"
         if index and not keep:  # the last workspace's sessions have stopped
             shutil.rmtree(work / f"w{index - 1:03d}", ignore_errors=True)
-        _copy(root, copy)
+        copy_workspace(root, copy)
         carry_copy(root, copy, root=source)
         opened = _open_copy(copy, name, rows, fallback, opener)
         if opened is None:
@@ -352,7 +360,9 @@ def _read_routes(read: Callable[..., Any], copy: Path) -> None:
             path = f"/api/feature-trials/readback?feature_trial_id={fid}"
             read("trial", fid[:12], "FEATURE_TRIAL_READBACK", path)
     for publication in sorted(copy.rglob("cro-review-publications/*.json")):
-        ph = publication.stem
+        ph = blake3_from_filename(publication.stem)
+        if ph is None:
+            continue
         path = f"/api/evidence-cro/export?review_publication_hash={ph}"
         read("review", ph[:12], "EVIDENCE_CRO_EXPORT", path)
 

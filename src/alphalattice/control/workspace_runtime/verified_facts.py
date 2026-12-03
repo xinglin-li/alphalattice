@@ -16,7 +16,7 @@
   proved from its bytes. Deliberately restoring timestamps is outside the accidental-change
   model.
 - A **file fact** binds a value derived from a file's bytes to its kind and the file's
-  SHA-256. xxh3 indexes the complete canonical key; a hit compares that key. It is kept
+  BLAKE3 digest. xxh3 indexes the complete canonical key; a hit compares that key. It is kept
   beside the digests in `runtime/verified-files.jsonl`, or for the process.
 
 A missing fact only costs the full computation: the records are rebuildable caches, and a
@@ -28,34 +28,45 @@ from __future__ import annotations
 import errno
 import json
 import os
-import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime, timedelta
-from io import BufferedReader
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import BinaryIO, TextIO, cast
 
 import duckdb
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.domain.errors import (
+    WorkspaceConflictError,
+    WorkspaceSecurityError,
+)
 from alphalattice.capabilities.domain_contracts.environment import file_trust
+from alphalattice.capabilities.domain_contracts.persistence import replace_durably
+from alphalattice.capabilities.domain_contracts.sealing import proved_file_model_seal
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import table_columns
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time, wall_time_ns
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
+    SealRead,
+    Stamp,
     TrustEntry,
+    bind_sealed,
     change_xxh3_128_hex,
-    integrity_sha256_path,
-    integrity_sha256_stream,
+    integrity_blake3,
+    integrity_blake3_path,
+    is_blake3,
+    tagged_blake3,
+    whole_digest,
 )
 
 FILE_FACTS = Path("runtime") / "verified-files.jsonl"
@@ -64,12 +75,14 @@ FILE_TRUST_SCRUB = Path("runtime") / "file-trust-scrub.json"
 _SCRUB_STARTED = '"scrub-start-v1"'
 _SCRUB_CHECKED = '"scrub-checked-v1"'
 _SCRUB_DISCARDED = '"scrub-discard-v1"'
-_SHA256 = re.compile(r"[0-9a-f]{64}")
-_CONTENT_KIND = "\x00content-v1:"
+_CONTENT_KIND = "\x00content-v2:"
 _FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
     "content_store_full_proof", default=None
 )
 """Open inside ``full_content_proof()``: what a proof has shown, shared by its reads."""
+_FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
+    "verified_file_observations", default=None
+)
 
 _Key = tuple[str, str]
 _Entry = tuple[tuple[int, int, int], str]
@@ -88,6 +101,9 @@ _TRUST_LINES: dict[Path, int] = {}
 _TRUST_STALE: set[Path] = set()
 """Kept workspaces whose trust journal may name a file the workspace no longer holds: each one
 loaded, and each whose scrub skipped a file. The idle job decides which files remain."""
+_PACK_TRUST: ContextVar[tuple[Path, frozenset[str], dict[str, TrustEntry]] | None] = ContextVar(
+    "pinned_pack_trust", default=None
+)
 
 
 class _TrustJournal:
@@ -100,6 +116,13 @@ class _TrustJournal:
 
     def place(self, path: Path) -> tuple[MutableMapping[str, TrustEntry], str]:
         absolute = Path(os.path.abspath(path))
+        pack = _PACK_TRUST.get()
+        if pack is not None and absolute.is_relative_to(pack[0]):
+            directory, names, entries = pack
+            key = absolute.relative_to(directory).as_posix()
+            if key in names:
+                return entries, key
+        _keep_data_root(absolute)
         with _LOCK:
             for root, entries in _TRUSTED.items():
                 if absolute.is_relative_to(root):
@@ -108,6 +131,9 @@ class _TrustJournal:
 
     def kept(self, path: Path, key: str, entry: TrustEntry) -> None:
         absolute = Path(os.path.abspath(path))
+        pack = _PACK_TRUST.get()
+        if pack is not None and absolute.is_relative_to(pack[0]):
+            return
         with _LOCK:
             root = next((root for root in _TRUSTED if absolute.is_relative_to(root)), None)
             if root is None or _TRUSTED[root].get(key) != entry:
@@ -253,7 +279,95 @@ _DIGEST_TRUST = FileDigestTrust(
     span=span,
     time_ns=lambda: wall_time_ns(),
     trusting=file_trust,
+    observations=_FILE_OBSERVATIONS.get,
 )
+
+
+def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
+    """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
+    and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
+    EV2), nor for a stamp not settled."""
+    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle, path=path)) is None:
+        return False, None
+    return _DIGEST_TRUST.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+
+
+# The data layer's writers record their parts' digests here, and its readers ask it.
+@contextmanager
+def _keep_pack_proofs(directory: Path, names: frozenset[str]) -> Iterator[None]:
+    """Keep one bound file-trust snapshot beside, and outside, the installed pack."""
+    if full_proof() or not file_trust():
+        yield
+        return
+    journal = directory.with_name(f".{directory.name}.file-trust.jsonl")
+    limit = sum(len(json.dumps(name)) + 256 for name in names)
+    retained: dict[str, TrustEntry] = {}
+    with suppress(OSError, UnicodeError), journal.open("rb") as handle:
+        wire = handle.read(limit + 1)
+        if len(wire) <= limit:
+            decoded = _entries(wire.decode("utf-8").splitlines(), _trust_entry, trust_journal=True)
+            retained = {
+                key: entry
+                for key, entry in decoded.items()
+                if isinstance(key, str) and isinstance(entry, TrustEntry) and key in names
+            }
+    entries = dict(retained)
+    token = _PACK_TRUST.set((directory, names, entries))
+    try:
+        yield
+    finally:
+        _PACK_TRUST.reset(token)
+    if entries != retained:
+        _publish_pack_proofs(journal, entries)
+
+
+def _publish_pack_proofs(journal: Path, entries: dict[str, TrustEntry]) -> None:
+    """Atomically replace a rebuildable, bounded pack proof snapshot."""
+    staged = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=journal.parent, delete=False
+        ) as handle:
+            staged = Path(handle.name)
+            handle.writelines(map(_trust_line, sorted(entries.items())))
+        replace_durably(staged, journal)
+    except (OSError, WorkspaceConflictError):
+        pass  # A later reader can prove the pinned bytes again.
+    finally:
+        if staged is not None:
+            with suppress(OSError):
+                staged.unlink(missing_ok=True)
+
+
+bind_sealed(_DIGEST_TRUST.sealed, _seal_read, _keep_pack_proofs)
+_DATA_ROOTS: set[Path] = set()
+
+
+def _keep_data_root(absolute: Path) -> None:
+    """The data root's sealed parts keep their trust across processes, as a kept workspace's
+    files do: its record is loaded at the first lookup or record beneath it, in every process
+    that seals or reads a part there (the Host and its Task workers append to one journal)."""
+    root = Path(os.path.abspath(data_root()))
+    if root in _DATA_ROOTS or not absolute.is_relative_to(root):
+        return
+    with _LOCK:
+        if root in _DATA_ROOTS or root in _TRUSTED:
+            return
+        _DATA_ROOTS.add(root)
+    keep_file_facts(root, shared=True)
+
+
+def held_digest(path: Path, *, holding: Callable[[str], bool] | None = None) -> str | None:
+    """The digest the trust record holds for `path` while its stamp holds and is settled, of
+    either the digest of its raw bytes or its writer's artifact identity. Never a hash.
+    A recorded digest that `holding` refuses answers None before the file is stamped."""
+    return _DIGEST_TRUST.held(path, holding=holding)
+
+
+def named_digest(path: Path, observed: os.stat_result) -> str | None:
+    """The digest the trust record names for the file `observed` saw, of either tag, without
+    opening it; for binding a file fact, which a reader trusts only through `held_digest`."""
+    return _DIGEST_TRUST.named(path, observed)
 
 
 def ensure_year_fact_schema(connection: duckdb.DuckDBPyConnection) -> None:
@@ -285,15 +399,33 @@ def year_facts(
     years: Iterable[int],
 ) -> dict[int, str]:
     """The recorded values of `scope`'s years that still vouch under `basis` and `epoch`."""
-    wanted = sorted(set(years))
-    if not wanted or not _year_facts_held(connection):
-        return {}
-    rows = connection.execute(
-        "SELECT year, value FROM verified_year_fact WHERE kind = ? AND scope = ? AND basis = ? "
-        "AND epoch = ? AND list_contains(?::INTEGER[], year)",
-        [kind, scope, basis, epoch, wanted],
-    ).fetchall()
-    return {int(year): str(value) for year, value in rows}
+    return year_facts_by_scope(
+        connection, kind=kind, basis=basis, epoch=epoch, wanted={scope: years}
+    )[scope]
+
+
+def year_facts_by_scope(
+    connection: duckdb.DuckDBPyConnection,
+    *,
+    kind: str,
+    basis: str,
+    epoch: str,
+    wanted: Mapping[str, Iterable[int]],
+) -> dict[str, dict[int, str]]:
+    """`year_facts` of many scopes, each its own years, in one read."""
+    years = {scope: sorted(set(each)) for scope, each in wanted.items()}
+    found: dict[str, dict[int, str]] = {scope: {} for scope in years}
+    scopes = [scope for scope, each in years.items() if each]
+    if not scopes or not _year_facts_held(connection):
+        return found
+    for scope, year, value in connection.execute(
+        "SELECT scope, year, value FROM verified_year_fact WHERE kind = ? AND basis = ? "
+        "AND epoch = ? AND list_contains(?::VARCHAR[], scope)",
+        [kind, basis, epoch, scopes],
+    ).fetchall():
+        if int(year) in years[str(scope)]:
+            found[str(scope)][int(year)] = str(value)
+    return found
 
 
 def record_year_facts(
@@ -306,15 +438,34 @@ def record_year_facts(
     values: Mapping[int, str],
 ) -> None:
     """Record `scope`'s year values, verified now, in the caller's transaction."""
-    if values:
+    record_year_facts_by_scope(
+        connection, kind=kind, basis=basis, epoch=epoch, values={scope: values}
+    )
+
+
+def record_year_facts_by_scope(
+    connection: duckdb.DuckDBPyConnection,
+    *,
+    kind: str,
+    basis: str,
+    epoch: str,
+    values: Mapping[str, Mapping[int, str]],
+) -> None:
+    """`record_year_facts` of many scopes in one statement."""
+    rows = [
+        (scope, int(year), value)
+        for scope, each in values.items()
+        for year, value in {int(year): value for year, value in each.items()}.items()
+    ]
+    if rows:
         if not _year_facts_held(connection):
             ensure_year_fact_schema(connection)
         # One statement for every year: a row-by-row executemany costs a statement per year.
-        years = {int(year): value for year, value in values.items()}
+        scopes, years, kept = map(list, zip(*rows, strict=True))
         connection.execute(
             "INSERT OR REPLACE INTO verified_year_fact"
-            " SELECT ?, ?, unnest(?::INTEGER[]), ?, ?, unnest(?::VARCHAR[])",
-            [kind, scope, list(years), basis, epoch, list(years.values())],
+            " SELECT ?, unnest(?::VARCHAR[]), unnest(?::INTEGER[]), ?, ?, unnest(?::VARCHAR[])",
+            [kind, scopes, years, basis, epoch, kept],
         )
 
 
@@ -340,9 +491,12 @@ def forget_year_facts(
             [kind, wanted],
         )
     if pairs is not None and (blocks := sorted(set(pairs))):
-        connection.executemany(
-            "DELETE FROM verified_year_fact WHERE kind = ? AND scope = ? AND year = ?",
-            [[kind, scope, year] for scope, year in blocks],
+        scopes, block_years = map(list, zip(*blocks, strict=True))
+        connection.execute(
+            "DELETE FROM verified_year_fact AS fact USING (SELECT unnest(?::VARCHAR[]) AS scope,"
+            " unnest(?::INTEGER[]) AS year) AS block"
+            " WHERE fact.kind = ? AND fact.scope = block.scope AND fact.year = block.year",
+            [scopes, block_years, kind],
         )
 
 
@@ -352,26 +506,27 @@ def configure_file_facts(*, capacity: int | None = None) -> None:
     with _LOCK:
         for kept in (_KEPT, _TRUSTED):
             for root, previous in list(kept.items()):
-                retained = BoundedMemo(capacity=capacity)
+                retained = BoundedMemo(capacity=capacity, owner_lifetime=True)
                 retained.update(previous)
                 kept[root] = retained
-        facts = BoundedMemo[_Key, _Entry](capacity=capacity)
+        facts = BoundedMemo[_Key, _Entry](capacity=capacity, owner_lifetime=True)
         facts.update(_PROCESS)
-        trusted = BoundedMemo[str, TrustEntry](capacity=capacity)
+        trusted = BoundedMemo[str, TrustEntry](capacity=capacity, owner_lifetime=True)
         trusted.update(_TRUSTED_PROCESS)
         _PROCESS, _TRUSTED_PROCESS = facts, trusted
 
 
-def keep_file_facts(workspace: Path) -> None:
+def keep_file_facts(workspace: Path, *, shared: bool = False) -> None:
     """Keep file digests and facts for `workspace` across processes; its writer lease's holder
-    calls this, once per process."""
+    calls this, once per process. A `shared` root's journals, which other processes append to
+    while this one reads them (the data root's), are read here and never rewritten."""
     root = Path(os.path.abspath(workspace))
-    facts, _ = _journal(root / FILE_FACTS, _fact_entry, _line)
+    facts, _ = _journal(root / FILE_FACTS, _fact_entry, _line, rewrite=not shared)
     # The lease's load probes no file: the idle job decides which of the journal's files remain.
     trusted, lines = _journal(root / FILE_TRUST, _trust_entry, _trust_line, rewrite=False)
     with _LOCK:
         for kept, entries in ((_KEPT, facts), (_TRUSTED, trusted)):
-            retained = BoundedMemo(capacity=_PROCESS.capacity)
+            retained = BoundedMemo(capacity=_PROCESS.capacity, owner_lifetime=True)
             retained.update(entries)
             kept[root] = retained
         _TRUST_LINES[root] = lines
@@ -448,18 +603,28 @@ def _entries(
 
 def _fact_entry(row: list[object]) -> tuple[_Key, _Entry]:
     path, kind, size, mtime, ino, value = row
-    # contract: remove legacy stamp-only handling once workspace journals are compacted.
     if not str(kind).startswith(_CONTENT_KIND):
-        raise ValueError("a legacy stamp cannot establish the bytes of a reusable fact")
+        raise ValueError("a reusable file fact must bind its BLAKE3 digest")
     return (str(path), str(kind)), ((int(size), int(mtime), int(ino)), str(value))
 
 
 def _trust_entry(row: list[object]) -> tuple[str, TrustEntry]:
-    path, dev, ino, size, mtime, changed, digest = row
-    if not isinstance(digest, str) or _SHA256.fullmatch(digest) is None:
-        raise ValueError("a trusted digest is a SHA-256")
+    path, dev, ino, size, mtime, changed, digest, whole_file, *additional = row
+    if not isinstance(digest, str) or not is_blake3(digest) or not isinstance(whole_file, bool):
+        raise ValueError("a trust row must name a BLAKE3 digest and the bytes it covers")
+    seal = None
+    if additional:
+        (fields,) = additional
+        if (
+            not whole_file
+            or not isinstance(fields, list)
+            or len(fields) != 2
+            or not all(isinstance(value, str) for value in fields)
+        ):
+            raise ValueError("a model seal belongs to a whole-file proof")
+        seal = cast(tuple[str, str], tuple(fields))
     stamp = (int(dev), int(ino), int(size), int(mtime), int(changed))
-    return str(path), (stamp, digest)
+    return str(path), TrustEntry(stamp, digest, whole_file, seal)
 
 
 def _append(journal: Path, line: str, *, publish: _Publish | None = None) -> bool:
@@ -497,7 +662,24 @@ def _content_kind(kind: str, digest: str) -> str:
 
 
 def _content_shared(kind: str) -> bool:
-    return kind == "columns" or kind.startswith("columns-v2:")
+    """A kind whose value follows from the file's bytes alone, so any path holding them shares it:
+    the columns' digests, and a sealed market index's logical content."""
+    return kind in {"columns", "market-index-content-v1"} or kind.startswith("columns-v2:")
+
+
+@contextmanager
+def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
+    """Keep settled file observations for one served request or Task phase."""
+    if not fresh and _FILE_OBSERVATIONS.get() is not None:
+        yield
+        return
+    observations: BoundedMemo[str, Stamp] = BoundedMemo()
+    token = _FILE_OBSERVATIONS.set(observations)
+    try:
+        yield
+    finally:
+        _FILE_OBSERVATIONS.reset(token)
+        observations.close()
 
 
 @contextmanager
@@ -511,11 +693,13 @@ def full_content_proof() -> Iterator[None]:
     if _FULL_PROOF.get() is not None:
         yield
         return
-    token = _FULL_PROOF.set(BoundedMemo())
+    proof: BoundedMemo[tuple[object, ...], object] = BoundedMemo()
+    token = _FULL_PROOF.set(proof)
     try:
         yield
     finally:
         _FULL_PROOF.reset(token)
+        proof.close()
 
 
 def full_proof() -> bool:
@@ -523,27 +707,29 @@ def full_proof() -> bool:
     return _FULL_PROOF.get() is not None
 
 
-def sealed_file_holds(path: Path, sha256: str) -> bool:
-    """Whether `path` holds the bytes whose SHA-256 is `sha256`, checked once (git's index).
+def sealed_file_holds(path: Path, digest: str) -> bool:
+    """Whether `path` holds the bytes named by this BLAKE3 file digest.
 
     An ordinary read takes the digest its writer recorded, or an earlier read proved, while the
     file's stamp holds and is settled, and hashes the file otherwise; inside
     ``full_content_proof()`` the bytes are always hashed. False for a missing, unreadable or
     different file.
     """
+    if not is_blake3(digest):
+        return False
     try:
         if full_proof():
             with span("hash", "full_proof"), storage.outside(path):
-                return integrity_sha256_path(path) == sha256
-        return _verified(path) == sha256
+                return integrity_blake3_path(path) == digest
+        return _verified(path) == digest
     except OSError:
         return False
 
 
-def record_sealed_file(path: Path, sha256: str) -> None:
+def record_sealed_file(path: Path, digest: str) -> None:
     """Record, as its writer after the atomic rename, that `path` now holds the bytes it wrote,
-    whose SHA-256 is `sha256`, so no read hashes them again while the file's stamp holds."""
-    _DIGEST_TRUST.written(path, sha256)
+    named by `digest`, so no read hashes them again while the file's stamp holds."""
+    _DIGEST_TRUST.written(path, digest)
 
 
 class FileTrustScrub:
@@ -657,16 +843,18 @@ class FileTrustScrub:
 
 def file_fact(path: Path, kind: str, *, _content: str | None = None) -> str | None:
     """The value proved for this exact file content, or None when absent or unreadable; for
-    ``sha256``, the trusted digest, never a hash."""
+    ``digest``, the trusted digest of the file's raw bytes."""
     try:
         digest = (
             _content
             if _content is not None
-            else (_DIGEST_TRUST.held(path) if kind == "sha256" else _verified(path))
+            else (
+                _DIGEST_TRUST.held(path, whole_file=True) if kind == "digest" else _verified(path)
+            )
         )
     except OSError:
         return None
-    if digest is None or kind == "sha256":
+    if digest is None or kind == "digest":
         return digest
     entries, key = _place(path, _content_kind(kind, digest), shared=_content_shared(kind))
     with _LOCK:
@@ -706,20 +894,79 @@ def record_file_fact(
             _append(root / FILE_FACTS, _line((key, entry)))
 
 
-def file_sha256(path: Path, *, written: bool = False, handle: BinaryIO | None = None) -> str:
-    """The file's SHA-256 through the trust record, read off `handle` when the caller holds the
-    file open; its `written` writer hashes and records it. Inside ``full_content_proof()`` a read
-    hashes the bytes, answering nothing kept before."""
+def _model_seal_kind(model: type, field: str) -> str:
+    return f"model-seal-v1:{model.__module__}:{model.__qualname__}:{field}"
+
+
+@contextmanager
+def verified_model_file_seal(
+    path: Path, model: type, field: str, identity: str, content: str
+) -> Iterator[bool]:
+    """Give a validator the recorded seal for these exact file bytes."""
+    if full_proof() or _DIGEST_TRUST.model_seal(path, content) != (
+        _model_seal_kind(model, field),
+        identity,
+    ):
+        yield False
+        return
+    with proved_file_model_seal(model, field, identity):
+        yield True
+
+
+def record_model_file_seal(
+    path: Path, model: type, field: str, identity: str, content: str
+) -> None:
+    """Record the model seal its caller validated against these exact bytes."""
+    if not full_proof():
+        _DIGEST_TRUST.record_model_seal(path, content, (_model_seal_kind(model, field), identity))
+
+
+def record_written_model_file_seal(
+    path: Path, model: type, field: str, identity: str, payload: bytes
+) -> None:
+    """Record the exact file written and the verified model seal it contains."""
+    content = tagged_blake3(integrity_blake3(payload))
+    _DIGEST_TRUST.written(path, content, model_seal=(_model_seal_kind(model, field), identity))
+
+
+def verified_file_digest(
+    path: Path,
+    *,
+    written: bool = False,
+    handle: BinaryIO | None = None,
+    kept: list[bytes] | None = None,
+) -> str:
+    """The file's BLAKE3 through the trust record, read off `handle` when the caller holds the
+    file open; a hash taken of it reads its content into `kept` when given. Its `written` writer
+    hashes and records it. Inside ``full_content_proof()`` a read hashes the bytes, answering
+    nothing kept before."""
     if written:
         return _DIGEST_TRUST.written(path)
     if full_proof():
         with span("hash", "full_proof"):
             if handle is None:
                 with storage.outside(path):
-                    return integrity_sha256_path(path)
-            handle.seek(0)
-            return integrity_sha256_stream(cast(BufferedReader, handle)).hexdigest()
-    return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle)[0]
+                    return integrity_blake3_path(path)
+            return whole_digest(handle, kept)
+    return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle, kept=kept)[0]
+
+
+def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:
+    """The held file version for a value proof, available only outside full proof."""
+    return None if full_proof() else _DIGEST_TRUST.reuse_stamp(handle)
+
+
+def verified_bytes(path: Path) -> tuple[bytes, str]:
+    """A file's bytes and its BLAKE3 through the trust record, both off one open, so the digest
+    answered is that of the bytes returned while the file's stamp holds. A miss, and full proof,
+    hash the very bytes returned: the file is read once."""
+    kept: list[bytes] = []
+    with storage.outside(path), path.open("rb") as handle:
+        digest = verified_file_digest(path, handle=handle, kept=kept)
+        if kept:
+            return kept[-1], digest
+        handle.seek(0)
+        return handle.read(), digest
 
 
 def _verified(path: Path) -> str:
@@ -733,6 +980,7 @@ def _place(
     path: Path, kind: str, *, shared: bool = False
 ) -> tuple[BoundedMemo[_Key, _Entry], _Key]:
     absolute = Path(os.path.abspath(path))
+    _keep_data_root(absolute)
     with _LOCK:
         for root, entries in _KEPT.items():
             if absolute.is_relative_to(root):
@@ -746,5 +994,8 @@ def _line(item: tuple[_Key, _Entry]) -> str:
 
 
 def _trust_line(item: tuple[str, TrustEntry]) -> str:
-    path, (stamp, digest) = item
-    return json.dumps([path, *stamp, digest], separators=(",", ":")) + "\n"
+    path, entry = item
+    fields = [path, *entry.stamp, entry.digest, entry.whole_file]
+    if entry.model_seal is not None:
+        fields.append(entry.model_seal)
+    return json.dumps(fields, separators=(",", ":")) + "\n"

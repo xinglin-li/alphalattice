@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 CODE = "storage.managed_capacity_exceeded"
 DETAIL = "owner-private-detail-7b2e"
@@ -28,6 +29,10 @@ EXCLUDED_POSITIVE = {
     "alphalattice.control.product_host.composition.decision_advancement._Cancelled": (
         "decision_advancement.py:286; private cancellation control flow, with no code protocol"
     ),
+    "alphalattice.control.product_host.plugins.authoring._Fault": (
+        "authoring.py:230,329; private verify control flow, caught in verify_plugin and "
+        "answered as its FAILED check, never raised past it"
+    ),
     "alphalattice.control.product_host.composition.decision_advancement._Deferred": (
         "decision_advancement.py:290-293; internal WAIT carries StageExecutionResult, "
         "not a public failure"
@@ -41,6 +46,14 @@ EXCLUDED_POSITIVE = {
     ),
     "alphalattice.control.task_control.registry.TaskNotFoundError": (
         "registry.py:99-105; typed UUID absence in KeyError.args, no owner-code field or text"
+    ),
+    (
+        "alphalattice.control.product_host.composition.research_workspace."
+        "PublishedManifestReadbackMemoryError"
+    ): (
+        "research_workspace.py:68,637-644 and strategy_activation.py:1446-1452; "
+        "carries the already published manifest within the activation owner. "
+        "The owner's response reports the allocation refusal beside the published state."
     ),
 }
 
@@ -174,6 +187,10 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(module.yaml.YAMLError()), "research_authoring.document_unparsable"
     if name == "ChildStartFailed":
         return cls(OSError(5, DETAIL)), "task_control.child_start_failed"
+    if name == "DeliveryLost":
+        return cls(CODE, Path("."), 1.0), CODE
+    if name == "ChildStopDeadline":
+        return cls((SimpleNamespace(worker=1),)), "task_control.child_stop_deadline"
     if name == "SourceFileUnavailable":
         return cls("source_artifact_root", Path("."), OSError(2, DETAIL)), (
             "evidence_review.source_file_unavailable:source_artifact_root"
@@ -190,6 +207,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
     if name == "GoalRefusal":
         # Handlers read only the code; the revision is goal_check's, for its recovery offer.
         return cls(CODE, object()), CODE
+    if name == "PluginRefused":
+        return cls(code, "factor.fixture"), code
     if name == "TaskRecordAuthorityError":
         return cls(()), "task_control.database_authority_unreadable"
     if name == "TaskQueueHeadAuthorityError":
@@ -224,6 +243,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
     if name == "DataTargetSessionLag":
         day = date(2026, 1, 2)
         return cls(target=day, reaching=0, total=1, minimum=1, latest=day), cls.failure_code
+    if name == "ConflictingSessionRowsError":
+        return cls("AAPL", date(2026, 1, 2), ("close",)), "data.conflicting_session_rows"
     if name == "SplitBasisRevision":
         action = module.CorporateActionEvent("listing", "fixture", date(2026, 1, 2), "SPLIT", 2.0)
         return cls((), (action,)), (

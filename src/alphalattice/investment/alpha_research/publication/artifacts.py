@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from io import BytesIO
 from types import MappingProxyType
 from typing import Any, Literal, cast
@@ -14,13 +16,17 @@ from typing import Any, Literal, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
+    immutable_npz_arrays,
+    verified_array_read_scope,
     verified_npz_arrays,
-    verified_request_proof,
     verified_request_value,
+    verified_source_observations,
+    verified_source_proof,
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import history
@@ -30,7 +36,7 @@ from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
 from alphalattice.investment.alpha_research.scores.product_replay import (
     HeterogeneousVintageFeatureSurface,
 )
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 from ..experiments.contracts import AlphaCandidateRole, AlphaCandidateStatus
 from ..experiments.development_artifacts import (
@@ -70,6 +76,7 @@ from .contracts import (
     SectorHistoryRecord,
     StoredRebase,
     WorkspaceObservationHistoryHead,
+    array_blocks_digest,
     seal_current_contract,
 )
 from .workspace_history import (
@@ -81,6 +88,11 @@ from .workspace_history import (
 )
 
 _OHLCV = frozenset({"open", "high", "low", "close", "volume"})
+
+
+def count_scored_development_rows(availability: pa.ChunkedArray) -> int:
+    """Count the scored rows in a development fold's availability column."""
+    return int(pc.sum(pc.equal(availability, "SCORED"), min_count=0).as_py())
 
 
 class _Earlier:
@@ -117,10 +129,12 @@ class _Earlier:
 
 
 def _close(
-    content: bytes, payload: Mapping[str, npt.NDArray[Any]], agreement: tuple[float, float]
+    content: bytes | memoryview,
+    payload: Mapping[str, npt.NDArray[Any]],
+    agreement: tuple[float, float],
 ) -> bool:
     """Whether a stored block holds these columns, its floats within the rule's agreement."""
-    with np.load(BytesIO(content), allow_pickle=False) as stored:
+    with np.load(pa.BufferReader(content), allow_pickle=False) as stored:
         if set(stored.files) != set(payload):
             return False
         for name, values in payload.items():
@@ -338,7 +352,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     if (record := SectorHistoryRecord.of(source.sector_by_listing_id)) is not None
                     else {}
                 ),
-                "array_content_hash": canonical_hash(blocks),
+                "array_content_hash": array_blocks_digest(blocks),
                 "array_blocks": blocks,
                 "source_binding_hash": source.source_binding_hash,
                 "reference_eligibility_recorded": source.reference_eligible is not None,
@@ -367,7 +381,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         values differ from it only by rounding, else these values' own."""
         packed = _packed_block(payload)
         category = "current/frozen-observation-arrays"
-        digest = integrity_sha256(packed).hexdigest()
+        digest = tagged_blake3(integrity_blake3(packed))
         if earlier is not None and history.alpha_part_body_digest(digest, category) is None:
             block = earlier.block(index)
             if block is not None:
@@ -388,16 +402,22 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Returns:
             Validated observation snapshot with declared packed-array and source commitments.
         """
-        snapshot, _ = self._load_identity_json_with_identity(
-            uri=self.uri("current/frozen-observation-snapshots", content_hash),
+        return self._observation_snapshot_fact(content_hash)[0]
+
+    def _observation_snapshot_fact(
+        self, content_hash: str
+    ) -> tuple[FrozenScoreObservationSnapshot, tuple[str, ...]]:
+        return self._read_identity_json_with_identity(
+            FrozenScoreObservationSnapshot,
             category="current/frozen-observation-snapshots",
+            content_hash=content_hash,
             identity_field="snapshot_hash",
-        )
-        return cast(
-            FrozenScoreObservationSnapshot, FrozenScoreObservationSnapshot.model_validate(snapshot)
+            copy_mutable=True,
         )
 
-    def load_frozen_observations(self, content_hash: str) -> FrozenPriceVolumeInputs:
+    def load_frozen_observations(
+        self, content_hash: str, *, formula_ids: frozenset[str] | None = None
+    ) -> FrozenPriceVolumeInputs:
         """Reconstruct immutable input arrays from the declared frozen observation payload.
 
         Pickle loading is disabled. Exact archive columns and float64/bool/int64 dtypes are checked;
@@ -406,6 +426,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
         Args:
             content_hash: Frozen observation snapshot identity to read back.
+            formula_ids: Formula columns the caller consumes. All packed columns are verified.
 
         Returns:
             Validated dated price/volume/context/formula inputs with immutable reconstructed arrays.
@@ -414,91 +435,175 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             AlphaCurrentArtifactReadbackError: Packed payload, expected archive columns or exact
                 dtypes differ.
         """
-        snapshot, arrays, _ = self._frozen_observation_source(content_hash)
-        arrays = rebased(arrays, snapshot.ordered_listing_ids, snapshot.rebases, prefix="")
-        return self._frozen_observation_values(snapshot, arrays)
+        return self.load_frozen_observation(content_hash, formula_ids=formula_ids)[1]
 
-    def verify_frozen_observations(self, content_hash: str) -> None:
-        """Verify unchanged observation bytes without retaining arrays only used for admission.
-
-        A cold or invalidated read fully hashes the snapshot and packed payload, and checks
-        every archive member, column, dtype and input axis. An opted-in read may retain only
-        that complete proof behind leases for both sources.
-        Ordinary execution revalidates; no input values or mutable mapping are retained here.
-        """
+    def load_frozen_observation(
+        self, content_hash: str, *, formula_ids: frozenset[str] | None = None
+    ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
+        """Read the verified snapshot and reconstruct its requested Formula columns."""
         snapshot = self.load_frozen_observation_snapshot(content_hash)
+        joined = len(snapshot.array_files) > 1
+        read = self._frozen_observation_part if joined else self._frozen_observation_block
+        selected = tuple(
+            name
+            for name in snapshot.ordered_formula_ids
+            if formula_ids is None or name in formula_ids
+        )
+        omitted = tuple(
+            f"formula::{name}" for name in snapshot.ordered_formula_ids if name not in selected
+        )
+        if omitted:
+            read = partial(
+                self._observation_projection, read, omitted, len(snapshot.ordered_listing_ids)
+            )
+        arrays = self._frozen_blocks(snapshot, read)
+        arrays = rebased(arrays, snapshot.ordered_listing_ids, snapshot.rebases, prefix="")
+        return snapshot, self._frozen_observation_values(snapshot, arrays, formula_ids=selected)
+
+    @staticmethod
+    def _observation_projection(
+        read: Callable[[str], dict[str, npt.NDArray[Any]]],
+        omitted: tuple[str, ...],
+        listings: int,
+        block: str,
+    ) -> dict[str, npt.NDArray[Any]]:
+        """Prove and check every packed column before leaving unneeded ones out of the join."""
+        part = read(block)
+        close = part.get("close")
+        if close is None or not set(omitted).issubset(part):
+            raise AlphaCurrentArtifactReadbackError(
+                "alpha_research.frozen_observation_columns_invalid"
+            )
+        for name in omitted:
+            values = part.pop(name)
+            if values.dtype != np.dtype(np.float64) or values.shape != (len(close), listings):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_dtype_invalid"
+                )
+        return part
+
+    def verify_frozen_observations(self, content_hash: str, *other_hashes: str) -> None:
+        """Verify an admission's observations and share their common packed inputs.
+
+        Each snapshot binds its ordered blocks in its own validated identity. Retain the
+        complete admission proof behind those snapshot reads and the packed file lifetimes.
+        """
+        self.frozen_observation_check(content_hash, *other_hashes)()
+
+    def frozen_observation_check(self, content_hash: str, *other_hashes: str) -> Callable[[], None]:
+        """Acquire the snapshot descriptors before handing their array checks to a worker.
+        Retain snapshot proofs across cohorts and share packed reads within a cohort.
+        """
+        snapshots = tuple(
+            self._observation_snapshot_fact(identity)
+            for identity in dict.fromkeys((content_hash, *other_hashes))
+        )
+        uses = Counter(block for snapshot, _ in snapshots for block in snapshot.array_files)
 
         def check() -> None:
-            current, arrays, identity = self._frozen_observation_source(content_hash)
+            batch = object()
 
-            def reconcile() -> None:
-                self._frozen_observation_values(current, arrays)
+            def read(block: str, *, joined: bool) -> dict[str, npt.NDArray[Any]]:
+                if joined:  # decoded once in the request (`_frozen_observation_part`)
+                    return self._frozen_observation_part(block)
+                if uses[block] == 1:
+                    return self._frozen_observation_block(block)
+                kept = verified_request_value(
+                    ("alpha-observation-proof-block", batch, block),
+                    lambda: tuple(self._frozen_observation_block(block).items()),
+                    nbytes=lambda values: sum(array.nbytes for _, array in values),
+                    _request_only=True,
+                )
+                return dict(kept)
 
-            verified_request_proof(
-                ("FrozenPriceVolumeInputs.proof.v1", *identity),
-                reconcile,
-            )
+            def verify(snapshot: FrozenScoreObservationSnapshot) -> None:
+                joined = len(snapshot.array_files) > 1
+                if not joined:
+                    self._frozen_observation_values(
+                        snapshot, read(snapshot.array_files[0], joined=False)
+                    )
+                    return
+                # The admission needs each part's proof and axes. Its reader joins
+                # the values later if it actually needs the full observation history.
+                sessions = snapshot.formation_sessions
+                start = 0
+                for block in snapshot.array_files:
+                    part = read(block, joined=True)
+                    close = part.get("close")
+                    if close is None or close.ndim == 0 or start + len(close) > len(sessions):
+                        raise AlphaCurrentArtifactReadbackError(
+                            "alpha_research.frozen_observation_columns_invalid"
+                        )
+                    end = start + len(close)
+                    self._frozen_observation_values(
+                        snapshot, part, formation_sessions=sessions[start:end]
+                    )
+                    del part, close
+                    start = end
+                if start != len(sessions):
+                    raise AlphaCurrentArtifactReadbackError(
+                        "alpha_research.frozen_observation_columns_invalid"
+                    )
 
-        verified_source_value(
-            ("alpha-current-observation-proof", str(self.root), content_hash),
-            (
-                self._path("current/frozen-observation-snapshots", content_hash, "json"),
-                *(
-                    self._packed_source_path("frozen-observation-arrays", block)
-                    for block in snapshot.array_files
-                ),
-            ),
-            check,
-            nbytes=0,
+            with verified_array_read_scope(), verified_source_observations():
+                for snapshot, identity in snapshots:
+                    verified_source_value(
+                        ("alpha-current-observation-proof", str(self.root), *identity),
+                        tuple(
+                            self._packed_source_path("frozen-observation-arrays", block)
+                            for block in dict.fromkeys(snapshot.array_files)
+                        ),
+                        partial(verify, snapshot),
+                        nbytes=0,
+                    )
+
+        return check
+
+    def _frozen_observation_block(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
+        arrays, _ = self._frozen_arrays_with_identity("frozen-observation-arrays", content_hash)
+        return arrays
+
+    def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
+        """A block a join copies out at once: its proved payload, decoded once in its request and
+        held there only, outside the process array cache, which would otherwise hold a second
+        copy of the joined values. The block's content hash names the bytes the array door proved
+        or trusted, so every join and check in the request reads one decode. Its arrays are backed
+        by immutable bytes, as the cached decode's are."""
+        kept = verified_request_value(
+            ("alpha-observation-part", str(self.root), content_hash),
+            partial(self._decoded_observation_part, content_hash),
+            nbytes=lambda values: sum(array.nbytes for _, array in values),
+            _request_only=True,
         )
+        return dict(kept)
 
-    def _frozen_observation_source(
+    def _decoded_observation_part(
         self, content_hash: str
-    ) -> tuple[FrozenScoreObservationSnapshot, dict[str, npt.NDArray[Any]], tuple[object, ...]]:
-        snapshot, snapshot_file_identity = self._read_identity_json_with_identity(
-            FrozenScoreObservationSnapshot,
-            category="current/frozen-observation-snapshots",
-            content_hash=content_hash,
-            identity_field="snapshot_hash",
-        )
-        arrays, file_identity = self._frozen_blocks(snapshot)
-        identity = (
-            "alpha-current",
-            str(self.root),
-            "frozen-observation-arrays",
-            snapshot.snapshot_hash,
-            "FrozenPriceVolumeInputs.npz_arrays.v1",
-            *snapshot_file_identity,
-            snapshot.array_content_hash,
-            *file_identity,
-        )
-        return snapshot, arrays, identity
+    ) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+        """One decode of a block's proved payload; the Work Census counts each (CALL_INPUTS)."""
+        return immutable_npz_arrays(self._frozen_payload("frozen-observation-arrays", content_hash))
 
+    @staticmethod
     def _frozen_blocks(
-        self, snapshot: FrozenScoreObservationSnapshot
-    ) -> tuple[dict[str, npt.NDArray[Any]], tuple[object, ...]]:
-        """The snapshot's arrays, its blocks copied in turn into one array each: one block and
-        the whole are held at once, never every block and a joined copy."""
+        snapshot: FrozenScoreObservationSnapshot,
+        read_block: Callable[[str], dict[str, npt.NDArray[Any]]],
+    ) -> dict[str, npt.NDArray[Any]]:
+        """Copy each block in session order into the snapshot's joined arrays."""
         if len(snapshot.array_files) == 1:
-            single, identity = self._frozen_arrays_with_identity(
-                "frozen-observation-arrays", snapshot.array_files[0]
-            )
-            return single, tuple(identity)
+            return read_block(snapshot.array_files[0])
         arrays: dict[str, npt.NDArray[Any]] = {}
-        identities: list[object] = []
         start, sessions = 0, len(snapshot.formation_sessions)
         for block in snapshot.array_files:
-            part, identity = self._frozen_arrays_with_identity("frozen-observation-arrays", block)
-            identities.extend(identity)
+            part = read_block(block)
             end = start + len(next(iter(part.values())))
             if (arrays and set(part) != set(arrays)) or end > sessions:
                 raise AlphaCurrentArtifactReadbackError(
                     "alpha_research.frozen_observation_columns_invalid"
                 )
             for name, values in part.items():
-                whole = arrays.setdefault(
-                    name, np.empty((sessions, *values.shape[1:]), values.dtype)
-                )
+                whole = arrays.get(name)
+                if whole is None:
+                    whole = arrays[name] = np.empty((sessions, *values.shape[1:]), values.dtype)
                 if values.dtype != whole.dtype or values.shape[1:] != whole.shape[1:]:
                     raise AlphaCurrentArtifactReadbackError(
                         "alpha_research.frozen_observation_dtype_invalid"
@@ -511,12 +616,17 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             )
         for whole in arrays.values():
             whole.setflags(write=False)
-        return arrays, tuple(identities)
+        return arrays
 
     @staticmethod
     def _frozen_observation_values(
-        snapshot: FrozenScoreObservationSnapshot, arrays: dict[str, npt.NDArray[Any]]
+        snapshot: FrozenScoreObservationSnapshot,
+        arrays: dict[str, npt.NDArray[Any]],
+        *,
+        formula_ids: tuple[str, ...] | None = None,
+        formation_sessions: tuple[date, ...] | None = None,
     ) -> FrozenPriceVolumeInputs:
+        formulas = snapshot.ordered_formula_ids if formula_ids is None else formula_ids
         names = {
             "open",
             "high",
@@ -526,7 +636,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             "market_context_values",
             "sector_trend_values",
         }
-        names.update(f"formula::{name}" for name in snapshot.ordered_formula_ids)
+        names.update(f"formula::{name}" for name in formulas)
         if snapshot.reference_eligibility_recorded:
             names.add("reference_eligible")
         if snapshot.nominal_population_recorded:
@@ -545,7 +655,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     "alpha_research.frozen_observation_dtype_invalid"
                 )
         return FrozenPriceVolumeInputs(
-            formation_sessions=snapshot.formation_sessions,
+            formation_sessions=(
+                snapshot.formation_sessions if formation_sessions is None else formation_sessions
+            ),
             ordered_listing_ids=snapshot.ordered_listing_ids,
             sector_by_listing_id=(
                 dict(snapshot.sector_by_listing_id)
@@ -553,9 +665,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 else snapshot.sector_history.history(dict(snapshot.sector_by_listing_id))
             ),
             source_binding_hash=snapshot.snapshot_hash,
-            formula_values={
-                name: arrays.pop(f"formula::{name}") for name in snapshot.ordered_formula_ids
-            },
+            formula_values={name: arrays.pop(f"formula::{name}") for name in formulas},
             **arrays,
         )
 
@@ -633,7 +743,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             AlphaCurrentArtifactReadbackError: Packed axes or reconstructed feature-value identities
                 disagree.
         """
-        result, _ = self._read_identity_json_with_identity(
+        result, result_file_identity = self._read_identity_json_with_identity(
             FrozenFeaturePreparation,
             category="current/frozen-feature-preparations",
             content_hash=content_hash,
@@ -641,40 +751,16 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         )
 
         def build_surfaces() -> tuple[HeterogeneousVintageFeatureSurface, ...]:
-            current, current_file_identity = self._read_identity_json_with_identity(
-                FrozenFeaturePreparation,
-                category="current/frozen-feature-preparations",
-                content_hash=content_hash,
-                identity_field="preparation_hash",
-            )
             payload, file_identity = self._frozen_payload_with_identity(
-                "frozen-feature-arrays", current.array_content_hash
+                "frozen-feature-arrays", result.array_content_hash
             )
-
-            def reconstruct() -> tuple[HeterogeneousVintageFeatureSurface, ...]:
-                return self._frozen_feature_surfaces(
-                    current, payload, current_file_identity, file_identity
-                )
-
-            return verified_request_value(
-                (
-                    "alpha-current-feature-surfaces",
-                    str(self.root),
-                    current.preparation_hash,
-                    *current_file_identity,
-                    current.array_content_hash,
-                    *file_identity,
-                ),
-                reconstruct,
-                nbytes=lambda values: sum(surface.features.nbytes for surface in values),
+            return self._frozen_feature_surfaces(
+                result, payload, result_file_identity, file_identity
             )
 
         surfaces = verified_source_value(
-            ("alpha-current-feature-surfaces", str(self.root), content_hash),
-            (
-                self._path("current/frozen-feature-preparations", content_hash, "json"),
-                self._packed_source_path("frozen-feature-arrays", result.array_content_hash),
-            ),
+            ("alpha-current-feature-surfaces", str(self.root), *result_file_identity),
+            (self._packed_source_path("frozen-feature-arrays", result.array_content_hash),),
             build_surfaces,
             nbytes=lambda values: sum(surface.features.nbytes for surface in values),
         )
@@ -683,7 +769,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     def _frozen_feature_surfaces(
         self,
         result: FrozenFeaturePreparation,
-        payload: bytes,
+        payload: bytes | memoryview,
         result_file_identity: tuple[object, ...],
         file_identity: tuple[object, ...],
     ) -> tuple[HeterogeneousVintageFeatureSurface, ...]:
@@ -699,6 +785,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 result.array_content_hash,
                 *file_identity,
             ),
+            sealed=True,  # a frozen-feature-arrays body, read through the array door
         )
         if set(arrays) != {"features"}:
             raise AlphaCurrentArtifactReadbackError("alpha_research.frozen_feature_columns_invalid")
@@ -709,20 +796,28 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             len(result.ordered_feature_ids),
         ):
             raise AlphaCurrentArtifactReadbackError("alpha_research.frozen_feature_axis_invalid")
-        found = tuple(
-            HeterogeneousVintageFeatureSurface.create(
-                vintage=vintage,
-                ordered_listing_ids=result.ordered_listing_ids,
-                ordered_feature_ids=result.ordered_feature_ids,
-                features=values[index],
-                source_binding_hash=result.source_binding_hashes[index],
+        # Each vintage's Feature-value digest is derived from its decoded matrix and compared with
+        # the preparation's once for this preparation and body; the proof is then a fact of the
+        # body's file, and later reads take the digests the preparation declares.
+        with verified_source_proof(
+            ("alpha-feature-values-v1", result.preparation_hash, result.array_content_hash),
+            (self._packed_source_path("frozen-feature-arrays", result.array_content_hash),),
+        ) as due:
+            found = tuple(
+                HeterogeneousVintageFeatureSurface.create(
+                    vintage=vintage,
+                    ordered_listing_ids=result.ordered_listing_ids,
+                    ordered_feature_ids=result.ordered_feature_ids,
+                    features=values[index],
+                    source_binding_hash=result.source_binding_hashes[index],
+                    declared=None if due else result.feature_values_hashes[index],
+                )
+                for index, vintage in enumerate(result.vintages)
             )
-            for index, vintage in enumerate(result.vintages)
-        )
-        if tuple(value.feature_values_hash for value in found) != result.feature_values_hashes:
-            raise AlphaCurrentArtifactReadbackError(
-                "alpha_research.frozen_feature_value_identity_invalid"
-            )
+            if tuple(value.feature_values_hash for value in found) != result.feature_values_hashes:
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_feature_value_identity_invalid"
+                )
         return found
 
     def load_frozen_component_score(self, content_hash: str) -> FrozenComponentScoreSnapshot:
@@ -1155,10 +1250,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
     def marker_hash_for_request(self, request_hash: str) -> str | None:
         """Resolve an exact marker cheaply; authoritative readback remains separate."""
-        marker_root = self.root / "current" / "markers"
         matches: list[str] = []
-        for path in sorted(marker_root.glob("*.json")) if marker_root.is_dir() else ():
-            marker = self.load_marker(path.stem)
+        for digest in self.development_category_identities("markers"):
+            marker = self.load_marker(digest)
             if marker.request_hash == request_hash:
                 matches.append(marker.marker_hash)
         if len(set(matches)) > 1:
@@ -1472,9 +1566,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             if catalog_folds is None
                             else catalog_scores[authority.score_chunk.content_hash]
                         )
-                    scored_row_count += sum(
-                        str(value) == "SCORED" for value in score_table["availability"].to_pylist()
-                    )
+                    scored_row_count += count_scored_development_rows(score_table["availability"])
                     score_hashes.append(authority.score_chunk.content_hash)
                 if authority.estimator_state_hash is not None:
                     state = self.load_any_development_estimator_state(
@@ -1813,4 +1905,5 @@ __all__ = [
     "AlphaCurrentArtifactStore",
     "PublishedAlphaCurrentRuntime",
     "build_current_candidate_score_child",
+    "count_scored_development_rows",
 ]

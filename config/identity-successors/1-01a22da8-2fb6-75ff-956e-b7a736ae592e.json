@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0968811c2c8addfc948ea74fb3d283e30efed054cecc490e275d01504f255cd8",
+   "successor": "blake3:64f25cbadc7d1468906992cc8eae3397e8cf29784c190816ed56eb5fbc755600",
+   "change": "A failed save reports its own cause, not a rollback's complaint",
+   "reason": "Five roles change only their source fingerprint: a failed write keeps its own cause and the transaction it opened is ended. Every stored value is unchanged, read equal over 48,883 records of fresh workspaces at this exact version. (carried across composition on b1782ad221999f1b0cd3c9b01014223f520b6921)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:f97dd78971f159cf9761bcd39dc5234a583a5edfb1e0986eebf32ec5de1ab1ab",
+   "successor": "blake3:c24d008f92f2d6a9babc1615de2a4686faee79db127ceb40e15949fa3a9e0c8d",
+   "change": "A failed save reports its own cause, not a rollback's complaint",
+   "reason": "Five roles change only their source fingerprint: a failed write keeps its own cause and the transaction it opened is ended. Every stored value is unchanged, read equal over 48,883 records of fresh workspaces at this exact version. (carried across composition on b1782ad221999f1b0cd3c9b01014223f520b6921)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:b87328268a59ae8126ad01b2092d51c1f7b5d214796ee46d6b8991f5cbaf4d2b",
+   "successor": "blake3:64181499b9c36eb3ca239fb5f57473ca5dd820819596375719e23f2156ef0155",
+   "change": "A failed save reports its own cause, not a rollback's complaint",
+   "reason": "Five roles change only their source fingerprint: a failed write keeps its own cause and the transaction it opened is ended. Every stored value is unchanged, read equal over 48,883 records of fresh workspaces at this exact version. (carried across composition on b1782ad221999f1b0cd3c9b01014223f520b6921)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:50ab0900ab452fd77aba50e987a29a67380be7188775dea0a388d7e97baff46d",
+   "successor": "blake3:8d4775b0b521875b245242a208e0493441df3bc533ad4ead38959d825376c1b7",
+   "change": "A failed save reports its own cause, not a rollback's complaint",
+   "reason": "Five roles change only their source fingerprint: a failed write keeps its own cause and the transaction it opened is ended. Every stored value is unchanged, read equal over 48,883 records of fresh workspaces at this exact version. (carried across composition on b1782ad221999f1b0cd3c9b01014223f520b6921)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c430434fd8988287f214e6bc740b1cbcb9bfae012a816a87f55aa1d6fcc4bd6d",
+   "successor": "blake3:0bacec068cff6a1cd7c6f70c8cfbc4bf929cfaf138aea6c0cd5a6ef72a3e19c3",
+   "change": "A failed save reports its own cause, not a rollback's complaint",
+   "reason": "Five roles change only their source fingerprint: a failed write keeps its own cause and the transaction it opened is ended. Every stored value is unchanged, read equal over 48,883 records of fresh workspaces at this exact version. (carried across composition on b1782ad221999f1b0cd3c9b01014223f520b6921)"
+  }
+ ]
+}

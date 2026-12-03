@@ -7,18 +7,19 @@ DELIVERED, never continued by a current plan -- while every current writer
 records a state and the write boundary refuses a reference without one.
 
 The historical fixture is the current writer's own record with the
-`target_state` member removed from its REFERENCE needs: byte-for-byte the
-serialization of `486cea54`, whose contract had no such field (an absent
-optional member is what that writer emitted, and the identity hash of the
-two dumps is the same). `fixtures/candidate-receipt-486cea54.json` retains
-one such receipt beside the test, produced the same way."""
+`target_state` member removed from its REFERENCE needs. This preserves the
+reference shape of `486cea54` under current tagged identities. The retained
+`fixtures/candidate-receipt-486cea54.json` bytes exercise refusal of retired
+unqualified identities."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.evidence.alternative_evidence.analysis import packet as packet_module
@@ -33,7 +34,11 @@ from tests.alternative_evidence_desk.document_intelligence_support import (
     _document_with_text as _document,
 )
 from tests.alternative_evidence_desk.document_intelligence_support import _open_recorded
-from tests.alternative_evidence_desk.litigation_support import _matters_filing
+from tests.alternative_evidence_desk.litigation_support import (
+    GENERIC_ONLY,
+    _filing,
+    _matters_filing,
+)
 
 FIXTURE = (
     resolve_playpen_root(Path(__file__))
@@ -54,11 +59,17 @@ def historical_serialization(record: LitigationMatterRecord) -> dict[str, Any]:
 
 def test_a_historical_candidate_record_reads_unchanged_and_is_never_completed_or_continued(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A historical candidate record reads unchanged and is never completed or continued."""
 
     runtime, request, _registry, _snapshot, document_set, generation = _open_recorded(
-        tmp_path, entities=("AAPL",), documents=(_document("AAPL", text=_matters_filing()),)
+        tmp_path,
+        entities=("AAPL", "MSFT"),
+        documents=(
+            _document("AAPL", text=_matters_filing()),
+            _document("MSFT", text=_filing(note_lines=[GENERIC_ONLY])),
+        ),
     )
     try:
         # The current writer is the integrated selection's.
@@ -118,15 +129,11 @@ def test_a_historical_candidate_record_reads_unchanged_and_is_never_completed_or
         )
         assert readback.receipt_hash == historical_receipt.receipt_hash
         assert readback == historical_receipt
-        retained = AlternativeEvidenceRetrievalAccessReceipt.model_validate_json(
-            FIXTURE.read_bytes()
-        )
-        assert retained.litigation_matters is not None
-        assert retained.litigation_matters.historical_reference_needs > 0
-        assert all(
-            n.target_state is None
-            for n in retained.litigation_matters.needs
-            if n.kind == "REFERENCE"
+        with pytest.raises(ValidationError, match="string_pattern_mismatch") as retired:
+            AlternativeEvidenceRetrievalAccessReceipt.model_validate_json(FIXTURE.read_bytes())
+        assert any(
+            item["loc"] == ("receipt_hash",) and item["type"] == "string_pattern_mismatch"
+            for item in retired.value.errors()
         )
         # The summary discloses them as unspecified; nothing counts them delivered.
         summary = packet_module.litigation_matter_summary(historical_receipt)
@@ -192,6 +199,65 @@ def test_a_historical_candidate_record_reads_unchanged_and_is_never_completed_or
                 session_limit=3,
                 window_limit=192,
             )
+
+        build_needs = packet_module.document_needs
+
+        def with_invalid_need(*args: Any, **kwargs: Any) -> Any:
+            document = build_needs(*args, **kwargs)
+            if document.issuer != "AAPL" or kwargs.get("family", "LITIGATION") != "LITIGATION":
+                return document
+            bad = next((need for need in document.needs if need.kind == "REGION_STATEMENT"), None)
+            if bad is None:
+                return document
+            return replace(
+                document,
+                needs=(
+                    replace(bad, kind="CONTINUATION", priority=1),
+                    *(need for need in document.needs if need.priority == 0),
+                ),
+            )
+
+        monkeypatch.setattr(packet_module, "document_needs", with_invalid_need)
+        monkeypatch.setattr(packet_module, "MAXIMUM_ISSUED_MATTER_WINDOWS", 1)
+        session = runtime.open_session(
+            document_set=document_set, generation=generation, evidence_as_of=request.evidence_as_of
+        )
+        try:
+            repaired = packet_module.select_routed_evidence(
+                session=session,
+                entity_ids=request.ordered_entity_ids,
+                table_share=0,
+                comparisons=runtime.sealed_comparisons,
+            )
+        finally:
+            session.close()
+        (refusal,) = repaired.matters.need_refusals
+        assert refusal.document_handle.startswith("DOC-AAPL-")
+        assert refusal.invariant == "matter_required"
+        (window,) = (window for window in repaired.matters.windows if window.status == "READ")
+        assert window.document_handle.startswith("DOC-MSFT-")
+        assert all(
+            (item.document_handle, item.character_start, item.character_end)
+            != (refusal.document_handle, refusal.character_start, refusal.character_end)
+            for item in repaired.matters.windows
+        )
+        companion = tuple(
+            need
+            for need in repaired.matters.needs
+            if need.document_handle == window.document_handle
+        )
+        assert any(
+            need.kind == "REGION_STATEMENT"
+            and need.status == "PROVIDED"
+            and need.span_handle == window.span_handle
+            for need in companion
+        )
+        assert any(
+            need.kind == "REGION_STATEMENT"
+            and need.status == "PENDING_ALLOWANCE"
+            and need.span_handle is None
+            for need in companion
+        )
     finally:
         runtime.close()
 

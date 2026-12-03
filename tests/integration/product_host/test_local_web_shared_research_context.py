@@ -40,6 +40,8 @@ from alphalattice.control.product_host.storage.plan_previews import (
     PreviewRegistry,
 )
 from alphalattice.interface.local_application.cli import main
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.researcher_methodology_surface.session_workspace import copy_workspace, on_seed_machine
@@ -167,13 +169,41 @@ def test_competing_previews_expiry_and_restart_keep_every_plan_addressable(
     assert plan_a["preview"] == {"retention": "ON_DISK_UNTIL_EXPIRY", "expires_after_minutes": 60}
     # Sealed by its hash: a restart or an eviction finds it, a changed file does not.
     sealed_root = host.workspace / "runtime" / PREVIEWS_DIRECTORY
+
+    from alphalattice.control.product_host.composition import research_experiment_plan
+    from alphalattice.control.workspace_runtime.verified_facts import (
+        full_content_proof,
+        verified_file_scope,
+    )
+
+    proved = []
+    scoped_digest = research_experiment_plan.scoped_model_digest
+
+    def observed_digest(record, field, *, digest):
+        def count(payload):
+            proved.append(record.plan_hash)
+            return digest(payload)
+
+        return scoped_digest(record, field, digest=count)
+
+    monkeypatch.setattr(research_experiment_plan, "scoped_model_digest", observed_digest)
+    for _ in range(2):
+        with verified_file_scope():
+            assert {entry.plan.plan_hash for entry in experiments._previews.waiting()} == {
+                hash_a,
+                hash_b,
+            }
+    assert proved == []
+    with full_content_proof():
+        assert len(experiments._previews.waiting()) == 2
+    assert sorted(proved) == sorted((hash_a, hash_b))
     restarted = PreviewRegistry(
         model=ExperimentPlan, clock=lambda: datetime.now(UTC), root=sealed_root
     )
     found = restarted.get(hash_a)
     assert found is not None and found.plan.plan_hash == hash_a
     assert found.plan.document == plan_a["document"] and found.caller == "EXTERNAL_AUTOMATION"
-    sealed = sealed_root / f"{hash_a}.json"
+    sealed = sealed_root / f"{blake3_filename(hash_a)}.json"
     kept = sealed.read_text(encoding="utf-8")
     changed = json.loads(kept)
     changed["plan"]["execution_preview"] = {**changed["plan"]["execution_preview"], "moved": 1}
@@ -217,10 +247,11 @@ def test_competing_previews_expiry_and_restart_keep_every_plan_addressable(
     )  # reads add nothing
 
     # An unknown hash is MISSING and never resolved to the latest preview.
-    missing = _preview(host, "f" * 64)
+    unknown = fixture_digest("unknown plan")
+    missing = _preview(host, unknown)
     assert missing["status"] == "MISSING" and "document" not in missing
     assert missing["next_action"] == "EXPERIMENT_PLAN"
-    code, refused = _cli(host, "study", "run", "--plan", "f" * 64)
+    code, refused = _cli(host, "study", "run", "--plan", unknown)
     assert code == 2 and refused["data"]["failure_code"] == "research_experiment.preview_required"
 
     # Expiry: readable, not runnable; the refusal carries the exact re-PLAN request.

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Self
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -17,12 +17,12 @@ from alphalattice.capabilities.domain_contracts.project_layout import resolve_pl
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_rule_closure_hash,
-    switched_identity,
 )
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchStrategyInstallation,
     ResearchWorkspaceArtifact,
     ResearchWorkspaceManifest,
     admit_research_workspace,
@@ -42,6 +42,10 @@ from alphalattice.control.product_host.research_authoring.frozen_portfolio impor
     risk_history_shortfall,
     risk_return_surface,
 )
+from alphalattice.control.product_host.research_authoring.model_training import (
+    frozen_training_factor_ids,
+)
+from alphalattice.control.product_host.research_authoring.study_components import study_offers
 from alphalattice.control.product_host.storage.plan_previews import (
     PLAN_PREVIEWS_DIRECTORY,
     PreviewRegistry,
@@ -64,9 +68,13 @@ from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
 )
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     LocalBackgroundDispatcher,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
+    InstalledPackageBinding,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
     FROZEN_RESEARCH_BOOK_RECIPES,
@@ -75,14 +83,21 @@ from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategie
 from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
     ARTIFACT_KEY,
     CATEGORY,
+    DRAFTED_STRATEGY_PREFIX,
     LifecyclePortfolioAuthority,
     LifecycleResearchScoreSource,
+    lifecycle_authority,
+    study_book,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
+    FrozenHistoricalBookRecipe,
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
 from alphalattice.investment.risk_research.experiments.window import REQUIRED_LOOKBACK_SESSIONS
 from alphalattice.investment.risk_research.surfaces.returns import CausalRiskReturnReader
+from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 TASK_KIND = "research_strategy_preparation"
 IMPLEMENTATION_ROLE = "product_host.research_strategy_preparation"
@@ -137,7 +152,55 @@ def implementation_hash() -> str:
             )
         ),
     )
-    return switched_identity(IMPLEMENTATION_ROLE, rule, root=root)
+    return rule
+
+
+def _is_study(component_id: object) -> bool:
+    """A promoted study's own component, by its id."""
+    return str(component_id).startswith("STUDY_")
+
+
+def _calibrated(component_id: object) -> bool:
+    """A component whose book sizes by its calibrated return curve (`mu.iv0`): the installed
+    rebound component, and a study's, whose drafted book is sized as the rebound book is."""
+    return _is_study(component_id) or component_id in {
+        v.component_id
+        for recipe in FROZEN_RESEARCH_BOOK_RECIPES
+        for v in recipe.components
+        if v.weight_rule == "mu.iv0"
+    }
+
+
+def _books(authority: LifecyclePortfolioAuthority) -> tuple[FrozenHistoricalBookRecipe, ...]:
+    """The books a prepared authority holds: one drafted from a study, else the installed two."""
+    drafted = study_book(authority.components[0].component_id, authority.components)
+    return FROZEN_RESEARCH_BOOK_RECIPES if drafted is None else (drafted,)
+
+
+def _served(packages: tuple[InstalledPackageBinding, ...]) -> dict[str, object]:
+    """What an installation serves at once: each package's whole-support book, the book whose
+    review its activation reads."""
+    return {
+        "strategy_package_ids": [v.package.strategy_id for v in packages],
+        "book_weight_rules": {
+            v.package.strategy_id: control.frozen_display
+            for v in packages
+            for control in v.package.controls.frozen
+            if control.control_id == "weight_rule"
+        },
+        "detail": (
+            "An installed strategy uses its frozen book's sizing. "
+            "A Portfolio draft's weighting is a study result and cannot be installed yet."
+        ),
+        "next_action": "READ_THE_PACKAGE_CONTROLS",
+        "next_requests": {
+            f"books:{v.package.strategy_id}": {
+                "operation": "CONTROLS",
+                "strategy_package_id": v.package.strategy_id,
+            }
+            for v in packages
+        },
+    }
 
 
 def _require_promoted(row: dict[str, Any]) -> None:
@@ -157,7 +220,7 @@ class ResearchStrategyPlan(BaseModel):  # type: ignore[misc]
     implementation_hash: str
     artifact_root_relative: str | None = Field(
         default=None,
-        pattern=r"^artifacts/research-strategy-inputs/[0-9a-f]{64}$",
+        pattern=r"^artifacts/research-strategy-inputs/blake3-[0-9a-f]{64}$",
         exclude_if=lambda value: value is None,
     )
     plan_hash: str
@@ -294,7 +357,8 @@ class ResearchStrategyPreparation:
 
         Returns:
             Required component set, completed Alpha/Risk task choices and the PLAN request, its
-            declaration filled once its parents are determined; no Portfolio is run.
+            declaration filled once its parents are determined, and each promoted study as a
+            strategy of its own with its next request; no Portfolio is run.
         """
         rows = self.list_experiments()["experiments"]
         completed = [
@@ -309,8 +373,80 @@ class ResearchStrategyPreparation:
         held = {row["component_recipe_id"] for row in alphas}
         missing = [component for component in required if component not in held]
         risks = [row for row in completed if row["kind"] == "risk.covariance-development"]
+        # One completed study per component and one covering Risk study, on one input, are the
+        # plan's only possible parents; the Risk study covers those parents' windows.
+        parents = [[row for row in alphas if row["component_recipe_id"] == c] for c in required]
+        windows, covering = self._covering(risks, [row for rows in parents for row in rows])
+        declaration = self._declaration(parents, covering, windows)
+        # Each promoted study drafts a strategy of its own: its model's lifecycle study, then the
+        # plan over it and the covering Risk study.
+        studies = []
+        study_windows: list[dict[str, Any]] = []
+        for offer in study_offers(completed, frozen_training_factor_ids):
+            if "component_id" in offer:
+                held_by = [
+                    row for row in alphas if row["component_recipe_id"] == offer["component_id"]
+                ]
+                own_windows, own_covering = self._covering(risks, held_by)
+                study_windows.extend(own_windows)
+                plan = self._declaration([held_by], own_covering, own_windows)
+                offer_next: dict[str, object] = (
+                    {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": plan}
+                    if plan is not None
+                    else self._risk_route(input_binding_hash)
+                    if len(held_by) == 1
+                    else self._component_routes([offer["component_id"]], input_binding_hash)[
+                        f"component:{offer['component_id']}"
+                    ]
+                )
+                studies.append({**offer, "next_request": offer_next})
+            else:
+                # The refusal's own words: why the study's model does not refit and the way on.
+                studies.append({**offer, **refusal_words(offer["refusal"])})
+        return {
+            "status": "AVAILABLE",
+            "declaration_schema": FrozenPortfolioPreparationRequest.model_json_schema(),
+            "required_components": required,
+            "alpha_tasks": alphas,
+            "risk_tasks": risks,
+            # The components no completed lifecycle study holds yet, each with its first step.
+            "missing_components": missing,
+            # Each completed, promoted model-development study: its own model as a strategy's one
+            # component with its next request, or the refusal naming why it does not refit.
+            "study_strategies": studies,
+            # The research installation, in order: each strategy by its minted id and status.
+            "research_strategies": [
+                value.model_dump(mode="json")
+                for value in read_research_workspace_manifest(
+                    self.session.workspace
+                ).research_installations()
+            ],
+            # The window the Risk study's `experiment.sessions` must cover, per calibrated Alpha
+            # study: the installed books' parents, then each study's own; empty until one
+            # completes. Each book's covering Risk study is judged against its own windows.
+            "risk_windows": [*windows, *study_windows],
+            # The declaration is filled when its parents are determined, else the reader's to
+            # write.
+            "next_requests": {
+                **self._component_routes(missing, input_binding_hash),
+                **({} if covering else {"risk": self._risk_route(input_binding_hash)}),
+                "plan": {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": declaration},
+            },
+            "claim": (
+                "Select exact completed parents on the same input; "
+                "preparation does not run a Portfolio."
+            ),
+        }
+
+    def _covering(
+        self, risks: list[dict[str, Any]], alphas: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The windows these Alpha parents name and the completed Risk studies covering them.
+
+        A completed Risk study covers until a calibrated Alpha parent names its window, and then
+        only with the return history each of its formations needs.
+        """
         windows, formations = self._risk_windows(alphas)
-        # A completed Risk study covers until a calibrated Alpha study names its window.
         covering = []
         for risk in risks:
             if not all(
@@ -334,46 +470,30 @@ class ResearchStrategyPreparation:
                 except (KeyError, OSError, ValueError):
                     continue
             covering.append(risk)
-        # One completed study per component and one covering Risk study, on one input, are the
-        # plan's only possible parents.
-        parents = [[row for row in alphas if row["component_recipe_id"] == c] for c in required]
-        declaration = (
-            {
-                "input_binding_hash": covering[0].get("input_binding_hash"),
-                "alpha_task_ids": [rows[0]["task_id"] for rows in parents],
-                "risk_task_id": covering[0]["task_id"],
-            }
-            if windows
+        return windows, covering
+
+    @staticmethod
+    def _declaration(
+        parents: list[list[dict[str, Any]]],
+        covering: list[dict[str, Any]],
+        windows: list[dict[str, Any]],
+    ) -> dict[str, object] | None:
+        """The plan's declaration once one completed study per component and one covering Risk
+        study, on one input, are its only possible parents."""
+        if not (
+            windows
             and len(covering) == 1
             and all(len(rows) == 1 for rows in parents)
             and len(
                 {row.get("input_binding_hash") for rows in [*parents, covering] for row in rows}
             )
             == 1
-            else None
-        )
+        ):
+            return None
         return {
-            "status": "AVAILABLE",
-            "declaration_schema": FrozenPortfolioPreparationRequest.model_json_schema(),
-            "required_components": required,
-            "alpha_tasks": alphas,
-            "risk_tasks": risks,
-            # The components no completed lifecycle study holds yet, each with its first step.
-            "missing_components": missing,
-            # The window the Risk study's `experiment.sessions` must cover, per calibrated Alpha
-            # study; empty until one completes.
-            "risk_windows": windows,
-            # The declaration is filled when its parents are determined, else the reader's to
-            # write.
-            "next_requests": {
-                **self._component_routes(missing, input_binding_hash),
-                **({} if covering else {"risk": self._risk_route(input_binding_hash)}),
-                "plan": {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": declaration},
-            },
-            "claim": (
-                "Select exact completed parents on the same input; "
-                "preparation does not run a Portfolio."
-            ),
+            "input_binding_hash": covering[0].get("input_binding_hash"),
+            "alpha_task_ids": [rows[0]["task_id"] for rows in parents],
+            "risk_task_id": covering[0]["task_id"],
         }
 
     def _selector(self, input_binding_hash: str | None = None) -> dict[str, object]:
@@ -415,16 +535,10 @@ class ResearchStrategyPreparation:
         self, alphas: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], tuple[date, ...]]:
         """Each completed calibrated Alpha study's window a Risk study must cover."""
-        calibrated = {
-            v.component_id
-            for recipe in FROZEN_RESEARCH_BOOK_RECIPES
-            for v in recipe.components
-            if v.weight_rule == "mu.iv0"
-        }
         windows = []
         formations: list[date] = []
         for alpha in alphas:
-            if alpha.get("component_recipe_id") not in calibrated:
+            if not _calibrated(alpha.get("component_recipe_id")):
                 continue
             try:
                 schedule = self._economic_schedule(alpha)
@@ -492,7 +606,8 @@ class ResearchStrategyPreparation:
     def _root(self, plan: ResearchStrategyPlan) -> Path:
         return confined(
             self.session.workspace,
-            plan.artifact_root_relative or f"artifacts/research-strategy-inputs/{plan.plan_hash}",
+            plan.artifact_root_relative
+            or f"artifacts/research-strategy-inputs/{blake3_filename(plan.plan_hash)}",
         )
 
     def plan(self, document: dict[str, Any]) -> dict[str, object]:
@@ -509,7 +624,8 @@ class ResearchStrategyPreparation:
 
         Raises:
             ValueError: Parent uniqueness, input/kind/component/promotion or matured Alpha/Risk
-                support is invalid.
+                support is invalid. The Alpha parents are the installed components' lifecycle
+                studies, or one lifecycle study of a promoted study's own component.
         """
         require_no_pending_cleanup(self.session.workspace)
         request = FrozenPortfolioPreparationRequest.model_validate(document)
@@ -528,23 +644,16 @@ class ResearchStrategyPreparation:
             v.component_id for recipe in FROZEN_RESEARCH_BOOK_RECIPES for v in recipe.components
         }
         selected = [rows[str(task)].get("component_recipe_id") for task in request.alpha_task_ids]
-        if (
-            set(selected) != expected
-            or len(selected) != len(expected)
-            or rows[str(request.risk_task_id)]["kind"] != "risk.covariance-development"
-        ):
+        drafted = len(selected) == 1 and _is_study(selected[0])
+        if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or rows[
+            str(request.risk_task_id)
+        ]["kind"] != "risk.covariance-development":
             raise ValueError("research_strategy.parent_kind_or_component_mismatch")
         bundle = read_factor_bundle(self.session.workspace, request.input_binding_hash)
-        calibrated = {
-            v.component_id
-            for recipe in FROZEN_RESEARCH_BOOK_RECIPES
-            for v in recipe.components
-            if v.weight_rule == "mu.iv0"
-        }
         primary = next(
             row
             for row in rows.values()
-            if row.get("component_recipe_id") in calibrated
+            if _calibrated(row.get("component_recipe_id"))
             and row["task_id"] in {str(v) for v in request.alpha_task_ids}
         )
         schedule = self._economic_schedule(
@@ -601,7 +710,7 @@ class ResearchStrategyPreparation:
         output_root = (
             self._root(self._of(previous[0])).relative_to(self.session.workspace).as_posix()
             if previous
-            else f"artifacts/research-strategy-inputs/{request_hash}"
+            else f"artifacts/research-strategy-inputs/{blake3_filename(request_hash)}"
         )
         # The answer names this plan, never the owner's last one, which a concurrent plan
         # may have replaced in between.
@@ -871,9 +980,9 @@ class ResearchStrategyPreparation:
         path = (
             PortfolioResearchArtifactStore(self._root(plan)).root
             / CATEGORY
-            / f"{value.authority_hash}.json"
+            / f"{blake3_filename(value.authority_hash)}.json"
         )
-        for recipe in FROZEN_RESEARCH_BOOK_RECIPES:
+        for recipe in _books(value):
             LifecycleResearchScoreSource(manifest_path=path, recipe=recipe).verify()
         return value
 
@@ -992,81 +1101,170 @@ class ResearchStrategyPreparation:
                 _require_promoted(rows.get(str(parent), {}))
             store = PortfolioResearchArtifactStore(self._root(plan))
             relative = (
-                (store.root / CATEGORY / f"{authority.authority_hash}.json")
+                (store.root / CATEGORY / f"{blake3_filename(authority.authority_hash)}.json")
                 .relative_to(self.session.workspace)
                 .as_posix()
             )
             binding = ResearchWorkspaceArtifact(artifact_key=ARTIFACT_KEY, relative_path=relative)
-            # Validate installation before the atomic manifest publication.
-            packages = install_frozen_strategies(
-                artifacts={ARTIFACT_KEY: self.session.workspace / relative}
-            )
-            served = {
-                "strategy_package_ids": [v.package.strategy_id for v in packages],
-                "next_action": "READ_THE_PACKAGE_CONTROLS",
-                # The running Host serves the package at once: each package's whole-support
-                # book, the book whose review its activation reads.
-                "next_requests": {
-                    f"books:{v.package.strategy_id}": {
-                        "operation": "CONTROLS",
-                        "strategy_package_id": v.package.strategy_id,
-                    }
-                    for v in packages
-                },
-            }
             current = read_research_workspace_manifest(self.session.workspace)
-            if (
-                current.strategy_installation == "NON_DEFAULT_RESEARCH"
-                and current.strategy_artifacts == (binding,)
-            ):
-                admit_research_workspace(self.session.workspace)
-                return {
-                    "status": "REUSED_EXACT",
-                    "authority_hash": authority.authority_hash,
-                    **served,
-                }
-            if (
-                current.strategy_installation not in {"NOT_INSTALLED", "NON_DEFAULT_RESEARCH"}
-                or manifest_fields_hash(current, PLAN_FIELDS) != plan.workspace_manifest_hash
-            ):
+            if study_book(authority.components[0].component_id, authority.components) is not None:
+                return self._install_drafted(plan, authority, current, binding)
+            return self._install_slot(plan, authority, current, binding)
+
+    def _install_slot(
+        self,
+        plan: ResearchStrategyPlan,
+        authority: LifecyclePortfolioAuthority,
+        current: ResearchWorkspaceManifest,
+        binding: ResearchWorkspaceArtifact,
+    ) -> dict[str, object]:
+        """Install the installed books' authority in the research slot, beside any drafted
+        strategy; the previous slot, when there is one, stays readable. The mutation gate is
+        held by the caller."""
+        # Validate installation before the atomic manifest publication.
+        served = _served(
+            install_frozen_strategies(
+                artifacts={ARTIFACT_KEY: self.session.workspace / binding.relative_path}
+            )
+        )
+        if (
+            current.strategy_installation == "NON_DEFAULT_RESEARCH"
+            and current.strategy_artifacts == (binding,)
+        ):
+            admit_research_workspace(self.session.workspace)
+            return {"status": "REUSED_EXACT", "authority_hash": authority.authority_hash, **served}
+        if (
+            current.strategy_installation not in {"NOT_INSTALLED", "NON_DEFAULT_RESEARCH"}
+            or manifest_fields_hash(current, PLAN_FIELDS) != plan.workspace_manifest_hash
+        ):
+            raise ValueError("research_strategy.existing_installation_or_configuration_changed")
+        if current.strategy_installation == "NON_DEFAULT_RESEARCH":
+            # Keep the installation readable; validate its bindings before atomically
+            # replacing only the research slot, which a workspace of drafted strategies lacks.
+            admit_research_workspace(self.session.workspace)
+        return self._publish(
+            current,
+            {"strategy_artifacts": (binding,)},
+            authority=authority,
+            previous=next(
+                (
+                    blake3_from_filename(Path(v.relative_path).stem)
+                    for v in current.strategy_artifacts
+                ),
+                None,
+            ),
+            served=served,
+        )
+
+    def _publish(
+        self,
+        current: ResearchWorkspaceManifest,
+        changes: Mapping[str, object],
+        *,
+        authority: LifecyclePortfolioAuthority,
+        previous: str | None,
+        served: Mapping[str, object],
+    ) -> dict[str, object]:
+        """Publish one research installation's manifest change in the one write."""
+        values = {
+            name: getattr(current, name)
+            for name in type(current).model_fields
+            if name not in {"kind", "manifest_schema", "manifest_hash"}
+        }
+        values.update(changes, strategy_installation="NON_DEFAULT_RESEARCH")
+        updated = ResearchWorkspaceManifest.create(**values)
+
+        def install(now: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
+            # The gate is held since `current` was read, so it is the manifest the
+            # one write changes; were it not, nothing is installed.
+            if now != current:
                 raise ValueError("research_strategy.existing_installation_or_configuration_changed")
-            previous_non_default = None
-            if current.strategy_installation == "NON_DEFAULT_RESEARCH":
-                # Keep the previous immutable authority readable; validate its binding
-                # before atomically replacing only the research installation pointer.
-                admit_research_workspace(self.session.workspace)
-                previous_non_default = Path(current.strategy_artifacts[0].relative_path).stem
-            values = {
-                name: getattr(current, name)
-                for name in type(current).model_fields
-                if name not in {"kind", "manifest_schema", "manifest_hash"}
-            }
-            values.update(
-                strategy_artifacts=(binding,), strategy_installation="NON_DEFAULT_RESEARCH"
-            )
-            updated = ResearchWorkspaceManifest.create(**values)
+            return updated
 
-            def install(now: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
-                # The gate is held since `current` was read, so it is the manifest the
-                # one write changes; were it not, nothing is installed.
-                if now != current:
-                    raise ValueError(
-                        "research_strategy.existing_installation_or_configuration_changed"
-                    )
-                return updated
+        update_research_workspace_manifest(
+            self.session.workspace, install, gate=self.session.mutation_gate
+        )
+        return {
+            "status": "INSTALLED_NON_DEFAULT_RESEARCH",
+            "authority_hash": authority.authority_hash,
+            "workspace_manifest_hash": updated.manifest_hash,
+            "default_strategy_package_id": None,
+            "current_scoring_installed": False,
+            "previous_non_default_authority_hash": previous,
+            **served,
+        }
 
-            update_research_workspace_manifest(
-                self.session.workspace, install, gate=self.session.mutation_gate
+    def _install_drafted(
+        self,
+        plan: ResearchStrategyPlan,
+        authority: LifecyclePortfolioAuthority,
+        current: ResearchWorkspaceManifest,
+        binding: ResearchWorkspaceArtifact,
+    ) -> dict[str, object]:
+        """Append a strategy drafted from a study to the research installation list.
+
+        The same authority installed again keeps its minted id; a retired one is refused, since
+        retired is terminal. A strategy drafted earlier from the same study's component is
+        retired; while a person's activation binds its book, the install is refused. The
+        mutation gate is held by the caller.
+        """
+        held = current.research_strategies or ()
+        same = next((v for v in held if v.artifact == binding), None)
+        if same is not None and same.status == "RETIRED":
+            raise ValueError("research_strategy.drafted_strategy_retired")
+        strategy_id = (
+            same.strategy_id
+            if same is not None
+            else f"{DRAFTED_STRATEGY_PREFIX}{uuid7().hex.upper()}"
+        )
+        # Validate installation before the atomic manifest publication.
+        served = _served(
+            install_frozen_strategies(
+                artifacts={},
+                research_strategies={strategy_id: self.session.workspace / binding.relative_path},
             )
-            return {
-                "status": "INSTALLED_NON_DEFAULT_RESEARCH",
-                "authority_hash": authority.authority_hash,
-                "workspace_manifest_hash": updated.manifest_hash,
-                "default_strategy_package_id": None,
-                "current_scoring_installed": False,
-                "previous_non_default_authority_hash": previous_non_default,
-                **served,
-            }
+        )
+        if same is not None:
+            admit_research_workspace(self.session.workspace)
+            return {"status": "REUSED_EXACT", "authority_hash": authority.authority_hash, **served}
+        if manifest_fields_hash(current, PLAN_FIELDS) != plan.workspace_manifest_hash:
+            raise ValueError("research_strategy.existing_installation_or_configuration_changed")
+        component = authority.components[0].component_id
+        live = {
+            v.strategy_id: lifecycle_authority(
+                confined(self.session.workspace, v.artifact.relative_path)
+            )[1]
+            for v in held
+            if v.status != "RETIRED"
+        }
+        earlier = {
+            strategy: value.authority_hash
+            for strategy, value in live.items()
+            if value.components[0].component_id == component
+        }
+        if any(v.strategy_id in earlier and v.status == "ACTIVE" for v in held):
+            raise ValueError("research_strategy.drafted_strategy_active")
+        return self._publish(
+            current,
+            {
+                "research_strategies": (
+                    *(
+                        ResearchStrategyInstallation(
+                            strategy_id=v.strategy_id, artifact=v.artifact, status="RETIRED"
+                        )
+                        if v.strategy_id in earlier
+                        else v
+                        for v in held
+                    ),
+                    ResearchStrategyInstallation(
+                        strategy_id=strategy_id, artifact=binding, status="INSTALLED"
+                    ),
+                )
+            },
+            authority=authority,
+            previous=next(iter(earlier.values()), None),
+            served=served,
+        )
 
 
 @dataclass

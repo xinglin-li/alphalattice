@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import getpass
+import json
 import os
 import stat
 import sys
@@ -40,6 +41,7 @@ RUNNING_TEST: dict[str, object] = {"id": None, "private": False, "factory": None
 BACKUP_ROOT: Path | None = None
 DATA_ROOT: Path | None = None
 MODEL_STORE: Path | None = None
+WORKER_HOME: Path | None = None
 # The places a test may resolve a Host root to: the run's temporary roots, and for the model
 # store also an admitted shared kit. The person's own data, backup and model folders are never
 # among them, whatever a variable the run inherited names.
@@ -63,6 +65,12 @@ PERSON_RESOLVERS = (  # module, resolver, the variable naming its root, whether 
         "ALPHALATTICE_MODEL_STORE",
         True,  # its pointer file lies under the home folder
     ),
+)
+
+
+AGENT_HOMES = ("CODEX_HOME", "CLAUDE_CONFIG_DIR")
+HOME_READERS = (  # module, resolver: each names the agent host's folder a reader then opens
+    ("alphalattice.interface.local_application.native_usage", "session_root"),
 )
 
 
@@ -123,6 +131,21 @@ def _owned_only(
     return owned
 
 
+def _returns_owned(resolve: Any, where: str) -> Any:
+    @functools.wraps(resolve)
+    def owned(*args: Any, **kwargs: Any) -> Any:
+        # the resolver only names a path; the guard judges it before anything there is read
+        if _owned(found := resolve(*args, **kwargs), OWNED_ROOTS):
+            return found
+        raise AssertionError(
+            f"tests.person_root_resolved: {RUNNING_TEST.get('id') or 'a test'} reached {found} "
+            f"through {where}, outside this run's own roots; keep {' and '.join(AGENT_HOMES)} "
+            "set, or pass a home under tmp_path"
+        )
+
+    return owned
+
+
 def require_named_roots(entry: str) -> None:
     """Refuse, by name, a test helper run where no root of its own is named.
 
@@ -159,7 +182,12 @@ def guard_person_roots() -> None:
             where = f"{name}.{attribute}"
             GUARDED[resolve] = _owned_only(resolve, where, variable, reads_home, roots)
             setattr(sys.modules[name], attribute, GUARDED[resolve])
-    names = {attribute for _, attribute, _, _ in PERSON_RESOLVERS}
+    for name, attribute in HOME_READERS:
+        resolve = getattr(sys.modules.get(name), attribute, None)
+        if resolve is not None and resolve not in GUARDED.values():
+            GUARDED[resolve] = _returns_owned(resolve, f"{name}.{attribute}")
+            setattr(sys.modules[name], attribute, GUARDED[resolve])
+    names = {attribute for _, attribute, _, _ in PERSON_RESOLVERS} | {a for _, a in HOME_READERS}
     for module in list(sys.modules.values()):
         if getattr(module, "__name__", "").startswith("alphalattice."):
             space = vars(module)
@@ -266,19 +294,36 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
     os.environ["ALPHALATTICE_DATA_ROOT"] = str(DATA_ROOT)
     # The Host's model packs: an admitted shared kit (a read-only cache of packs), else one per
     # test process; never the person's own, which a run once loaded and filled.
-    global MODEL_STORE
+    global MODEL_STORE, WORKER_HOME
     MODEL_STORE = model_store_root(
         os.environ.get("ALPHALATTICE_MODEL_STORE", "").strip(),
         os.environ.get(SHARED_MODEL_KIT, "").strip(),
         lambda: tempfile.mkdtemp(prefix="alphalattice-test-models-", dir=backup_parent),
     )
     os.environ["ALPHALATTICE_MODEL_STORE"] = str(MODEL_STORE)
+    # The model installer remembers a selected store under Path.home() even with an explicit
+    # store. Give this process and its children a home of their own before tests can install it.
+    WORKER_HOME = Path(tempfile.mkdtemp(prefix="alphalattice-test-home-", dir=backup_parent))
+    home_locations = {"HOME": WORKER_HOME, "XDG_DATA_HOME": WORKER_HOME / ".local" / "share"}
+    if os.name == "nt":
+        home_locations.update(
+            USERPROFILE=WORKER_HOME,
+            APPDATA=WORKER_HOME / "AppData" / "Roaming",
+            LOCALAPPDATA=WORKER_HOME / "AppData" / "Local",
+        )
+    os.environ.update({name: str(path) for name, path in home_locations.items()})
+    # The agent hosts' homes: a test reads the Codex sessions and Claude projects it wrote, never
+    # the machine's own; one empty home each per test process, which a test may replace.
+    for variable in AGENT_HOMES:
+        os.environ[variable] = tempfile.mkdtemp(prefix="alphalattice-test-home-", dir=backup_parent)
     _declare_environment(
         {
             "ALPHALATTICE_SHELL",
             "ALPHALATTICE_DATA_ROOT",
             "ALPHALATTICE_BACKUP_ROOT",
             "ALPHALATTICE_MODEL_STORE",
+            *home_locations,
+            *AGENT_HOMES,
         },
         "test-worker-roots",
     )
@@ -286,6 +331,17 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
     if basetemp is not None:
         OWNED_ROOTS.append(Path(os.path.abspath(str(basetemp))).parent)
     MODEL_ROOTS[:] = [*OWNED_ROOTS, MODEL_STORE]
+
+
+def declare_launcher() -> None:
+    """Keep the product's frozen view free of the launcher marker the suite popped."""
+    _declare_environment({"UV_RUN_RECURSION_DEPTH"}, "test-launcher")
+
+
+def declare_outside_agent_session(names: set[str]) -> None:
+    """Keep the product's frozen view free of the agent session and trace the suite popped: a
+    session left there names every in-process request, and the Host binds it."""
+    _declare_environment(names, "test-outside-agent-session")
 
 
 def _declare_environment(names: set[str], kind: str) -> None:
@@ -449,6 +505,7 @@ moves into the catalog."""
 def _portfolio_results(copy: Path) -> list[tuple[str, str, str]]:
     """The Portfolio results `copy`'s files name: kind, digest and table, in a fixed order."""
     from alphalattice.foundation.data_layer.upgrade import workspace_files  # lazy: a copy's only
+    from alphalattice.kernel.identity import blake3_from_filename
 
     found = set()
     for path in workspace_files(copy):
@@ -456,7 +513,10 @@ def _portfolio_results(copy: Path) -> list[tuple[str, str, str]]:
         named = PORTFOLIO_RESULTS.get((path.parents[depth].name, path.parent.name))
         if path.suffix == ".json" and named is not None:
             kind, table = named
-            found.add((kind, path.stem, table))
+            digest = blake3_from_filename(path.stem)
+            if digest is None:
+                raise ValueError(f"Portfolio copy has an invalid result filename: {path}")
+            found.add((kind, digest, table))
     return sorted(found)
 
 
@@ -484,14 +544,52 @@ def carry_served_copy(workspace: Path, copy: Path) -> None:
         _carry_recorded_review(copy, source, target)
 
 
+def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
+    """`copy` moved from `source` to `target` as a Host serving it there needs: the workspace
+    re-admitted (`world.carry_workspace`) and each binding it carries keeping its versions, carried
+    into `target`'s catalog (`world.carry_selection`)."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        named_workspace_id,  # lazy: a golden copy's only
+    )
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.inputs import CARRIED
+    from alphalattice.foundation.market_data_ops.storage import world
+
+    if (copy / "market-data.duckdb").is_file():
+        world.carry_workspace(source, copy / "market-data.duckdb")
+    carried = copy / CARRIED
+    bindings = [
+        carried / digest.partition(":")[2]
+        for manifest in sorted(carried.glob("*.json"))
+        for relative, digest in json.loads(manifest.read_bytes())
+        if relative.endswith("market-data.duckdb")
+    ]
+    if not bindings:
+        return
+    with history.own_root(target):
+        history.open_history(str(named_workspace_id(copy)), copy.name, copy.resolve())
+        try:
+            for database in bindings:
+                world.carry_selection(source, database)
+        finally:
+            history.close_history()
+
+
 def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Path:
     """`copy`, a copy of a workspace served on the data root `source`, its execution outcomes
     and catalog-held Risk and Portfolio results carried into `root`, the copy's own served root
-    unless named. A Host on a fresh root needs those catalog rows to read or back up the copied
-    workspace. The recorded review shares that root, so its nested Evidence locators need
-    their exact original bodies there too. An in-process Host names its data root explicitly."""
+    unless named, and the world rows its market selections name
+    (`_with_its_market_selections`). A Host on a fresh root needs those catalog rows to read or back
+    up the copied workspace. The recorded review shares that root, so its nested Evidence
+    locators need their exact original bodies there too. Rebind the copy's own manifest to the
+    root that carries these outcomes. An in-process Host names its data root explicitly."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (
+        recorded_data_root,  # lazy: only a copied workspace reads its manifest
+    )
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
+        publish_research_workspace_manifest,
+        read_research_workspace_manifest,
     )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         committed_outcome_chunks,
@@ -503,6 +601,16 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
     )
     from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactError
 
+    target = served_root(copy) if root is None else root
+    recorded = recorded_data_root(copy)
+    if recorded is not None and recorded != str(target.resolve()):
+        manifest = read_research_workspace_manifest(copy)
+        publish_research_workspace_manifest(
+            copy, manifest.model_copy(update={"data_root": str(target.resolve())})
+        )
+    if Path(os.path.realpath(target)) != Path(os.path.realpath(source)):
+        with owning(source, target):
+            _with_its_market_selections(copy, source, target)
     held = sorted(
         {c.content_hash for _store, c, file in committed_outcome_chunks(copy) if not file.exists()}
     )
@@ -515,7 +623,6 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
     evidence = copy / "recorded-review/evidence"
     if not held and not results and not risk and not evidence.is_dir():
         return copy
-    target = served_root(copy) if root is None else root
     with owning(source, target):
         _carry_recorded_review(copy, source, target)
         with history.own_root(source):
@@ -630,9 +737,13 @@ def admitted(workspace: Path) -> Path:
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,
     )
+    from alphalattice.control.product_host.research_authoring.factor_inputs import (
+        carried_binding_checker,
+    )
     from alphalattice.foundation.data_layer import history
 
-    history.move_carried(workspace.resolve(), str(named_workspace_id(workspace)))
+    named, root = str(named_workspace_id(workspace)), workspace.resolve()
+    history.move_carried(root, named, input_check=carried_binding_checker(root))
     return workspace
 
 

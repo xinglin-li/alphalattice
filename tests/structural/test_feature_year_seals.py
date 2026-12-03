@@ -15,6 +15,8 @@ SCHEMA = {
 }
 ADJUSTED_WRITE = re.compile(
     r"\b(?:INSERT(?:\s+OR\s+REPLACE)?\s+INTO|MERGE\s+INTO|DELETE\s+FROM|UPDATE)\s+"
+    # the table by name, or the physical table its read overlay names (market_snapshots)
+    r"(?:\"\s*\+\s*market_snapshots\.pending_table\([^,]+,\s*\")?"
     r"provider_adjusted_close_current\b"
 )
 
@@ -97,7 +99,7 @@ def test_the_adjusted_close_writer_keeps_its_years_facts() -> None:
     writers = _writers(
         "provider_adjusted_close_current",
         ADJUSTED_WRITE,
-        "record_year_facts(",
+        "record_year_facts_by_scope(",
         "forget_year_facts(",
     )
     market = "foundation/market_data_ops/storage/duckdb.py"

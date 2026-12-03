@@ -62,6 +62,39 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
 _bootstrap_data = tempfile.TemporaryDirectory(prefix="alphalattice-test-bootstrap-")
 os.environ["ALPHALATTICE_DATA_ROOT"] = _bootstrap_data.name
 os.environ["ALPHALATTICE_BACKUP_ROOT"] = str(Path(_bootstrap_data.name) / "backups")
+# The user's cache (source identity's canonical forms) is this process's own, never the person's;
+# from the session's start it lives under the temporary root every layer's tests may read.
+os.environ["ALPHALATTICE_CACHE_ROOT"] = str(Path(_bootstrap_data.name) / "cache")
+# The suite is offline however it is started, as CI and the commit stage already start it; a test
+# of the network-on path opts out with monkeypatch and says so in its docstring.
+os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
+
+# A test's Git acts on the repository it names, under a configuration the suite owns. A Git hook
+# exports the variables that bind Git to the committing repository (git rev-parse
+# --local-env-vars, less its config injection), and every Git command a test starts would act on
+# that repository whatever its -C names; popped at import, so no worker inherits them.
+REPOSITORY_BINDING = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_CONFIG",
+)
+for _variable in REPOSITORY_BINDING:
+    os.environ.pop(_variable, None)
+# A test names the product's command as its own interpreter does, whichever launcher started the
+# run: under `uv run` the product would ask uv for its tool folder and print the machine's own
+# installed command. A test of that launcher sets the marker itself.
+os.environ.pop("UV_RUN_RECURSION_DEPTH", None)
+environment.declare_launcher()
 
 pytest_plugins = [
     "devtools.testing.collection",
@@ -230,10 +263,27 @@ def host_local_clock(monkeypatch):
 # variable, or the W3C TRACEPARENT and BAGGAGE of the process that started the run, would
 # otherwise ride into each request the tests send, and into its activity and its call spans
 # (LAWS OP13). A test that needs one sets it itself. Popped at import, so each worker and the
-# commands it starts inherit none.
+# commands it starts inherit none, and cleared from the product's frozen view, which an earlier
+# import may already have taken with the runner's own.
 _MAINTAINER_THREAD = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID")
-for _variable in (*(name for _vendor, name in AGENT_SESSION_VARIABLES), *TRACE_VARIABLES):
+_OUTSIDE_SESSION = {*(name for _vendor, name in AGENT_SESSION_VARIABLES), *TRACE_VARIABLES}
+for _variable in _OUTSIDE_SESSION:
     os.environ.pop(_variable, None)
+environment.declare_outside_agent_session(_OUTSIDE_SESSION)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def git_owned_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Each Git a test starts reads a global configuration the suite owns, never the machine's:
+    no identity, alias, hook path or template the person set, and line endings the test's own on
+    every host (a Windows system autocrlf=true never decides what a fixture commits)."""
+    config = tmp_path_factory.getbasetemp() / "gitconfig"
+    config.write_text(
+        "[core]\n\tlongpaths = true\n\tautocrlf = false\n\tsafecrlf = false\n", encoding="utf-8"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_CONFIG_GLOBAL", str(config))
+        yield
 
 
 @pytest.fixture
@@ -753,6 +803,10 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     build. A read-only check decides freshness, including a removed output; no old marker
     or manifest alone can stand in for the actual files.
     """
+    from alphalattice.kernel.config import CACHE_ROOT_ENV, Change, declare
+
+    os.environ[CACHE_ROOT_ENV] = str(session.config._tmp_path_factory.getbasetemp() / "user-cache")
+    declare(Change("test-user-cache", {CACHE_ROOT_ENV: os.environ[CACHE_ROOT_ENV]}))
     if hasattr(session.config, "workerinput") or session.config.option.collectonly:
         return
     if factory := getattr(evaluation, "golden_controller", None):
@@ -801,27 +855,19 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """A collected module that may build the shared risk golden finds it published first."""
+    """Every golden variant the collected tests read is published before the first test runs
+    (golden_variants.GOLDEN_VARIANTS); a reader asking for an undeclared one stops the session."""
     builder = sys.modules.get("tests.researcher_methodology_surface.real_workspace")
     if builder is not None and not session.config.option.collectonly:
+        from tests.researcher_methodology_surface import golden_variants
+
+        try:
+            variants = golden_variants.variants_read(session.items)
+        except golden_variants.GoldenVariantUndeclared as error:
+            raise pytest.UsageError(str(error)) from None
         (root := builder._golden_root()).mkdir(parents=True, exist_ok=True)
         with environment.project_scope(root, root):  # confined like any test's build
-            external = any("external_factor_workspace" in i.fixturenames for i in session.items)
-            # This fixture builds a different, smaller universe than the default Risk workspace.
-            membership = [i for i in session.items if "stopped_change" in i.fixturenames]
-            if not membership or len(membership) != len(session.items) or external:
-                builder.warm_real_risk_golden(external=external)
-            for symbols in dict.fromkeys(tuple(i.module.MEMBERS) for i in membership):
-                builder.warm_real_risk_golden(symbols=symbols, sector_size=len(symbols))
-            if any(
-                hasattr(i, "callspec") and i.callspec.params.get("input_seed") == "development"
-                for i in session.items
-            ):
-                builder.warm_real_risk_golden(symbols=builder.DEVELOPMENT_SYMBOLS)
-            # `revision_seed` asks for `prepared` only when it builds: list both names.
-            if any({"prepared", "revision_seed"} & set(i.fixturenames) for i in session.items):
-                symbols, sector_size = builder.READINESS_UNIVERSE
-                builder.warm_real_risk_golden(symbols=symbols, sector_size=sector_size)
+            builder.warm_real_risk_golden(*variants)
         if any("fresh_workspace" in item.fixturenames for item in session.items):
             factory = session.config._tmp_path_factory
             base = factory.getbasetemp()
@@ -829,24 +875,6 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                 base = base.parent
             with environment.project_scope(base, base):
                 builder.session_fresh_seed(factory)
-    # A collected module whose cases read a shared world too slow to build inside a case's
-    # bound names its warm (`WARM_BEFORE_TESTS`): published here, under the same golden run
-    # `golden_cache` binds, so it is the keyed entry its cases read.
-    warms = {
-        warm: None
-        for item in session.items
-        for warm in getattr(getattr(item, "module", None), "WARM_BEFORE_TESTS", ())
-    }
-    if warms and not session.config.option.collectonly:
-        temporary = session.config._tmp_path_factory.getbasetemp()
-        base = temporary.parent if os.environ.get("PYTEST_XDIST_WORKER") else temporary
-        kwargs = {}
-        if hasattr(evaluation, "GoldenRuntime"):
-            kwargs.update(runtime=environment.golden_runtime(), controller=False)
-        run = getattr(evaluation, "golden_run", nullcontext)(temporary, **kwargs)
-        with environment.project_scope(base, base), run:
-            for warm in warms:
-                warm(base)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -965,7 +993,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             if goldens := getattr(session.config, "_golden_cleanup", None):
                 cleanup.callback(goldens.close)
             cleanup.callback(_verify_session_seeds)
-            for root in (environment.BACKUP_ROOT, environment.DATA_ROOT):
+            for root in (environment.BACKUP_ROOT, environment.DATA_ROOT, environment.WORKER_HOME):
                 if root is not None and not session.testsfailed:  # it outlived every run
                     cleanup.callback(evaluation.golden_workspaces.remove_tree, root, root.parent)
     except Exception as error:

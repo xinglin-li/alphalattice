@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -7,12 +7,14 @@ For the versioned wheel command and Claude Code plugin, see
 Give your agent the repository link and one research intent. It installs
 AlphaLattice and continues in the same session. The
 [setup procedure](../../.agents/skills/alphalattice-research/references/operating.md)
-covers locked Python 3.12 and uv dependencies, the editable checkout or installed
+covers locked Python 3.14 and uv dependencies, the editable checkout or installed
 wheel, and Local Web. The [README](../../README.md) states the scope of platform checks.
 
 ## Prerequisites by system
 
-Every system needs Python 3.12, uv and a browser; the lock brings the Node that builds the Workbench.
+The 0.2.10 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+uses locked Node dependencies to build the Workbench. When moving from an earlier
+release, [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
 - **macOS:** libomp, which LightGBM loads to train and score models: `brew install libomp`.
@@ -49,7 +51,7 @@ holds the installation and launch procedure.
    uv run python scripts/build_local_web_ui.py --product
    uv export --locked --all-extras --no-dev --no-emit-project --no-hashes --output-file .venv/alphalattice-runtime-requirements.txt
    uv run python -c "from pathlib import Path; from scripts.release.wheel_build import runtime_overrides; Path('.venv/alphalattice-runtime-overrides.txt').write_bytes(runtime_overrides().encode())"
-   uv tool install --compile-bytecode --python 3.12 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt
+   uv tool install --compile-bytecode --python 3.14 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt
    ```
 
    Run the retrieval runtime's offline fill exactly as the doctor prints it.
@@ -75,25 +77,38 @@ holds the installation and launch procedure.
    before its Host starts; the optional user layer and its backup are not research
    prerequisites.
 
-5. Start one Host on an explicit workspace and keep its printed launch link:
+5. Choose a fresh data root, then start one Host on a new workspace and keep
+   its printed launch link. Run in a folder whose `alphalattice-data` is new for
+   0.2.10.
 
    ```powershell
+   $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
    alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
    ```
 
    On Claude Code desktop, the agent can start it in the app's Terminal panel.
    Without a panel, the first start can ask you to run the offered
    `terminal_command` once in a terminal you own, outside the agent's command
-   shell. Tell the agent when it is running so it can continue. If Codex cannot
-   detach the Host, follow its offered terminal route as well. A detached Host stays
-   up between sessions and stops by itself
-   once no work is owed and it has been idle for its configured period. This startup step is separate from the network-permission
-   question. Follow the returned startup answer and keep its ready link.
+   shell. If the answer includes `terminal_environment`, set those environment
+   variables in that terminal before running the command. Tell the agent when
+   the Host is running so it can continue. If Codex cannot
+   detach the Host, follow its offered terminal route as well. A detached Host
+   stops after 15 idle minutes when no work is due. To keep it resident, add
+   `--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future
+   launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.
 
    The [agent guide](../../AGENTS.md) says how the agent opens that link visibly
    in its coding app's Workbench pane. Reuse a Host already serving this workspace.
 
-6. Start the first use with your exact sentence and the date you named:
+6. If the doctor says the configured project has no native Session binding,
+   run the offered bind command from that project, in the intended agent session,
+   once the workspace Host is ready. Keep the same data root.
+
+   ```powershell
+   alphalattice --workspace "workspaces/my-research" session bind
+   ```
+
+7. Start the first use with your exact sentence and the date you named:
 
    ```powershell
    alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-19, reviewed." --date 2026-10-19
@@ -116,9 +131,25 @@ $toolDir = uv tool dir
 & "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> configure --host claude-code
 ```
 
-On macOS and Linux that interpreter is `bin/python`. Then run the doctor again,
-start the Host with an explicit workspace and follow the same first-use and goal
-rules above.
+On macOS and Linux that interpreter is `bin/python`. Run the doctor again.
+Start the Host with a fresh data root and a new workspace from the configured
+agent project. In PowerShell:
+
+```powershell
+$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser
+```
+
+In bash:
+
+```bash
+export ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data"
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser
+```
+
+Keep this data root for subsequent commands. If the doctor asks you to bind
+the Session, use its `session bind` command from the intended agent session,
+naming this workspace. Follow the same first-use and goal rules above.
 
 ## First preparation
 

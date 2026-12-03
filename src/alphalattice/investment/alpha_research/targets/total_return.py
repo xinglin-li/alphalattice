@@ -9,15 +9,16 @@ from typing import Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.quant.cross_section import (
     median_mad_winsor,
 )
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
-from .execution_outcome import AlphaTargetBoundaryError
+from .execution_outcome import AlphaTargetBoundaryError, _target_axes
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -36,7 +37,7 @@ _REQUIRED_COLUMNS = frozenset(
         "simple_economic_return",
     }
 )
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -167,7 +168,7 @@ def total_return_array_identity(values: FloatArray) -> str:
             {
                 "dtype": str(contiguous.dtype),
                 "shape": list(contiguous.shape),
-                "content": identity_sha256(contiguous.tobytes()).hexdigest(),
+                "content": tagged_blake3(identity_blake3(contiguous.tobytes())),
             }
         )
     )
@@ -327,6 +328,94 @@ def _return_reference_statistics(
     return bounded, center, dispersion, mad, lower, upper
 
 
+@dataclass(frozen=True, slots=True)
+class _TotalReturnFit:
+    bounded: FloatArray
+    centered: FloatArray
+    admitted: FloatArray
+    dispersion: FloatArray
+    lower: FloatArray
+    upper: FloatArray
+    finite_count: npt.NDArray[np.int64]
+    nominal: npt.NDArray[np.int64]
+    coverage: FloatArray
+    available: npt.NDArray[np.bool_]
+    mad: FloatArray
+
+
+def _fit_total_return_targets(
+    raw: FloatArray,
+    recipe: TotalReturnAlphaTargetRecipe,
+    reference_eligible: npt.NDArray[np.bool_] | None,
+    nominal_member_count: npt.NDArray[np.int64] | None,
+) -> _TotalReturnFit:
+    """Fit the target once on the common session-by-listing array."""
+    session_count, listing_count = raw.shape
+    if (reference_eligible is not None) != (recipe.coverage_transform is not None) or (
+        nominal_member_count is not None and reference_eligible is None
+    ):
+        raise AlphaTargetBoundaryError("alpha_research.total_return_reference_contract_mismatch")
+    if reference_eligible is None:
+        bounded, center, dispersion, mad, lower, upper = _return_reference_statistics(raw, recipe)
+        finite_count = np.isfinite(raw).sum(axis=1)
+        nominal: npt.NDArray[np.int64] = np.full(session_count, listing_count, dtype=np.int64)
+    else:
+        if reference_eligible.shape != raw.shape or reference_eligible.dtype != np.bool_:
+            raise AlphaTargetBoundaryError("alpha_research.total_return_reference_axis_invalid")
+        nominal = (
+            reference_eligible.sum(axis=1) if nominal_member_count is None else nominal_member_count
+        )
+        if (
+            nominal.shape != (session_count,)
+            or nominal.dtype != np.int64
+            or np.any(nominal < reference_eligible.sum(axis=1))
+            or np.any(nominal > listing_count)
+            or np.any(nominal < 1)
+        ):
+            raise AlphaTargetBoundaryError("alpha_research.total_return_nominal_population_invalid")
+        center = np.full(session_count, np.nan, dtype=np.float64)
+        dispersion = np.full_like(center, np.nan)
+        mad = np.full_like(center, np.nan)
+        lower = np.full_like(center, np.nan)
+        upper = np.full_like(center, np.nan)
+        masks, inverse = np.unique(reference_eligible, axis=0, return_inverse=True)
+        for index, mask in enumerate(masks):
+            days, members = np.flatnonzero(inverse == index), np.flatnonzero(mask)
+            if not len(members):
+                continue
+            _, c, d, m, lo, hi = _return_reference_statistics(
+                np.ascontiguousarray(raw[np.ix_(days, members)]), recipe
+            )
+            center[days], dispersion[days], mad[days], lower[days], upper[days] = c, d, m, lo, hi
+        bounded = np.clip(raw, lower[:, None], upper[:, None])
+        finite_count = (reference_eligible & np.isfinite(raw)).sum(axis=1)
+    centered = bounded - center[:, None]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        target = centered / dispersion[:, None]
+    coverage = finite_count / nominal
+    available = (
+        (coverage >= recipe.minimum_coverage)
+        & (finite_count >= recipe.minimum_eligible_rows)
+        & np.isfinite(mad)
+        & (mad != 0.0)
+        & np.isfinite(dispersion)
+        & (dispersion != 0.0)
+    )
+    return _TotalReturnFit(
+        bounded=bounded,
+        centered=centered,
+        admitted=np.where(available[:, None] & np.isfinite(target), target, np.nan),
+        dispersion=np.where(available, dispersion, np.nan),
+        lower=lower,
+        upper=upper,
+        finite_count=finite_count,
+        nominal=nominal,
+        coverage=coverage,
+        available=available,
+        mad=mad,
+    )
+
+
 def compile_total_return_alpha_target_surface(
     *,
     source_table: pa.Table,
@@ -347,16 +436,16 @@ def compile_total_return_alpha_target_surface(
     ordered = source_table.sort_by(
         [("formation_session", "ascending"), ("listing_id", "ascending")]
     ).combine_chunks()
-    session_values = tuple(cast(list[date], ordered["formation_session"].to_pylist()))
-    holding_end_values = tuple(cast(list[date], ordered["holding_end_session"].to_pylist()))
-    listing_values = tuple(str(value) for value in ordered["listing_id"].to_pylist())
-    if len(set(zip(session_values, listing_values, strict=True))) != ordered.num_rows or any(
-        holding_end <= formation
-        for formation, holding_end in zip(session_values, holding_end_values, strict=True)
+    holding_end = ordered["holding_end_session"]
+    keys = ordered.select(["formation_session", "listing_id"])
+    if (
+        keys.group_by(keys.column_names).aggregate([]).num_rows != ordered.num_rows
+        or not pc.all(
+            pc.greater(holding_end, ordered["formation_session"]), skip_nulls=False, min_count=0
+        ).as_py()
     ):
         raise AlphaTargetBoundaryError("alpha_research.total_return_target_source_duplicated")
-    sessions = tuple(sorted(set(session_values)))
-    listings = tuple(sorted(set(listing_values)))
+    sessions, listings = _target_axes(ordered)
     if ordered.num_rows != len(sessions) * len(listings):
         raise AlphaTargetBoundaryError("alpha_research.total_return_target_surface_incomplete")
     raw = np.asarray(
@@ -369,114 +458,69 @@ def compile_total_return_alpha_target_surface(
     if bool(np.isinf(raw).any()) or bool(np.isinf(simple).any()):
         raise AlphaTargetBoundaryError("alpha_research.total_return_target_source_nonfinite")
 
-    if (reference_eligible is not None) != (recipe.coverage_transform is not None) or (
-        nominal_member_count is not None and reference_eligible is None
-    ):
-        raise AlphaTargetBoundaryError("alpha_research.total_return_reference_contract_mismatch")
+    fit = _fit_total_return_targets(raw, recipe, reference_eligible, nominal_member_count)
+    lower, upper = fit.lower, fit.upper
+    available, coverage, finite_count = fit.available, fit.coverage, fit.finite_count
+    mad = fit.mad
     reference_identity = None
-    if reference_eligible is None:
-        bounded, center, dispersion, mad, lower, upper = _return_reference_statistics(raw, recipe)
-        finite_count = np.isfinite(raw).sum(axis=1)
-        nominal: npt.NDArray[np.int64] = np.full(len(sessions), len(listings), dtype=np.int64)
-    else:
-        if reference_eligible.shape != raw.shape or reference_eligible.dtype != np.bool_:
-            raise AlphaTargetBoundaryError("alpha_research.total_return_reference_axis_invalid")
-        nominal = (
-            reference_eligible.sum(axis=1) if nominal_member_count is None else nominal_member_count
-        )
-        if (
-            nominal.shape != (len(sessions),)
-            or nominal.dtype != np.int64
-            or np.any(nominal < reference_eligible.sum(axis=1))
-            or np.any(nominal > len(listings))
-            or np.any(nominal < 1)
-        ):
-            raise AlphaTargetBoundaryError("alpha_research.total_return_nominal_population_invalid")
-        center, dispersion, mad, lower, upper = (
-            np.full(len(sessions), np.nan, dtype=np.float64) for _ in range(5)
-        )
-        masks, inverse = np.unique(reference_eligible, axis=0, return_inverse=True)
-        for index, mask in enumerate(masks):
-            days, members = np.flatnonzero(inverse == index), np.flatnonzero(mask)
-            if not len(members):
-                continue
-            _, c, d, m, lo, hi = _return_reference_statistics(
-                np.ascontiguousarray(raw[np.ix_(days, members)]), recipe
-            )
-            center[days], dispersion[days], mad[days], lower[days], upper[days] = c, d, m, lo, hi
-        bounded = np.clip(raw, lower[:, None], upper[:, None])
-        finite_count = (reference_eligible & np.isfinite(raw)).sum(axis=1)
+    if reference_eligible is not None:
         reference_identity = str(
             canonical_hash(
                 {
                     "eligible": total_return_array_identity(reference_eligible.astype(np.float64)),
-                    "nominal": total_return_array_identity(nominal.astype(np.float64)),
+                    "nominal": total_return_array_identity(fit.nominal.astype(np.float64)),
                     "coverage_transform": recipe.coverage_transform,
                 }
             )
         )
-    centered = bounded - center[:, None]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        target = centered / dispersion[:, None]
-    coverage = finite_count / nominal
-    available = (
-        (coverage >= recipe.minimum_coverage)
-        & (finite_count >= recipe.minimum_eligible_rows)
-        & np.isfinite(mad)
-        & (mad != 0.0)
-        & np.isfinite(dispersion)
-        & (dispersion != 0.0)
-    )
-    admitted = np.where(available[:, None] & np.isfinite(target), target, np.nan)
-    admitted_dispersion = np.where(available, dispersion, np.nan)
     clipped = np.isfinite(raw) & ((raw < lower[:, None]) | (raw > upper[:, None]))
     if reference_eligible is not None:
         clipped &= reference_eligible
-    reasons = tuple(
-        None
-        if available[index]
-        else (
-            "COVERAGE_BELOW_MINIMUM"
-            if coverage[index] < recipe.minimum_coverage
-            else (
-                "ELIGIBLE_ROWS_BELOW_MINIMUM"
-                if finite_count[index] < recipe.minimum_eligible_rows
-                else (
-                    "SOURCE_MAD_INVALID"
-                    if not np.isfinite(mad[index]) or mad[index] == 0.0
-                    else "CROSS_SECTIONAL_DISPERSION_INVALID"
-                )
-            )
-        )
-        for index in range(len(sessions))
+    clipped_counts = clipped.sum(axis=1)
+    available_column = pa.array(available, type=pa.bool_())
+    reasons = pc.case_when(
+        pa.StructArray.from_arrays(
+            [
+                available_column,
+                pa.array(coverage < recipe.minimum_coverage),
+                pa.array(finite_count < recipe.minimum_eligible_rows),
+                pa.array(~np.isfinite(mad) | (mad == 0.0)),
+            ],
+            names=["available", "coverage", "eligible_rows", "source_mad"],
+        ),
+        pa.scalar(None, type=pa.string()),
+        "COVERAGE_BELOW_MINIMUM",
+        "ELIGIBLE_ROWS_BELOW_MINIMUM",
+        "SOURCE_MAD_INVALID",
+        "CROSS_SECTIONAL_DISPERSION_INVALID",
     )
     targets = pa.table(
         {
             "formation_session": ordered["formation_session"],
             "holding_end_session": ordered["holding_end_session"],
             "listing_id": ordered["listing_id"],
-            "fit_target": pa.array(admitted.reshape(-1), type=pa.float64()),
+            "fit_target": pa.array(fit.admitted.reshape(-1), type=pa.float64()),
             "raw_log_execution_return": ordered["fit_target"],
             "simple_economic_return": ordered["simple_economic_return"],
-            "bounded_log_execution_return": pa.array(bounded.reshape(-1), type=pa.float64()),
-            "universe_centered_return": pa.array(centered.reshape(-1), type=pa.float64()),
+            "bounded_log_execution_return": pa.array(fit.bounded.reshape(-1), type=pa.float64()),
+            "universe_centered_return": pa.array(fit.centered.reshape(-1), type=pa.float64()),
         }
     ).combine_chunks()
     dispersion_table = pa.table(
         {
             "formation_session": pa.array(sessions, type=pa.date32()),
             "cross_sectional_dispersion": pa.array(
-                admitted_dispersion, mask=~available, type=pa.float64()
+                fit.dispersion, mask=~available, type=pa.float64()
             ),
             "eligible_listing_count": pa.array(finite_count, type=pa.int64()),
-            "clipped_listing_count": pa.array(clipped.sum(axis=1), type=pa.int64()),
+            "clipped_listing_count": pa.array(clipped_counts, type=pa.int64()),
             "clipped_fraction": pa.array(
-                clipped.sum(axis=1) / np.maximum(finite_count, 1), type=pa.float64()
+                clipped_counts / np.maximum(finite_count, 1), type=pa.float64()
             ),
-            "available": pa.array(available, type=pa.bool_()),
-            "unavailable_reason": pa.array(reasons, type=pa.string()),
+            "available": available_column,
+            "unavailable_reason": reasons,
             **(
-                {"nominal_listing_count": pa.array(nominal), "coverage": pa.array(coverage)}
+                {"nominal_listing_count": pa.array(fit.nominal), "coverage": pa.array(coverage)}
                 if reference_eligible is not None
                 else {}
             ),
@@ -494,17 +538,20 @@ def compile_total_return_alpha_target_surface(
             [(float(left), float(right)) for left, right in zip(lower, upper, strict=True)]
         )
     )
+    encoded_end = pc.dictionary_encode(holding_end.chunk(0))
+    end_dates = cast(list[date], encoded_end.dictionary.to_pylist())
+    iso_end = pa.array([day.isoformat() for day in end_dates], type=pa.string())
     lane_values: dict[str, object] = {
         "kind": "TotalReturnTargetLaneIdentity",
         "raw_log_execution_return_identity": total_return_array_identity(raw),
         "simple_economic_return_identity": total_return_array_identity(simple),
-        "bounded_log_execution_return_identity": total_return_array_identity(bounded),
-        "universe_centered_return_identity": total_return_array_identity(centered),
-        "cross_sectional_dispersion_identity": total_return_array_identity(admitted_dispersion),
-        "fit_target_identity": total_return_array_identity(admitted),
+        "bounded_log_execution_return_identity": total_return_array_identity(fit.bounded),
+        "universe_centered_return_identity": total_return_array_identity(fit.centered),
+        "cross_sectional_dispersion_identity": total_return_array_identity(fit.dispersion),
+        "fit_target_identity": total_return_array_identity(fit.admitted),
         "clipping_boundary_identity": boundary_identity,
         "holding_end_sessions_hash": str(
-            canonical_hash([value.isoformat() for value in holding_end_values])
+            canonical_hash(pc.take(iso_end, encoded_end.indices).to_pylist())
         ),
         "ordered_sessions_hash": str(canonical_hash([value.isoformat() for value in sessions])),
         "ordered_listing_ids_hash": str(canonical_hash(list(listings))),

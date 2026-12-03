@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import builtins
 import codecs
+import errno
 import io
 import sys
 import tempfile
@@ -32,15 +33,37 @@ class Call(NamedTuple):
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
 
 
+def closed_output_pipe(error: OSError, output: TextIO) -> bool:
+    """Windows may report EINVAL when flushing a pipe whose reader has closed."""
+    if isinstance(error, BrokenPipeError):
+        return True
+    if sys.platform != "win32" or error.errno != errno.EINVAL:
+        return False
+    import ctypes  # lazy: inspect a Windows pipe handle
+    import msvcrt  # lazy: the CRT handle API is Windows-only
+
+    try:
+        handle = msvcrt.get_osfhandle(output.fileno())
+        return bool(
+            ctypes.windll.kernel32.GetFileType(ctypes.c_void_p(handle)) == 3
+        )  # FILE_TYPE_PIPE
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def environment() -> Mapping[str, str]:
     """Read the command's presentation environment."""
     call = CLI_CALL.get()
     return process_config().public if call is None else call.environment
 
 
-def command_prefix(*, portable: bool = False) -> tuple[str, ...]:
-    """Keep the proven portable launcher of a forwarded command."""
-    return layout_command_prefix(portable=portable or CLI_CALL.get() is not None)
+def command_prefix(*, portable: bool = False, action: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """Name the command as the full CLI would in the command's shell: a forwarded command's from
+    the settings and directory it carried. A bundled action uses its role's installed tool."""
+    call = CLI_CALL.get()
+    if call is None or action:
+        return layout_command_prefix(portable=portable, action=action)
+    return layout_command_prefix(portable=portable, environment=call.environment, cwd=call.cwd)
 
 
 def cwd() -> Path:

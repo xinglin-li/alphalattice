@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from functools import cache
@@ -13,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 
 @cache
@@ -45,7 +45,8 @@ def person_question(code: str, *, operation: str | None = None) -> dict[str, Any
 NETWORK_QUESTION = "network.workspace_access"
 """The person's question for network access outside a delegation: put by every network stop and by
 an update plan whose provider work the workspace's network does not admit."""
-CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": "review.analyst_reads"}
+ANALYST_READS_QUESTION = "review.analyst_reads"
+CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a
 retyped question, so it is refused with the code that carries the words."""
 
@@ -73,7 +74,8 @@ def relayed_question(operation: str, code: str | None, asked: str | None) -> tup
     With a code its words are taken (or checked, when the agent typed them too); without one, an
     operation that only questions asked as written decide takes their words alone, so a retyped
     question (`CODED_ONLY`) is refused by name with the code that carries the words; an uncoded
-    relay of any other operation keeps its own one-line question.
+    relay of any other operation keeps its own one-line question. For the sized Analyst
+    question the relay carries the displayed line, which the Host checks against its pending offer.
 
     Raises:
         ValueError: `person_confirmation.question_unknown`, `.question_mismatch`,
@@ -81,6 +83,11 @@ def relayed_question(operation: str, code: str | None, asked: str | None) -> tup
     """
     if code is not None:
         question = person_question(code, operation=operation)
+        if code == ANALYST_READS_QUESTION:
+            # Only the Host can match these sized words to the pending offer.
+            if asked is None:
+                raise ValueError("person_confirmation.question_missing")
+            return asked, code
         if asked is not None and asked not in (question["words"], question["words_zh"]):
             raise ValueError("person_confirmation.question_words_differ")
         return asked or question["words"], code
@@ -93,19 +100,19 @@ def relayed_question(operation: str, code: str | None, asked: str | None) -> tup
 
 def asked_questions(operation: str, proposed: object) -> list[dict[str, Any]]:
     """Resolve catalog-declared Host producers; foreign return fields remain ordinary data."""
-    codes = (
+    by_code = (
         {
-            item.get("code")
+            item["code"]: item
             for item in proposed
             if isinstance(item, dict) and isinstance(item.get("code"), str)
         }
         if isinstance(proposed, list)
-        else set()
+        else {}
     )
     return [
-        person_question(code)
+        by_code[code] if code == ANALYST_READS_QUESTION else person_question(code)
         for code, entry in _catalog().items()
-        if code in codes and operation in entry["ask_operations"]
+        if code in by_code and operation in entry["ask_operations"]
     ]
 
 
@@ -136,7 +143,7 @@ def _observed_question(
         not isinstance(code, str)
         or code not in _catalog()
         or not isinstance(digest, str)
-        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        or not is_blake3(digest)
         or scope is None
         or record.get("state") not in {"ASKED", "ANSWERED"}
         or not isinstance(row.get("correlation_ids"), list | tuple)
@@ -251,7 +258,7 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     """The one-line question the agent asked, as it asked it."""
     words: str = Field(min_length=1, max_length=600)
     """The person's answer, verbatim, never paraphrased."""
-    decision_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    decision_hash: str = Field(pattern=BLAKE3_PATTERN)
     """The request it answers, without this confirmation."""
     nonce: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     """For the person's next yes to a decision already made: the nonce its refusal named."""

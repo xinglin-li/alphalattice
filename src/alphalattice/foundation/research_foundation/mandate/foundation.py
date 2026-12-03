@@ -29,6 +29,7 @@ from alphalattice.foundation.research_foundation.contracts import (
     ResearchFoundationBinding,
     ResearchFoundationMarker,
 )
+from alphalattice.kernel.identity import is_blake3
 
 _CURRENT_FACTOR_LIMITATIONS = (
     "CURRENT_ACTIVE_SURVIVORS",
@@ -80,6 +81,8 @@ def build_current_research_foundation_binding(
         raise ValueError("current Factor foundation panel identity differs")
     if program.causal_outcome_snapshot_hash != execution_outcome.snapshot_hash:
         raise ValueError("current Factor foundation outcome identity differs")
+    if factor_input.horizon_sessions != program.target_policy.prediction_horizon_sessions:
+        raise ValueError("current Factor foundation prediction horizon differs")
     if factor_input.evidence_report_hash != evidence_report_hash:
         raise ValueError("current Factor foundation evidence identity differs")
     if factor_input.redundancy_structure_hash != redundancy_structure_hash:
@@ -90,7 +93,7 @@ def build_current_research_foundation_binding(
         raise ValueError("current Factor foundation panel lineage is unavailable")
     sector_revision = lineage.get("sector_revision")
     if not all(
-        isinstance(value, str) and len(value) == 64
+        is_blake3(value)
         for value in (logical_panel_hash, logical_semantic_index_hash, sector_revision)
     ):
         raise ValueError("current Factor foundation logical lineage is incomplete")
@@ -126,7 +129,7 @@ def build_current_research_foundation_binding(
         "factor_research_program_hash": program.program_hash,
         "factor_research_evidence_hash": evidence_report_hash,
         "factor_research_redundancy_hash": redundancy_structure_hash,
-        "prediction_horizon_sessions": 1,
+        "prediction_horizon_sessions": factor_input.horizon_sessions,
         "execution_timing": "NEXT_COMMON_SESSION_OPEN",
         "target_semantics": "LOG_EXECUTION_RETURN",
         "sector_revision": sector_revision,

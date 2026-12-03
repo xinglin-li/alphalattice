@@ -5,6 +5,7 @@ note replaces, the old one kept; a grown log replays its experiences equal."""
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -17,6 +18,7 @@ from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.log import HostLog, replay, uuid7
 from alphalattice.foundation.data_layer.project import differences, recipe_key
 from alphalattice.foundation.data_layer.reading import reading_session
+from alphalattice.kernel.clock import wall_time_ns
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/experiences.py"
 T0 = 1_794_700_000_000_000  # 2026-11-14, UTC
@@ -212,6 +214,7 @@ def test_an_ended_trial_with_no_note_awaits_review(world):
     ("path", "notes", "renderers", "versions"),
     [
         pytest.param("render-and-version", 1, (1, 2), {1: [1, 2]}, id="render-and-version"),
+        pytest.param("repair-torn-body", 1, (1,), {1: [1]}, id="repair-torn-body"),
         pytest.param(
             "replace-with-the-old-kept", 2, (1,), {1: [1], 2: [1]}, id="replace-with-the-old-kept"
         ),
@@ -271,6 +274,22 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
         _note(log, "trial", "t1", text=experiences.note_text("H", "M", f"conclusion {n}", []))
         for n in range(notes)
     ]
+    synced: list[os.stat_result] = []
+    if path == "repair-torn-body":
+        render, fsync = experiences.render, os.fsync
+
+        def render_with_torn_body(note, text):
+            body = render(note, text)
+            name = digest(body).removeprefix("blake3:")
+            (root / "blobs" / name).write_bytes(body[:-1] + b"\0")
+            return body
+
+        def record_sync(descriptor):
+            fsync(descriptor)
+            synced.append(os.fstat(descriptor))
+
+        monkeypatch.setattr(experiences, "render", render_with_torn_body)
+        monkeypatch.setattr(os, "fsync", record_sync)
     made = []
     for renderer in renderers:
         monkeypatch.setattr(experiences, "RENDERER_VERSION", renderer)
@@ -294,8 +313,11 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
     )
     assert [(r[0], r[1], r[2] is not None) for r in rows] == [(i, "k1", i != current) for i in ids]
     for body, size in log.read("SELECT body, size FROM experience_version"):
-        kept = (root / "blobs" / body.removeprefix("blake3:")).read_bytes()
+        file = root / "blobs" / body.removeprefix("blake3:")
+        kept = file.read_bytes()
         assert (digest(kept), len(kept)) == (body, size)
+        if path == "repair-torn-body":
+            assert any(os.path.samestat(file.stat(), found) for found in synced)
     if path == "render-and-version":
         from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 
@@ -502,7 +524,7 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, monkeypatc
     english = experiences.note_text("Momentum pays", "12-1 momentum", "It paid after costs", [])
     _note(log, "trial", "t0", text=english)
     (first,) = experiences.render_pending(log, root / "blobs")
-    later = T0 + 10**12
+    later = wall_time_ns() // 1000 + 10**12  # after every note: the log stamps each on this clock
     try:
         found, trials = recall.recall(
             log, root, query="momentum costs", workspace="w1", cutoff_us=later

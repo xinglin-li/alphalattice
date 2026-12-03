@@ -7,6 +7,7 @@ import pytest
 
 from alphalattice.capabilities.data.enums import ExecutionVenueStatus
 from alphalattice.foundation.causal_outcomes.execution.compile import (
+    ExecutionOpen,
     causal_execution_simple_return,
     derive_causal_execution_row,
 )
@@ -14,6 +15,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionSchedulePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.kernel.identity import is_blake3
 
 
 def _bar(price: float, volume: int) -> RawDailyBar:
@@ -27,6 +29,7 @@ def _bar(price: float, volume: int) -> RawDailyBar:
     "entry,holding,entry_venue,holding_venue,eligible",
     [
         (_bar(100.0, 10), _bar(110.0, 10), None, None, True),
+        (ExecutionOpen(100.0, 10), ExecutionOpen(110.0, 10), None, None, True),
         (
             _bar(100.0, 10),
             _bar(110.0, 10),
@@ -55,6 +58,19 @@ def _bar(price: float, volume: int) -> RawDailyBar:
             False,
         ),
     ],
+    ids=(
+        "unrestricted",
+        "arrow-open-and-volume",
+        "verified",
+        "entry-missing",
+        "exit-missing",
+        "entry-no-volume",
+        "exit-no-volume",
+        "entry-zero-price",
+        "exit-nonfinite-price",
+        "entry-restricted",
+        "exit-restricted",
+    ),
 )
 def test_inference_return_keeps_the_evidence_rows_exact_value_and_eligibility(
     entry, holding, entry_venue, holding_venue, eligible, dividend
@@ -85,8 +101,9 @@ def test_inference_return_keeps_the_evidence_rows_exact_value_and_eligibility(
         assert pack("!d", value) == pack("!d", expected)
     else:
         assert value is None
-    assert len(row["row_hash"]) == len(row["entry_source_row_hash"]) == 64
-    assert len(row["holding_end_source_row_hash"]) == 64
+    assert is_blake3(row["row_hash"])
+    assert is_blake3(row["entry_source_row_hash"])
+    assert is_blake3(row["holding_end_source_row_hash"])
 
 
 @pytest.mark.parametrize("dividend", [-1.0, float("nan"), float("inf")])

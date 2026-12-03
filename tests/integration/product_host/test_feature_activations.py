@@ -10,6 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import pytest
+
+from alphalattice.control.product_host.maintenance import data_update
 from alphalattice.control.product_host.maintenance.data_update import (
     installed_data_update_binding,
 )
@@ -20,10 +23,12 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     feature_catalog_for,
     workspace_feature_catalog,
 )
+from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.producers.factors.formula import (
     formula_specification,
 )
+from alphalattice.kernel.identity import blake3_filename
 
 
 def _activation(factor_id: str) -> FeatureActivation:
@@ -43,37 +48,88 @@ def _activation(factor_id: str) -> FeatureActivation:
         factor_id=factor_id,
         specification=spec,
         preprocessing_recipe="ROBUST_SECTOR_NEUTRAL_Z",
-        feature_plan_hash="a" * 64,
-        trial_id="b" * 64,
-        methodology_hash="c" * 64,
-        packet_hash="d" * 64,
+        feature_plan_hash="blake3:" + "a" * 64,
+        trial_id="blake3:" + "b" * 64,
+        methodology_hash="blake3:" + "c" * 64,
+        packet_hash="blake3:" + "d" * 64,
         activated_at=datetime.now(UTC),
     )
 
 
-def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(tmp_path: Path) -> None:
+def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """requirement (EX): with nothing activated the workspace computes the shipped catalog; an
     activation joins its sorted axis and moves its hash, the data update binds it, and every
     catalog the workspace made resolves by its hash after a deactivation."""
 
+    workspace = tmp_path / "workspace"
     shipped = FeatureCatalog.load()
-    assert workspace_feature_catalog(tmp_path).binding == shipped.binding
-    assert installed_data_update_binding(tmp_path) == installed_data_update_binding()
+    assert workspace_feature_catalog(workspace).binding == shipped.binding
+    assert installed_data_update_binding(workspace) == installed_data_update_binding()
 
-    FeatureExtensionRegistry(active=(_activation("formula_reversal_5"),)).write(tmp_path)
-    activated = workspace_feature_catalog(tmp_path)
+    FeatureExtensionRegistry(active=(_activation("formula_reversal_5"),)).write(workspace)
+    activated = workspace_feature_catalog(workspace)
     assert activated.factor_ids == tuple(sorted((*shipped.factor_ids, "formula_reversal_5")))
     made = activated.binding.catalog_hash
     assert made != shipped.binding.catalog_hash
-    assert installed_data_update_binding(tmp_path).feature_catalog_hash == made
-    assert (tmp_path / CATALOG_REVISIONS / f"{made}.json").is_file()
+    prior = installed_data_update_binding(workspace)
+    assert prior.feature_catalog_hash == made
+    catalog_file = workspace / CATALOG_REVISIONS / f"{blake3_filename(made)}.json"
+    assert catalog_file.is_file()
 
-    FeatureExtensionRegistry().write(tmp_path)
-    assert workspace_feature_catalog(tmp_path).binding == shipped.binding
-    kept = feature_catalog_for(tmp_path, made)
+    FeatureExtensionRegistry().write(workspace)
+    assert workspace_feature_catalog(workspace).binding == shipped.binding
+    kept = feature_catalog_for(workspace, made)
     assert kept is not None and kept.factor_ids == activated.factor_ids
-    assert feature_catalog_for(tmp_path, shipped.binding.catalog_hash) is not None
-    assert feature_catalog_for(tmp_path, "e" * 64) is None
+    assert feature_catalog_for(workspace, shipped.binding.catalog_hash) is not None
+    assert feature_catalog_for(workspace, "e" * 64) is None
+
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "market-data.duckdb").touch()
+    panel = "blake3:" + "d" * 64
+    ref = ArtifactResolver.feature_panel_manifest_uri(panel)
+    profile = SimpleNamespace(
+        market_profile_id=prior.market_profile_id,
+        market="US",
+        currency="USD",
+        provider="yfinance",
+        calendar_id="XNYS_XNAS",
+        daily_price_basis="split_adjusted",
+    )
+    ready = SimpleNamespace(active_manifest_id="manifest", active_manifest_revision="revision")
+    manifest = SimpleNamespace(profile=profile, revision_sha256=ready.active_manifest_revision)
+    market = SimpleNamespace(
+        database=SimpleNamespace(retain=lambda **_: nullcontext()),
+        readiness=SimpleNamespace(load=lambda _: ready),
+        load_universe_manifest=lambda _: manifest,
+    )
+    snapshot = {"snapshot_hash": panel, "catalog_hash": made, "manifest_uri": ref}
+    panels = SimpleNamespace(feature_panel_snapshot_for_active=lambda _: snapshot)
+    loads = []
+
+    def archived_manifest(_resolver, handle):
+        assert handle == ref
+        loads.append(handle)
+        if len(loads) == 2:
+            raise LookupError("fixture archived Panel read")
+        return {"safe_summary": {"lineage": {"catalog_hash": made}}}
+
+    monkeypatch.setattr(ArtifactResolver, "load_feature_panel_manifest", archived_manifest)
+    monkeypatch.setattr(data_update, "MarketDataRepository", lambda _: market)
+    monkeypatch.setattr(data_update, "PanelStateRepository", lambda *_, **__: panels)
+    with pytest.raises(LookupError, match="fixture archived Panel read"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
+    loads.clear()
+    snapshot["snapshot_hash"] = "blake3:" + "e" * 64
+    with pytest.raises(ValueError, match=r"^workspace_data_update\.panel_binding_mismatch$"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
+    loads.clear()
+    snapshot["snapshot_hash"] = panel
+    catalog_file.unlink()
+    with pytest.raises(ValueError, match=r"^workspace_data_update\.panel_binding_mismatch$"):
+        data_update.read_archived_workspace_inputs(archive, workspace=workspace, panel_hash=panel)
 
 
 def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(
@@ -109,7 +165,9 @@ def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(
         value for value in formula_controls()["preprocessing_recipes"] if value != recipe
     )
 
-    def declare(*, reason="Original trial", preprocessing=recipe, binding="a" * 64, joint=False):
+    def declare(
+        *, reason="Original trial", preprocessing=recipe, binding="blake3:" + "a" * 64, joint=False
+    ):
         edits = [
             {
                 "operation": "CREATE",
@@ -139,7 +197,10 @@ def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(
             )
         )
         plan = plan_research_feature_change(
-            catalog=catalog, base=base, source_panel_snapshot_hash="b" * 64, request=request
+            catalog=catalog,
+            base=base,
+            source_panel_snapshot_hash="blake3:" + "b" * 64,
+            request=request,
         )
         definitions.store.publish_json(
             category=CATEGORY, content_hash=plan.plan_hash, payload=plan.model_dump(mode="json")
@@ -148,10 +209,14 @@ def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(
 
     original = declare()
     identical = declare(reason="The same work described again")
-    different = [declare(preprocessing=alternative), declare(binding="c" * 64), declare(joint=True)]
+    different = [
+        declare(preprocessing=alternative),
+        declare(binding="blake3:" + "c" * 64),
+        declare(joint=True),
+    ]
     assert identical.plan_hash != original.plan_hash
     trial = FeatureTrial(
-        trial_id="d" * 64,
+        trial_id="blake3:" + "d" * 64,
         feature_plan_hash=original.plan_hash,
         baseline_task_id="baseline",
         baseline_alpha_task_id="baseline",
@@ -286,18 +351,18 @@ def test_feature_trial_keys_cover_every_executed_definition_field() -> None:
 def _definition_plans(work: Callable[[], object]) -> dict[str, SimpleNamespace]:
     def definition(recipe: str) -> SimpleNamespace:
         return SimpleNamespace(
-            request=SimpleNamespace(input_binding_hash="a" * 64),
-            source_panel_snapshot_hash="b" * 64,
-            candidate=SimpleNamespace(revision_hash="c" * 64),
+            request=SimpleNamespace(input_binding_hash="blake3:" + "a" * 64),
+            source_panel_snapshot_hash="blake3:" + "b" * 64,
+            candidate=SimpleNamespace(revision_hash="blake3:" + "c" * 64),
             work=work(),
             required_fields=("close",),
             preprocessing_recipes={"formula": recipe},
         )
 
     return {
-        "1" * 64: definition("recipe-a"),
-        "2" * 64: definition("recipe-a"),
-        "3" * 64: definition("recipe-b"),
+        "blake3:" + "1" * 64: definition("recipe-a"),
+        "blake3:" + "2" * 64: definition("recipe-a"),
+        "blake3:" + "3" * 64: definition("recipe-b"),
     }
 
 
@@ -321,10 +386,10 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
 
     plans = _definition_plans(Work)
     payload = {
-        "definition_plan_hash": "1" * 64,
-        "input_binding_hash": "a" * 64,
-        "sessions_hash": "d" * 64,
-        "listing_ids_hash": "e" * 64,
+        "definition_plan_hash": "blake3:" + "1" * 64,
+        "input_binding_hash": "blake3:" + "a" * 64,
+        "sessions_hash": "blake3:" + "d" * 64,
+        "listing_ids_hash": "blake3:" + "e" * 64,
         "implementation_hash": implementation_hash(preparation=True),
         "source_projection_hash": feature_source_projection_hash(),
         "caller": "HUMAN",
@@ -378,7 +443,7 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
     dispatcher = Dispatcher()
     for change in (
         {},
-        {"definition_plan_hash": "2" * 64, "caller": "EXTERNAL_AUTOMATION"},
+        {"definition_plan_hash": "blake3:" + "2" * 64, "caller": "EXTERNAL_AUTOMATION"},
         *({name: 2} for name in ("threads", "workers", "batch", "cache")),
     ):
         result = owner._submit(payload | change, dispatcher)
@@ -388,9 +453,14 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
         )
     assert dispatcher.calls == 0
     for name in ("input_binding_hash", "sessions_hash", "listing_ids_hash"):
-        assert owner._submit(payload | {name: "9" * 64}, dispatcher)["status"] == "ADMITTED"
+        assert (
+            owner._submit(payload | {name: "blake3:" + "9" * 64}, dispatcher)["status"]
+            == "ADMITTED"
+        )
     assert (
-        owner._submit(payload | {"definition_plan_hash": "3" * 64}, dispatcher)["status"]
+        owner._submit(payload | {"definition_plan_hash": "blake3:" + "3" * 64}, dispatcher)[
+            "status"
+        ]
         == "ADMITTED"
     )
     assert dispatcher.calls == 4
@@ -413,7 +483,7 @@ def test_feature_trial_reopens_equivalent_declarations_on_one_baseline(tmp_path:
             return task_id, None
 
         def _plan(self, task_id):
-            return SimpleNamespace(binding=SimpleNamespace(binding_hash="a" * 64))
+            return SimpleNamespace(binding=SimpleNamespace(binding_hash="blake3:" + "a" * 64))
 
         def _advance(self, trial):
             # No calculation is installed in this synthetic ledger; a completed record's
@@ -427,15 +497,21 @@ def test_feature_trial_reopens_equivalent_declarations_on_one_baseline(tmp_path:
         workspace=tmp_path,
         experiments=None,
         dispatcher=None,
-        feature_builds=SimpleNamespace(
+        feature_builds=lambda: SimpleNamespace(
             definitions=lambda: SimpleNamespace(read=lambda h: plans[h])
         ),
         clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
     )
-    original = ledger.start("1" * 64, baseline, caller="HUMAN")
-    assert ledger.start("2" * 64, baseline, caller="EXTERNAL_AUTOMATION") == original
+    original = ledger.start("blake3:" + "1" * 64, baseline, caller="HUMAN")
+    assert ledger.start("blake3:" + "2" * 64, baseline, caller="EXTERNAL_AUTOMATION") == original
     assert len(ledger.records()) == 1
-    assert ledger.start("3" * 64, baseline, caller="HUMAN")["trial_id"] != original["trial_id"]
+    assert (
+        ledger.start("blake3:" + "3" * 64, baseline, caller="HUMAN")["trial_id"]
+        != original["trial_id"]
+    )
     another = UUID("00000000-0000-4000-8000-000000000002")
-    assert ledger.start("1" * 64, another, caller="HUMAN")["trial_id"] != original["trial_id"]
+    assert (
+        ledger.start("blake3:" + "1" * 64, another, caller="HUMAN")["trial_id"]
+        != original["trial_id"]
+    )
     assert len(ledger.records()) == 3

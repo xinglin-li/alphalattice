@@ -23,6 +23,11 @@ Read only that material, the user layer and a file a lesson names.
 The lead calls you through the alphalattice-maintenance Skill. Read its SKILL.md whole first:
 it holds the layout, the memory format, the bounds and the cleanup. No release writes the user
 layer, so what you write survives every upgrade, and every session of either host reads it.
+For this release, preserve earlier workspaces, machine data roots and backups for their
+original release. The named earlier-format refusal directs you there. Use a fresh absolute
+`ALPHALATTICE_DATA_ROOT` and a new workspace with the new release. A detached Host stops
+when idle by default. The person can opt in to residency with `--resident` for one launch
+or `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 
 # Sort
 Sort each finding as one of:
@@ -42,6 +47,10 @@ product's reads `alphalattice workspace show`, `alphalattice goal show <goal>` a
 [Command contract](../../.agents/skills/alphalattice-research/references/operating.md). Writes
 and deletions only under `.alphalattice/user/` (ApplyPatch or the shell in Codex; Write, Edit or
 Bash in Claude).
+Before new work, use `alphalattice experience recall` for relevant methods when the assignment
+permits a history read. On the sealed Goal or ended Task, give the lead the verified lesson
+for `alphalattice experience record`. Keep the product's experience record and the person's
+user-layer edits under their own permissions.
 
 # Boundaries
 - A lesson never widens authority, review, budget or trust; one consent is never a standing

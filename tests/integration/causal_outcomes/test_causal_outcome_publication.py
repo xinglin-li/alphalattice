@@ -17,6 +17,7 @@ never touched.
 from __future__ import annotations
 
 import multiprocessing
+import os
 import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
@@ -26,6 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
@@ -39,6 +41,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from tests._support.identity_fixtures import fixture_digest
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     OBSERVED_AT,
@@ -52,7 +55,6 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
         PanelClosureArtifactStore,
     )
     from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
-    from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
     from alphalattice.investment.risk_research.surfaces.returns import (
         CausalRiskReturnReader,
         CausalRiskReturnSurfacePublisher,
@@ -61,7 +63,7 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
 
     axis = tuple(date(2020, 1, 1) + timedelta(days=i) for i in range(330))
     scope = axis[:317]
-    digest = "1" * 64
+    digest = fixture_digest("market-source")
     manifest = SimpleNamespace(
         revision_sha256=digest,
         profile=SimpleNamespace(market_profile_id="fixture", daily_price_basis="split_adjusted"),
@@ -69,24 +71,25 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
     reads = []
     missing_sessions = set()
 
-    def bars(listing, *, start, through, **_kwargs):
-        assert listing == "A"  # B's unrelated unavailable history must never be read.
-        assert start == scope[0] and through == scope[-1]
-        reads.append((start, through))
-        return tuple(
-            RawDailyBar(
-                listing_id=listing,
-                provider="fixture",
-                session_date=day,
-                open=100.0 + i,
-                high=101.0 + i,
-                low=99.0 + i,
-                close=100.0 + i,
-                volume=1000,
+    def bars(starts, *, through, **_kwargs):
+        assert starts == {"A": scope[0]}  # B's unrelated history must never be read.
+        assert through == scope[-1]
+        reads.append((scope[0], through))
+        held = [(i, day) for i, day in enumerate(scope) if day not in missing_sessions]
+        return {
+            "A": pa.table(
+                {
+                    "listing_id": ["A"] * len(held),
+                    "provider": ["fixture"] * len(held),
+                    "session_date": [day for _, day in held],
+                    "open": [100.0 + i for i, _ in held],
+                    "high": [101.0 + i for i, _ in held],
+                    "low": [99.0 + i for i, _ in held],
+                    "close": [100.0 + i for i, _ in held],
+                    "volume": [1000] * len(held),
+                }
             )
-            for i, day in enumerate(scope)
-            if day not in missing_sessions
-        )
+        }
 
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda _: manifest,
@@ -95,7 +98,7 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
         ),
         execution_source_watermark=lambda *a, **k: {"watermark_hash": digest},
         _connect=lambda **k: SimpleNamespace(close=lambda: None),
-        raw_bars_by_listing=lambda ids, **k: {listing: bars(listing, **k) for listing in ids},
+        raw_bar_tables=bars,
         actions_by_listing=lambda ids: dict.fromkeys(ids, ()),
     )
     resolver = ArtifactResolver(tmp_path / "artifacts")
@@ -128,7 +131,11 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
     )
     assert reads == [(scope[0], scope[-1])]
     assert surface.formation_count == 316 and surface.last_formation_session == scope[-1]
-    assert CausalRiskReturnReader(resolver.root).read_sessions(surface, scope[-2:]).shape == (2, 1)
+    reader = CausalRiskReturnReader(resolver.root)
+    assert reader.read_sessions(surface, scope[-2:]).shape == (2, 1)
+    assert reader.available_sessions(surface) == scope[1:]
+    expected = CausalRiskReturnReader(resolver.root).read_sessions(surface, scope[1:])
+    assert reader.read_sessions(surface, scope[1:]).tobytes() == expected.tobytes()
     with pytest.raises(RiskReturnSurfaceError, match="return_session_axis_invalid"):
         publisher.publish(
             panel_manifest_ref="fixture",
@@ -198,7 +205,8 @@ def test_risk_publication_reads_only_its_declared_contiguous_window(tmp_path, mo
         (item.listing_id, item.count, item.pairs) for item in halted.omissions
     ] == [("A", 2, ((scope[9], scope[10]), (scope[10], scope[11])))]
     for unverified in (
-        {"watermark": "2" * 64},  # the source moved since the Panel read it
+        # The source moved since the Panel read it.
+        {"watermark": fixture_digest("changed-market-source")},
         {"version": "panel-market-observation/v0"},
     ):
         recorded((scope[10],), **unverified)
@@ -383,7 +391,9 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
     files = sorted(path for path in Path(workspace.artifact_root).rglob("*") if path.is_file())
     with (
         patch.object(
-            MarketDataRepository, "raw_bars", side_effect=AssertionError("a source row was read")
+            MarketDataRepository,
+            "raw_bar_tables",
+            side_effect=AssertionError("a source row was read"),
         ),
         pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"),
     ):
@@ -408,10 +418,11 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
 
 
 def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
-    tmp_path: Path, outcome_host
+    tmp_path: Path, outcome_host, monkeypatch, record_property
 ) -> None:
     """Parallel derivation publishes the identical snapshot and bytes."""
 
+    from alphalattice.capabilities.domain_contracts.environment import numerical_thread_counts
     from alphalattice.foundation.causal_outcomes.execution import publication as owner
     from alphalattice.foundation.causal_outcomes.execution.compile import (
         ListingRowDerivation,
@@ -421,6 +432,13 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     from alphalattice.foundation.causal_outcomes.execution.methods import (
         build_one_session_recipe,
         resolve_schedule_points,
+    )
+    from alphalattice.kernel.execution import execution_port
+    from alphalattice.kernel.resources import (
+        NATIVE_THREAD_VARIABLES,
+        ResourceAmounts,
+        ResourceLease,
+        use_resource_lease,
     )
 
     serial_workspace = build_real_risk_workspace(tmp_path / "serial")
@@ -437,8 +455,13 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
         ).publish_daily(panel_manifest_ref=workspace.panel_manifest_ref, completed_at=OBSERVED_AT)
 
     serial = publish(serial_workspace, workers=1)
-    with patch.object(owner, "PARALLEL_DERIVATION_ROW_THRESHOLD", 1):
+    with (
+        patch.object(owner, "PARALLEL_DERIVATION_ROW_THRESHOLD", 1),
+        patch.object(owner, "ProcessPoolExecutor", wraps=ProcessPoolExecutor) as executor,
+    ):
         parallel = publish(parallel_workspace, workers=2)
+    context = executor.call_args.kwargs.get("mp_context")
+    assert context is not None and context.get_start_method() == "spawn"
     assert serial.receipt.action == parallel.receipt.action == "PUBLISHED"
     assert parallel.manifest.snapshot_hash == serial.manifest.snapshot_hash
     assert parallel.manifest == serial.manifest
@@ -475,19 +498,40 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     )
     listing = serial_workspace.manifest.listings[0]
     market_as_of = date.fromisoformat(str(panel["as_of_session"]))
-    bars = store.raw_bars(listing.listing_id, through=market_as_of)
+    bars = store.raw_bar_tables({listing.listing_id: None}, through=market_as_of)[
+        listing.listing_id
+    ]
     actions = tuple(
         value for value in store.actions(listing.listing_id) if value.effective_date <= market_as_of
     )
     here = derivation.derive(
         listing_id=listing.listing_id, symbol=listing.symbol, bars=bars, actions=actions
     )
-    with ProcessPoolExecutor(
-        max_workers=1, initializer=_initialize_derivation_worker, initargs=(derivation,)
-    ) as pool:
+    for name in NATIVE_THREAD_VARIABLES:
+        monkeypatch.setenv(name, "4")
+    grant = ResourceLease("causal-derivation", ResourceAmounts(cpu=2, workers=2))
+    with (
+        use_resource_lease(grant),
+        execution_port().register_pool(
+            ProcessPoolExecutor(
+                max_workers=1,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=_initialize_derivation_worker,
+                initargs=(derivation,),
+            ),
+            name="causal-derivation",
+        ) as pool,
+    ):
+        variables = {
+            name: pool.submit(os.getenv, name).result() for name in NATIVE_THREAD_VARIABLES
+        }
+        assert set(variables.values()) == {"1"}, variables
         there = pool.submit(
-            _derive_in_worker, (listing.listing_id, listing.symbol, tuple(bars), actions)
+            _derive_in_worker, (listing.listing_id, listing.symbol, bars, actions)
         ).result()
+        counts = pool.submit(numerical_thread_counts).result()
+        record_property("native_thread_probe", {"variables": variables, "loaded": counts})
+        assert all(threads == 1 for _api, threads in counts), counts
     assert there.listing_id == here.listing_id
     assert there.source_row_bindings == here.source_row_bindings
     assert set(there.tables) == set(here.tables)
@@ -672,20 +716,24 @@ def test_existing_seal_reuse_ignores_only_the_source_revision_counter() -> None:
 
     values = dict(
         recipe=build_one_session_recipe(),
-        catalog_hash="a" * 64,
-        publication_policy_hash="b" * 64,
-        snapshot_hash="c" * 64,
-        schedule_hash="d" * 64,
-        ordered_session_triples_hash="e" * 64,
+        catalog_hash=fixture_digest("catalog"),
+        publication_policy_hash=fixture_digest("publication-policy"),
+        snapshot_hash=fixture_digest("snapshot"),
+        schedule_hash=fixture_digest("schedule"),
+        ordered_session_triples_hash=fixture_digest("session-triples"),
         source_watermark_hash="revision-before",
-        action_lineage="f" * 64,
+        action_lineage=fixture_digest("action-lineage"),
     )
     first = build_execution_outcome_method_binding(**values)
     counter_only = build_execution_outcome_method_binding(
         **{**values, "source_watermark_hash": "revision-after"}
     )
     changed_actions = build_execution_outcome_method_binding(
-        **{**values, "source_watermark_hash": "revision-after", "action_lineage": "0" * 64}
+        **{
+            **values,
+            "source_watermark_hash": "revision-after",
+            "action_lineage": fixture_digest("changed-action-lineage"),
+        }
     )
     assert first.binding_hash != counter_only.binding_hash
     assert _method_authority(first) == _method_authority(counter_only)

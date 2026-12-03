@@ -2,29 +2,38 @@
 
 from __future__ import annotations
 
+import faulthandler
 import platform
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, BinaryIO
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    busy_logical_processors,
     current_allowed_logical_processors,
+    resident_memory_pressure,
     worker_processes,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.composition.resource_estimates import gate_for
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
-from alphalattice.control.task_control.child import warm_child_workers
+from alphalattice.control.task_control.child import (
+    child_calls,
+    install_memory_check,
+    warm_child_workers,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.ledger import SubmittingAgent
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
@@ -36,11 +45,19 @@ from alphalattice.control.task_control.runner import TaskControlRunner, TaskDoma
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+    release_idle_workspace_databases,
     retain_workspace_database,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.control.workspace_runtime.network_access import network_access
-from alphalattice.control.workspace_runtime.reader_threads import apply_reader_threads
+from alphalattice.control.workspace_runtime.network_access import (
+    network_access,
+    workspace_permits,
+)
+from alphalattice.control.workspace_runtime.reader_threads import (
+    apply_reader_threads,
+    clear_reader_threads,
+    release_unused_reader_memory,
+)
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
@@ -58,23 +75,62 @@ from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
 from alphalattice.foundation.data_layer.history_runtime import start_log_reader
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
-from alphalattice.foundation.market_data_ops.storage import world
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.interface.local_application.thin_cli import (
+    ABORT_INSTANCE_PREFIX,
+    ended_path,
+    host_abort_path,
+    host_ended,
+)
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
+from alphalattice.kernel.resources import (
+    cpu_width,
+    current_resource_lease,
+    task_resource_lifetime,
+    worker_width,
+)
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
+
+_DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
+"""The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker."""
 
 _TASK_READER_POLICY = Lock()
 
 
+def _admit_kept_workers() -> KeptWorkerAdmission | None:
+    if current_resource_lease() is None:
+        return None
+    width = worker_width(worker_processes(cpu_width()))
+    return KeptWorkerAdmission(width, child_calls) if width > 1 else None
+
+
+def install_task_worker_admission() -> None:
+    """Expose admitted Task workers to reusable owners through the execution port, and bind the
+    memory meter that keeps or retires spare ones."""
+    install_kept_worker_admission(_admit_kept_workers)
+    install_memory_check(resident_memory_pressure)
+
+
 def _apply_task_reader_policy() -> int:
-    """Apply the widest remaining grant to Arrow and workspace database opens."""
+    """Apply the remaining Tasks' grant or release the idle workspace readers."""
     with _TASK_READER_POLICY:
         widest = TASK_LEASES.widest()
         if widest is None:
-            return 1  # No Task remains to use the pool; the next admission sets its width.
+            clear_reader_threads()
+            release_idle_workspace_databases()
+            market_snapshots.release_selection_reads()
+            return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
+
+
+def _finish_task_readers() -> None:
+    """Return free Arrow allocations after the Task's grant and idle readers have ended."""
+    _apply_task_reader_policy()
+    release_unused_reader_memory()
 
 
 def verify_upgrade_backups(
@@ -201,17 +257,24 @@ class WorkspaceApplicationSession:
     processor: str
     scratch_epoch: str
     scratch_cleanup: dict[str, object]
+    host_instance: str | None = None
+    _abort_recording: tuple[Path, BinaryIO] | None = field(default=None, init=False, repr=False)
 
     @staticmethod
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
-        """Open Host history with the workspace's network control at the export boundary."""
+        """Open Host history with the workspace's network control at the export boundary: a
+        loopback receiver asks the workspace's control alone, any other its whole network access."""
         budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
         processors = len(current_allowed_logical_processors()) or 1
         open_history(
             workspace_id,
             workspace.name,
             workspace,
-            can_export=lambda: network_access(workspace, now=clock()).allowed,
+            can_export=lambda loopback: (
+                workspace_permits(workspace, clock())
+                if loopback
+                else network_access(workspace, now=clock()).allowed
+            ),
             carried_checks=carried_result_checks(),
             duckdb_threads=processors if budget == "auto" else min(processors, budget),
         )
@@ -222,8 +285,10 @@ class WorkspaceApplicationSession:
         adapter: TaskDomainAdapter,
         clock: Callable[[], datetime],
         expected_task_hash: str | None = None,
+        *,
+        warm_workers: Callable[[TaskRecord], bool | None] | None = None,
     ) -> TaskRecord | None:
-        """Run or recover one admitted Host task with this session's runner."""
+        """Run or recover one admitted Task. A worker decision of None waits for the next stage."""
         if task.lifecycle not in {TaskLifecycle.QUEUED, TaskLifecycle.RECOVERY_REQUIRED}:
             return None
         gate = gate_for(self.workspace)
@@ -240,8 +305,12 @@ class WorkspaceApplicationSession:
             refused = gate.stage_refusal(record)
             if refused is None and start is not None:
                 # The runner has claimed the Task and owns child-start recovery here.
-                launch, start = start, None
-                launch()
+                decision = True if warm_workers is None else warm_workers(record)
+                if decision is not None:
+                    # Preparation can warm later from the same Task's worker scope.
+                    launch, start = start, None
+                    if decision:
+                        launch()
             return refused
 
         runner = TaskControlRunner(
@@ -278,25 +347,49 @@ class WorkspaceApplicationSession:
 
         store = CpuBudgetStore(self.workspace / "runtime")
         budget = store.read()
-        # A fixed budget needs affinity, while automatic sizing also samples load.
-        machine = machine_load(sample_busy=budget.cpu_budget == "auto")
-        cores, reason = budget_cores(budget, machine)
+        places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
+        shares = places > 1 and self.task_control_registry.overlapping(task)
+        polite = task.task_kind == "workspace_preparation"
+        automatic = budget.cpu_budget == "auto"
+        machine = machine_load(sample_busy=(shares or polite) and automatic)
+        cores, reason = budget_cores(budget, machine, polite=polite)
+        processor_ids = current_allowed_logical_processors() if polite and automatic else ()
+        workers = cores
+        if processor_ids:
+            workers, _ = budget_cores(
+                budget, machine.model_copy(update={"busy_processors": None}), polite=True
+            )
+
+        def live_width() -> int:
+            if not processor_ids:
+                return workers
+            busy = busy_logical_processors(0.0, processor_ids=processor_ids)
+            load = machine.model_copy(update={"busy_processors": busy})
+            available, _ = budget_cores(budget, load, polite=True)
+            return min(workers, available)
+
         ceiling = (
             machine.processors
             if budget.cpu_budget == "auto"
             else min(budget.cpu_budget, machine.processors)
         )
-        places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
-        if places > 1 and self.task_control_registry.overlapping(task):
+        if shares:
             cores = max(1, min(cores, ceiling // places))
+            workers = max(1, min(workers, ceiling // places))
             reason += f"; its share of {places} running places"
+        if processor_ids:
+            reason += f"; independent units share up to {workers} cores as load changes"
         with (
             ExitStack() as after_release,
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
-            TASK_LEASES.lease(task.task_id, cores, ceiling) as beside,
+            TASK_LEASES.lease(task.task_id, cores, ceiling, workers=workers) as beside,
             below_normal_thread() if beside else nullcontext(False) as lowered,
+            task_resource_lifetime(
+                strict=installation() == "checkout",
+                parallel_width=live_width if polite else None,
+            ),
         ):
-            after_release.callback(_apply_task_reader_policy)
+            after_release.callback(_finish_task_readers)
             reader_threads = _apply_task_reader_policy()
             store.record(
                 TaskReaderExecution(
@@ -316,12 +409,23 @@ class WorkspaceApplicationSession:
                 )
             )
             start_log_reader()
-            prepare = task.task_kind == "workspace_preparation"
-            with warm_child_workers(
-                worker_processes(cores) if prepare else 0,
-                modules=("alphalattice.foundation.feature_engine.runtime.service", "pandas"),
-            ) as start_workers:
-                yield start_workers if prepare else None
+            # Preparation starts workers after claim so their imports overlap source reads.
+            # The Daily starts its own worker there and adds its other workers as needed.
+            training = task.task_kind == "model_training_input_preparation"
+            if training:
+                admission = _admit_kept_workers()
+                warm = admission.width if admission is not None else 0
+            elif task.task_kind == "workspace_preparation":
+                warm = worker_processes(cores)
+            else:
+                warm = int(task.task_kind == _DAILY_ADVANCEMENT)
+            module = (
+                "alphalattice.control.product_host.composition.strategy_score_inputs"
+                if training
+                else "alphalattice.foundation.feature_engine.runtime.service"
+            )
+            with warm_child_workers(warm, modules=(module, "pandas")) as start_workers:
+                yield start_workers if warm else None
 
     def execution_identity(self, implementation_hash: str) -> str:
         """Bind a Task's recovery to its owner's numerical implementation, and to nothing else.
@@ -336,7 +440,11 @@ class WorkspaceApplicationSession:
 
     @classmethod
     def acquire(
-        cls, workspace: Path, upgrade: UpgradeRunner | None = None
+        cls,
+        workspace: Path,
+        upgrade: UpgradeRunner | None = None,
+        *,
+        host_instance: str | None = None,
     ) -> WorkspaceApplicationSession:
         """Acquire one writer lease and reconcile/rebuild durable task state under that authority.
 
@@ -354,6 +462,7 @@ class WorkspaceApplicationSession:
             Exception: Registry/session construction fails; the acquired lease is closed before
                 refusal propagates.
         """
+        install_task_worker_admission()
         # Resolve the process's platform facts before requests reach the Task runner.
         # CPython caches these values; keep the original processor string in each receipt.
         if sys.platform == "win32":
@@ -387,12 +496,9 @@ class WorkspaceApplicationSession:
                 submitted_by=_submitting_agent,
                 workspace_id=workspace_id,
             )
-            # This process just acquired the exclusive workspace lease: an old
-            # RUNNING record cannot still belong to a live workspace writer.
-            # Registry construction outside this lease boundary stays passive.
-            registry.reconcile_after_writer_acquisition(observed_at=utc_now())
+            _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
-            return cls(
+            session = cls(
                 workspace=root,
                 writer_lease=lease,
                 mutation_gate=gate,
@@ -401,13 +507,18 @@ class WorkspaceApplicationSession:
                 processor=processor,
                 scratch_epoch=scratch_epoch,
                 scratch_cleanup=reclaim_task_scratch(root, scratch_epoch),
+                host_instance=host_instance,
             )
-        except Exception:
+            session._record_native_abort()
+            return session
+        except BaseException:
             lease.close()
             raise
 
     @contextmanager
-    def reads(self, *, timeout_seconds: float | None = None) -> Iterator[bool]:
+    def reads(
+        self, *, timeout_seconds: float | None = None, task_log: bool = True
+    ) -> Iterator[bool]:
         """One read boundary for a projection that joins several read operations.
 
         Every operation inside opens the workspace's stores exactly as it
@@ -421,7 +532,9 @@ class WorkspaceApplicationSession:
         Task registry's read scope (its connection lock, then one read-only
         connection; a control-only writer queues at that lock), then the
         market store retained read-only when it exists (an unprepared
-        workspace has none yet). A write inside is refused by the owners'
+        workspace has none yet). A data-only projection sets `task_log=False`
+        so a long history read leaves the operational heartbeat writer free.
+        A write inside is refused by the owners'
         own rules, never upgraded; a writer that arrives afterward waits for
         the boundary. A writer already holding the gate is different: with
         a timeout, yield False without retaining either store. The caller can
@@ -439,15 +552,58 @@ class WorkspaceApplicationSession:
                 except TimeoutError:
                     yield False
                     return
-            holds.enter_context(self.task_control_registry.read_scope())
+            if task_log:
+                holds.enter_context(self.task_control_registry.read_scope())
             market = self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME
             if market.is_file():
                 holds.enter_context(retain_workspace_database(market, read_only=True))
             yield True
 
+    def _record_native_abort(self) -> None:
+        """Arm the real Host's fatal handler while this session owns the workspace writer."""
+        if spawn.held_memory() is None:
+            return
+        path = host_abort_path(self.workspace)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            trace = path.open("xb", buffering=0)
+        except FileExistsError:
+            # The old writer may have gone without recording a recognized fatal error.
+            path = host_abort_path(self.workspace)
+            path.unlink()
+            trace = path.open("xb", buffering=0)
+        try:
+            if self.host_instance is not None:
+                trace.write(ABORT_INSTANCE_PREFIX + self.host_instance.encode() + b"\n")
+            faulthandler.enable(file=trace, all_threads=False, c_stack=False)
+        except BaseException:
+            trace.close()
+            raise
+        self._abort_recording = (path, trace)
+
     def close(self) -> None:
-        """Release the retained workspace writer lease."""
-        self.writer_lease.close()
+        """Release the fatal handler's file and the retained workspace writer lease."""
+        try:
+            if self._abort_recording is not None:
+                path, trace = self._abort_recording
+                self._abort_recording = None
+                faulthandler.disable()
+                trace.close()
+                path.unlink(missing_ok=True)
+        finally:
+            self.writer_lease.close()
+
+    def reopen_writer(self) -> None:
+        """Restore the workspace's OS writer and reconcile Task state before admission."""
+        if self.writer_lease.held:
+            return
+        self.writer_lease.reopen(self.workspace)
+        try:
+            _reconcile_host_stop(self.workspace, self.task_control_registry)
+            self._record_native_abort()
+        except BaseException:
+            self.close()
+            raise
 
     def __enter__(self) -> WorkspaceApplicationSession:
         """Enter the already acquired session context.
@@ -467,6 +623,17 @@ class WorkspaceApplicationSession:
 
 
 __all__ = ["PORTFOLIO_PUBLIC_RUNTIME_FILENAME", "WorkspaceApplicationSession"]
+
+
+def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> None:
+    """Use the last Host's recorded cause when the exclusive writer proves it has gone."""
+    ended = host_ended(root)
+    registry.reconcile_after_writer_acquisition(
+        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"
+    )
+    if ended:
+        ended_path(root).unlink(missing_ok=True)
+        host_abort_path(root).unlink(missing_ok=True)
 
 
 def _submitting_agent() -> SubmittingAgent | None:

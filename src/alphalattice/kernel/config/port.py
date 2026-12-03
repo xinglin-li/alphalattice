@@ -14,6 +14,7 @@ from typing import Protocol, overload
 
 CPU_SHARE = "OMP_NUM_THREADS"
 NETWORK_DISABLED = "ALPHALATTICE_NETWORK_DISABLED"
+HOST_RESIDENT_ENV = "ALPHALATTICE_HOST_RESIDENT"
 RETENTION_DAYS = "ALPHALATTICE_RETENTION_DAYS"
 FILE_SCRUB_DAYS = "ALPHALATTICE_FILE_SCRUB_DAYS"
 PROCESS_MEMORY_MODE = "ALPHALATTICE_PROCESS_MEMORY_MODE"
@@ -22,12 +23,15 @@ _PUBLIC_NAMES = frozenset(
     {
         CPU_SHARE,
         FILE_SCRUB_DAYS,
+        HOST_RESIDENT_ENV,
         NETWORK_DISABLED,
         PROCESS_MEMORY_MODE,
         RETENTION_DAYS,
         "ALPHALATTICE_BACKUP_ROOT",
+        "ALPHALATTICE_CACHE_ROOT",
         "ALPHALATTICE_DATA_ROOT",
         "ALPHALATTICE_FILE_TRUST",
+        "ALPHALATTICE_LAUNCH",
         "ALPHALATTICE_MODEL_STORE",
         "ALPHALATTICE_SHELL",
         "ALPHALATTICE_TERMINAL_PANEL_HOST",
@@ -37,6 +41,7 @@ _PUBLIC_NAMES = frozenset(
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
         "CODEX_THREAD_ID",
+        "HOME",
         "LOCALAPPDATA",
         "MSYSTEM",
         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
@@ -45,8 +50,12 @@ _PUBLIC_NAMES = frozenset(
         "SEC_USER_AGENT",
         "TRACEPARENT",
         "UV",
+        "USERPROFILE",
         "UV_RUN_RECURSION_DEPTH",
+        "UV_TOOL_BIN_DIR",
         "VIRTUAL_ENV",
+        "XDG_BIN_HOME",
+        "XDG_CACHE_HOME",
         "XDG_DATA_HOME",
     }
 )
@@ -67,12 +76,12 @@ class Settings:
     retention_days: int | None
     network_disabled: bool
     file_scrub_days: int = 7
-    process_memory_mode: str = "observe"
+    process_memory_mode: str = "enforce"
 
     @classmethod
     def from_values(cls, values: Mapping[str, str]) -> Settings:
         """Project the operator's settings from an admitted environment snapshot."""
-        process_memory_mode = values.get(PROCESS_MEMORY_MODE, "observe")
+        process_memory_mode = values.get(PROCESS_MEMORY_MODE, "enforce")
         if process_memory_mode not in {"observe", "enforce"}:
             raise ValueError("spawn.memory_mode_invalid: use observe or enforce")
         return cls(
@@ -232,6 +241,25 @@ def data_root() -> Path:
     return Path(data) / "alphalattice"
 
 
+CACHE_ROOT_ENV = "ALPHALATTICE_CACHE_ROOT"
+"""Names the folder of this user's rebuildable caches; unset, the platform's cache folder."""
+
+
+def cache_root() -> Path:
+    """The user's cache folder, outside every workspace and data root: `ALPHALATTICE_CACHE_ROOT`,
+    else `%LOCALAPPDATA%/AlphaLatticeCache` on Windows and `$XDG_CACHE_HOME/alphalattice` (by
+    default `~/.cache/alphalattice`) elsewhere. What it holds is rebuilt when missing."""
+    values = current()
+    override = values.get(CACHE_ROOT_ENV, "").strip()
+    if override:
+        return Path(override)
+    if os.name == "nt":
+        local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / "AlphaLatticeCache"
+    cache = values.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "alphalattice"
+
+
 def _start() -> Config:
     """Capture the process environment once with the startup lock held."""
     global _startup
@@ -246,13 +274,7 @@ def _apply_process(change: Change, *, native: bool) -> Config:
     scope = _scoped.get(None)
     changed = (scope if scope is not None else _start()).apply(change)
     if native:
-        # Some third-party libraries read their own platform environment during import.
-        for name, value in change.values.items():
-            if value is None:
-                with suppress(KeyError):
-                    del os.environ[name]
-            else:
-                os.environ[name] = value
+        _write_native(change)
     if scope is None:
         _startup = changed
     else:
@@ -264,6 +286,23 @@ def declare(change: Change, *, native: bool = False) -> Config:
     """Apply a declared process change without silently rereading the environment."""
     with _startup_lock:
         return _apply_process(change, native=native)
+
+
+def _write_native(change: Change) -> None:
+    """Write the platform environment read by third-party libraries at import."""
+    for name, value in change.values.items():
+        if value is None:
+            with suppress(KeyError):
+                del os.environ[name]
+        else:
+            os.environ[name] = value
+
+
+def declare_native_startup(change: Change) -> None:
+    """Set native library defaults while preserving the captured operator policy."""
+    with _startup_lock:
+        _start()
+        _write_native(change)
 
 
 def consume_secret(name: str) -> Secret | None:

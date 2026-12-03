@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.task_control import upgrade
 from alphalattice.foundation.data_layer import history
 from devtools.testing import isolation
@@ -41,6 +42,7 @@ STORES = {  # an inherited store, the test host's kit; admitted only when they a
     "store-another-kit": (Path("shared-kits", "model-store"), Path("kit"), False),
 }
 
+HOMES = {"codex-home": ("codex", "CODEX_HOME"), "claude-home": ("claude-code", "CLAUDE_CONFIG_DIR")}
 ENTRIES = {  # a helper a plain script can run, and whether its run names roots of its own
     "builder-unnamed": ("build_real_risk_workspace", False),
     "builder-named": ("build_real_risk_workspace", True),
@@ -92,13 +94,56 @@ def _hooks(body):
 
 
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
-@pytest.mark.parametrize("case", [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS], ids=str)
+@pytest.mark.parametrize(
+    "case", [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process"], ids=str
+)
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
     case, tmp_path, monkeypatch
 ):
     """A leaking body fails at its own teardown, by name, with the state put back; a resolver's
     default outside the run's roots fails before it reads, its resolved result after; a helper a
     script can run refuses, by name, before anything, unless roots of its own are named."""
+    if case == "started-process":
+        code = """import os, sys
+from pathlib import Path
+home = Path.home().resolve()
+assert home == Path(sys.argv[1]).resolve(), "child resolved a different home"
+assert os.environ.get("ALPHALATTICE_MODEL_STORE"), "child has no named model store"
+from alphalattice.capabilities.knowledge.model_store import default_store_root
+store = default_store_root().resolve()
+assert store == Path(sys.argv[2]).resolve(), "child resolved a different model store"
+"""
+        assert environment.WORKER_HOME is not None
+        command = [
+            sys.executable,
+            "-B",
+            "-c",
+            code,
+            str(environment.WORKER_HOME),
+            str(environment.MODEL_STORE),
+        ]
+        options = {"cwd": tmp_path, "capture_output": True, "text": True, "timeout": 20}
+        result = spawn.run(command, **options)
+        assert result.returncode == 0, result.stderr
+        ambient = str(tmp_path)
+        assert environment._owned(tmp_path, environment.OWNED_ROOTS)
+        redirected = spawn.run(
+            command, env={**os.environ, "HOME": ambient, "USERPROFILE": ambient}, **options
+        )
+        assert redirected.returncode == 1 and "child resolved a different home" in redirected.stderr
+        return
+    if case in HOMES:  # an agent host's home: the run's own, never the machine's
+        from alphalattice.interface.local_application import native_usage
+
+        host, variable = HOMES[case]
+        assert environment._owned(Path(os.environ[variable]), environment.OWNED_ROOTS)
+        assert native_usage.session_root in environment.GUARDED.values()
+        assert native_usage.session_root(host, home=str(tmp_path)).parent == tmp_path
+        monkeypatch.delenv(variable)  # the default, under the person's folder
+        monkeypatch.setattr(native_usage.Path, "home", staticmethod(lambda: OUTSIDE))
+        with pytest.raises(AssertionError, match=r"^tests\.person_root_resolved: .* reached "):
+            native_usage.session_root(host, dict(os.environ))
+        return
     if case in SUPPORT_ROOTS:
         from tests import _support
 

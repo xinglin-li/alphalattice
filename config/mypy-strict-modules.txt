@@ -26,6 +26,7 @@ src/alphalattice/capabilities/domain_contracts/retired_spellings.py
 src/alphalattice/capabilities/domain_contracts/environment.py
 src/alphalattice/capabilities/domain_contracts/sealing.py
 src/alphalattice/capabilities/domain_contracts/spans.py
+src/alphalattice/capabilities/domain_contracts/adapter_families.py
 src/alphalattice/capabilities/domain_contracts/domain/__init__.py
 src/alphalattice/capabilities/domain_contracts/domain/base.py
 src/alphalattice/capabilities/domain_contracts/domain/enums.py
@@ -124,6 +125,7 @@ src/alphalattice/investment/risk_research/experiments/identity.py
 src/alphalattice/investment/risk_research/experiments/observation.py
 src/alphalattice/investment/risk_research/experiments/policy.py
 src/alphalattice/investment/risk_research/experiments/verification.py
+src/alphalattice/investment/risk_research/surfaces/grouped.py
 src/alphalattice/investment/risk_research/experiments/window.py
 src/alphalattice/foundation/factor_research/experiments/authoring.py
 src/alphalattice/control/product_host/composition/research_authoring.py
@@ -154,6 +156,8 @@ src/alphalattice/interface/local_application
 src/alphalattice/investment/alpha_research/scores/product_lifecycle.py
 src/alphalattice/control/product_host/composition/portfolio_finalization.py
 src/alphalattice/control/product_host/composition/local_web_session.py
+src/alphalattice/control/product_host/plugins/registry.py
+src/alphalattice/control/product_host/plugins/session_dollar_volume.py
 src/alphalattice/control/product_host/composition/native_usage_reader.py
 src/alphalattice/control/product_host/composition/workspace_activity.py
 scripts/run_local_portfolio_web.py
@@ -237,6 +241,8 @@ src/alphalattice/control/product_host/research_authoring/feature_preprocessing.p
 src/alphalattice/control/product_host/data_preparation/feature_research.py
 src/alphalattice/protocols/actor_execution/answers.py
 src/alphalattice/protocols/actor_execution/bundles.py
+src/alphalattice/protocols/plugin_contract/__init__.py
+src/alphalattice/protocols/plugin_contract/contracts.py
 src/alphalattice/foundation/feature_engine/panels/development_input.py
 src/alphalattice/capabilities/quant/cross_section.py
 src/alphalattice/foundation/feature_engine/catalog/authoring_surface.py

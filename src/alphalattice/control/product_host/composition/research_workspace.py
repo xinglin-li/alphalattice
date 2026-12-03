@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
@@ -21,6 +22,15 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    absolute_recorded_data_root,
+    read_research_workspace_document,
+    resolve_workspace_data_root,
+)
 from alphalattice.capabilities.domain_contracts.retired_spellings import (
     PREPARED_BEFORE_RENAMES,
     retired_spelling_in,
@@ -28,17 +38,14 @@ from alphalattice.capabilities.domain_contracts.retired_spellings import (
 from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
 from alphalattice.control.product_host.composition.committee_materials import AGENDA_LIMIT
-from alphalattice.control.product_host.composition.workspace_folder import (
-    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
-)
-from alphalattice.control.product_host.composition.workspace_folder import (
-    holds_foreign_files,
-)
+from alphalattice.control.product_host.composition.workspace_folder import holds_foreign_files
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     ScoreSourceMode,
 )
+from alphalattice.kernel.config import data_root
+from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 if TYPE_CHECKING:
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -56,6 +63,15 @@ if TYPE_CHECKING:
 
 class ResearchWorkspaceError(ValueError):
     """Stable refusal for workspace configuration and admission."""
+
+
+class PublishedManifestReadbackMemoryError(MemoryError):
+    """The manifest replacement finished before its reread ran out of memory."""
+
+    def __init__(self, manifest: ResearchWorkspaceManifest) -> None:
+        """Carry the manifest whose replacement completed."""
+        super().__init__()
+        self.manifest = manifest
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -88,11 +104,28 @@ class ResearchWorkspaceArtifact(_Contract):
         return self
 
 
+LEGACY_RESEARCH_STRATEGY_ID = "RESEARCH_" + "0" * 32
+"""The single research slot's key in the installation list: a manifest holds one slot, and a
+minted UUIDv7 is never all zeros."""
+
+
+class ResearchStrategyInstallation(_Contract):
+    """One installed research strategy, keyed by its minted id.
+
+    Its status is `INSTALLED`, `ACTIVE` while a person's activation binds its book, or
+    `RETIRED`, which is terminal: a retired strategy's book is no longer installed.
+    """
+
+    strategy_id: str = Field(pattern=r"^RESEARCH_[0-9A-F]{32}$")
+    artifact: ResearchWorkspaceArtifact
+    status: Literal["INSTALLED", "ACTIVE", "RETIRED"]
+
+
 class ResearchWorkspaceEvidenceReview(_Contract):
     """The optional Evidence/CRO authority package installed in this workspace."""
 
     relative_path: str = Field(min_length=1, max_length=1024)
-    file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    file_digest: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_path(self) -> Self:
@@ -118,12 +151,12 @@ class ResearchWorkspaceScoreInput(_Contract):
     """A component preparation capability, not another executable Portfolio mode."""
 
     strategy_package_id: str = Field(min_length=1)
-    strategy_package_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
     component_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     authority_relative_path: str = Field(min_length=1)
-    authority_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    authority_hash: str = Field(pattern=BLAKE3_PATTERN)
     source_kind: Literal["WORKSPACE_DATA_FEATURE", "RECORDED_INPUT_SNAPSHOT"]
-    observation_snapshot_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    observation_snapshot_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_source(self) -> Self:
@@ -141,8 +174,8 @@ class ResearchWorkspaceCalibrationInput(_Contract):
     """A package's calibration seed: an operator's QA epoch, or a person's activation (LS1)."""
 
     strategy_package_id: str = Field(min_length=1)
-    strategy_package_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    seed_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
+    seed_hash: str = Field(pattern=BLAKE3_PATTERN)
     source_kind: Literal["RECORDED_INPUT_SNAPSHOT", "WORKSPACE_DATA_FEATURE"]
 
 
@@ -153,25 +186,25 @@ class ResearchWorkspaceDecisionUpdate(_Contract):
     """
 
     strategy_package_id: str = Field(min_length=1)
-    strategy_package_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    checkpoint_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
+    checkpoint_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class ResearchWorkspaceExperimentInput(_Contract):
     """An immutable local research input closure, never a caller path grant."""
 
     input_id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,95}$")
-    binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class ResearchWorkspaceModelTrainingInput(_Contract):
     """A research input/component capability, not a strategy installation."""
 
     component_id: str = Field(pattern=r"^[A-Z][A-Z0-9_]+$")
-    input_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    source_identity_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
+    source_identity_hash: str = Field(pattern=BLAKE3_PATTERN)
     authority_relative_path: str = Field(min_length=1)
-    authority_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    authority_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @property
     def source_handle(self) -> str:
@@ -203,9 +236,7 @@ def component_training_selection(handle: str) -> tuple[str, str | None]:
     if not handle.startswith("component-training."):
         raise ResearchWorkspaceError("research_workspace.training_handle_invalid")
     component, separator, binding = handle.removeprefix("component-training.").partition("@")
-    if not component or (
-        separator and (len(binding) != 64 or any(c not in "0123456789abcdef" for c in binding))
-    ):
+    if not component or (separator and not is_blake3(binding)):
         raise ResearchWorkspaceError("research_workspace.training_handle_invalid")
     return component.upper(), binding if separator else None
 
@@ -214,12 +245,15 @@ class ResearchWorkspaceManifest(_Contract):
     """The complete local configuration the ordinary launcher may consume."""
 
     kind: Literal["ResearchWorkspaceManifest"] = "ResearchWorkspaceManifest"
-    manifest_schema: Literal["research-workspace-manifest"] = "research-workspace-manifest"
+    manifest_schema: Literal["research-workspace-manifest-v2"] = "research-workspace-manifest-v2"
     workspace_id: str = Field(min_length=1, max_length=160)
     default_strategy_package_id: str | None = Field(default=None, min_length=1, max_length=160)
     default_score_source_mode: ScoreSourceMode | None = None
     strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None
     strategy_artifacts: tuple[ResearchWorkspaceArtifact, ...]
+    research_strategies: tuple[ResearchStrategyInstallation, ...] | None = None
+    """The research strategies drafted from promoted studies, in installation order; the
+    installed books' authority stays in `strategy_artifacts`."""
     evidence_review: ResearchWorkspaceEvidenceReview | None = None
     data_update: WorkspaceDataUpdateBinding | None = None
     data_decision_rule: DataDecisionRule | None = Field(
@@ -234,7 +268,9 @@ class ResearchWorkspaceManifest(_Contract):
     decision_updates: tuple[ResearchWorkspaceDecisionUpdate, ...] | None = None
     experiment_inputs: tuple[ResearchWorkspaceExperimentInput, ...] | None = None
     model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None
-    manifest_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    data_root: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Absolute launch location, outside the portable research identity."""
+    manifest_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(
@@ -254,6 +290,8 @@ class ResearchWorkspaceManifest(_Contract):
         experiment_inputs: tuple[ResearchWorkspaceExperimentInput, ...] | None = None,
         model_training_inputs: tuple[ResearchWorkspaceModelTrainingInput, ...] | None = None,
         strategy_installation: Literal["NOT_INSTALLED", "NON_DEFAULT_RESEARCH"] | None = None,
+        data_root: str | None = None,
+        research_strategies: tuple[ResearchStrategyInstallation, ...] | None = None,
     ) -> Self:
         """Seal normalized workspace declarations with absent optional fields excluded.
 
@@ -273,6 +311,9 @@ class ResearchWorkspaceManifest(_Contract):
             model_training_inputs: Optional component authority declarations, sorted by
                 component/authority.
             strategy_installation: Optional explicit installation mode.
+            data_root: Optional absolute launch location, outside the manifest hash.
+            research_strategies: Optional research strategies drafted from promoted studies;
+                each one's status follows the decision updates that bind its book.
 
         Returns:
             Validated manifest with canonical identity over its non-null fields.
@@ -280,7 +321,7 @@ class ResearchWorkspaceManifest(_Contract):
         ordered = tuple(sorted(strategy_artifacts, key=lambda value: value.artifact_key))
         values: dict[str, object] = {
             "kind": "ResearchWorkspaceManifest",
-            "manifest_schema": "research-workspace-manifest",
+            "manifest_schema": "research-workspace-manifest-v2",
             "workspace_id": workspace_id,
             "default_strategy_package_id": default_strategy_package_id,
             "default_score_source_mode": default_score_source_mode,
@@ -315,10 +356,22 @@ class ResearchWorkspaceManifest(_Contract):
             )
         if strategy_installation is not None:
             values["strategy_installation"] = strategy_installation
+        if research_strategies:
+            bound = {v.strategy_package_id for v in decision_updates or ()}
+            values["research_strategies"] = tuple(
+                value
+                if value.status == "RETIRED"
+                else ResearchStrategyInstallation(
+                    strategy_id=value.strategy_id,
+                    artifact=value.artifact,
+                    status="ACTIVE" if value.strategy_id in bound else "INSTALLED",
+                )
+                for value in research_strategies
+            )
         identity = cls.model_construct(**values, manifest_hash="0" * 64).model_dump(
             mode="json", exclude={"manifest_hash"}, exclude_none=True
         )
-        return cls(**identity, manifest_hash=canonical_hash(identity))
+        return cls(**identity, data_root=data_root, manifest_hash=canonical_hash(identity))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -338,6 +391,7 @@ class ResearchWorkspaceManifest(_Contract):
                 self.default_strategy_package_id is not None
                 or self.default_score_source_mode is not None
                 or self.strategy_artifacts
+                or self.research_strategies
                 or self.score_inputs
                 or self.calibration_inputs
                 or self.decision_updates
@@ -350,11 +404,17 @@ class ResearchWorkspaceManifest(_Contract):
 
             # A research installation has no default; its live bindings are a person's
             # activation of one of its books (LS1), so they may stand beside it.
+            # Its installed books' authority, its strategies drafted from studies, or both.
             if (
                 self.default_strategy_package_id is not None
                 or self.default_score_source_mode is not None
                 or tuple(v.artifact_key for v in self.strategy_artifacts)
-                != (lifecycle_research.ARTIFACT_KEY,)
+                not in {(lifecycle_research.ARTIFACT_KEY,), ()}
+                or not (self.strategy_artifacts or self.research_strategies)
+                or any(
+                    v.artifact.artifact_key != lifecycle_research.ARTIFACT_KEY
+                    for v in self.research_strategies or ()
+                )
             ):
                 raise ResearchWorkspaceError("research_workspace.non_default_research_conflict")
         elif self.default_strategy_package_id is None or self.default_score_source_mode is None:
@@ -380,17 +440,32 @@ class ResearchWorkspaceManifest(_Contract):
                 raise ResearchWorkspaceError(
                     "research_workspace.artifact_key_unknown:" + ",".join(unknown)
                 )
-        identity = self.model_dump(mode="json", exclude={"manifest_hash"}, exclude_none=True)
+        strategies = tuple(v.strategy_id for v in self.research_strategies or ())
+        bound = {v.strategy_package_id for v in self.decision_updates or ()}
+        if len(set(strategies)) != len(strategies) or any(
+            (v.status == "ACTIVE") != (v.strategy_id in bound)
+            for v in self.research_strategies or ()
+        ):
+            raise ResearchWorkspaceError("research_workspace.research_strategy_invalid")
+        if self.data_root is not None:
+            try:
+                absolute_recorded_data_root(self.data_root)
+            except WorkspaceDataRootRefusal as error:
+                raise ResearchWorkspaceError(error.failure_code) from error
+        identity = self.model_dump(
+            mode="json", exclude={"manifest_hash", "data_root"}, exclude_none=True
+        )
         if self.manifest_hash != canonical_hash(identity):
             raise ResearchWorkspaceError("research_workspace.manifest_identity_invalid")
         return self
 
     @classmethod
-    def research_only(cls, workspace_id: str) -> Self:
+    def research_only(cls, workspace_id: str, *, data_root: str | None = None) -> Self:
         """Declare a workspace with strategy installation explicitly absent.
 
         Args:
             workspace_id: Explicit workspace identity.
+            data_root: Absolute data root at initialization, when known.
 
         Returns:
             Sealed NOT_INSTALLED workspace manifest with no strategy defaults or artifacts.
@@ -401,7 +476,33 @@ class ResearchWorkspaceManifest(_Contract):
             default_score_source_mode=None,
             strategy_artifacts=(),
             strategy_installation="NOT_INSTALLED",
+            data_root=data_root,
         )
+
+    def research_installations(self) -> tuple[ResearchStrategyInstallation, ...]:
+        """The research installation as a list, in installation order.
+
+        A manifest sealed with the single research slot reads as a one-element list, keyed by
+        the one id no minted id takes, with no recovery.
+        """
+        legacy: tuple[ResearchStrategyInstallation, ...] = ()
+        if self.strategy_installation == "NON_DEFAULT_RESEARCH" and self.strategy_artifacts:
+            from ....investment.portfolio_strategy_lab.policies import (  # lazy: research mode
+                installed_strategies,
+            )
+
+            (artifact,) = self.strategy_artifacts
+            books = {v.strategy_id for v in installed_strategies.FROZEN_RESEARCH_BOOK_RECIPES}
+            legacy = (
+                ResearchStrategyInstallation(
+                    strategy_id=LEGACY_RESEARCH_STRATEGY_ID,
+                    artifact=artifact,
+                    status="ACTIVE"
+                    if any(v.strategy_package_id in books for v in self.decision_updates or ())
+                    else "INSTALLED",
+                ),
+            )
+        return (*legacy, *(self.research_strategies or ()))
 
     def with_bindings(self, **changes: Any) -> Self:
         """Preserve typed configuration when one owner replaces its bindings."""
@@ -526,13 +627,19 @@ def update_research_workspace_manifest(
     Raises:
         ResearchWorkspaceError: `research_workspace.publication_readback_failed` when
             the file does not read back as the manifest published.
+        PublishedManifestReadbackMemoryError: An allocation failed during the reread
+            after the replacement returned. The exception carries the published manifest.
     """
     with gate.hold():
         current = read_research_workspace_manifest(workspace)
         updated = change(current)
         if updated != current:
             publish_research_workspace_manifest(workspace, updated)
-            if read_research_workspace_manifest(workspace) != updated:
+            try:
+                readback = read_research_workspace_manifest(workspace)
+            except MemoryError as error:
+                raise PublishedManifestReadbackMemoryError(updated) from error
+            if readback != updated:
                 raise ResearchWorkspaceError("research_workspace.publication_readback_failed")
         return current, updated
 
@@ -598,10 +705,40 @@ def initialize_research_workspace(workspace: Path) -> None:
         if holds_foreign_files(root):
             raise ResearchWorkspaceError("research_workspace.nonempty_manifest_absent")
         create_research_workspace_manifest(
-            root, ResearchWorkspaceManifest.research_only(f"research-{uuid4()}")
+            root,
+            ResearchWorkspaceManifest.research_only(
+                f"research-{uuid4()}", data_root=str(data_root().resolve())
+            ),
         )
     finally:
         lease.close()
+
+
+def relocate_workspace_data_root(
+    workspace: Path, *, admit: Callable[[Path], None]
+) -> tuple[str | None, str | None]:
+    """Recheck the binding under the existing workspace lease and publish a relocation."""
+    from alphalattice.control.workspace_runtime.mutation_gate import (  # lazy: relocation writes
+        WorkspaceMutationGate,
+    )
+    from alphalattice.control.workspace_runtime.writer_lease import (  # lazy: relocation writes
+        WorkspaceWriterLease,
+    )
+
+    def moved(current: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
+        chosen, relocate = resolve_workspace_data_root(current.data_root)
+        if not relocate:
+            return current
+        admit(chosen)
+        return cast(
+            ResearchWorkspaceManifest, current.model_copy(update={"data_root": str(chosen)})
+        )
+
+    with closing(WorkspaceWriterLease.acquire(workspace.resolve())):
+        before, after = update_research_workspace_manifest(
+            workspace, moved, gate=WorkspaceMutationGate()
+        )
+    return before.data_root, after.data_root
 
 
 def named_workspace_id(workspace: Path) -> str | None:
@@ -614,20 +751,19 @@ def named_workspace_id(workspace: Path) -> str | None:
 def read_research_workspace_manifest(workspace: Path) -> ResearchWorkspaceManifest:
     """Open and recursively verify the manifest at the workspace boundary.
 
-    The format grows by optional fields, so every earlier manifest reads (all 449
-    saved by September 2026 did). A manifest carrying a field or schema this build
-    does not know was written by a newer build; it is refused by that name, with
-    the fields, so the next step -- open it with that build or a newer one -- is
-    plain. A change that is not additive brings its own schema name and an
-    upgrader from the previous one, here. A manifest holding a spelling NM2 retired
-    was prepared before the 2026-10-02 renames, which this build does not read; it is
-    refused by that name, the spelling its subject, and left as it is.
+    Check the persisted format before validating its fields or resolving any workspace data.
+    The first format used SHA-256 seals. A different declared schema or extra field is
+    reported as a newer format, with the unknown fields.
     """
-    path = workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = read_research_workspace_document(workspace)
     except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
         raise ResearchWorkspaceError("research_workspace.manifest_unreadable") from error
+    if (
+        isinstance(payload, dict)
+        and payload.get("manifest_schema") == "research-workspace-manifest"
+    ):
+        raise ResearchWorkspaceError("research_workspace.manifest_before_blake3")
     retired = retired_spelling_in(payload)
     if retired is not None:
         raise ResearchWorkspaceError(f"{PREPARED_BEFORE_RENAMES}:{retired}")
@@ -723,14 +859,16 @@ def resolve_workspace_model_lifecycle(
 
 
 def install_frozen_strategies(
-    *, artifacts: Mapping[str, Path]
+    *, artifacts: Mapping[str, Path], research_strategies: Mapping[str, Path] | None = None
 ) -> tuple[InstalledPackageBinding, ...]:
     """Resolve an installed catalog through the existing strategy admission owner."""
     from ....investment.portfolio_strategy_lab.policies import (  # lazy: installed artifacts
         installed_strategies,
     )
 
-    return installed_strategies.install_frozen_strategies(artifacts=artifacts)
+    return installed_strategies.install_frozen_strategies(
+        artifacts=artifacts, research_strategies=research_strategies
+    )
 
 
 def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
@@ -739,8 +877,8 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
     manifest = read_research_workspace_manifest(root)
     if manifest.strategy_installation == "NOT_INSTALLED":
         return AdmittedResearchWorkspace(root=root, manifest=manifest, catalog=None)
-    artifacts: dict[str, Path] = {}
-    for binding in manifest.strategy_artifacts:
+
+    def confined_artifact(binding: ResearchWorkspaceArtifact) -> Path:
         resolved = (root / Path(*PurePosixPath(binding.relative_path).parts)).resolve()
         try:
             resolved.relative_to(root)
@@ -750,13 +888,21 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
             raise ResearchWorkspaceError(
                 f"research_workspace.artifact_unreadable:{binding.artifact_key}"
             )
-        artifacts[binding.artifact_key] = resolved
+        return resolved
+
+    artifacts = {v.artifact_key: confined_artifact(v) for v in manifest.strategy_artifacts}
+    # A retired strategy's book is no longer installed.
+    strategies = {
+        v.strategy_id: confined_artifact(v.artifact)
+        for v in manifest.research_strategies or ()
+        if v.status != "RETIRED"
+    }
     from ....investment.portfolio_strategy_lab.application import (  # lazy: installed catalog
         strategy_package,
     )
 
     try:
-        bindings = install_frozen_strategies(artifacts=artifacts)
+        bindings = install_frozen_strategies(artifacts=artifacts, research_strategies=strategies)
         catalog = strategy_package.InstalledFrozenStrategyCatalog(
             bindings, default_strategy_id=manifest.default_strategy_package_id
         )
@@ -773,6 +919,7 @@ def admit_research_workspace(workspace: Path) -> AdmittedResearchWorkspace:
 __all__ = [
     "RESEARCH_WORKSPACE_MANIFEST_NAME",
     "AdmittedResearchWorkspace",
+    "PublishedManifestReadbackMemoryError",
     "ResearchWorkspaceArtifact",
     "ResearchWorkspaceError",
     "ResearchWorkspaceEvidenceReview",

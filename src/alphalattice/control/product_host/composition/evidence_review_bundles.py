@@ -9,7 +9,6 @@ surface (card C, 2026-09-25): it reads the application; the application never re
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields, replace
 from datetime import datetime
@@ -19,7 +18,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.evidence.alternative_evidence.analysis.read_model import earlier_findings
 from alphalattice.evidence.alternative_evidence.analysis.views import render_analyst_bundle
@@ -32,7 +31,11 @@ from alphalattice.evidence.alternative_evidence.publication.contracts import (
 )
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
-from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    person_question,
+)
+from alphalattice.kernel.identity import is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -48,7 +51,6 @@ from alphalattice.protocols.actor_execution.answers import (
 from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_INDEX,
     PACKING_RULE,
-    READING_RULE,
     AgentBundle,
     AgentBundleRecord,
     AgentRole,
@@ -56,6 +58,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     BundleSection,
     bundle_directory_key,
     bundle_slot,
+    compose_bundle,
     pack_sections,
 )
 
@@ -70,6 +73,7 @@ TASK_PROCEDURES: dict[str, str] = {
 }
 """What each role's bundle opens with: the role's task procedure, the one text every
 agent that answers the role reads."""
+
 
 ANSWER_FIELDS: dict[str, str] = {"ANALYST": "analysis_answer", "CRO": "review_answer"}
 """Which submission field an answer to each role's bundle completes."""
@@ -361,6 +365,7 @@ class EvidenceReviewBundles:
                 packet,
                 task_procedure=procedure,
                 earlier=self._earlier_findings(packet.request),
+                instructions=route or (),
             )
             submission = self.app._analysis_submission(
                 chosen,
@@ -410,10 +415,9 @@ class EvidenceReviewBundles:
                 task_procedure=procedure,
                 last_review=self._last_review(chosen),
                 strategy_title=installed.title if installed else None,
+                instructions=route or (),
             )
             submission = self.app._review_submission(dossier, read_at=read_at)
-        if route is not None:  # a review member's own submit, ending its README
-            bundle = replace(bundle, files=tuple(_routed(bundle.files, route)))
         return self.store_bundle(
             role=role, directory=directory, bundle=bundle, submission=submission
         )
@@ -449,8 +453,9 @@ class EvidenceReviewBundles:
         references = [str(task_id), task.record_hash, task.input.input_hash]
         for reference in projection.artifact_refs:
             references.append(reference)
-            digest = reference.rsplit(":", 1)[-1]
-            if re.fullmatch(r"[0-9a-f]{64}", digest):
+            _, tag, payload = reference.rpartition("blake3:")
+            digest = tag + payload
+            if is_blake3(digest):
                 references.append(digest)
         allowed = tuple(dict.fromkeys(references))
         if len(allowed) > SPECIALIST_REFERENCE_COUNT or any(
@@ -493,28 +498,20 @@ class EvidenceReviewBundles:
             ),
             stem="task",
         )
-        index = "\n".join(
+        bundle = compose_bundle(
             (
                 f"# {role} specialist interpretation",
                 "",
-                "Read the listed product Task metadata and exact references. This bundle does "
+                "Read the task metadata and exact references below. This bundle does "
                 "not contain numerical diagnostics unless explicitly shown in its material; "
                 "name absent evidence in your answer.",
-                *(f"- {file.name}" for file in materials),
-                "",
-                READING_RULE,
                 "",
                 *(ANSWER_FILE if route is None else route),
                 "Keep the loaded role card's stage and network permissions: product CLI reads "
                 "in ANALYZE/REVIEW, and only authorized EXECUTE outputs in its assigned out "
                 "directory. This final action does not authorize other writes.",
-                "",
-                PACKING_RULE,
-                "",
-            )
-        )
-        bundle = AgentBundle(
-            ((BUNDLE_INDEX, index), *((file.name, file.text) for file in materials))
+            ),
+            materials,
         )
         return self.store_bundle(
             role=role,
@@ -575,6 +572,7 @@ class EvidenceReviewBundles:
             "bundle_reference": record.record_hash,
             **({"task_id": submission["task_id"]} if "task_id" in submission else {}),
             "index": BUNDLE_INDEX,
+            **({} if bundle.read_through is None else {"read_through": bundle.read_through}),
             "files": [{"name": name, "text": text} for name, text in bundle.files],
             "packing_rule": PACKING_RULE,
             # Its submit, the directory bound and the answer the one thing left.
@@ -647,28 +645,24 @@ class EvidenceReviewBundles:
         return self.app.artifacts.load(BUNDLE_CATEGORY, slot, AgentBundleRecord)
 
 
-def _routed(files: tuple[tuple[str, str], ...], route: tuple[str, ...]) -> list[tuple[str, str]]:
-    """The bundle's files with its route closing the README, the member's one final action."""
-    end = "\n\n" + "\n\n".join(route) + "\n"
-    return [(n, t.rstrip("\n") + end if n == "README.md" else t) for n, t in files]
-
-
 ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"
 """The person's standing answer how the lead reads a review's Analyst bundles, and the count of
 bundles it was answered for; none means never answered, and nothing stands in for it."""
 ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
+ANALYST_SESSION_BYTES: Final = 300_000
+"""Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
     "SUBAGENTS": "Each Analyst bundle is read by its own subagent, started from its shipped role.",
     "IN_SESSION": "The lead session reads each Analyst bundle itself, one after another.",
     "UNANSWERED": "Never answered: a review that hands out more than one bundle asks the person.",
 }
 ANALYST_READS_ASK_HOW: Final = (
-    "Before starting the Analysts, ask the person once, in these words, and read the bundles as "
-    "they answer. Run the command after the question once, with their choice as `--mode` and "
-    "their words verbatim in place of `<their words>`:"
+    "If the person has yet to answer, ask them once in these words. Before starting Analysts, "
+    "run the command after the question with their choice as `--mode` and their words verbatim "
+    "in place of `<their words>`. Then read the bundles as they chose:"
 )
 """How a review asks: its bundles wait for the answer, which then stands for later reviews."""
-_COMMAND: Final = join(list(command_prefix()), shell())
+_COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
 
 
 def analyst_reads(workspace: Path) -> tuple[str, int] | None:
@@ -691,12 +685,81 @@ def analyst_reads(workspace: Path) -> tuple[str, int] | None:
     return mode, count
 
 
-def analyst_reads_answer(workspace: Path, bundles: int | None = None) -> dict[str, object]:
+def _analyst_question(
+    bundles: int, bundle_bytes: int | None, modes: tuple[str, ...]
+) -> dict[str, Any]:
+    question = person_question(ANALYST_READS_QUESTION)
+    choices = {mode: question["choices"][mode] for mode in modes}
+    bound = f"{ANALYST_SESSION_BYTES:,}"
+    if bundle_bytes is None:
+        size, size_zh = "size unmeasured", "大小未测量"
+        estimates = ""
+        estimates_zh = ""
+    else:
+        size, size_zh = f"{bundle_bytes:,} bytes", f"{bundle_bytes:,} 字节"
+        # At the observed scale, about 12 minutes serial and 4 with parallel Analysts.
+        parallel = max(1, (bundle_bytes + 349_999) // 350_000)
+        serial = max(2, (bundle_bytes + 109_999) // 110_000)
+        estimates = (
+            f"Subagents take about {parallel} minutes. "
+            f"In-session reads take about {serial} minutes."
+        )
+        estimates_zh = f"子代理约需 {parallel} 分钟。本会话逐份阅读约需 {serial} 分钟。"
+        for mode, minutes in (("SUBAGENTS", parallel), ("IN_SESSION", serial)):
+            if mode in choices:
+                choices[mode]["en"] += f" About {minutes} minutes."
+                choices[mode]["zh-CN"] += f" 约 {minutes} 分钟。"
+    offer = (
+        "Which offered reading method should I use?"
+        if "IN_SESSION" in modes
+        else "May I start the Analyst subagents?"
+    )
+    offer_zh = "你希望用哪种方式阅读?" if "IN_SESSION" in modes else "可以启动分析师子代理吗?"
+    return question | {
+        "analyst_reads_bundles": bundles,
+        "words": (
+            f"This review has {bundles} Analyst bundles ({size}). "
+            f"In-session reading is offered when the total fits {bound} bytes. "
+            f"Your answer also applies to later reviews in this workspace with at most "
+            f"{bundles} bundles, when that method is offered. "
+            f"{estimates} {offer}"
+        ),
+        "words_zh": f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
+        f"总大小在 {bound} 字节以内才提供本会话阅读。"
+        f"你的答复也适用于本工作区之后不超过 {bundles} 份材料且仍提供所选方式的审核。"
+        f"{estimates_zh}{offer_zh}",
+        "choices": choices,
+    }
+
+
+def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
+    """Present the exact queued question and its one existing route for the person's answer."""
+    offered = "<SUBAGENTS or IN_SESSION>" if "IN_SESSION" in question["choices"] else "SUBAGENTS"
+    bundles = question["analyst_reads_bundles"]
+    relay = (
+        f"{_COMMAND} analyst-reads set --mode {offered} --bundles {bundles} "
+        f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
+        f"--question-code {ANALYST_READS_QUESTION}"
+    )
+    return {
+        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
+        "person_questions": [question],
+    }
+
+
+def analyst_reads_answer(
+    workspace: Path,
+    bundles: int | None = None,
+    *,
+    bundle_bytes: int | None = None,
+    bundle_directory: str | None = None,
+) -> dict[str, object]:
     """The setting as `analyst-reads show` and its set read it, asking when a review needs it.
 
     Args:
         workspace: The workspace root.
         bundles: The Analyst bundles a review hands out now, when a review reads it.
+        bundle_directory: The prepared collection the question is offered for.
 
     Returns:
         Its standing, the count it covers and the request that turns it; with more than one
@@ -719,17 +782,18 @@ def analyst_reads_answer(workspace: Path, bundles: int | None = None) -> dict[st
         if kept
         else {},
     }
-    if bundles is None or bundles < 2 or (count or 0) >= bundles:
+    if bundles is None:
         return answer
-    question = person_question("review.analyst_reads")
-    relay = (
-        f"{_COMMAND} analyst-reads set --mode <SUBAGENTS or IN_SESSION> --bundles {bundles} "
-        '--person-said "<their words>" --question-code review.analyst_reads'
-    )
-    return answer | {
-        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
-        "person_questions": [question],
-    }
+    fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
+    modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
+    if (mode in modes and (count or 0) >= bundles) or (
+        bundles == 1 and (fits or bundle_bytes is None)
+    ):
+        return answer
+    question = _analyst_question(bundles, bundle_bytes, modes)
+    if bundle_directory is not None:
+        question["bundle_directory"] = bundle_directory
+    return answer | analyst_reads_offer(question)
 
 
 def set_analyst_reads(

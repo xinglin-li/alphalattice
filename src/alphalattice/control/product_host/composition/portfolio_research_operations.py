@@ -8,7 +8,6 @@ Task registry and readback owners into one finite set of product operations.
 from __future__ import annotations
 
 import json
-import re
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
@@ -31,9 +30,13 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.source_identity import source_read_admission
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    source_read_admission,
+    source_role_acquisition,
+)
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdatePlan
 from alphalattice.control.observation_runtime.telemetry.progress import WorkspaceProgressPublisher
 from alphalattice.control.product_host.composition.answer_turns import (
@@ -41,6 +44,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
 )
 from alphalattice.control.product_host.composition.answer_turns import (
     finish_observation,
+    name_gate_holder,
 )
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -79,6 +83,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.resource_estimates import (
     MEMORY_INSUFFICIENT,
     gate_for,
+)
+from alphalattice.control.product_host.composition.review_updates import (
+    bundle_book_key,
+    read_review_update,
+    update_readbacks,
 )
 from alphalattice.control.product_host.composition.strategy_tasks import (
     StrategyRead,
@@ -140,7 +149,12 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     TaskVersionStale,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReader, TaskHeartbeatReadout
+from alphalattice.control.task_control.runner import (
+    MEMORY_ALLOCATION_REFUSED,
+    RECOVERY_PREFIX_UNVERIFIABLE,
+    TaskHeartbeatReader,
+    TaskHeartbeatReadout,
+)
 from alphalattice.control.task_control.timing import read_stage_spans, task_timing
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
@@ -163,6 +177,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 )
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     MAXIMUM_CPU_BUDGET,
+    PREPARATIONS,
     CpuBudgetStore,
     budget_cores,
     machine_load,
@@ -254,8 +269,9 @@ from alphalattice.interface.local_application.portfolio_research import (
     spec_from_document,
     validate_request_document,
 )
-from alphalattice.investment.alpha_research.scores.model_renewal import (
-    verified_lifecycle_admissions,
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    asked_questions,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchResult,
@@ -279,6 +295,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 )
 from alphalattice.kernel.door import DoorPort, DoorRefusal, question_key
 from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers
+from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.resources import open_file_limit
 from alphalattice.protocols.actor_execution.answers import (
     AgentAnswerRecord,
     AgentRun,
@@ -347,12 +365,14 @@ if TYPE_CHECKING:
         WorkspaceDataUpdateApplication,
     )
     from alphalattice.control.product_host.maintenance.file_trust_scrub import IdleFileTrustScrub
+    from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.control.product_host.publication.portfolio_research import (
         PortfolioResearchPipelineStore,
     )
     from alphalattice.control.product_host.storage.input_references import (
         ResearchInputStorage,
     )
+    from alphalattice.control.task_control.plugin_staging import PluginStaging
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
     )
@@ -555,6 +575,10 @@ class PortfolioResearchOperations:
     """Reads the bound Sessions' usage now (`NativeUsageReader.read`); None without a Host."""
     stop_host: Callable[[], dict[str, object]] | None = None
     """The served Host's own stop (`host stop`), set by its launcher; None without one."""
+    plugins: PluginRegistry | None = None
+    """The Host's installed and enabled capabilities (`PLUGIN_LIST`, `PLUGIN_INVOKE`)."""
+    plugin_staging: PluginStaging | None = None
+    """The Host's one staging owner, made at its first staging run."""
     native_projects: set[Path] = field(default_factory=set)
     """Agent projects this Host admitted a Session binding from, for a workspace kept outside
     them; found again after a restart by the next bind or milestone."""
@@ -1068,7 +1092,9 @@ class PortfolioResearchOperations:
                     )
 
                     self._model_training_inputs = ModelTrainingInputApplication(
-                        self.workspace_session, clock=self.dispatcher.clock
+                        self.workspace_session,
+                        clock=self.dispatcher.clock,
+                        list_experiments=self.experiments.listing,
                     )
         return self._model_training_inputs
 
@@ -1132,7 +1158,7 @@ class PortfolioResearchOperations:
                 self._trials = FeatureTrials(
                     workspace=self.workspace_session.workspace,
                     experiments=self.experiments,
-                    feature_builds=self.feature_builds,
+                    feature_builds=lambda: self.feature_builds,
                     dispatcher=self.dispatcher,
                     clock=self.dispatcher.clock,
                 )
@@ -1175,16 +1201,29 @@ class PortfolioResearchOperations:
         """Use the writer and backup holds after Tasks and automatic backup."""
         from alphalattice.foundation.data_layer.history import store  # lazy: on use
 
+        from ..storage.input_references import ResearchInputStorage  # lazy: idle retention
+
         if self.dispatcher.stop_requested():
             return
+        candidate = ResearchInputStorage.panel_retirement_candidate(
+            self.workspace_session.workspace
+        )
         try:
             with self.workspace_session.mutation_gate.try_hold(timeout_seconds=0.01):
                 if self._tasks_wait():
                     return
-                if port := store():
-                    # Task context takes the log before querying the dispatcher.
-                    with port.log.reading():
-                        self.dispatcher.run_between_tasks(port.maintain_idle)
+                port = store()
+                if port is None:
+                    return
+
+                def maintain() -> None:
+                    port.maintain_idle()
+                    if candidate is not None:
+                        self.storage.settle_panel_retirement(candidate)
+
+                # Task context takes the log before querying the dispatcher.
+                with port.log.reading():
+                    self.dispatcher.run_between_tasks(maintain)
         except GateBusy:
             pass
 
@@ -1209,7 +1248,8 @@ class PortfolioResearchOperations:
                 self.workspace_session.workspace,
                 clock=self.dispatcher.clock,
                 gate=self.workspace_session.mutation_gate,
-                stop=lambda: self.dispatcher.closing or self._tasks_wait(),
+                tasks_waiting=self._tasks_wait,
+                stop=lambda: self.dispatcher.closing,
             )
 
     @staticmethod
@@ -1243,7 +1283,7 @@ class PortfolioResearchOperations:
 
     def verify_all(self) -> dict[str, object]:
         """Admit a whole sweep at once: every saved study verified in full."""
-        from .verification_sweep import (  # lazy: requested verification
+        from .verification_sweep import (  # lazy: verification is due
             StudyVerificationSweepCommand,
         )
 
@@ -1286,10 +1326,23 @@ class PortfolioResearchOperations:
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if caller == "EXTERNAL_AUTOMATION" and request.operation == "HOST_STOP":
+            # Shutdown needs the process and its Activity log, even while its workspace is lent.
+            with self.dispatcher.serving_request(resume_writer=False):
+                return self._execute_observed(
+                    request,
+                    caller=caller,
+                    agent_execution=agent_execution,
+                    process_stop=self._host_stop,
+                )
         run = partial(
             self._execute_request, request, caller=caller, agent_execution=agent_execution
         )
         with self.dispatcher.serving_request():
+            if request.operation in {"ANALYST_READS", "ANALYST_READS_SET"}:
+                # A new offer can replace the pending question only after its relay settles.
+                with self.goals.store.lock:
+                    return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
                 from .host_answer_submission import answer_deadline  # lazy: a keyed agent answer
 
@@ -1307,10 +1360,6 @@ class PortfolioResearchOperations:
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
-        from alphalattice.interface.local_application.questions import (  # lazy: person prompt
-            asked_questions,
-        )
-
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
@@ -1448,6 +1497,7 @@ class PortfolioResearchOperations:
                 ),
                 request.operation,
                 confirmation.words,
+                asked=confirmation.question if request.operation == "ANALYST_READS_SET" else None,
             )
         self._observe(
             lambda: self.goals.attribute(
@@ -1668,6 +1718,7 @@ class PortfolioResearchOperations:
         *,
         caller: OperationCaller = "HUMAN",
         agent_execution: AgentExecutionBinding | None = None,
+        process_stop: Callable[[], dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Observe the actual caller and checked relay; domain owners keep authority.
 
@@ -1693,12 +1744,16 @@ class PortfolioResearchOperations:
         )
         operation_scope = _CURRENT_OPERATION.set(span)
         try:
-            recovery = self._recovery_context(request)
-            # Prove each lifecycle admission and Evidence record once per operation.
-            # Release the proof with the operation, never retain it across requests.
-            if isinstance(recovery, dict):
+            if process_stop is not None:
+                body = process_stop()
+            elif isinstance(recovery := self._recovery_context(request), dict):
                 body = recovery
             else:
+                # Prove each lifecycle admission and Evidence record once per operation.
+                from alphalattice.investment.alpha_research.scores import (  # lazy: first call
+                    model_renewal,
+                )
+
                 execution_request = (
                     request
                     if recovery is None
@@ -1707,8 +1762,10 @@ class PortfolioResearchOperations:
                 )
                 with (
                     edge_proof(request.operation),
+                    source_role_acquisition(fresh=True),
+                    update_readbacks(),
                     verified_model_read_scope(),
-                    verified_lifecycle_admissions(),
+                    model_renewal.verified_lifecycle_admissions(),
                     verified_study_evidence(),
                     verified_evidence_records(),
                     trial_reads_once(),
@@ -1729,7 +1786,24 @@ class PortfolioResearchOperations:
                         else self._recovery_admission_answer(source, normalized, body)
                     )
         except BaseException as error:
-            if isinstance(error, TaskRecordAuthorityError):
+            if isinstance(error, GateBusy) and request.operation in {
+                "EVIDENCE_PREPARE",
+                "EVIDENCE_REFRESH",
+                "RESEARCH_UPDATE_PLAN",
+            }:
+                body = {
+                    "status": "REFUSED",
+                    "failure_code": error.code,
+                    **refusal_words(error.code),
+                }
+                if (holder := error.holder) is not None:
+                    name_gate_holder(holder)
+                    writer = ", ".join(
+                        str(holder[key]) for key in ("operation", "task_id") if holder[key]
+                    )
+                    if writer:
+                        body["detail"] = f"{body['detail']} ({writer})"
+            elif isinstance(error, TaskRecordAuthorityError):
                 body = {
                     **refused("task_control.database_authority_unreadable"),
                     "refusals": [
@@ -1902,7 +1976,11 @@ class PortfolioResearchOperations:
         call = WorkspaceOperationCall(self, request, caller, agent_execution)
         dispatch = partial(self.door.dispatch, request.operation, call)
         try:
-            if direct_person and request.operation in PERSON_DECISIONS:
+            if (
+                direct_person
+                and request.operation in PERSON_DECISIONS
+                and request.operation != "DECISION_ANSWER"
+            ):
                 return self._confirmed(request, dispatch)
             return dispatch()
         except (StorageRetentionError, StorageInventoryError) as error:
@@ -1956,7 +2034,6 @@ class PortfolioResearchOperations:
                 "DATA_ISSUE_DELEGATE",
                 "DATA_ISSUE_REVOKE",
                 "DATA_UPDATE_RUN",
-                "WORKSPACE_PREPARE_CONFIRM",
                 "RESEARCH_INPUT_CONFIRM",
                 "MODEL_TRAINING_INPUT_PREPARE",
                 "FEATURE_CATALOG_BUILD",
@@ -1980,6 +2057,24 @@ class PortfolioResearchOperations:
         """Serve operations owned by the Host itself."""
         if request.operation == "PENDING_DECISIONS":
             return self.pending_decisions(caller=caller)
+        if request.operation == "DECISION_ANSWER":
+            assert request.decision_id is not None and request.decision_answer is not None
+            if caller != "HUMAN":
+                return refused("door.person_required")
+            decisions = self.goals.store.decisions
+            pending = decisions.pending_plugin_activations(request.decision_id)
+            if not pending:
+                return refused("door.decision_not_pending")
+            question = pending[0]
+            said = request.person_confirmation
+            if said is not None and self._relay(said) and said.question != question.words:
+                return refused("person_confirmation.question_words_differ")
+            decisions.answer(question, request.decision_answer, by_person=True)
+            return {
+                "status": "DECISION_ANSWERED",
+                "decision_id": str(request.decision_id),
+                "decision_answer": request.decision_answer,
+            }
         if request.operation == "ACTIVITY_REFUSALS":
             if self.observer is None:
                 return refused("activity.storage_unavailable")
@@ -2120,7 +2215,7 @@ class PortfolioResearchOperations:
         try:
             return run()
         except ValueError as error:
-            from ....oversight.chief_risk_officer.decision import (  # lazy: review refusal
+            from ....oversight.chief_risk_officer.decision import (  # lazy: invalid view filter
                 book_evidence,
             )
 
@@ -2598,6 +2693,8 @@ class PortfolioResearchOperations:
                 return self.activations.deactivate(request.strategy_package_id)
             assert request.task_id is not None
             activated = self.activations.activate(request.task_id)
+        except MemoryError:
+            return refused(MEMORY_ALLOCATION_REFUSED)
         except Exception as error:
             if owner_failure_code(error) is None and not isinstance(
                 error, (ValueError, OSError, KeyError)
@@ -2634,18 +2731,26 @@ class PortfolioResearchOperations:
         """The date's committee under its workspace's agenda rule, on the Goal's own ledger."""
         from . import committee  # lazy: this operation reads the committee
 
-        task, now = str(request.update_task_id), self.dispatcher.clock()
-        return committee.operate(
-            self.goals.store,
-            request,
-            now,
-            provenance=REQUEST_PROVENANCE.get(),
-            dated=lambda: self._dated(task),
-            file_floor=lambda: self._file_floor(task, now),
-            agenda_limit=self.workspace_manifest.committee_agenda_limit or committee.AGENDA_LIMIT,
-            caller=caller,
-            workspace=self.workspace_session.workspace,
-        )
+        task, clock = str(request.update_task_id), self.dispatcher.clock
+        provenance = REQUEST_PROVENANCE.get()
+
+        def read(now: datetime) -> dict[str, object]:
+            return committee.operate(
+                self.goals.store,
+                request,
+                now,
+                provenance=provenance,
+                dated=lambda: self._dated(task),
+                file_floor=lambda: self._file_floor(task, now),
+                agenda_limit=self.workspace_manifest.committee_agenda_limit
+                or committee.AGENDA_LIMIT,
+                caller=caller,
+                workspace=self.workspace_session.workspace,
+            )
+
+        if request.operation != "COMMITTEE_READ" or request.wait_seconds is None:
+            return read(clock())
+        return committee.read_addressed(self.goals.store, task, read, request.wait_seconds, clock)
 
     def _date_risk(
         self, body: dict[str, object], positions: PortfolioUpdatePositions
@@ -2734,7 +2839,7 @@ class PortfolioResearchOperations:
         if expected is None:
             return None
         read = {"recovery": {"operation": "TASK_RECOVERY", "task_id": current["task_id"]}}
-        if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        if not isinstance(expected, str) or not is_blake3(expected):
             return {
                 "status": "REFUSED",
                 "failure_code": "local_application.expected_task_hash_invalid",
@@ -3355,6 +3460,13 @@ class PortfolioResearchOperations:
         if wait_seconds is not None:
             projection = self._moved_on(task_id, projection, wait_seconds)
         body = task_status_body(projection)
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
+
+        if projection.task_kind == PREPARATION_TASK_KIND:
+            # What the person can already see, a read to send when they ask; never an input.
+            body["preview"] = {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
         body.update(self._evidence_completion(projection))
         body["worker_failure"] = self.dispatcher.failure(task_id)
         body["task_record_hash"] = projection.task_record_hash
@@ -3382,10 +3494,6 @@ class PortfolioResearchOperations:
         stage_timing = cast(dict[str, object] | None, timing["selected_stage"])
         body["stage_timing"] = stage_timing
         body["stage_updated_at"] = stage_timing["updated_at"] if stage_timing else None
-        from ..data_preparation.application import (  # lazy: preparation Task status
-            TASK_KIND as PREPARATION_TASK_KIND,
-        )
-
         if record.task_kind == PREPARATION_TASK_KIND:
             body.update(self.preparation.activity_readback(record))
         fact = self.supervisor.attention((record,))[task_id]
@@ -3497,7 +3605,6 @@ class PortfolioResearchOperations:
         self, task_id: UUID, *, publication_hash: str | None = None
     ) -> dict[str, object]:
         """Keep one verified advancement readback while the bundle reads its sealed book."""
-        from .review_updates import bundle_book_key  # lazy: dated update projection
 
         def verify() -> dict[str, object]:
             assert self.research_updates is not None
@@ -3520,7 +3627,7 @@ class PortfolioResearchOperations:
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
-        from .evidence_review_delivery import (  # lazy: this dependency belongs to the route.
+        from .evidence_review_delivery import (  # lazy: on use
             EvidenceReviewDelivery,
         )
         from .portfolio_result_context import (  # lazy: positions read
@@ -3637,13 +3744,13 @@ class PortfolioResearchOperations:
         """A deferred Task's way on: its owner's words, its retry time, the request that resumes
         it and the readback that says so. A kind without a deferral readback goes on by
         its recovery view; a readback that refuses leaves its read, which says why."""
-        from ..data_preparation.application import (  # lazy: owner of a deferred Task
+        from ..data_preparation.application import (  # lazy: preparation Task status
             TASK_KIND as PREPARATION_TASK_KIND,
         )
         from ..maintenance.data_update import (  # lazy: owner of a deferred Task
             DATA_UPDATE_TASK_KIND,
         )
-        from .decision_advancement import (  # lazy: owner of a deferred Task
+        from .decision_advancement import (  # lazy: input-readiness refusal
             DecisionAdvancementApplication,
         )
 
@@ -3672,23 +3779,32 @@ class PortfolioResearchOperations:
     def _moved_on(
         self, task_id: UUID, seen: TaskSafeProjection, wait_seconds: float
     ) -> TaskSafeProjection:
-        """The Task's status once it moves on from ``seen`` (its lifecycle or a verified
-        stage), or after ``wait_seconds``: a follow learns of a change when it happens.
-        It reads again only on its Task's events (a Task Control row, or its command
-        returning), and nothing is held between reads, so the Task's own writes never wait
-        on a follower."""
+        """The Task's status once it moves on from ``seen`` (its lifecycle, a verified stage
+        or, for a preparation, a hydration chunk's listings), or after ``wait_seconds``: a
+        follow learns of a change when it happens. It reads again only on its Task's events
+        (a Task Control row, a chunk's progress record, or its command returning), and nothing
+        is held between reads, so the Task's own writes never wait on a follower."""
 
         if seen.lifecycle not in _LIVE_LIFECYCLES:
             return seen
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
+
+        def mark(projection: TaskSafeProjection) -> tuple[object, ...]:
+            loaded = (
+                self.preparation.listings_loaded(task_id)
+                if projection.task_kind == PREPARATION_TASK_KIND
+                else None
+            )
+            return projection.lifecycle, projection.verified_stage_count, loaded
+
         deadline = monotonic() + wait_seconds
-        mark = (seen.lifecycle, seen.verified_stage_count)
+        held = mark(seen)
         with EVENTS.subscribed(("task", str(task_id))) as moved:
             heard = 0
             current = self.dispatcher.status(task_id)  # what moved before the subscription
-            while (
-                current.lifecycle in _LIVE_LIFECYCLES
-                and (current.lifecycle, current.verified_stage_count) == mark
-            ):
+            while current.lifecycle in _LIVE_LIFECYCLES and mark(current) == held:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     break
@@ -3775,6 +3891,7 @@ class PortfolioResearchOperations:
             preparation=owners.get("preparation"),
             inputs=owners.get("inputs"),
             data_update=owners.get("data_update"),
+            plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
         )
         if task_refusals:
             cast(list[dict[str, Any]], answer["decisions"]).extend(
@@ -3866,7 +3983,13 @@ class PortfolioResearchOperations:
             "failure_code": before["resume_refusal"],
             "disposition": "REFUSED_CHANGED_SINCE_ADMISSION",
             "detail": (
-                "This Task cannot resume: what it was admitted under has changed since (the "
+                "This Task cannot resume: a recovery found a stage it had verified that no "
+                f"longer verifies ({before.get('latest_failure_code')}), so every resume would "
+                "stop there again. Its verified stages and artifacts stay as recorded. Start "
+                "fresh: cancel it and send the same request again; the new run reuses what "
+                "still verifies."
+                if before["resume_refusal"] == RECOVERY_PREFIX_UNVERIFIABLE
+                else "This Task cannot resume: what it was admitted under has changed since (the "
                 "installed code, or the binding it was planned against), and its owner refuses "
                 "it as recorded. Its verified stages and artifacts stay as recorded. Cancel it "
                 "and plan the same work again; the new plan is made under what is installed now."
@@ -3982,7 +4105,7 @@ class PortfolioResearchOperations:
             else {}
         )
         context = self.review.task_subject(snapshot.task) if self.review else {}
-        from ..data_preparation.application import (  # lazy: first recovery view use
+        from ..data_preparation.application import (  # lazy: preparation Task status
             TASK_KIND as PREPARATION_TASK_KIND,
         )
 
@@ -4290,7 +4413,7 @@ class PortfolioResearchOperations:
         A data update and a research update stop in the data update's stages, whose owner says
         which stops a rerun resumes; each is offered through the door that reruns its kind.
         """
-        from ..maintenance.data_update import (  # lazy: blocked update readback
+        from ..maintenance.data_update import (  # lazy: owner of a deferred Task
             DATA_UPDATE_TASK_KIND,
         )
 
@@ -4758,7 +4881,7 @@ class PortfolioResearchOperations:
         from ..research_authoring.risk_reports import (  # lazy: on use
             RiskReportLinks,
         )
-        from .evidence_review_delivery import (  # lazy: this dependency belongs to the route.
+        from .evidence_review_delivery import (  # lazy: on use
             EvidenceReviewDelivery,
         )
         from .portfolio_result_context import (  # lazy: saved report context
@@ -4788,7 +4911,7 @@ class PortfolioResearchOperations:
         task = self.service.originating_task(result_hash)
         assert self.activations is not None and self.review is not None
         standing = self.activations.standing(task, result_hash=result_hash).model_dump(mode="json")
-        from ....oversight.chief_risk_officer.decision import (  # lazy: report's book selector
+        from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
             book_evidence,
         )
 
@@ -5092,10 +5215,6 @@ class PortfolioResearchOperations:
         readback: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Read the exact review origin, reusing a matching result verified in this request."""
-        from .review_updates import (  # lazy: sealed update reader
-            read_review_update,
-        )
-
         body = read_review_update(self, task_id, publication_hash, readback=readback)
         return cast(dict[str, object], body)
 
@@ -5122,14 +5241,14 @@ class PortfolioResearchOperations:
         `chosen_by` has no default: the one caller that could forget to state it
         is the one that would silently record the wrong actor.
         """
-        from .research_experiment_plan import (  # lazy: study review selectors
+        from .research_experiment_plan import (  # lazy: saved report context
             review_requests,
         )
 
         assert self.review is not None
         if chosen_by == "SERVICE_AUTOMATION":
             raise ValueError("research_update.automation_operation_not_admitted")
-        from ....oversight.chief_risk_officer.decision import (  # lazy: select evidence
+        from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
             book_evidence,
         )
 
@@ -5185,13 +5304,15 @@ class PortfolioResearchOperations:
         The budget as set, the machine as found (processors, load, memory, book preparations
         running), what the budget gives a book now and the last preparation's receipt: what an
         operator or agent reads to choose a budget. An execution setting (`cpu-budget show` and
-        `set`): how fast, never what (F1).
+        `set`): how fast, never what (F1). The book preparations running are this process's,
+        counted on the workspace's Task registry without opening the Evidence review.
         """
         store = CpuBudgetStore(self.workspace_session.workspace / "runtime")
         budget = store.read()
-        adapter = None if self.review is None else self.review.evidence_task_adapter
         machine = machine_load(
-            preparations_running=0 if adapter is None else adapter.preparations_running()
+            preparations_running=PREPARATIONS.running_on(
+                self.workspace_session.task_control_registry
+            )
         )
         now = plan_execution(
             budget,
@@ -5218,7 +5339,7 @@ class PortfolioResearchOperations:
                 "running_places": running,
                 "running_reason": running_reason,
             },
-            "machine": machine.model_dump(mode="json"),
+            "machine": {**machine.model_dump(mode="json"), "open_file_limit": open_file_limit()},
             "a_book_now": {
                 "cores": now.cores,
                 "units_at_once_at_most": now.units_at_once,
@@ -5423,6 +5544,10 @@ class PortfolioResearchOperations:
                     book = {**_request_fields(request, *study), "result_hash": receipt}
             return refused(code, book=book, task_id=str(request.experiment_task_id), kind=subject)
         if base in SELECTOR_CODES:
+            if base == "product_host.evidence_review_update_selector_invalid" and (
+                request.update_task_id is not None
+            ):
+                return refused(code, task_id=str(request.update_task_id))
             return refused(code)
         return None
 
@@ -5441,6 +5566,7 @@ class PortfolioResearchOperations:
             WorkspaceBackupError,
             WorkspaceBackups,
             backup_answer,
+            keep_machine_backups,
         )
 
         workspace = self.workspace_session.workspace
@@ -5459,9 +5585,19 @@ class PortfolioResearchOperations:
                     if make
                     else None
                 )
-            except (WorkspaceBackupError, ResearchWorkspaceError, OSError) as error:
+                if (
+                    make
+                ):  # the machine's backups are held to their bound too, where a person sees them
+                    keep_machine_backups()
+            except (WorkspaceBackupError, ResearchWorkspaceError, DataError, OSError) as error:
                 return {"status": "REFUSED", **located_failure(error, "workspace_backup.refused")}
             return backup_answer(backups, generation)
+
+    def _host_stop(self) -> dict[str, object]:
+        """Ask the serving process owner to stop, or name its absence."""
+        if (stop := self.stop_host) is None:
+            return refused("local_web.host_stop_unavailable", for_stop=True)
+        return stop()
 
     def _client_operation(
         self, request: PortfolioResearchOperationRequest, *, caller: OperationCaller
@@ -5471,7 +5607,7 @@ class PortfolioResearchOperations:
         operation = request.operation
         if operation in {"WORKSPACE_SHOW", "OPERATION_LIST"}:
             return self.client_session(request, caller=caller)
-        answered = {"CPU_BUDGET_SHOW": self.cpu_budget, "HOST_STOP": self.stop_host}
+        answered = {"CPU_BUDGET_SHOW": self.cpu_budget, "HOST_STOP": self._host_stop}
         if (answer := answered.get(operation)) is not None:
             return answer()
         if operation == "USAGE_READING":
@@ -5488,9 +5624,34 @@ class PortfolioResearchOperations:
             from . import evidence_review_bundles  # lazy: analyst read settings
 
             if operation == "ANALYST_READS":
-                return evidence_review_bundles.analyst_reads_answer(
-                    self.workspace_session.workspace, request.analyst_reads_bundles
+                reading = evidence_review_bundles.analyst_reads_answer(
+                    self.workspace_session.workspace,
+                    request.analyst_reads_bundles,
+                    bundle_bytes=request.analyst_reads_bytes,
+                    bundle_directory=request.bundle_directory,
                 )
+                provenance = REQUEST_PROVENANCE.get()
+                if (
+                    request.analyst_reads_bundles is None
+                    and request.bundle_directory is not None
+                    and provenance
+                    and provenance.goal_id
+                    and provenance.session
+                ):
+                    pending = self.goals.store.decisions.pending_question(
+                        question_key(
+                            ANALYST_READS_QUESTION, provenance.goal_id, provenance.session
+                        ),
+                        operation,
+                    )
+                    if (
+                        pending is not None
+                        and pending.get("bundle_directory") == request.bundle_directory
+                    ):
+                        reading["pending_analyst_reads"] = (
+                            evidence_review_bundles.analyst_reads_offer(pending)
+                        )
+                return reading
             # The person's answer, relayed: an Agent sets it only with their words.
             if caller != "HUMAN":
                 return refused("evidence_review.analyst_reads_human_only")
@@ -5918,6 +6079,11 @@ def _runner_retry_reason(task: TaskRecord) -> str | None:
             "this version reopens the same Task: its verified stages are kept and the memory "
             "check runs again before the stage."
         )
+    if task.failure_code == MEMORY_ALLOCATION_REFUSED:
+        return (
+            "The stage's allocator could not obtain memory. Once memory is free, RECOVER "
+            "with this version reopens the same Task and keeps its verified stages."
+        )
     if not str(task.failure_code or "").startswith("TASK_STAGE_RAISED:"):
         return None
     return (
@@ -5959,7 +6125,7 @@ def _carried(
         if (value := getattr(request, name, None)) is not None
     }
     target = {k: asked[k] for k in _CARRIED_TARGETS if k in asked}
-    book = {k: asked[k] for k in _CARRIED_BOOK if k in asked}
+    book: dict[str, str] = {k: asked[k] for k in _CARRIED_BOOK if k in asked}
     changed: dict[str, object] = {}
     for name, offer in offered.items():
         if (

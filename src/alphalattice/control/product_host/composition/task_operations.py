@@ -148,11 +148,18 @@ def _recover(
                     }
                 },
             }
-    return {
+    answer: dict[str, object] = {
         **operations.status(request.task_id),
         **({"retry": retry} if retry is not None else {}),
         "resumed_task_ids": [str(v) for v in resumed],
     }
+    if request.task_id in resumed and isinstance(code := before.get("latest_failure_code"), str):
+        answer["previous_stop"] = {
+            "code": code,
+            "detail": before.get("detail"),
+            **({"cause": before["failure_cause"]} if "failure_cause" in before else {}),
+        }
+    return answer
 
 
 def _cancel(

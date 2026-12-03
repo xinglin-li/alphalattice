@@ -5,16 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import struct
 import sys
 import uuid
 from contextlib import closing
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root
+from alphalattice.foundation.data_layer import create_data_root, root
+from alphalattice.foundation.data_layer.log import HostLog, attach
 from alphalattice.foundation.data_layer.project import lineage, register, uuid7
 from alphalattice.foundation.data_layer.reading import reading_session
 from alphalattice.foundation.data_layer.root import (
@@ -22,12 +25,15 @@ from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
     catalog,
     duckdb_session,
+    require_log_schema,
     seed_rows,
+    sql_path,
 )
+from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.resources import cpu_width
 from tests.integration.data_layer.root_knowledge import assert_knowledge_tables
 from tests.integration.data_layer.root_protected_validation import (
-    assert_old_receipt_catalog_opens,
+    assert_old_receipt_catalog_is_refused,
 )
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/root.py"
@@ -393,13 +399,115 @@ def _files(root: Path) -> dict[str, str]:
     }
 
 
+# A committed transaction the WAL holds, with enough schema to move page 1.
+APPEND = "".join(f"CREATE TABLE t{i} (note TEXT DEFAULT '{'x' * 200}');" for i in range(60))
+
+
+def _mid_checkpoint(log: Path) -> None:
+    """The WAL's newest page 1 is written before the pages it names, as a checkpoint writes."""
+    wal = log.with_name(f"{log.name}-wal").read_bytes()
+    size = struct.unpack(">I", wal[8:12])[0]
+    one = [
+        at + 24 for at in range(32, len(wal), 24 + size) if wal[at : at + 4] == b"\x00\x00\x00\x01"
+    ]
+    with log.open("r+b") as main:
+        main.write(wal[one[-1] : one[-1] + size])
+
+
+def _check_windows_extension_repair(monkeypatch) -> None:
+    from duckdb import IOException
+
+    filename = "sqlite_scanner.duckdb_extension"
+
+    def execute(statement):
+        assert statement == f"LOAD '{filename}'"
+
+        def complete():
+            raise IOException("The filename or extension is too long.")
+
+        return SimpleNamespace(complete=complete)
+
+    monkeypatch.setattr(root, "installation", lambda: "wheel")
+    monkeypatch.setattr(root, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(root, "ducklake_extensions", lambda: (("sqlite_scanner", filename),))
+    with pytest.raises(DataError, match="installed sqlite_scanner extension") as refused:
+        root.load_extensions(SimpleNamespace(execute=execute))
+    assert refused.value.failure.code == "data_layer.extension_unavailable"
+    detail = str(refused.value)
+    assert "too long for Windows" in detail
+    assert r'$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"' in detail
+    assert "uv tool install --reinstall" in detail
+
+
+def _check_a_moved_data_root_names_its_repair(tmp_path: Path) -> None:
+    """The file's catalog still names its former root until a supported move repairs it."""
+    original, moved = tmp_path / "original", tmp_path / "moved"
+    create_data_root(original)
+    assert catalog(original)
+    original.rename(moved)
+
+    with pytest.raises(DataError, match="restore a machine backup") as refused:
+        reading_session(moved)
+    assert refused.value.failure.code == "data_layer.root_moved"
+    assert str(moved) in str(refused.value)
+    assert sql_path(original / "data") in str(refused.value)
+    with HostLog.open(moved) as log:
+        with pytest.raises(DataError, match="restore a machine backup") as refused:
+            StorePort.open(moved, log)
+        assert refused.value.failure.code == "data_layer.root_moved"
+
+    moved.rename(original)
+    with closing(reading_session(original)) as reading:
+        assert reading.execute("SELECT count(*) FROM raw_bar_asof(1)").fetchall() == [(0,)]
+
+
 @pytest.mark.proves("data_layer.root_created_twice_is_all_equal")
-def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_path):
-    """The second creation makes and changes nothing; another schema version of a database or of
-    the catalog is refused by name. The catalog is made at its first use, not with the root."""
+@pytest.mark.parametrize(
+    "case",
+    [
+        "reopen",
+        "moved",
+        pytest.param(
+            "windows-extension-repair",
+            marks=pytest.mark.proves("data_layer.windows_extension_refusal_offers_short_tool_path"),
+        ),
+    ],
+)
+def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(
+    tmp_path, monkeypatch, case
+):
+    """A data root reopens unchanged and names the repair when it cannot read its storage."""
+    if case == "windows-extension-repair":
+        _check_windows_extension_repair(monkeypatch)
+        return
+    if case == "moved":
+        _check_a_moved_data_root_names_its_repair(tmp_path)
+        return
+    older = tmp_path / "sha256-root"
+    machine = older / "machine"
+    machine.mkdir(parents=True)
+    with closing(sqlite3.connect(machine / "log.sqlite")) as prior:
+        prior.execute("PRAGMA user_version = 16")
+        prior.execute("PRAGMA journal_mode = WAL")
+    before = _files(older)
+    for open_root in (create_data_root, HostLog.open, attach, reading_session):
+        with pytest.raises(DataError, match="start a fresh data root") as stale:
+            open_root(older)
+        assert stale.value.failure.code == "data_layer.schema_mismatch"
+        assert _files(older) == before
+
+    tmp_path = tmp_path / "fresh"
     first = create_data_root(tmp_path)
     assert not (tmp_path / "machine" / "catalog.sqlite").exists()
     assert (catalog(tmp_path), catalog(tmp_path)) == (True, False)
+    with closing(sqlite3.connect(tmp_path / "machine" / "catalog.sqlite")) as lake:
+        assert (
+            lake.execute(
+                "SELECT schema_name FROM ducklake_schema WHERE NOT path_is_relative"
+                " UNION ALL SELECT table_name FROM ducklake_table WHERE NOT path_is_relative"
+            ).fetchall()
+            == []
+        )
     reading = reading_session(tmp_path)  # the Host's views over the log, the lake attached
     assert reading is not None
     with closing(reading):
@@ -407,7 +515,6 @@ def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_
         assert reading.execute("SELECT count(*) FROM corporate_action_asof(1)").fetchall() == [(0,)]
         assert reading.execute("SELECT count(*) FROM universe_member_asof(1)").fetchall() == [(0,)]
         assert reading.execute("SELECT count(*) FROM experience").fetchall() == [(0,)]
-    assert_old_receipt_catalog_opens(tmp_path)
     files = _files(tmp_path)
     second = create_data_root(tmp_path)
     made = ("machine", "data", "blobs", "staging", "extensions")
@@ -425,6 +532,20 @@ def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(tmp_
     with pytest.raises(DataError, match=r"world.superseded differ") as moved:
         reading_session(tmp_path)
     assert moved.value.failure.code == "data_layer.schema_mismatch"
+    old_catalog = tmp_path / "old-catalog"
+    create_data_root(old_catalog)
+    assert catalog(old_catalog)
+    assert_old_receipt_catalog_is_refused(old_catalog)
+    # The check reads the live log as SQLite serves it: a writer appending, then mid-checkpoint.
+    log = tmp_path / "machine" / "log.sqlite"
+    with closing(sqlite3.connect(log, isolation_level=None)) as writer:
+        writer.executescript(f"PRAGMA wal_autocheckpoint = 0;BEGIN;{APPEND}COMMIT;")
+        require_log_schema(log)
+        _mid_checkpoint(log)
+        try:
+            require_log_schema(log)
+        except sqlite3.DatabaseError as error:
+            pytest.fail(f"the check read the log mid-checkpoint as a half-written file: {error}")
     for foreign_version in (8, 11, 12, 13, 14, 15, SCHEMA_VERSION + 1):
         con = sqlite3.connect(tmp_path / "machine" / "log.sqlite")
         con.execute(f"PRAGMA user_version = {foreign_version}")

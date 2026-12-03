@@ -3,6 +3,7 @@ workspace an earlier release last opened is refused by name before its schema is
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 
@@ -10,13 +11,18 @@ import duckdb
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.control.workspace_runtime.reader_threads import MEMORY_LIMIT
+from alphalattice.foundation.feature_engine.storage.repositories import (
+    FeatureStateRepository,
+    PanelStateRepository,
+)
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     MarketProfile,
     UniverseManifest,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/storage/repositories.py"
 
@@ -73,3 +79,34 @@ def test_a_workspace_an_earlier_release_last_opened_is_refused_by_name(
         feature.ensure_current_storage()
     assert refused.value.failure.code == "feature_storage.workspace_before_0_2_7"
     assert tables() == before
+
+
+def _limit(connection: duckdb.DuckDBPyConnection) -> str:
+    return str(connection.execute("SELECT current_setting('memory_limit')").fetchone()[0])
+
+
+def _panel_writes(panel: PanelStateRepository, opened: str, fail: bool) -> None:
+    with panel.panel_write_connection() as connection:
+        assert _limit(connection) == opened
+        if fail:
+            raise RuntimeError("panel write failed")
+
+
+@pytest.mark.proves("feature_engine.panel_writes_keep_the_instance_memory_limit")
+@pytest.mark.parametrize("form", ["market-read", "new-connection", "raised", "in-memory"])
+def test_the_panel_writes_keep_the_instance_memory_limit(tmp_path: Path, form: str) -> None:
+    """Each instance holds its opener's limit; the panel writes never move it for another reader."""
+    with duckdb.connect(":memory:", config={"memory_limit": MEMORY_LIMIT}) as fresh:
+        opened = _limit(fresh)
+    if form == "in-memory":
+        with storage.memory() as cursor:
+            assert _limit(cursor) == opened
+        return
+    market = MarketDataRepository(tmp_path / "workspace")
+    with market.database.connect(read_only=False) as kept:  # holds the instance across the writes
+        raised = form == "raised"
+        with pytest.raises(RuntimeError, match="panel write failed") if raised else nullcontext():
+            _panel_writes(PanelStateRepository(market.database, market_data=market), opened, raised)
+        new = form == "new-connection"
+        with market.database.connect(read_only=False) if new else nullcontext(kept) as reader:
+            assert _limit(reader) == _limit(kept) == opened

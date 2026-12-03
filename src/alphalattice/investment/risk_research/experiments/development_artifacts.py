@@ -28,6 +28,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest
 from alphalattice.foundation.data_layer import history, risk_history
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import world
@@ -47,8 +48,9 @@ from alphalattice.investment.risk_research.surfaces.artifacts import (
     RiskArtifactError,
     RiskArtifactStore,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 DEVELOPMENT_SURFACE_CATEGORY = "development/covariance-surfaces"
 DEVELOPMENT_DIAGNOSTICS_CATEGORY = "development/covariance-diagnostics"
@@ -122,7 +124,9 @@ class RiskDevelopmentDiagnostics(_Contract):
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
-        expected = canonical_hash(self.model_dump(mode="json", exclude={"diagnostics_hash"}))
+        """Refuse diagnostics whose hash differs from their exact payload, answered once per
+        stage for the payload its writer or loader hashed."""
+        expected = scoped_model_digest(self, "diagnostics_hash", digest=canonical_hash)
         if self.diagnostics_hash != expected:
             raise ValueError("risk_research.development_diagnostics_identity_invalid")
         return self
@@ -323,7 +327,7 @@ class RiskDevelopmentCovarianceSurface(_Contract):
         # Order, not membership: the covariance axis is positional.
         if computed != tuple(self.formation_sessions):
             raise ValueError("risk_research.development_surface_session_axis_invalid")
-        expected = canonical_hash(self.model_dump(mode="json", exclude={"surface_hash"}))
+        expected = scoped_model_digest(self, "surface_hash", digest=canonical_hash)
         if self.surface_hash != expected:
             raise ValueError("risk_research.development_surface_identity_invalid")
         return self
@@ -365,7 +369,7 @@ def covariance_chunks(
             if path.suffix != ".json":
                 continue
             checkpoint = RiskDevelopmentCheckpoint.model_validate_json(path.read_bytes())
-            if path.stem != checkpoint.execution_key:
+            if blake3_from_filename(path.stem) != checkpoint.execution_key:
                 raise RiskArtifactError("risk_research.development_checkpoint_scope_mismatch")
             for chunk, axis in checkpoint.chunks_with_axes():
                 packed = store._path("covariance/chunks", chunk.content_hash, "bin")

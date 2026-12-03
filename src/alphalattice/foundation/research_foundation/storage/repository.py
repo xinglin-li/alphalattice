@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 import duckdb
 
 from alphalattice.control.workspace_runtime.database import WorkspaceRepository
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import is_blake3
 
 
 def _utc_naive(value: datetime) -> datetime:
@@ -92,8 +94,9 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT transition_id, prior_manifest_revision, next_manifest_revision,
                        lifecycle, created_at, updated_at, panel_snapshot_hash,
                        factor_result_hash, factor_slate_hash, execution_outcome_hash,
@@ -101,8 +104,9 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
                 FROM feature_universe_rebuild_requirement
                 WHERE transition_id = ?
                 """,
-                [transition_id],
-            ).fetchone()
+                    [transition_id],
+                )
+            )
         finally:
             connection.close()
         if row is None:
@@ -136,16 +140,18 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT transition_id
                 FROM feature_universe_rebuild_requirement
                 WHERE next_manifest_revision = ?
                 ORDER BY created_at DESC, transition_id DESC
                 LIMIT 1
                 """,
-                [manifest_revision],
-            ).fetchone()
+                    [manifest_revision],
+                )
+            )
         finally:
             connection.close()
         return self.feature_universe_rebuild_requirement(str(row[0])) if row else None
@@ -221,7 +227,7 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
             foundation_hash,
             revision_marker_hash,
         )
-        if any(len(value) != 64 for value in values):
+        if any(not is_blake3(value) for value in values):
             raise ValueError("feature universe rebuild child identity is invalid")
         connection = self._connect()
         try:

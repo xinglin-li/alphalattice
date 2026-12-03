@@ -34,7 +34,6 @@ from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     AnalysisCompletion,
     seal_research_obligation,
 )
-from alphalattice.evidence.alternative_evidence.analysis.read_model import finding_filings
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceReadFiling,
     AlternativeEvidenceRequest,
@@ -75,6 +74,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.finalization_led
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PortfolioLedgerStore,
 )
+from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     OpenIssueState,
     PortfolioReviewAnswer,
@@ -426,7 +426,7 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
     assert selector.update_publication_hash is not None
     body = inputs.read_update(selector.update_task_id, selector.update_publication_hash)
     value = PortfolioUpdatePublication.model_validate(body.get("publication"))
-    if value.content_hash != selector.update_publication_hash:
+    if not value.names(selector.update_publication_hash):
         raise PortfolioEvidenceReviewError(
             "product_host.evidence_review_update_publication_mismatch"
         )
@@ -442,7 +442,7 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         raise PortfolioEvidenceReviewError("product_host.evidence_review_update_axis_mismatch")
     subject = PortfolioUpdateReviewSubject(
         update_task_id=UUID(str(body["task_id"])),
-        update_publication_hash=value.content_hash,
+        update_publication_hash=value.review_name,  # a re-render names the same publication
         position_basis=positions.basis,
         position_hash=positions.position_hash,
         checkpoint_hash=value.input_checkpoint_hash or value.checkpoint_hash,
@@ -1077,7 +1077,7 @@ def _portfolio_report_link(inputs: PortfolioEvidenceReviewInputs, book: SealedBo
 
 
 def _qualifier(publication_hash: str) -> str:
-    return f"P{publication_hash[:8].upper()}"
+    return f"P{blake3_hex(publication_hash)[:8].upper()}"
 
 
 def _qualified_finding(handle: str, qualifier: str) -> str:
@@ -1228,6 +1228,10 @@ def compile_portfolio_coverage_dossier(
         PortfolioEvidenceReviewError: The scope is empty or a child's scope,
             obligation, issuer axis, or evidence standing disagrees with the review.
     """
+    from ....evidence.alternative_evidence.analysis.read_model import (  # lazy: not at start
+        finding_filings,
+    )
+
     if (
         len(children) == 1
         and not unreviewed

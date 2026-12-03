@@ -14,6 +14,14 @@ from typing import TYPE_CHECKING, cast
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    seal_payload_digest,
+    seal_scoped_model,
+)
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    SourceSyntaxProofs,
+    source_syntax_proofs,
+)
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.quant.cross_section import (
     MAD_SCALE,
@@ -22,7 +30,7 @@ from alphalattice.capabilities.quant.cross_section import (
     WINSOR_MULTIPLIER,
 )
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding
+from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding, listing_set_digest
 from alphalattice.foundation.feature_engine.producers.preprocessing.catalog import (
     ROBUST_SECTOR_NEUTRAL_Z,
     PanelPreprocessingCatalog,
@@ -315,8 +323,11 @@ class SectorNeutralPanelMaterializer:
                 "boundary_identity": observation.boundary_identity,
             }
             records_out.append(
-                PanelFactorClippingRecord(
-                    **record_values, record_hash=canonical_hash(record_values)
+                seal_scoped_model(
+                    PanelFactorClippingRecord,
+                    record_values,
+                    field="record_hash",
+                    digest=canonical_hash,
                 )
             )
         evidence_values: dict[str, object] = {
@@ -341,7 +352,9 @@ class SectorNeutralPanelMaterializer:
         }
         return PanelClippingEvidence(
             **{**evidence_values, "factor_records": tuple(records_out)},
-            evidence_hash=canonical_hash(evidence_values),
+            evidence_hash=seal_payload_digest(
+                "evidence_hash", evidence_values, digest=canonical_hash
+            ),
         )
 
     def materialize(
@@ -422,6 +435,7 @@ def materialize_panel_chunk(
     implementation_binding_hash: str,
     feature_rows: pd.DataFrame,
     active_listing_ids: tuple[str, ...],
+    active_listing_ids_hash: str,
     manifest_revision: str,
     sector_revision: str,
     sector_by_listing_id: dict[str, str],
@@ -430,6 +444,7 @@ def materialize_panel_chunk(
     members_by_session: Mapping[date, Sequence[str]],
     source_exclusions_by_session: Mapping[date, Sequence[str]] | None,
     cancelled: Callable[[], bool],
+    preprocessing_source_proofs: SourceSyntaxProofs | None = None,
 ) -> PanelMaterialization:
     """One chunk of a build's Panel sessions, transformed cross-section by cross-section.
 
@@ -442,11 +457,13 @@ def materialize_panel_chunk(
     key = (catalog.binding.catalog_hash, implementation_binding_hash)
     materializer = _WORKER_PANELS.get(key)
     if materializer is None:
-        materializer = SectorNeutralPanelMaterializer(catalog)
+        with source_syntax_proofs(preprocessing_source_proofs):
+            materializer = SectorNeutralPanelMaterializer(catalog)
         if materializer.implementation.implementation_binding_hash != implementation_binding_hash:
             raise ValueError("feature.worker_panel_implementation_mismatch")
         _WORKER_PANELS[key] = materializer
     with span("features", "panel_chunk"):
+        listing_set_digest(active_listing_ids, verified_digest=active_listing_ids_hash)
         return materializer.materialize(
             feature_rows=feature_rows,
             active_listing_ids=active_listing_ids,

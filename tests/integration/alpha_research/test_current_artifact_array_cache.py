@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
+import threading
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -13,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime import content_store
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
     verified_model_read_scope,
@@ -21,6 +24,7 @@ from alphalattice.investment.alpha_research.experiments import development_artif
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
 )
+from alphalattice.investment.alpha_research.publication import artifacts as published
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
     AlphaCurrentArtifactStore,
@@ -32,6 +36,8 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
 from alphalattice.investment.alpha_research.scores.product_replay import (
     HeterogeneousVintageFeatureSurface,
 )
+from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 
 
 def _source() -> FrozenPriceVolumeInputs:
@@ -50,6 +56,26 @@ def _source() -> FrozenPriceVolumeInputs:
         sector_trend_values=np.ones((2, 1), dtype=np.float64),
         source_binding_hash=canonical_hash("frozen-observation-source"),
         formula_values={"momentum": np.full(shape, 0.02, dtype=np.float64)},
+    )
+
+
+def _joined_source() -> FrozenPriceVolumeInputs:
+    """Three blocks of 21 sessions, so its read joins them."""
+    sessions = 43
+    values = np.arange(sessions * 2, dtype=np.float64).reshape(sessions, 2) + 1.0
+    return FrozenPriceVolumeInputs(
+        formation_sessions=tuple(date(2026, 1, 1) + timedelta(days=i) for i in range(sessions)),
+        ordered_listing_ids=("QA-A", "QA-B"),
+        sector_by_listing_id={"QA-A": "Technology", "QA-B": "Technology"},
+        open=values,
+        high=values + 0.5,
+        low=values - 0.5,
+        close=values + 0.25,
+        volume=values * 1000.0,
+        market_context_values=np.ones((sessions, 3), dtype=np.float64),
+        sector_trend_values=np.ones((sessions, 1), dtype=np.float64),
+        source_binding_hash=canonical_hash("frozen-observation-source"),
+        formula_values={"momentum": values / 100.0},
     )
 
 
@@ -93,10 +119,27 @@ def test_frozen_observations_and_feature_preparation_reuse_npz_with_fresh_shells
         load_calls += 1
         return load(*args, **kwargs)
 
+    identify = FileDigestTrust.identity
+    snapshot_path = store._path(
+        "current/frozen-observation-snapshots", observation.snapshot_hash, "json"
+    )
+    preparation_path = store._path(
+        "current/frozen-feature-preparations", preparation.preparation_hash, "json"
+    )
+    descriptor_reads = Counter()
+
+    def counted_identity(path):
+        if path in (snapshot_path, preparation_path):
+            descriptor_reads[path] += 1
+        return identify(path)
+
+    monkeypatch.setattr(FileDigestTrust, "identity", staticmethod(counted_identity))
     monkeypatch.setattr(np, "load", counted_load)
     with verified_model_read_scope():
         with verified_lifecycle_admissions():
-            observations_a = store.load_frozen_observations(observation.snapshot_hash)
+            snapshot, observations_a = store.load_frozen_observation(observation.snapshot_hash)
+            assert snapshot == observation
+            assert descriptor_reads[snapshot_path] == 1
             observations_b = store.load_frozen_observations(observation.snapshot_hash)
             preparation_a, surfaces_a = store.load_frozen_feature_preparation(
                 preparation.preparation_hash
@@ -105,6 +148,7 @@ def test_frozen_observations_and_feature_preparation_reuse_npz_with_fresh_shells
                 preparation.preparation_hash
             )
 
+        assert descriptor_reads[preparation_path] == 2
         assert load_calls == 2  # one archive inflation per exact payload, not per read
         assert observations_a is not observations_b
         assert observations_a.sector_by_listing_id is not observations_b.sector_by_listing_id
@@ -144,6 +188,59 @@ def test_frozen_observations_and_feature_preparation_reuse_npz_with_fresh_shells
         )
 
 
+def _decoded_once_per_request(store, joined, twin, monkeypatch) -> None:
+    """One request decodes each joined block once: its source check, in a context of its own,
+    shares the request's decodes whichever reads a block first, and a second thread of the
+    request reading a block at once waits for the first thread's decode of it."""
+    decodes: Counter[bytes] = Counter()
+    decode = published.immutable_npz_arrays
+    racing, waiting, arrived = threading.Event(), threading.Event(), threading.Event()
+
+    def counted(payload):
+        decodes[bytes(payload)] += 1
+        if racing.is_set() and len(decodes) == 1:  # the first block both threads read
+            if waiting.is_set():
+                arrived.set()  # the second thread reached a decode of its own
+            else:
+                waiting.set()
+                assert arrived.wait(30)  # the first decode, until the second thread arrives
+        return decode(payload)
+
+    class Pending(content_store.Future):
+        def result(self, timeout=None):
+            arrived.set()  # the second thread waits for the first's decode
+            return super().result(timeout)
+
+    monkeypatch.setattr(published, "immutable_npz_arrays", counted)
+    for read_first in (True, False):  # a cold renewing read checks before it loads
+        with verified_model_read_scope(), verified_lifecycle_admissions():
+            check = store.frozen_observation_check(joined.snapshot_hash, twin.snapshot_hash)
+            if read_first:
+                store.load_frozen_observation(joined.snapshot_hash)
+            content_store.verify_source_checks((check,))
+            store.load_frozen_observation(joined.snapshot_hash)
+        assert sorted(decodes.values()) == [1, 1, 1], read_first
+        decodes.clear()
+    monkeypatch.setattr(content_store, "Future", Pending)
+    racing.set()
+    with verified_model_read_scope(), verified_lifecycle_admissions():
+        shared, read_by = contextvars.copy_context(), []
+
+        def read() -> None:
+            snapshot, _ = shared.copy().run(store.load_frozen_observation, joined.snapshot_hash)
+            read_by.append(snapshot.snapshot_hash)  # a reader that raised appends nothing
+
+        reader = threading.Thread(target=read)
+        reader.start()
+        assert waiting.wait(30)
+        second = threading.Thread(target=read)
+        second.start()
+        reader.join()
+        second.join()
+    assert read_by == [joined.snapshot_hash] * 2
+    assert sorted(decodes.values()) == [1, 1, 1]
+
+
 @pytest.mark.proves("alpha_research.current_artifacts_read_once_per_process")
 def test_immutable_artifacts_are_read_once_across_request_scopes(
     current_artifacts, monkeypatch, kept_here
@@ -160,15 +257,11 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
         store._packed_source_path(
             "frozen-feature-arrays", preparation.array_content_hash
         ).resolve(): "arrays",
-        (
-            store.root
-            / "current/frozen-observation-snapshots"
-            / f"{observation.snapshot_hash}.json"
+        store._path(
+            "current/frozen-observation-snapshots", observation.snapshot_hash, "json"
         ).resolve(): "json",
-        (
-            store.root
-            / "current/frozen-feature-preparations"
-            / f"{preparation.preparation_hash}.json"
+        store._path(
+            "current/frozen-feature-preparations", preparation.preparation_hash, "json"
         ).resolve(): "json",
     }
     read_counts = Counter()
@@ -196,7 +289,7 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
 
     # Sealed bytes are read once per process on every OS; the next scope answers from memory.
     # Not kept: each scope reads and inflates its sealed bytes again.
-    assert read_counts["json"] == (3 if kept_here else 6)
+    assert read_counts["json"] == (2 if kept_here else 4)
     assert read_counts["arrays"] == (2 if kept_here else 4)
     assert load_calls == (2 if kept_here else 4)
     assert observations_a is not observations_b
@@ -214,6 +307,78 @@ def test_immutable_artifacts_are_read_once_across_request_scopes(
         observations_b.open.setflags(write=True)
     with pytest.raises(ValueError, match="WRITEABLE"):
         surfaces_b[0].features.setflags(write=True)
+
+    # The exception: a joined snapshot copies each block out at once, so it decodes its blocks
+    # outside the process cache rather than keep a second copy of the joined values there.
+    source = _joined_source()
+    joined = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+    assert len(joined.array_files) == 3
+    cached = []
+    retain = development_artifacts.verified_source_value
+
+    def recorded(key, *args, **kwargs):
+        cached.append(key)
+        return retain(key, *args, **kwargs)
+
+    monkeypatch.setattr(development_artifacts, "verified_source_value", recorded)
+    blocks = {*joined.array_files, *observation.array_files}
+
+    def kept_blocks():
+        return {key[-1] for key in cached if key[0] == "alpha-packed-arrays"} & blocks
+
+    twin = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
+    assert twin.array_files == joined.array_files
+    _decoded_once_per_request(store, joined, twin, monkeypatch)
+    # Inside a request its blocks are decoded once, whatever reads and checks them (the
+    # cohort's blocks shared by both snapshots too); a request at the same time decodes them in
+    # its own scope.
+    decoded, lock, start = Counter(), threading.Lock(), threading.Barrier(2)
+
+    def per_thread(*args, **kwargs):
+        with lock:
+            decoded[threading.get_ident()] += 1
+        return counted_load(*args, **kwargs)
+
+    in_proof = threading.local()
+    empty = np.empty
+
+    def refuse_joined_shape(shape, *args, **kwargs):
+        if (
+            getattr(in_proof, "verifying", False)
+            and isinstance(shape, tuple)
+            and shape == source.open.shape
+        ):
+            pytest.fail("observation proof allocated a full joined observation column")
+        return empty(shape, *args, **kwargs)
+
+    def request() -> None:
+        start.wait()
+        with verified_model_read_scope(), verified_lifecycle_admissions():
+            in_proof.verifying = True
+            try:
+                store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
+            finally:
+                in_proof.verifying = False
+            for _ in range(2):
+                store.load_frozen_observation(joined.snapshot_hash)
+
+    monkeypatch.setattr(np, "empty", refuse_joined_shape)
+    monkeypatch.setattr(np, "load", per_thread)
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert list(decoded.values()) == [3, 3]
+    load_calls = 0
+    _, read = store.load_frozen_observation(joined.snapshot_hash)
+    store.verify_frozen_observations(joined.snapshot_hash, twin.snapshot_hash)
+    assert load_calls == 3  # the read's; the requests above kept the cohort's proof
+    assert kept_blocks() == set()
+    assert np.array_equal(read.open, source.open)
+    assert np.array_equal(read.formula_values["momentum"], source.formula_values["momentum"])
+    store.load_frozen_observation(observation.snapshot_hash)  # one block: its cached read
+    assert kept_blocks() == set(observation.array_files)
 
 
 @pytest.mark.proves("alpha_research.current_artifacts_read_once_per_process")
@@ -257,9 +422,7 @@ def _check_frozen_bytes(tmp_path):
 
 def _check_candidate_score(tmp_path):
     """A nullable score and its listing identity read back from the door and the typed relation."""
-    from hashlib import sha256
-
-    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer import arrays, history
 
     store = AlphaCurrentArtifactStore(tmp_path / "artifacts")
     session = date(2026, 1, 2)
@@ -272,19 +435,19 @@ def _check_candidate_score(tmp_path):
         }
     )
     args = dict(
-        request_hash="a" * 64,
-        foundation_hash="b" * 64,
-        logical_panel_hash="c" * 64,
+        request_hash=fixture_digest("request"),
+        foundation_hash=fixture_digest("foundation"),
+        logical_panel_hash=fixture_digest("logical-panel"),
         candidate_id="candidate",
-        estimator_state_hash="d" * 64,
-        stability_assessment_hash="e" * 64,
+        estimator_state_hash=fixture_digest("estimator-state"),
+        stability_assessment_hash=fixture_digest("stability-assessment"),
         formation_session=session,
         ordered_listing_ids=("QA-A", "QA-B"),
     )
     new = store.publish_current_candidate_score_chunk(table, **args)
     assert store.resolve_current_candidate_score_chunk(new).equals(table)
     packed = history.read_alpha_part(new.content_hash, "current/current-candidate-score-chunks")
-    digest = sha256(packed).hexdigest()
+    digest = arrays.packed_digest(packed)
     assert digest != new.content_hash
     assert history.array_profile(digest)["kind"] == "packed"
     assert store.publish_current_candidate_score_chunk(table, **args) == new
@@ -308,7 +471,7 @@ def _check_array_doors(tmp_path):
     workspace = tmp_path / "upgrade-workspace"
     folder = workspace / "alpha-research" / "current" / "current-candidate-score-chunks"
     folder.mkdir(parents=True)
-    old = folder / f"{'f' * 64}.parquet"
+    old = folder / f"{blake3_filename(fixture_digest('loose-score-part'))}.parquet"
     pq.write_table(pa.table({"row_id": ["2026-01-02|QA-A"], "value": [1.5]}), old)
     assert [path for path, _ in alpha_array_files(workspace)] == [old]
     assert family.holds(workspace)
@@ -340,12 +503,12 @@ def _check_array_doors(tmp_path):
     )
     score = store.publish_current_candidate_score_chunk(
         table,
-        request_hash="a" * 64,
-        foundation_hash="b" * 64,
-        logical_panel_hash="c" * 64,
+        request_hash=fixture_digest("request"),
+        foundation_hash=fixture_digest("foundation"),
+        logical_panel_hash=fixture_digest("logical-panel"),
         candidate_id="candidate",
-        estimator_state_hash="d" * 64,
-        stability_assessment_hash="e" * 64,
+        estimator_state_hash=fixture_digest("estimator-state"),
+        stability_assessment_hash=fixture_digest("stability-assessment"),
         formation_session=session,
         ordered_listing_ids=("QA-A",),
     )
@@ -470,33 +633,37 @@ def test_full_proof_refuses_observation_bytes_tampered_after_verification(curren
     """tamper: a sealed observation array changed after its proof, size and time restored, is
     refused by name under full proof (an export, the scrub; EV2)."""
     store, observation, _ = current_artifacts
-    with verified_model_read_scope():
-        store.verify_frozen_observations(observation.snapshot_hash)
-
+    twin = store.publish_frozen_observations(_source(), disposition="RECORDED_INPUT_QA")
+    hashes = (observation.snapshot_hash, twin.snapshot_hash)
     path = store._packed_source_path("frozen-observation-arrays", observation.array_files[-1])
-    before = path.stat()
-    damaged = bytearray(path.read_bytes())
-    damaged[len(damaged) // 2] ^= 1
-    path.write_bytes(damaged)
-    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    with (
-        full_content_proof(),
-        verified_model_read_scope(),
-        pytest.raises(
+    with full_content_proof(), verified_model_read_scope():
+        store.verify_frozen_observations(*hashes)
+        before = path.stat()
+        damaged = bytearray(path.read_bytes())
+        damaged[len(damaged) // 2] ^= 1
+        replacement = path.with_suffix(".replacement")
+        replacement.write_bytes(damaged)
+        os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+        replacement.replace(path)
+        with pytest.raises(
             development_artifacts.AlphaDevelopmentArtifactReadbackError, match="content_invalid"
-        ),
-    ):
-        store.verify_frozen_observations(observation.snapshot_hash)
+        ):
+            store.verify_frozen_observations(*hashes)
 
 
 def test_observation_admission_proof_skips_unchanged_packed_bytes_in_a_new_scope(
     current_artifacts, monkeypatch, kept_here
 ):
-    """Control: sealed packed observation bytes are read once across independent scopes."""
+    """One admission checks a shared block once, and a new scope observes its lifetime again."""
     store, observation, _ = current_artifacts
+    twin = store.publish_frozen_observations(_source(), disposition="RECORDED_INPUT_QA")
+    assert twin.snapshot_hash != observation.snapshot_hash
+    assert twin.array_files == observation.array_files
     path = store._packed_source_path("frozen-observation-arrays", observation.array_files[-1])
     open_file = Path.open
+    file_identity = FileDigestTrust.identity
     reads = 0
+    observations = []
 
     def counted_open(candidate, mode="r", *args, **kwargs):
         nonlocal reads
@@ -504,20 +671,60 @@ def test_observation_admission_proof_skips_unchanged_packed_bytes_in_a_new_scope
             reads += 1
         return open_file(candidate, mode, *args, **kwargs)
 
+    def counted_identity(candidate):
+        if Path(candidate) == path:
+            observations.append(candidate)
+        return file_identity(candidate)
+
     monkeypatch.setattr(Path, "open", counted_open)
-    for _ in range(2):
+    monkeypatch.setattr(FileDigestTrust, "identity", staticmethod(counted_identity))
+    for hashes in ((observation.snapshot_hash, twin.snapshot_hash), (twin.snapshot_hash,)):
         with verified_model_read_scope():
-            store.verify_frozen_observations(observation.snapshot_hash)
+            store.verify_frozen_observations(*hashes)
+    assert observations == [path, path]
     # Not kept: each new scope takes the packed bytes from disk again.
     assert reads == (1 if kept_here else 2)
 
 
+def _declared_otherwise(store, observation) -> None:
+    """A sealed preparation whose declared Feature-value digest is not its matrix's."""
+    surface = HeterogeneousVintageFeatureSurface.create(
+        vintage="2025-07",
+        ordered_listing_ids=observation.ordered_listing_ids,
+        ordered_feature_ids=("value",),
+        features=np.array([[0.1], [0.2]]),
+        source_binding_hash=canonical_hash("frozen-feature-source"),
+    )
+    object.__setattr__(surface, "features", np.array([[0.3], [0.4]]))  # not what it names
+    preparation = store.publish_frozen_feature_preparation(
+        observation=observation,
+        authority_hash=canonical_hash("frozen-feature-authority"),
+        formation=date(2026, 1, 5),
+        surfaces=(surface,),
+    )
+    with (
+        verified_model_read_scope(),
+        pytest.raises(
+            AlphaCurrentArtifactReadbackError, match="frozen_feature_value_identity_invalid"
+        ),
+    ):
+        store.load_frozen_feature_preparation(preparation.preparation_hash)
+
+
 @pytest.mark.proves("alpha_research.current_artifacts_full_proof_refuses_tamper")
-@pytest.mark.parametrize("kind", ("observation", "feature"), ids=["observation", "feature"])
+@pytest.mark.parametrize(
+    "kind",
+    ("observation", "feature", "declared"),
+    ids=["observation", "feature", "feature values their preparation does not declare"],
+)
 def test_full_proof_refuses_a_kept_payload_tampered_with_restored_mtime(kind, current_artifacts):
     """tamper: a sealed array changed after a read, its time restored, is refused by name under
-    full proof, as is a missing one; the restored bytes read again."""
+    full proof, as is a missing one; the restored bytes read again. Feature values whose digest
+    their preparation does not declare are refused by name on their first read."""
     store, observation, preparation = current_artifacts
+    if kind == "declared":
+        _declared_otherwise(store, observation)
+        return
     category, identity = (
         ("current/frozen-observation-arrays", observation.array_files[-1])
         if kind == "observation"
@@ -533,7 +740,7 @@ def test_full_proof_refuses_a_kept_payload_tampered_with_restored_mtime(kind, cu
     damaged = None
     for offset in range(len(packed)):
         packed[offset] ^= 0x01
-        candidate = arrays._packed_body(bytes(packed))
+        candidate = arrays.describe_packed(bytes(packed)).body()
         packed[offset] ^= 0x01
         if len(candidate) == len(original):
             damaged = candidate
@@ -633,13 +840,13 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
         )  # fmt: skip
 
     trend = np.full((43, 1), 0.01)
-    before, twin = (
+    earlier_snapshots = tuple(
         store.publish_frozen_observations(
             source(42, {n: base for n in names}, trend * scale), disposition="SYNTHETIC_INPUT_QA"
         )
         for scale in (1.0, 1 + 2e-15)
     )
-    before = min((before, twin), key=lambda item: item.snapshot_hash)  # the tie's first by name
+    before = min(earlier_snapshots, key=lambda item: item.snapshot_hash)  # first by name
     listed, reads = Path.glob, []
     monkeypatch.setattr(Path, "glob", lambda self, pattern: reversed(sorted(listed(self, pattern))))
     monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self.name) or (
@@ -665,7 +872,7 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
     )
     monkeypatch.undo()
     assert after.array_blocks[:2] == before.array_blocks[:2] and after.rebases == (rebase,)
-    earlier = {f"{item.snapshot_hash}.json" for item in (before, twin)}
+    earlier = {f"{blake3_filename(item.snapshot_hash)}.json" for item in earlier_snapshots}
     assert sorted(name for name in reads if name in earlier) == sorted(earlier)  # each once
     assert (after.kept_blocks, after.kept_agreement) == (
         (0, 1),

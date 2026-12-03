@@ -32,7 +32,8 @@ from alphalattice.control.product_host.composition.evidence_review_application i
     EvidenceReviewApplication,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import PACKAGE_RULE
-from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
+from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.evidence.alternative_evidence.analysis.contracts import EvidenceTopic
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
@@ -52,6 +53,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli import main as cli_main
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
+from alphalattice.kernel.identity import blake3_filename, blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
@@ -77,7 +79,6 @@ from tests.alternative_evidence_desk.review_dossiers import (
     answer_from_issues,
 )
 from tests.alternative_evidence_desk.review_http_support import (
-    _raise_interruption,
     _service,
     build_workspace,
 )
@@ -243,31 +244,28 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
         )
         bundle = json.loads(capsys.readouterr().out)["data"]
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
-        files = {
-            entry["name"]: (directory / entry["name"]).read_text(encoding="utf-8")
-            for entry in bundle["files"]
-        }
-        assert set(files) | {"workspace.json"} == {path.name for path in directory.iterdir()}
+        assert [entry["name"] for entry in bundle["files"]] == ["README.md"]
+        assert {path.name for path in directory.iterdir()} == {"README.md", "workspace.json"}
         assert json.loads((directory / "workspace.json").read_text("utf-8")) == {
             "workspace": str(workspace.resolve())
         }
-        all_text = " ".join(" ".join(files.values()).split())
+        readme = (directory / "README.md").read_text(encoding="utf-8")
+        all_text = " ".join(readme.split())
         assert {entity for entity in unreviewed if entity in all_text} == unreviewed
         for reason in reasons:
             assert " ".join(reason.split()) in all_text
-        index = files["README.md"]
-        overflow = [name for name in files if name.startswith("coverage-")]
+        overview, heading, complete = readme.partition("\n## Unavailable units and issuers (")
         if unit_count > 13:
-            assert overflow
-            assert "6 more unavailable reason(s)" in index
-            assert "complete list, with each unit's issuers and reason" in index
-            assert all(f"`{name}`" in index for name in overflow)
-            complete = " ".join(" ".join(files[name] for name in overflow).split())
+            assert heading
+            assert "6 more unavailable reason(s)" in overview
+            assert "complete list, with each unit's issuers and reason" in overview
+            assert "the coverage sections below" in overview
+            complete = " ".join(complete.split())
             assert all(" ".join(reason.split()) in complete for reason in reasons)
         else:
-            assert "more unavailable" not in index
-            assert "\n".join(f"- {reason}" for reason in reasons) in index
-            assert all("## Unavailable units and issuers" not in files[name] for name in overflow)
+            assert not heading
+            assert "more unavailable" not in readme
+            assert "\n".join(f"- {reason}" for reason in reasons) in readme
     finally:
         service.session.stop()
 
@@ -443,17 +441,55 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
             assert submitted["disposition"] == "ADMITTED"
             service.drain()
             if answered == 1:
-                # Honest partial along the way: one unit analysed, the rest
-                # prepared, and the review offered over what is there.
                 partial = service.evidence_cro()
-                assert partial["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
-                assert partial["coverage_progress"]["units_analyzed"] == 1
-                assert partial["coverage_progress"]["units_prepared"] == SMALL_UNITS
-                assert "1 of" in partial["explanation"]
-                assert (
-                    len([k for k in partial["next_requests"] if k.startswith("packet_")])
-                    == SMALL_UNITS - 1
+                progress = partial["coverage_progress"]
+                assert progress["units_analyzed"] == 1
+                assert progress["units_prepared"] == SMALL_UNITS
+                waiting = [
+                    row["unit_id"] for row in progress["units"] if row["state"] == "PREPARED"
+                ]
+                assert len(waiting) == SMALL_UNITS - 1
+                offers = partial["next_requests"]
+                assert "dossier" not in offers
+                assert [packet["evidence_unit_id"] for packet in packets.values()] == ids
+                assert [key for key in offers if key.startswith("analyst_bundle_")] == [
+                    f"analyst_bundle_{unit}" for unit in waiting
+                ]
+                unfinished = service.get("/api/cro/dossier?" + urllib.parse.urlencode(selected))
+                assert "cro_bundle" not in unfinished.get("next_requests", {})
+                assert unfinished["submission_template"] == {}
+                assert any(
+                    "still await an accepted Analyst answer" in word
+                    and all(unit in word for unit in waiting)
+                    for word in unfinished["coverage_words"]
                 )
+                partial_dossier = unfinished["dossier"]
+                finding = partial_dossier["findings"][0]
+                package = run_one(
+                    service,
+                    {
+                        "operation": "CRO_REVIEW_FINDING",
+                        "finding_handle": finding["finding_handle"],
+                        "review_dossier_hash": partial_dossier["dossier_hash"],
+                        **selected,
+                    },
+                )
+                assert package.get("status") == "FINDING_EVIDENCE_PACKAGE", package
+                assert package["finding"] == finding
+                assert (
+                    package["producing_publication"]["analysis_publication_hash"]
+                    == (partial_dossier["evidence_children"][0]["analysis_publication_hash"])
+                )
+                refused = run_one(
+                    service,
+                    {
+                        "operation": "AGENT_BUNDLE_PREPARE",
+                        "agent_role": "CRO",
+                        "bundle_directory": str(tmp_path / "unfinished-cro"),
+                        **selected,
+                    },
+                )
+                assert refused["disposition"] == "REFUSED_AWAITING_ALTERNATIVE_EVIDENCE"
         analyses = service.review.artifacts.values(
             "analysis-publications", AlternativeEvidenceAnalysisPublication
         )
@@ -487,7 +523,8 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
             entity for finding in dossier.findings for entity in finding.affected_entities
         } == set(SMALL_ISSUERS)
         qualifiers = {
-            child.analysis_publication_hash[:8].upper() for child in dossier.evidence_children
+            blake3_hex(child.analysis_publication_hash)[:8].upper()
+            for child in dossier.evidence_children
         }
         assert all(
             finding.finding_handle.split("-")[1].removeprefix("P") in qualifiers
@@ -940,7 +977,11 @@ def test_units_prepared_under_two_packages_say_why_they_cannot_be_reviewed_toget
         # the preview its row names is offered bound.
         offered = section["next_requests"]
         assert not {f"packet_{pending}", f"analyst_bundle_{pending}"} & set(offered), offered
-        assert offered["preview"] == {**offered["dossier"], "operation": "EVIDENCE_PREVIEW"}
+        assert "dossier" not in offered
+        assert offered["preview"] == {
+            "operation": "EVIDENCE_PREVIEW",
+            "result_hash": second.result_hash(),
+        }
         # Its Analyst's answer is refused naming what moved, with its unit and the way on.
         refusal = run_one(
             second,
@@ -1127,12 +1168,148 @@ def _one_core(service: Any) -> None:
     assert body["machine"]["processors"] >= 1 and body["a_book_now"]["units_at_once_at_most"] == 1
 
 
-def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_units(
-    book: Any, tmp_path: Path
+class _Killed(BaseException):
+    """The worker's death: raised where a kill lands, it unwinds past every handler."""
+
+
+def _interrupted_preparation(
+    service: Any, monkeypatch: pytest.MonkeyPatch, killed_stage: str
+) -> tuple[dict[str, Any], UUID]:
+    """Preview and prepare the book with the writer killed at the fourth unit's `killed_stage`,
+    after the stage ran and before its receipt: the kill unwinds past every handler and the
+    runner's failure record never lands, as when the process dies, so the ledger keeps the
+    running Task with that stage unverified. The kill is lifted after the drain."""
+
+    original = AlternativeEvidenceDocumentTaskAdapter.verify_stage
+    record = DuckDbTaskControlRegistry.mark_recovery_required
+    # The fourth unit: three units have receipts before its first stage, four after it.
+    started = 3 if killed_stage == "admit_evidence_request" else 4
+    dead: list[str] = []
+
+    def kill_at_fourth_unit(
+        self: Any, *, task: Any, execution: Any, work_item: Any, evidence: Any
+    ) -> Any:
+        if work_item.stage_id.endswith(f"_{killed_stage}") and (
+            len({r.stage_id[:3] for r in self.registry.stage_receipts(task.task_id)}) == started
+        ):
+            dead.append(work_item.stage_id)
+            raise _Killed(work_item.stage_id)
+        return original(
+            self, task=task, execution=execution, work_item=work_item, evidence=evidence
+        )
+
+    def nothing_after_the_kill(self: Any, **kwargs: Any) -> Any:
+        if dead:
+            raise _Killed(dead[0])
+        return record(self, **kwargs)
+
+    monkeypatch.setattr(AlternativeEvidenceDocumentTaskAdapter, "verify_stage", kill_at_fourth_unit)
+    monkeypatch.setattr(DuckDbTaskControlRegistry, "mark_recovery_required", nothing_after_the_kill)
+    try:
+        preview = run_one(service, {"operation": "EVIDENCE_PREVIEW"})
+        prepared = run_one(service, preview["next_requests"]["prepare"])
+        service.drain()
+    finally:
+        monkeypatch.undo()
+    task_id = UUID(prepared["task_id"])
+    left = service.registry.task(task_id)
+    assert dead and left.lifecycle is TaskLifecycle.RUNNING, "the runner recorded nothing"
+    items = {item.stage_id: item for item in service.registry.work_items(task_id)}
+    # The stage ran and holds its evidence; it was never verified.
+    assert items[dead[0]].lifecycle is WorkItemLifecycle.READY_FOR_VERIFICATION
+    return preview, task_id
+
+
+def _recovers(
+    second: Any, task_id: UUID, preview: dict[str, Any], passes_before_restart: int
 ) -> None:
-    """requirement: committed units survive an interruption and a real restart;
-    recovery prepares only what was not committed, and the reweighted book
-    reads the same units."""
+    """The restarted Host resumes the run and prepares only the units not committed."""
+    assert second.session.resumed_task_ids == (task_id,)
+    second.drain()
+    assert second.registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
+    states = second.review.evidence_task_adapter.unit_states(second.registry.task(task_id))
+    assert passes_before_restart + _embedding_passes(second) == UNIT_COUNT, (
+        "the three committed units were not redone"
+    )
+    assert {value["state"] for value in states.values()} == {"PREPARED"}
+    section = second.evidence_cro()
+    assert section["state"] == "ANALYST_PACKET_PREPARED"
+    assert section["coverage_progress"]["complete"] is True
+    again = run_one(second, preview["next_requests"]["prepare"])
+    assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(task_id)
+    evidence_tasks = [
+        task
+        for task in second.registry.tasks()
+        if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind
+    ]
+    assert len(evidence_tasks) == 1, "resumed once, never admitted twice"
+    # What the resumed preparation ran with, and why, is its receipt.
+    ran = second.session.operations.cpu_budget()["last_preparation"]
+    assert ran["task_id"] == str(task_id) and ran["units"] == UNIT_COUNT
+    assert (ran["cpu_budget"], ran["units_at_once"], ran["threads_per_session"]) == (1, 1, 1)
+    assert ran["reason"].startswith("set to 1 cores")
+
+
+def _starts_fresh(second: Any, task_id: UUID) -> None:
+    """Past its acquisition window the run's recovery stops at its first unit's admission with
+    the verifier's refusal named; it is offered a fresh start, never RECOVER again, and a fresh
+    request supersedes it instead of joining it."""
+    assert second.session.resumed_task_ids == (task_id,)
+    second.drain()
+    stopped = second.registry.task(task_id)
+    assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert stopped.failure_code == (
+        "TASK_RECOVERY_EVIDENCE_INVALID:u01_admit_evidence_request:"
+        "alternative_evidence.acquisition_deadline_exceeded"
+    )
+    assert second.session.resume_refusal(stopped) == "task_control.recovery_prefix_unverifiable"
+    view = second.get(f"/api/tasks/recovery?task_id={task_id}")
+    actions = {item["action"]: item for item in view["actions"]}
+    assert not actions["RECOVER"]["available"] and actions["CANCEL"]["available"]
+    _, resumed = second.request(
+        "/api/recover",
+        method="POST",
+        payload={
+            "operation": "RECOVER",
+            "task_id": str(task_id),
+            "expected_task_hash": stopped.record_hash,
+        },
+    )
+    assert resumed["failure_code"] == "task_control.recovery_prefix_unverifiable"
+    assert "Start fresh" in resumed["detail"] and "cancel" in resumed["next_requests"]
+
+    fresh_preview = run_one(second, {"operation": "EVIDENCE_PREVIEW"})
+    fresh = run_one(second, fresh_preview["next_requests"]["prepare"])
+    assert fresh["disposition"] != "REUSED_IN_FLIGHT" and fresh["task_id"] != str(task_id)
+    second.drain()
+    assert second.registry.task(UUID(fresh["task_id"])).lifecycle is TaskLifecycle.SUCCEEDED
+    assert second.registry.task(task_id).lifecycle is TaskLifecycle.CANCELLED
+
+
+@pytest.mark.parametrize(
+    ("killed_stage", "restarted_after"),
+    [
+        pytest.param("admit_evidence_request", timedelta(0), id="killed-in-the-first-stage"),
+        pytest.param("canonicalize_documents", timedelta(0), id="killed-in-a-middle-stage"),
+        pytest.param("select_evidence_spans", timedelta(0), id="killed-in-the-last-stage"),
+        pytest.param(
+            "admit_evidence_request",
+            timedelta(hours=2),
+            id="restarted-past-the-acquisition-window",
+            marks=pytest.mark.proves("alternative_evidence.a_stopped_preparation_starts_fresh"),
+        ),
+    ],
+)
+def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_units(
+    book: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    killed_stage: str,
+    restarted_after: timedelta,
+) -> None:
+    """requirement: committed units survive an interruption and a real restart; within the
+    acquisition window recovery prepares only what was not committed, whichever stage was hit,
+    and past it the run starts fresh."""
 
     workspace, report = book
     authority = coverage_authority(workspace, report)
@@ -1140,31 +1317,11 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
     # The interruption is placed by the order the units run in: one at a time,
     # on a CPU budget of one core.
     _one_core(first)
-    original = AlternativeEvidenceDocumentTaskAdapter.verify_stage
-
-    def interrupt_fourth_unit(
-        self: Any, *, task: Any, execution: Any, work_item: Any, evidence: Any
-    ) -> Any:
-        if work_item.stage_id.endswith("_admit_evidence_request") and (
-            len({r.stage_id[:3] for r in self.registry.stage_receipts(task.task_id)}) == 3
-        ):
-            _raise_interruption()
-        return original(
-            self, task=task, execution=execution, work_item=work_item, evidence=evidence
-        )
-
-    AlternativeEvidenceDocumentTaskAdapter.verify_stage = interrupt_fourth_unit  # type: ignore[method-assign]
+    preview, task_id = _interrupted_preparation(first, monkeypatch, killed_stage)
     try:
-        preview = run_one(first, {"operation": "EVIDENCE_PREVIEW"})
-        prepared = run_one(first, preview["next_requests"]["prepare"])
-        first.drain()
-    finally:
-        AlternativeEvidenceDocumentTaskAdapter.verify_stage = original  # type: ignore[method-assign]
-    task_id = UUID(prepared["task_id"])
-    try:
-        assert first.registry.task(task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
         passes_before_restart = _embedding_passes(first)
-        assert passes_before_restart == 3
+        # The fourth unit's retrieval is built before its last stage, never before the others.
+        assert passes_before_restart == (4 if killed_stage == "select_evidence_spans" else 3)
         section = first.evidence_cro()
         assert section["state"] == "EVIDENCE_REFRESH_IN_PROGRESS"
         progress = section["coverage_progress"]
@@ -1173,33 +1330,18 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
     finally:
         first.session.stop()
 
-    second = start_coverage_service(workspace, coverage_authority(workspace, report), tmp_path)
+    second = start_coverage_service(
+        workspace,
+        coverage_authority(workspace, report),
+        tmp_path,
+        clock=lambda: _NOW + restarted_after,
+    )
     _one_core(second)
     try:
-        assert second.session.resumed_task_ids == (task_id,)
-        second.drain()
-        assert second.registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
-        states = second.review.evidence_task_adapter.unit_states(second.registry.task(task_id))
-        assert passes_before_restart + _embedding_passes(second) == UNIT_COUNT, (
-            "the three committed units were not redone"
-        )
-        assert {value["state"] for value in states.values()} == {"PREPARED"}
-        section = second.evidence_cro()
-        assert section["state"] == "ANALYST_PACKET_PREPARED"
-        assert section["coverage_progress"]["complete"] is True
-        again = run_one(second, preview["next_requests"]["prepare"])
-        assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(task_id)
-        evidence_tasks = [
-            task
-            for task in second.registry.tasks()
-            if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind
-        ]
-        assert len(evidence_tasks) == 1, "resumed once, never admitted twice"
-        # What the resumed preparation ran with, and why, is its receipt.
-        ran = second.session.operations.cpu_budget()["last_preparation"]
-        assert ran["task_id"] == str(task_id) and ran["units"] == UNIT_COUNT
-        assert (ran["cpu_budget"], ran["units_at_once"], ran["threads_per_session"]) == (1, 1, 1)
-        assert ran["reason"].startswith("set to 1 cores")
+        if restarted_after:
+            _starts_fresh(second, task_id)
+        else:
+            _recovers(second, task_id, preview, passes_before_restart)
     finally:
         second.session.stop()
 
@@ -1557,7 +1699,9 @@ def test_the_book_ledger_refuses_one_unreadable_receipt_and_keeps_healthy_groups
             UUID(task_id), unit_id=unit_id
         )
         receipt_path = (
-            adapter.runtime.artifacts.root / "retrieval-access-receipts" / f"{receipt_hash}.json"
+            adapter.runtime.artifacts.root
+            / "retrieval-access-receipts"
+            / f"{blake3_filename(receipt_hash)}.json"
         )
     finally:
         service.session.stop()

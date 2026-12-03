@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
-from itertools import islice
 from pathlib import Path
 from typing import Any, Final
 
@@ -16,27 +15,41 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
 WORKSPACE_SCAN_LIMIT: Final = 64
-"""Maximum direct project workspaces checked; overflow is reported as partial."""
+"""Maximum project workspaces checked; overflow is reported as partial."""
 
 
 def serving_workspaces(project: Path, make_client: Callable[..., Any]) -> dict[str, Any]:
-    """Find authenticated Hosts under this project's immediate workspaces, without switching."""
-    folder = project.resolve() / "workspaces"
-    try:
-        with os.scandir(folder) as entries:
-            candidates = list(islice(entries, WORKSPACE_SCAN_LIMIT + 1))
-    except FileNotFoundError:
-        return {"status": "ABSENT", "workspaces": [], "unverified": 0}
-    except OSError as error:
-        return {"status": "UNREADABLE", "workspaces": [], "reason": type(error).__name__}
-    found, unverified = [], 0
-    for candidate in candidates[:WORKSPACE_SCAN_LIMIT]:
+    """Find authenticated Hosts in this project's workspaces, without switching: each direct
+    folder of the project (the documented launch's `./alphalattice-workspace`) and of its
+    `workspaces/` folder."""
+    root = project.resolve()
+    workspaces: list[Path] = []
+    absent = unverified = 0
+    for folder in (root, root / "workspaces"):
         try:
-            workspace = Path(candidate.path)
-            if not candidate.is_dir(follow_symlinks=False) or workspace.is_junction():
-                continue
-            if not (workspace / "research-workspace.json").is_file():
-                continue
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if len(workspaces) > WORKSPACE_SCAN_LIMIT:
+                        break
+                    try:
+                        path = Path(entry.path)
+                        if (
+                            entry.is_dir(follow_symlinks=False)
+                            and not path.is_junction()
+                            and (path / "research-workspace.json").is_file()
+                        ):
+                            workspaces.append(path)
+                    except OSError:
+                        unverified += 1
+        except FileNotFoundError:
+            absent += 1
+        except OSError as error:
+            return {"status": "UNREADABLE", "workspaces": [], "reason": type(error).__name__}
+    if absent == 2:
+        return {"status": "ABSENT", "workspaces": [], "unverified": 0}
+    found: list[str] = []
+    for workspace in workspaces[:WORKSPACE_SCAN_LIMIT]:
+        try:
             host = make_client(workspace, timeout=1)
             response = host.request(
                 {"operation": "OPERATION_LIST", "schema_operation": "WORKSPACE_SHOW"}
@@ -48,7 +61,7 @@ def serving_workspaces(project: Path, make_client: Callable[..., Any]) -> dict[s
         except (OSError, LocalResearchClientError):
             unverified += 1
     return {
-        "status": "PARTIAL" if len(candidates) > WORKSPACE_SCAN_LIMIT else "CHECKED",
+        "status": "PARTIAL" if len(workspaces) > WORKSPACE_SCAN_LIMIT else "CHECKED",
         "workspaces": sorted(found),
         "unverified": unverified,
     }

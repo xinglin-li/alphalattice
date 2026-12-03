@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from argparse import Namespace
+from contextlib import suppress
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
@@ -236,14 +237,17 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
     environment["ALPHALATTICE_DATA_ROOT"] = str(served_root(workspace))
     with history.own_root(served_root(workspace)):
         interpreter = interpreter_path()
+        launcher = [
+            str(interpreter) if interpreter.is_file() else sys.executable,
+            str(root / "scripts/run_alphalattice.py"),
+        ]
         with (
             (tmp_path / "startup.log").open("wb") as output,
             spawn.InteractiveSession(timeout=180, stop_scope="tree") as session,
         ):
             child = session.start(
                 [
-                    str(interpreter) if interpreter.is_file() else sys.executable,
-                    str(root / "scripts/run_alphalattice.py"),
+                    *launcher,
                     "--workspace",
                     str(workspace),
                     "serve",
@@ -260,16 +264,22 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
                 deadline = started + 120
                 while not LocalResearchConnection.path(workspace).exists():
                     if child.poll() is not None or time.monotonic() >= deadline:
-                        pytest.fail("CLI did not start its own Host")
+                        log = (tmp_path / "startup.log").read_text("utf-8", errors="replace")
+                        pytest.fail(
+                            f"CLI did not start its own Host (exit {child.poll()}):\n{log[-4000:]}"
+                        )
                     time.sleep(0.05)
                 output.write(f"Ready after {time.monotonic() - started:.3f}s\n".encode())
                 output.flush()
                 client = LocalResearchClient(workspace)
                 assert client.request()["caller"] == "EXTERNAL_AUTOMATION"
                 instance = client.connection.instance
-            finally:
-                family = psutil.Process(child.pid)
-                family = [*family.children(recursive=True), family]
+                _assert_serve_root_ownership(tmp_path, launcher, client, environment)
+            finally:  # a child that already exited leaves no tree, and never masks the failure
+                family: list[psutil.Process] = []
+                with suppress(psutil.NoSuchProcess):
+                    parent = psutil.Process(child.pid)
+                    family = [*parent.children(recursive=True), parent]
                 session.stop()
                 assert not psutil.wait_procs(family, timeout=20)[1]
         from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
@@ -289,6 +299,36 @@ def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
             assert LocalResearchConnection.read(workspace).instance != instance
             assert LocalResearchClient(workspace).request()["workspace_id"] == reopened.workspace_id
         assert not LocalResearchConnection.path(workspace).exists()
+
+
+def _assert_serve_root_ownership(tmp_path, launcher, client, environment):
+    """Two data roots can serve at once. A competing serve on the held root names its Host."""
+    separate = tmp_path / "separate"
+    with (
+        history.own_root(served_root(separate)),
+        LocalPortfolioWebSession.from_workspace(separate) as independent,
+    ):
+        requested = LocalResearchClient(separate)
+        assert requested.request()["workspace_id"] == independent.workspace_id
+        assert requested.connection.instance != client.connection.instance
+        assert client.request()["workspace_id"] == client.connection.workspace_id
+
+    contender = tmp_path / "contender"
+    declined = spawn.run(
+        [*launcher, "--workspace", str(contender), "serve", "--no-browser"],
+        cwd=tmp_path,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert declined.returncode == 2, declined.stderr
+    answer = json.loads(declined.stdout)
+    assert answer["failure_code"] == "data_layer.host_running"
+    assert answer["address"] == client.connection.url
+    assert answer["next_action"] == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
 
 
 def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
@@ -363,7 +403,7 @@ def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
 def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
     tmp_path, monkeypatch, capsys
 ):
-    "requirement (, WK): an admitted RUN whose --wait cannot reach its Host waits it out;"
+    "A disconnected follow names its lost Host and preserves the admitted Task."
     from alphalattice.interface.local_application import cli, cli_contract, client
 
     task = str(uuid4())
@@ -372,6 +412,7 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
     class LocalClient:
         workspace = tmp_path
         goal = None
+        connection = SimpleNamespace(launch="foreground")
 
         def exchange(self, document):
             return (admitted, json.dumps(admitted).encode())
@@ -404,10 +445,12 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         serve=lambda _: 99,
     )
     result = json.loads(capsys.readouterr().out)
-    assert result["outcome"] == "PENDING" and code == cli_contract.EXIT_CODES["PENDING"]
+    assert result["outcome"] == "REFUSED" and code == cli_contract.EXIT_CODES["REFUSED"]
     saved = json.loads(receipt.read_text(encoding="utf-8"))
     assert saved["admission"] == admitted
-    assert saved["wait_event"]["event"] == "MAX_WAIT_REACHED"
+    assert saved["task_id"] == task
+    assert saved["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert saved["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
     assert result["output_file"] == str(receipt.resolve())
 
     class RefusingClient:
@@ -420,6 +463,8 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         client._read_through_restarts(RefusingClient(), {"operation": "STATUS"}, 0.0)
 
     class DisconnectedClient(RefusingClient):
+        connection = SimpleNamespace(launch="foreground")
+
         def request(self, document, timeout=None):
             raise client.LocalResearchClientError("local_client.service_not_running")
 
@@ -430,8 +475,8 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
         deadline=0.0,
         receipt=lambda *_: None,
     )
-    assert waiting["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert waiting["wait_status"] == "MAX_WAIT_TASK_CONTINUES"
+    assert waiting["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert waiting["next_requests"]["read"] == {"operation": "STATUS", "task_id": "task-a"}
 
 
 def test_a_chinese_request_is_sent_in_utf8_within_the_body_limit() -> None:
@@ -472,9 +517,9 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
         "operation": "EXPERIMENT_PLAN",
         "origin_task_id": str(task_id),
         "research_input_id": "same-input",
-        "input_binding_hash": "a" * 64,
+        "input_binding_hash": "blake3:" + "a" * 64,
         "factor_task_id": str(uuid4()),
-        "curation_receipt_hash": "b" * 64,
+        "curation_receipt_hash": "blake3:" + "b" * 64,
     }
     reply.write_text(
         json.dumps({"status": "DRAFT_READY", "plan_request": template}), encoding="utf-8"
@@ -482,8 +527,8 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
     edits = {"experiment_yaml": edited.read_text(encoding="utf-8")}
     assert continuation("EXPERIMENT_PLAN", reply, edits, allowed) == {**template, **edits}
     with pytest.raises(ValueError, match="bound_reference_override:input_binding_hash"):
-        continuation("EXPERIMENT_PLAN", reply, {**edits, "input_binding_hash": "d" * 64}, allowed)
-    same = {**edits, "input_binding_hash": "a" * 12}
+        continuation("EXPERIMENT_PLAN", reply, {**edits, "input_binding_hash": "a" * 64}, allowed)
+    same = {**edits, "input_binding_hash": "blake3:" + "a" * 12}
     assert continuation("EXPERIMENT_PLAN", reply, same, allowed) == {**template, **edits}
     for status in ("DRAFT_INCOMPLETE", "INPUT_COMPILER_PREFLIGHT_PASSED", "PORTFOLIO_DRAFT_READY"):
         reply.write_text(json.dumps({"status": status, "plan_request": template}), encoding="utf-8")
@@ -509,14 +554,14 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
     controls = {
         "status": "READY",
         "research_input_id": "the-input",
-        "input_binding_hash": "c" * 64,
+        "input_binding_hash": "blake3:" + "c" * 64,
         "template": {"experiment": {"kind": "factor.screening-development"}},
     }
     reply.write_text(json.dumps(controls), encoding="utf-8")
     planned = {
         "operation": "EXPERIMENT_PLAN",
         "research_input_id": "the-input",
-        "input_binding_hash": "c" * 64,
+        "input_binding_hash": "blake3:" + "c" * 64,
     }
     assert continuation("EXPERIMENT_PLAN", reply, {}, allowed) == {
         **planned,
@@ -524,7 +569,9 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
     }
     assert continuation("EXPERIMENT_PLAN", reply, edits, allowed) == {**planned, **edits}
     with pytest.raises(ValueError, match="bound_reference_override:input_binding_hash"):
-        continuation("EXPERIMENT_PLAN", reply, {"input_binding_hash": "d" * 64}, allowed)
+        continuation(
+            "EXPERIMENT_PLAN", reply, {"input_binding_hash": "blake3:" + "d" * 64}, allowed
+        )
     reply.write_text(json.dumps({"status": "AVAILABLE", "experiments": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="plan_source_unsupported:AVAILABLE"):
         continuation("EXPERIMENT_PLAN", reply, edits, allowed)
@@ -532,7 +579,7 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
     template = {
         "operation": "EXPERIMENT_CURATE",
         "task_id": task,
-        "experiment_curation": {"expected_receipt_hash": "a" * 64},
+        "experiment_curation": {"expected_receipt_hash": "blake3:" + "a" * 64},
     }
     response = tmp_path / "response.json"
     choices = tmp_path / "choices.yaml"
@@ -552,7 +599,7 @@ def test_continuation_references_preserve_owner_fields_and_reject_the_wrong_temp
             "limitations_acknowledged": [],
         },
     }
-    assert template["experiment_curation"] == {"expected_receipt_hash": "a" * 64}
+    assert template["experiment_curation"] == {"expected_receipt_hash": "blake3:" + "a" * 64}
     cut = {**template, "experiment_curation": {"_omitted": "collection", "item_count": 1}}
     compact = {
         "representation": "COMPACT_DISPLAY_NOT_AN_AUTHORITY_DOCUMENT",
@@ -600,11 +647,12 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
     from alphalattice.interface.local_application.client import (
         LocalResearchClientError,
         continuation,
+        short_references,
         whole_references,
     )
 
     authored = "abcdefabcdef"
-    first, second = (authored + "0" * 52, authored + "1" * 52)
+    first, second = ("blake3:" + authored + digit * 52 for digit in "01")
     task = "927be8a3-305b-5237-9f9e-f765da4fa147"
     declared = {"goal_declaration": {"criteria": [{"criterion_id": authored, "text": "t"}]}}
     for held in ([], [first], [first, second]):
@@ -622,19 +670,30 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
     whole_references(entry, tmp_path)
     assert entry["history_entry_id"] == f"experiment:{task}"
     with pytest.raises(LocalResearchClientError, match="ambiguous"):
-        whole_references({"result_hash": authored}, tmp_path)
-    plan = "abcdef123456" + "0" * 52
-    task = "927be8a3-305b-5237-9f9e-f765da4fa147"
+        whole_references({"result_hash": "blake3:" + authored}, tmp_path)
+    compact_plan = "blake3:abcdef123456"
+    plan = compact_plan + "0" * 52
     ReferenceLedger(tmp_path).record([plan, task])
+    issued = {"history_entry_id": f"result:{plan}", "result_hash": plan}
+    compact = short_references(issued)
+    assert compact == {"history_entry_id": f"result:{compact_plan}", "result_hash": compact_plan}
+    whole_references(compact, tmp_path)
+    assert compact == issued
+    with pytest.raises(LocalResearchClientError, match="unknown"):
+        whole_references({"result_hash": "abcdef123456"}, tmp_path)
     request = {
         "operation": "GOAL_OPEN",
-        "goal_declaration": {"title": plan[:12], "objective": plan[:12], "notes": [task[:12]]},
+        "goal_declaration": {
+            "title": compact_plan,
+            "objective": compact_plan,
+            "notes": [task[:12]],
+        },
         "goal_submission": {"references": [{"request": {"task_id": task[:12]}}]},
     }
     whole_references(request, tmp_path)
     assert request["goal_declaration"] == {
-        "title": plan[:12],
-        "objective": plan[:12],
+        "title": compact_plan,
+        "objective": compact_plan,
         "notes": [task[:12]],
     }
     assert request["goal_submission"]["references"][0]["request"]["task_id"] == task
@@ -843,6 +902,14 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     live, tmp_path, monkeypatch, capsys
 ):
     "CLI attachment reads the existing Host's public context and operation contracts."
+    from importlib.metadata import version
+
+    from alphalattice.kernel.identity import is_blake3
+
+    endpoint = json.loads(LocalResearchConnection.path(live.workspace).read_bytes())
+    build_version, build_code = endpoint.get("build_version"), endpoint.get("build_code")
+    assert build_version == version("alphalattice")
+    assert isinstance(build_code, str) and is_blake3(build_code)
     client = LocalResearchClient(live.workspace)
     view = client.request()
     assert view["caller"] == "EXTERNAL_AUTOMATION" and "session_token" not in view
@@ -938,12 +1005,46 @@ def test_cli_saves_owner_refusals_and_rejects_removed_submit_commands(live, tmp_
     assert live.web.application.external_token not in transcript
 
 
-@pytest.mark.parametrize("fault", ("incomplete_body", "timeout_body", "timeout_open"))
+_INFLIGHT_HOST_CASES = {
+    "reply": (None, None),
+    "abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
+    "memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "unrecorded": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "unbound-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "replacement-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+    "replacement-memory": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
+}
+
+
+@pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence")
+@pytest.mark.parametrize(
+    "fault",
+    (
+        "incomplete_body",
+        "timeout_body",
+        "timeout_open",
+        "body_deadline",
+        "reply",
+        "abort",
+        "memory",
+        "unrecorded",
+        "unbound-abort",
+        "replacement-abort",
+        "replacement-memory",
+    ),
+)
 def test_cli_reports_an_interrupted_response_body_without_retrying_work(
-    read_only_live, monkeypatch, capsys, tmp_path, fault
+    request, monkeypatch, capsys, tmp_path, fault
 ):
     from alphalattice.interface.local_application.cli import main
 
+    if fault == "body_deadline":
+        _check_loopback_body_deadline(monkeypatch)
+        return
+    if fault in _INFLIGHT_HOST_CASES:
+        _check_inflight_host_loss(tmp_path, monkeypatch, fault, *_INFLIGHT_HOST_CASES[fault])
+        return
+    read_only_live = request.getfixturevalue("read_only_live")
     tasks_before = read_only_live.session.task_control_registry.tasks()
 
     class InterruptedResponse:
@@ -959,9 +1060,15 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     class Connection:
         def __init__(self, host, port, *, timeout):
             assert host == "127.0.0.1"
-            timeouts.append(timeout)
+            self.timeout = timeout
+            self.sent = False
+
+        def connect(self):
+            pass  # The attachment probe opens the socket before a request is sent.
 
         def request(self, *args, **kwargs):
+            self.sent = True
+            timeouts.append(self.timeout)
             if fault == "timeout_open":
                 raise TimeoutError("private transport detail must not be printed")
 
@@ -969,7 +1076,8 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
             return InterruptedResponse()
 
         def close(self):
-            closed.append(True)
+            if self.sent:
+                closed.append(True)
 
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
     timeout_arguments = [] if fault == "timeout_body" else ["--request-timeout", "120"]
@@ -1044,6 +1152,105 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert code == 4 and result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
     assert result["operation_outcome"] == "UNKNOWN" and member["committee_key"] not in output
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+
+
+def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
+    from alphalattice.interface.local_application import thin_cli
+    from alphalattice.interface.local_application.cli_contract import client_failure
+    from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
+
+    receipt = tmp_path / "host.ended"
+    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: receipt)
+    connection = LocalResearchConnection(
+        workspace=str(tmp_path),
+        workspace_id="fixture",
+        url="http://127.0.0.1:34100",
+        instance="a" * 16,
+        token="b" * 32,
+    )
+    monkeypatch.setattr(LocalResearchConnection, "read", lambda _path: connection)
+    request = {"operation": "CANCEL", "task_id": str(uuid4())}
+    reply = {"status": "CANCEL_REQUESTED", "task_id": request["task_id"]}
+
+    class Exchange:
+        def __init__(self, _host, _port, *, timeout):
+            assert timeout == 2.0
+
+        def request(self, *_args, **_kwargs):
+            instance = "c" * 16 if end.startswith("replacement-") else connection.instance
+            if end.endswith("abort"):
+                header = "" if end == "unbound-abort" else f"Host instance: {instance}\n"
+                trace = header + "Fatal Python error: Aborted\n"
+                receipt.with_suffix(".abort").write_bytes(trace.encode())
+            elif end.endswith("memory"):
+                record = {"failure_code": "spawn.tree_memory_limit", "instance": instance}
+                receipt.write_text(json.dumps(record), encoding="utf-8")
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda: json.dumps(reply).encode())
+
+        def close(self):
+            pass
+
+    def interrupted(_exchange):
+        if end == "unrecorded":
+            raise TimeoutError("fixture deadline")
+        raise http.client.RemoteDisconnected("fixture Host ended")
+
+    monkeypatch.setattr(http.client, "HTTPConnection", Exchange)
+    local = LocalResearchClient(tmp_path, timeout=2.0)
+    if end == "reply":
+        assert local.request(request) == reply
+        return
+    monkeypatch.setattr(Exchange, "getresponse", interrupted)
+    loss_codes = (
+        r"^(?:local_client\.connection_lost_task_may_still_run|"
+        r"spawn\.host_aborted|spawn\.tree_memory_limit)$"
+    )
+    with pytest.raises(LocalResearchClientError, match=loss_codes) as lost:
+        local.request(request)
+    record = {
+        "workspace": connection.workspace,
+        "instance": connection.instance,
+        "token": connection.token,
+    }
+    with pytest.raises(thin_cli.DeliveryLost, match=loss_codes) as relayed:
+        thin_cli.send(
+            record, Exchange("127.0.0.1", 34100, timeout=2.0), ["task", "list"], tmp_path, tmp_path
+        )
+    assert (str(lost.value), str(relayed.value)) == (code, code)
+    refusal, facts = client_failure(code, request, lost.value.__cause__, 2.0, False)
+    assert facts.get("transport_state") == state
+    assert facts["next_requests"]["read"] == {"operation": "STATUS", "task_id": request["task_id"]}
+    if end == "unrecorded":
+        assert facts["transport_reason"] == "HTTP_WAIT_EXPIRED"
+        assert "deadline" in str(refusal.detail).lower()
+    elif state == "AMBIGUOUS":
+        assert "host_end_cause" not in facts
+    else:
+        assert facts["host_end_cause"] == code
+
+
+def _check_loopback_body_deadline(monkeypatch):
+    """Readability of another body chunk cannot restart the HTTP allowance."""
+    import socket
+
+    from alphalattice.interface.local_application import thin_cli
+
+    tick = 10.0
+    monkeypatch.setattr(thin_cli, "monotonic", lambda: tick)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        with thin_cli._DeadlineSocket(12.0) as client:
+            client.connect(listener.getsockname())
+            writer, _ = listener.accept()
+            with writer, client.makefile("rb", buffering=0) as response:
+                writer.sendall(b"ab")
+                assert response.read(1) == b"a"
+                tick = 12.0
+                with pytest.raises(TimeoutError, match="Host exchange deadline"):
+                    response.read(1)
 
 
 def test_cli_refuses_timeout_values_outside_the_public_range(tmp_path, capsys, fake_host):

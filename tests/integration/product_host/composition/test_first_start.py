@@ -8,12 +8,20 @@ import shutil
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from alphalattice.control.data_platform.maintenance.contracts import (
+    MaintenanceTrigger,
+    WorkspaceMaintenanceRequest,
+)
+from alphalattice.control.data_platform.maintenance.registry import (
+    DuckDbWorkspaceMaintenanceRegistry,
+)
 from alphalattice.control.product_host.composition import first_start
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -25,10 +33,14 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history, history_execution_outcomes, history_startup
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
 from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.client import LocalResearchConnection
+from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/first_start.py"
@@ -72,15 +84,10 @@ def _held_family(stops: list[str], asked: list[str] | None = None) -> Callable[[
     return make
 
 
-def _old(source: Path | None, workspace: Path, name: str) -> None:
-    """A 0.2.7 workspace: a QA copy's manifest and outcome store, or a held store of its own."""
-    if source is None:
-        initialize_research_workspace(workspace)
-        (workspace / "old-store.json").write_text(json.dumps({"rows": [name]}), encoding="utf-8")
-        return
-    workspace.mkdir(parents=True)
-    shutil.copy2(source / "research-workspace.json", workspace)
-    shutil.copytree(source / OUTCOMES, workspace / OUTCOMES)
+def _old(workspace: Path, name: str) -> None:
+    """A workspace that still holds an old store of its own, for the held family to upgrade."""
+    initialize_research_workspace(workspace)
+    (workspace / "old-store.json").write_text(json.dumps({"rows": [name]}), encoding="utf-8")
 
 
 def _progress(subject: str) -> list[dict[str, Any]]:
@@ -114,53 +121,39 @@ def test_the_first_start_upgrades_every_old_workspace_on_one_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """requirement: the first 0.2.8 start upgrades every old workspace on one acknowledged plan."""
-    _upgrades_on_one_plan(tmp_path, monkeypatch, capsys, None)
-
-
-@pytest.mark.proves("product_host.first_start_upgrades_every_old_workspace")
-@pytest.mark.real_evidence
-def test_the_first_start_upgrades_every_old_qa_workspace_on_one_plan(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    evidence_roots: Any,
-) -> None:
-    """The same plan over three QA copies of 0.2.7 workspaces: the upgrade replay that keeps
-    original data, in the nightly."""
-    qa = evidence_roots.require("alpha_development_outcomes")
-    _upgrades_on_one_plan(tmp_path, monkeypatch, capsys, qa)
+    _upgrades_on_one_plan(tmp_path, monkeypatch, capsys)
 
 
 def _upgrades_on_one_plan(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    qa: Path | None,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Upgrade the old workspaces made from `qa`'s three QA copies, or held ones when None."""
-    corpus = "held" if qa is None else "qa"
+    """Upgrade three held old workspaces on one plan: two at the first start, one later."""
     monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
     stops = ["stopped mid-family"]
-    if qa is None:
-        sources: list[Path | None] = [None, None, None]
-        monkeypatch.setattr(first_start, "FAMILIES", (_held_family(stops),))
-    else:
-        sources = [qa / "alpha-base", qa / "alpha-after-1", qa / "alpha-before-1"]
-        write = history.write_execution_outcome
-
-        def stopping(*args: Any, **kwargs: Any) -> str:
-            written = write(*args, **kwargs)
-            if stops:
-                raise RuntimeError(stops.pop())
-            return written
-
-        monkeypatch.setattr(history, "write_execution_outcome", stopping)
+    monkeypatch.setattr(first_start, "FAMILIES", (_held_family(stops),))
     made = first_start.FAMILIES
     families = [make().name for make in made]
     project = tmp_path / "project" / "workspaces"
     first, second, later = project / "first", project / "second", project / "later"
-    _old(sources[0], first, "first")
-    _old(sources[1], second, "second")
+    _old(first, "first")
+    _old(second, "second")
+    # Second is from before the kept bound, its store holding a row stamped after the wall reads.
+    ahead = utc_now() + timedelta(hours=2)
+    DuckDbWorkspaceMaintenanceRegistry(
+        second / "market-data.duckdb", gate=WorkspaceMutationGate()
+    ).admit(
+        WorkspaceMaintenanceRequest.create(
+            market_profile_id="earlier-release",
+            target_market_session=date(2026, 7, 31),
+            knowledge_cutoff_at=ahead,
+            trigger=MaintenanceTrigger.STARTUP,
+            membership_revision=fixture_digest("membership"),
+            data_policy_hash=fixture_digest("data-policy"),
+            feature_policy_hash=fixture_digest("feature-policy"),
+        ),
+        observed_at=ahead,
+    )
+    (second / ".alphalattice-writer.lock").write_bytes(b"0")  # the lock byte alone
 
     # The first start shows its plan and serves nothing else; nothing moves before acknowledgement.
     host = _started(first)
@@ -214,14 +207,20 @@ def _upgrades_on_one_plan(
         assert code == 0 and running["first_start"]["state"] == "RUNNING"
         assert not host.upgraded(timeout=600)
         stopped = _json(host, "/api/upgrade")["first_start"]
-        stopped_family = "held" if corpus == "held" else "execution-outcomes"
-        assert stopped["state"] == "FAILED" and stopped["family_failed"] == stopped_family
+        assert stopped["state"] == "FAILED" and stopped["family_failed"] == "held"
         assert _request(host, "/api/tasks")[0] == 503
     finally:
         host.stop()
     assert not LocalResearchConnection.path(first).exists()  # withdrawn with the restricted Host
     started = [e for e in _progress("0.2.8") if e["kind"] == "started"]
     assert len(started) == 1 and len(started[0]["backups"]["workspaces"]) == 2
+    # Second's backup is stamped by its own clock, seeded past its store's latest row.
+    kept = WorkspaceBackups(
+        second,
+        workspace_id=str(named_workspace_id(second)),
+        root=Path(plan["backups"][2]["repository"]),
+    )
+    assert [generation.created_at > ahead for generation in kept.generations()] == [True]
 
     # The next start resumes the recorded plan with no new acknowledgement, then serves in full.
     host = _started(first)
@@ -240,16 +239,10 @@ def _upgrades_on_one_plan(
     ]
     assert progress[-1]["kind"] == "completed"
 
-    # A third old workspace that appears afterwards is upgraded alone at its open. Every QA
-    # workspace holds the same committed chunks, so the third QA copy has nothing the catalog
-    # lacks: it opens with no plan, and its old reads already equal the catalog's.
-    _old(sources[2], later, "later")
+    # A third old workspace that appears afterwards is upgraded alone at its open.
+    _old(later, "later")
     host = _started(later)
     try:
-        if corpus == "qa":
-            assert host.first_start is None and _request(host, "/api/tasks")[0] == 200
-            assert all(make().verify(SimpleNamespace(workspaces=(later,))) for make in made)
-            return
         own = _json(host, "/api/upgrade")
         assert own["first_start"]["subject"].startswith("0.2.8/")
         assert own["first_start"]["workspaces"] == [str(later.resolve())]
@@ -334,7 +327,7 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
 
     root, workspace, manifestless = (tmp_path / name for name in ("data", "workspace", "unnamed"))
     create_data_root(root)
-    _old(None, workspace, "first")
+    _old(workspace, "first")
     manifestless.mkdir()
     monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
     asked: list[str] = []
@@ -453,7 +446,9 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
                     current = first_start.FirstStart(root, log, workspace)
                     facts = current._trusted[str(workspace.resolve()), "held"]
                     committed = facts["files"]["/new-store.json"]["metadata"]
-                    assert committed == list(first_start.file_stamp(workspace / "new-store.json"))
+                    assert committed == list(
+                        first_start.FileDigestTrust.stamp(workspace / "new-store.json")
+                    )
 
 
 @pytest.mark.proves("product_host.first_start_asks_nothing_of_catalog_held_outcomes")
@@ -492,31 +487,35 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
     def publish(category: str, payload: dict[str, Any], name: str) -> str:
         """Write `payload` as the outcome store's files hold it; returns its address."""
         (outcomes / category).mkdir(parents=True, exist_ok=True)
-        (outcomes / category / f"{payload[name]}.json").write_text(json.dumps(payload))
+        (outcomes / category / f"{blake3_filename(payload[name])}.json").write_text(
+            json.dumps(payload)
+        )
         return f"{address}{category}/{payload[name]}"
 
     day = date(2025, 1, 2)
-    chunks = {
-        split: CausalExecutionOutcomeChunk(
+    chunks = {}
+    metadata_hash = fixture_digest("execution outcome chunk metadata")
+    for split in ("DEVELOPMENT", "SEALED_HOLDOUT"):
+        content_hash = fixture_digest(("execution outcome chunk", split))
+        location = split.casefold().replace("_", "-")
+        chunks[split] = CausalExecutionOutcomeChunk(
             split=split,
             year=2025,
             row_count=1,
             first_formation_session=day,
             last_formation_session=day,
-            content_hash=digit * 64,
-            metadata_hash="f" * 64,
-            uri=f"{address}{split.casefold().replace('_', '-')}/chunks/{digit * 64}",
+            content_hash=content_hash,
+            metadata_hash=metadata_hash,
+            uri=f"{address}{location}/chunks/{content_hash}",
         )
-        for split, digit in (("DEVELOPMENT", "a"), ("SEALED_HOLDOUT", "b"))
-    }
     values = {
         "research_cadence": "DAILY",
         "market_as_of": date(2025, 1, 5),
         "listing_ids": ("listing",),
         "listing_set_hash": canonical_hash(("listing",)),
-        "schedule_hash": "1" * 64,
-        "ordered_session_triples_hash": "2" * 64,
-        "source_rows_semantic_hash": "3" * 64,
+        "schedule_hash": fixture_digest("execution outcome schedule"),
+        "ordered_session_triples_hash": fixture_digest("ordered execution sessions"),
+        "source_rows_semantic_hash": fixture_digest("execution outcome source rows"),
         "data_validity_class": "CURRENT_UNIVERSE_RESEARCH_ONLY",
         "development_chunks": (chunks["DEVELOPMENT"],),
         "sealed_holdout_chunks": (chunks["SEALED_HOLDOUT"],),
@@ -573,7 +572,12 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
                 chunk.content_hash, pa.Table.from_pylist(listed, schema)
             )
         if case == "a folder in its place":
-            (outcomes / "development" / "chunks" / f"{'a' * 64}.parquet").mkdir(parents=True)
+            (
+                outcomes
+                / "development"
+                / "chunks"
+                / f"{blake3_filename(chunks['DEVELOPMENT'].content_hash)}.parquet"
+            ).mkdir(parents=True)
         if case == "a catalog fault":
 
             def fault(_digest: str) -> str:

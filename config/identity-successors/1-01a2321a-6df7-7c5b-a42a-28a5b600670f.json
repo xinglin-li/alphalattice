@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:d34611029e014ebb393a5e2499b485176f061346ef21585cf4c3d60059c3f6f5",
+   "successor": "blake3:560de24b83e3cf4bf5e504d7b770f241f3b39145107818044135cfdb6725ab7a",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:e01e3dd854f06620d74d830df9a44a8c526c397cf2a356b391fec02a7a3bc9c1",
+   "successor": "blake3:85970464319d31f4168c2f37e835cbc8bfa3a217b11f61f1d26c82d6da16bee0",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:ef8f56fad109caec1812c4d69a7437fd4edc27aac13653bda89452edf2482029",
+   "successor": "blake3:09d74cd9f3ff08c9c83aa55909e96483c4cfb67395462fb9daebca6491d851ea",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9aab9efbfcc0f000e252fd437ac97ab153a3936fa97fa6262ac59f8683af6fef",
+   "successor": "blake3:3fa98324e2b9689545a0ed88c5f0196c8ac53c1d64fc586394f986869b1446e8",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:8db01621477dbc7610a15c4bf00806ac9ac9f407339055d5cc85276530e5994c",
+   "successor": "blake3:67cf6b83f4822ff88038ebe9fcdb8bb04c77331770cb09792e094240779a527a",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:1cdea3f6fdc6de2e32be8d6b8f3b876b57d3bebe3eb3429484fcb22cbe0d5c63",
+   "successor": "blake3:7bc9a738e131e88f9ee15a3e514cd89f5031eefc1df3ef67b03c6065c673a7a1",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:099fb787a8ded23cbaae7888ae95bb26cca68284338246ff9dabf1bf5fa1e989",
+   "successor": "blake3:474a4347f52bf421bb8ec3b46ecdd7a9bc80b7af80d4ffae9d644acd8229c825",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f63a066edaaa98e7364a5a4ce369072740f24b52e6618f6c38a2db3c424d8ec6",
+   "successor": "blake3:b7b999893c5b65e19dc5d2c8da343492aa39e806b07016547ad2e7f9e9a9dae7",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:3fc0e48e4c0ddc17651eecd8edc8327caec262ec6287ee8012e08ef1f38cf8b9",
+   "successor": "blake3:58264a78ac6842a12e9e685b5261a5cdce5e36308541e9ec277b7d63296e2607",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:347abae1cddcc78beafbaa663be1d7c1bc3d4122d1e53696cf551827e5990a2d",
+   "successor": "blake3:364a82e5d4b88853d7ac5a56a587b13ddf765fb4e1a99bcfb785cba5d1428267",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:347abae1cddcc78beafbaa663be1d7c1bc3d4122d1e53696cf551827e5990a2d",
+   "successor": "blake3:364a82e5d4b88853d7ac5a56a587b13ddf765fb4e1a99bcfb785cba5d1428267",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:6a75cb9252dd87b40c0431ca5a16ade0636fbe42740a83e093e872e4244822db",
+   "successor": "blake3:806c76ed08568a994203780d5592016854800d9d6bfff20bc2db4e5b2af6d80e",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c600284b69051e8042133fcfdf54d78a75944609b9a9403a41db2ee17106b1b0",
+   "successor": "blake3:44ed50a8c288a99ab4afe82fd8ba61e4a7ff9f9384f2478f0c203afbba185988",
+   "change": "Refresh Alpha model verification when study component code changes",
+   "reason": "A lawful change: the study component now belongs to the model kernel's verification domain, so its source joins that domain's execution hash and the thirteen roles built on it take new implementation identities. Results are unchanged: a clean replay on fresh development workspaces at this exact head compared 47,424 records across 11 listing families, all equal."
+  }
+ ]
+}

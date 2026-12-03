@@ -16,13 +16,12 @@ from __future__ import annotations
 
 import base64
 import copy
-import ctypes
 import functools
+import inspect
 import json
 import marshal
 import os
 import shutil
-import sys
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -35,9 +34,8 @@ from enum import Enum
 from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
-from time import sleep
 from types import CodeType
-from typing import Any, cast
+from typing import Any, Final, cast
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -46,17 +44,42 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    BoundedMemo,
+    open_stage_digests,
+    stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    open_source_role_acquisition,
+    source_role_acquisition,
+)
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.domain_contracts.waits import CEILING, pause
 from alphalattice.control.workspace_runtime.verified_facts import (
     _FULL_PROOF,
     file_fact,
     full_content_proof,
     full_proof,
+    held_digest,
+    named_digest,
     record_file_fact,
+    record_model_file_seal,
+    record_written_model_file_seal,
+    verified_bytes,
+    verified_model_file_seal,
 )
-from alphalattice.kernel.execution import execution_port
-from alphalattice.kernel.identity import integrity_sha256, integrity_sha256_path
+from alphalattice.kernel.execution import ExecutionStopped, execution_port
+from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    blake3_filename,
+    blake3_from_filename,
+    change_xxh3_128_hex,
+    integrity_blake3,
+    is_blake3,
+    record_sealed,
+    tagged_blake3,
+)
 from alphalattice.kernel.resources import worker_width
 
 _WINDOWS_REPLACE_ATTEMPTS = 6
@@ -87,6 +110,15 @@ _VERIFIED_SOURCE_CHECK_SLOTS = BoundedSemaphore(_VERIFIED_SOURCE_CHECK_WORKERS)
 _VERIFIED_SOURCE_CHECK_RUNNING: ContextVar[bool] = ContextVar(
     "content_store_verified_source_check_running", default=False
 )
+_REQUEST_ONLY_NPZ = object()
+_REQUEST_BUILDS: dict[tuple[int, _VERIFIED_ARRAY_KEY], Future[None]] = {}
+"""A request scope's builds under way, by the scope's id and key: another thread of the request
+waits for the one build of a key instead of building it again."""
+_VERIFIED_SOURCE_CHECK_OWNER: ContextVar[
+    OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] | None
+] = ContextVar("content_store_verified_source_check_owner", default=None)
+"""The request scope a source check runs for: its request-only values are read from, built once
+into and kept in that scope, under its lock and one build per key."""
 _VERIFIED_ARRAY_PROCESS_CACHE_HITS = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_EVICTIONS = 0
@@ -126,13 +158,8 @@ def staging_directory(parent: Path, prefix: str = ".staging-") -> Iterator[Path]
     Yields:
         The staging folder, absent again once the block leaves.
     """
-    while True:
-        folder = parent / f"{prefix}{uuid4().hex}"
-        try:
-            folder.mkdir()
-            break
-        except FileExistsError:
-            continue
+    folder = parent / f"{prefix}{uuid4().hex}"
+    folder.mkdir()  # 122 random bits: no name already there is ever drawn
     try:
         yield folder
     finally:
@@ -154,11 +181,16 @@ def verified_source_value[T](
     runs once per proof and its value replaces what was kept. Concurrent readers of one key share
     one producer; waiting never holds the cache lock. A builder owns every source it declares:
     nested source builders read in full and leave retention to the enclosing builder.
+
+    A proof (a builder that returns None) is a fact about its sources' content: once it passes,
+    each source whose digest the trust record holds keeps it (``record_file_fact``), bound to that
+    digest, so any process trusts it until a source changes. An ordinary read whose every source
+    holds the fact runs no builder; a full proof always runs it. Neither side hashes.
     """
     global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
     if _VERIFIED_SOURCE_BUILD.get():
         return builder()
-    facts = tuple(_file_identity(path) for path in sources)
+    facts = _observe_source_facts(sources)
     if None in facts:  # a source that cannot be read keeps nothing; its builder names the failure
         token = _VERIFIED_SOURCE_BUILD.set(True)
         try:
@@ -171,9 +203,11 @@ def verified_source_value[T](
         *((os.fspath(path.absolute()), fact) for path, fact in zip(sources, facts, strict=True)),
     )
     proved = _FULL_PROOF.get()
-    while True:
+    kept_values = _proved_values(proved) if proved is not None else None
+    mine: Future[None] | None = None  # this reader's build, once no other reader holds one
+    while mine is None:
         with _VERIFIED_ARRAY_CACHE_LOCK:
-            held = proved.get(key, _ABSENT) if proved is not None else _ABSENT
+            held = kept_values.get(key) if kept_values is not None else _ABSENT
             if held is not _ABSENT:
                 return cast(T, held)
             cached = _VERIFIED_ARRAY_CACHE.get(key)
@@ -184,24 +218,35 @@ def verified_source_value[T](
             pending = _VERIFIED_SOURCE_BUILDS.get(key)
             if pending is None:
                 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
-                pending = Future()
-                _VERIFIED_SOURCE_BUILDS[key] = pending
-                break
+                mine = _VERIFIED_SOURCE_BUILDS[key] = Future()
+                continue
         pending.result()
+    pending = mine
+    proof = _proof_kind(identity, sources)
     token = _VERIFIED_SOURCE_BUILD.set(True)
     try:
+        if proved is None and _proof_held(sources, proof):
+            _remember_process_value(key, None, 0)
+            return cast(T, None)
+        before = tuple(os.stat(path) for path in sources)
         with span("verify", "source_value"):
             value = builder()
+        if value is None:  # a proof passed over these sources' content: each keeps it
+            for path, stat in zip(sources, before, strict=True):
+                if (digest := named_digest(path, stat)) is not None:
+                    record_file_fact(path, proof, _PROVED, written=True, stat=stat, _content=digest)
         size = nbytes(value) if callable(nbytes) else nbytes
         if size < 0:
             raise ValueError("content_store.verified_value_size_invalid")
         if size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES and _immutable_request_value(value):
             _remember_process_value(key, value, size)
-            if proved is not None:
-                proved[key] = value
+            if kept_values is not None:
+                kept_values.remember(key, value, size)
         return value
-    except BaseException as error:
-        pending.set_exception(error)
+    except Exception as error:
+        # The producer's Task stop says nothing about this source for another reader.
+        if not isinstance(error, ExecutionStopped):
+            pending.set_exception(error)
         raise
     finally:
         _VERIFIED_SOURCE_BUILD.reset(token)
@@ -211,24 +256,81 @@ def verified_source_value[T](
             pending.set_result(None)
 
 
+@contextmanager
+def verified_source_proof(
+    identity: tuple[object, ...], sources: tuple[Path, ...]
+) -> Iterator[bool]:
+    """Prove sealed sources once through the trust record: the block learns whether it must
+    prove them now, False while every source's settled, trusted digest already carries this
+    proof, and a block that proves them and returns leaves the proof on each source whose digest
+    the record names (``record_file_fact``). Unlike ``verified_source_value`` nothing is kept by
+    the file's identity, so a file rewritten in place, which changes its stamp, is proved again
+    in this process too. Full proof (LAWS.md EV2) always proves."""
+    proof = _proof_kind(identity, sources)
+    if _FULL_PROOF.get() is None and _proof_held(sources, proof):
+        yield False
+        return
+    try:
+        before: tuple[os.stat_result, ...] | None = tuple(os.stat(path) for path in sources)
+    except OSError:
+        before = None  # a source that cannot be read keeps nothing; the block names the failure
+    with span("verify", "source_proof"):
+        yield True
+    for path, stat in zip(sources, before or (), strict=False):
+        if (digest := named_digest(path, stat)) is not None:
+            record_file_fact(path, proof, _PROVED, written=True, stat=stat, _content=digest)
+
+
+_PROVED = "proved"
+
+
+def _proof_kind(identity: tuple[object, ...], sources: tuple[Path, ...]) -> str:
+    """The file-fact kind of a source proof: its owner's identity and each source's place in it."""
+    named = repr((identity, tuple(path.name for path in sources))).encode("utf-8")
+    return "source-proof-v1:" + change_xxh3_128_hex(named)
+
+
+def _proof_held(sources: tuple[Path, ...], proof: str) -> bool:
+    """Whether every source's settled, trusted digest carries this proof; a source whose recorded
+    digest carries none answers before it is stamped."""
+    return all(
+        held_digest(path, holding=functools.partial(_proof_on, path, proof)) is not None
+        for path in sources
+    )
+
+
+def _proof_on(path: Path, proof: str, digest: str) -> bool:
+    proved: str | None = file_fact(path, proof, _content=digest)
+    return proved == _PROVED
+
+
 def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
     """Complete independent full source-owner validations with a process bound of two.
 
     Cross-record bindings, dependencies and control checks remain in the caller. Each
     callback performs its owner's checks. Callbacks run in fresh Contexts and independent
-    model/array/proof scopes, inheriting only the caller's proof mode and declared-source-build
-    policy. At most two callbacks are submitted
-    process-wide; nested calls run serially to avoid waiting on their own pool. Every
+    model/array/proof scopes. They inherit the caller's proof and source-build policy; their
+    request-only values belong to the caller's request scope, so a value either side builds is
+    built once and read by both. At most two callbacks are
+    submitted process-wide; nested calls run serially to avoid waiting on their own pool. Every
     submitted check completes before return or refusal, with errors in input order.
     """
     full = _FULL_PROOF.get()
+    digests = open_stage_digests()  # each check joins the stage's digests and source reads
+    acquired = open_source_role_acquisition()
     source_build = _VERIFIED_SOURCE_BUILD.get()
+    owner = _VERIFIED_SOURCE_CHECK_OWNER.get()
+    if full is None and owner is None:
+        owner = _VERIFIED_ARRAY_SCOPE.get()  # every check returns before this call does
 
     def run(check: Callable[[], None]) -> None:
         _VERIFIED_SOURCE_CHECK_RUNNING.set(True)
+        _VERIFIED_SOURCE_CHECK_OWNER.set(owner)
         _VERIFIED_SOURCE_BUILD.set(source_build)
         _FULL_PROOF.set(full)
         with (
+            stage_digests(digests),
+            source_role_acquisition(shared=acquired),
             verified_array_read_scope(),
             verified_model_read_scope(),
             span("verify", "source_check"),
@@ -260,6 +362,7 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
                     thread_name_prefix="content-source-check",
                 ),
                 name="content-source-check",
+                host_lifetime=True,
             )
         pool = _VERIFIED_SOURCE_CHECK_POOL
     pending: list[Future[None]] = []
@@ -314,7 +417,8 @@ def verified_array_read_scope() -> Iterator[None]:
     try:
         yield
     finally:
-        scope.clear()
+        with _VERIFIED_ARRAY_CACHE_LOCK:
+            scope.clear()
         _VERIFIED_PROOF_SCOPE.reset(proof_token)
         _VERIFIED_ARRAY_SCOPE.reset(token)
 
@@ -375,6 +479,7 @@ def verified_request_value[T](
     nbytes: int | Callable[[T], int],
     copy_mutable: bool = False,
     file_snapshot: tuple[str, ...] | None = None,
+    _request_only: bool = False,
 ) -> T:
     """Memoize one immutable, validated value under local and optional process byte bounds.
 
@@ -397,49 +502,95 @@ def verified_request_value[T](
         return _proved_request_value(proved, key, builder, nbytes, copy_mutable=copy_mutable)
     # A nested key cannot reuse a value from before the enclosing source changed.
     scope = _VERIFIED_ARRAY_SCOPE.get()
-    if _VERIFIED_SOURCE_BUILD.get() and file_snapshot is None:
+    if _VERIFIED_SOURCE_BUILD.get() and file_snapshot is None and not _request_only:
         scope = None
-    if scope is not None and key in scope:
-        value, _ = scope[key]
-        scope.move_to_end(key)
-        return cast(T, _handed(value))
-
+    elif _request_only and (owner := _VERIFIED_SOURCE_CHECK_OWNER.get()) is not None:
+        scope = owner  # a source check's request-only value is its request's (verify_source_checks)
+    mine: Future[None] | None = None  # this request's one build of the key
     if scope is not None:
-        global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
-        with _VERIFIED_ARRAY_CACHE_LOCK:
-            cached = _VERIFIED_ARRAY_CACHE.get(key)
-            if cached is not None:
-                _VERIFIED_ARRAY_CACHE.move_to_end(key)
-                _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
-            else:
-                _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
-        if cached is not None:
-            value, size = cached
-            if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
-                _remember_request_value(scope, key, value, size)
-            return cast(T, _handed(value))
+        while mine is None:
+            # The request's threads share its scope: each compound step holds the cache lock,
+            # which no build or wait holds.
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                held, pending = _request_hit(scope, key, process=not _request_only), None
+                if held is _ABSENT:
+                    pending = _REQUEST_BUILDS.get((id(scope), key))
+                    if pending is None:
+                        mine = _REQUEST_BUILDS[id(scope), key] = Future()
+            if held is not _ABSENT:
+                return cast(T, _handed(held))
+            if pending is not None:
+                # another thread of the request builds it: read what it keeps
+                pending.result(timeout=CEILING)
 
-    value = builder()
-    size = nbytes(value) if callable(nbytes) else nbytes
-    if size < 0:
-        raise ValueError("content_store.verified_value_size_invalid")
-    if scope is None:
-        return value
-    if _immutable_request_value(value):
-        kept: object = value
-    elif copy_mutable:
-        kept = _Copied(value)
-    else:
-        return value
-    if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
-        _remember_request_value(scope, key, kept, size)
-    if size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
-        _remember_process_value(key, kept, size)
-    return cast(T, _handed(kept))
+    try:
+        value = builder()
+        size = nbytes(value) if callable(nbytes) else nbytes
+        if size < 0:
+            raise ValueError("content_store.verified_value_size_invalid")
+        if scope is None:
+            return value
+        if _immutable_request_value(value):
+            kept: object = value
+        elif copy_mutable:
+            kept = _Copied(value)
+        else:
+            return value
+        if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                _remember_request_value(scope, key, kept, size)
+        if not _request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
+            _remember_process_value(key, kept, size)
+        return cast(T, _handed(kept))
+    except Exception as error:
+        if mine is not None and not isinstance(error, ExecutionStopped):
+            mine.set_exception(error)
+        raise
+    finally:
+        if mine is not None:
+            with _VERIFIED_ARRAY_CACHE_LOCK:
+                _REQUEST_BUILDS.pop((id(scope), key))
+            if not mine.done():
+                mine.set_result(None)
 
 
 _ABSENT = object()
 """What a held store answers for a key it does not hold, apart from a held None."""
+
+
+class _ProvedValues:
+    """The values one full proof built, held to the request bound (`_remember_request_value`),
+    least recently read first out: a proof over a whole evidence tree reads more arrays than a
+    Host's memory holds (it kept 5.6 GiB). Its checks share it from two threads, so a lock holds
+    each lookup and each admission."""
+
+    def __init__(self) -> None:
+        self.values: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, key: _VERIFIED_ARRAY_KEY) -> object:
+        with self.lock:
+            held = self.values.get(key)
+            if held is None:
+                return _ABSENT
+            self.values.move_to_end(key)
+            return held[0]
+
+    def remember(self, key: _VERIFIED_ARRAY_KEY, value: object, size: int) -> None:
+        with self.lock:
+            _remember_request_value(self.values, key, value, size)
+
+
+_PROVED_VALUES: Final = ("request-values",)
+"""The proof's key for its `_ProvedValues`."""
+
+
+def _proved_values(proved: MutableMapping[tuple[object, ...], object]) -> _ProvedValues:
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        kept = proved.get(_PROVED_VALUES)
+        if kept is None:
+            kept = proved[_PROVED_VALUES] = _ProvedValues()
+        return cast(_ProvedValues, kept)
 
 
 def _proved_request_value[T](
@@ -450,8 +601,10 @@ def _proved_request_value[T](
     *,
     copy_mutable: bool,
 ) -> T:
-    """One full proof's value: built once inside it, never answered from what was kept before."""
-    held = proved.get(("request-value", key), _ABSENT)
+    """One full proof's value: built inside it, again after the proof's bound let it go, and
+    never answered from what was kept before."""
+    kept_values = _proved_values(proved)
+    held = kept_values.get(key)
     if held is not _ABSENT:
         return cast(T, _handed(held))
     value = builder()
@@ -467,8 +620,34 @@ def _proved_request_value[T](
         kept = _Copied(value)
     else:
         return value
-    proved["request-value", key] = kept
+    kept_values.remember(key, kept, size)
     return cast(T, _handed(kept))
+
+
+def _request_hit(
+    scope: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]],
+    key: _VERIFIED_ARRAY_KEY,
+    *,
+    process: bool,
+) -> object:
+    """The value the request holds for ``key``, else, for a ``process`` key, the process memo's,
+    then held by the request too; `_ABSENT` when neither holds it. The caller holds the lock."""
+    global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
+    held = scope.get(key)
+    if held is not None:
+        scope.move_to_end(key)
+        return held[0]
+    if not process:
+        return _ABSENT
+    cached = _VERIFIED_ARRAY_CACHE.get(key)
+    if cached is None:
+        _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
+        return _ABSENT
+    _VERIFIED_ARRAY_CACHE.move_to_end(key)
+    _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
+    if cached[1] <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
+        _remember_request_value(scope, key, *cached)
+    return cached[0]
 
 
 def _remember_request_value(
@@ -477,6 +656,9 @@ def _remember_request_value(
     value: object,
     size: int,
 ) -> None:
+    """Keep ``value`` in the request, evicting its oldest past the bound; the caller holds the
+    cache lock, so two threads of the request never both count the same bytes."""
+    scope.pop(key, None)
     retained = sum(entry_size for _, entry_size in scope.values())
     while scope and retained + size > _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
         _, (_, evicted_size) = scope.popitem(last=False)
@@ -503,12 +685,14 @@ def _remember_process_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) 
 
 
 def verified_npz_arrays(
-    payload: bytes, *, identity: tuple[object, ...]
+    payload: bytes | memoryview, *, identity: tuple[object, ...], sealed: bool = False
 ) -> dict[str, npt.NDArray[Any]]:
-    """Decode a sealed NPZ once per exact identity, in the request and the process memo.
+    """Reuse a sealed NPZ decode in its request, or in the process memo for a top-level owner.
 
     ``identity`` names the owner namespace, the artifact's content hash and its resolved
     path. This grants no current-pointer authority; it only avoids repeating NPZ inflation.
+    ``sealed`` says the payload was read through the array door, which proved it, or trusted its
+    writer's seal, against the content hash ``identity`` carries: its bytes are not hashed again.
 
     Returned mappings are fresh shells. Their arrays are backed by immutable
     ``bytes`` so neither array flags nor mutation through a shared view can alter
@@ -516,29 +700,61 @@ def verified_npz_arrays(
     """
 
     def build_arrays() -> tuple[tuple[str, npt.NDArray[Any]], ...]:
-        with (
-            span("serialize", "npz_decode"),
-            np.load(BytesIO(payload), allow_pickle=False) as archive,
-        ):
-            values: list[tuple[str, npt.NDArray[Any]]] = []
-            for name in archive.files:
-                array = archive[name]
-                values.append(
-                    (
-                        name,
-                        np.frombuffer(array.tobytes(order="C"), dtype=array.dtype).reshape(
-                            array.shape
-                        ),
-                    )
-                )
-        return tuple(values)
+        with span("serialize", "npz_decode"):
+            return immutable_npz_arrays(payload)
 
+    nested = _VERIFIED_SOURCE_BUILD.get()
+    # Another source owner in this request can share this decode. Unless the door proved the
+    # bytes against the content hash the identity carries, the BLAKE3 of its bytes distinguishes
+    # replacement or restore even when the caller supplies the same name; the key holds no copy
+    # of them. The enclosing source remains the only process owner of its result.
+    if not nested:
+        key: tuple[object, ...] = ("npz-arrays", *identity)
+    elif sealed:
+        key = (_REQUEST_ONLY_NPZ, *identity)
+    else:
+        key = (_REQUEST_ONLY_NPZ, *identity, tagged_blake3(integrity_blake3(payload)))
     cached = verified_request_value(
-        ("npz-arrays", *identity),
+        key,
         build_arrays,
         nbytes=lambda values: sum(array.nbytes for _, array in values),
+        _request_only=nested,
     )
     return dict(cached)
+
+
+def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+    """An NPZ's arrays in its order, each backed by immutable ``bytes``: numpy opens the archive
+    over the caller's buffer, each member is read once from its zip, CRC checked, and viewed past
+    its ``.npy`` header. A member the view cannot hold in C order (Fortran order, a later header
+    form) is decoded by numpy and copied once; numpy's refusals stand (an object array without
+    pickle, a short body)."""
+    values: list[tuple[str, npt.NDArray[Any]]] = []
+    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+        for member in archive.zip.infolist():
+            if not member.filename.endswith(".npy"):
+                raise ValueError(f"{member.filename} is not an array")
+            data = archive.zip.read(member)
+            header = BytesIO(data)
+            read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+            shape, fortran, dtype = (
+                read_header(header) if read_header is not None else ((), True, None)
+            )
+            if dtype is None or dtype.hasobject or (fortran and len(shape) > 1):
+                decoded = np.lib.format.read_array(BytesIO(data), allow_pickle=False)
+                shape, dtype, data = decoded.shape, decoded.dtype, decoded.tobytes(order="C")
+                header = BytesIO()
+            count = int(np.prod(shape, dtype=np.int64))
+            array = np.frombuffer(data, dtype=dtype, count=count, offset=header.tell())
+            values.append((member.filename.removesuffix(".npy"), array.reshape(shape)))
+    return tuple(values)
+
+
+_NPY_HEADERS: Final = {
+    (1, 0): np.lib.format.read_array_header_1_0,
+    (2, 0): np.lib.format.read_array_header_2_0,
+}
+"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 @contextmanager
@@ -559,52 +775,6 @@ def verified_model_read_scope() -> Iterator[None]:
         finally:
             scope.clear()
             _VERIFIED_MODEL_SCOPE.reset(scope_token)
-
-
-def _file_identity(path: Path) -> tuple[object, ...] | None:
-    """The file now at ``path`` for its lifetime, or None when none can be named there.
-
-    A kept value is bound to it, so a file gone from its path, or another file put there, is read
-    again rather than answered from memory: a test's numbered tmp_path is reused once pytest
-    removes a passing test's folder, and a restored workspace sits at its old path. A sealed file
-    rewritten in place is still the same file: an ordinary read keeps the bytes proved when they
-    entered, and full proof refuses the change (EV2).
-
-    Linux gives a freed inode number to the next new file at once, so there the file is named by
-    its file handle, the inode number with its generation (name_to_handle_at). Elsewhere the file
-    id, which NTFS and APFS do not give again at once, is bound to the file's creation time. A
-    file system that names no handle (9p, an overlay without one) keeps nothing."""
-    try:
-        if sys.platform == "linux":
-            return _file_handle(path)
-        stat = os.stat(path)
-        return (stat.st_dev, stat.st_ino, stat.st_birthtime)
-    except OSError:
-        return None
-
-
-class _FileHandle(ctypes.Structure):
-    """Linux's struct file_handle, with room for the largest handle (MAX_HANDLE_SZ)."""
-
-    _fields_ = [
-        ("handle_bytes", ctypes.c_uint),
-        ("handle_type", ctypes.c_int),
-        ("f_handle", ctypes.c_ubyte * 128),
-    ]
-
-
-_LIBC = ctypes.CDLL(None, use_errno=True) if sys.platform == "linux" else None
-
-
-def _file_handle(path: Path) -> tuple[object, ...] | None:
-    """The mount and file handle of the file at ``path``, following a link as os.stat does."""
-    handle, mount = _FileHandle(handle_bytes=128), ctypes.c_int()
-    named = getattr(_LIBC, "name_to_handle_at", None)
-    at_cwd, follow = -100, 0x400  # AT_FDCWD, AT_SYMLINK_FOLLOW
-    pointers = (ctypes.byref(handle), ctypes.byref(mount))
-    if named is None or named(at_cwd, os.fsencode(path), *pointers, follow):
-        return None
-    return (mount.value, handle.handle_type, bytes(handle.f_handle[: handle.handle_bytes]))
 
 
 def _deeply_immutable_model(value: BaseModel) -> bool:
@@ -712,7 +882,7 @@ def replace_shared_file(staged: Path, destination: Path) -> None:
         except PermissionError:
             if os.name != "nt" or attempt + 1 == _WINDOWS_REPLACE_ATTEMPTS:
                 raise
-            sleep(0.01 * (2**attempt))
+            pause(0.01 * (2**attempt))
 
 
 class ContentAddressedStoreError(ValueError):
@@ -720,16 +890,12 @@ class ContentAddressedStoreError(ValueError):
 
 
 def columns_digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
-    """The digest numerical columns are named by: SHA-256 over their C-order bytes, in order.
-
-    One column's digest is that of its packed bytes, the name its ``.bin`` lane had, so a
-    lane keeps its identity across the type change.
-    """
+    """Name numerical columns by BLAKE3 over their ordered C-order buffers."""
     with span("hash", "columns"):
-        digest = integrity_sha256()
+        digest = integrity_blake3()
         for values in columns.values():
-            digest.update(np.ascontiguousarray(values).tobytes())
-        return digest.hexdigest()
+            digest.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+        return tagged_blake3(digest)
 
 
 _INSTALLED_COLUMNS_DIGEST = columns_digest
@@ -742,7 +908,7 @@ def _column_fact_kind(codes: tuple[CodeType, ...], toolchain: tuple[object, ...]
         constants = tuple(
             normalized(value) if isinstance(value, CodeType) else value for value in code.co_consts
         )
-        if constants and isinstance(constants[0], str) and not code.co_name.startswith("<"):
+        if code.co_flags & inspect.CO_HAS_DOCSTRING:
             constants = (None, *constants[1:])  # docstrings do not decide a proof
         return code.replace(co_consts=constants, co_filename="", co_firstlineno=1, co_linetable=b"")
 
@@ -768,7 +934,7 @@ def _column_kind(store: ContentAddressedStore) -> str | None:
         columns_digest,
         store._columns,
         store._stable_columns,
-        integrity_sha256_path,
+        FileDigestTrust.fresh_digest,
     )
     if any(
         getattr(getattr(function, "__func__", function), "__closure__", None)
@@ -796,7 +962,15 @@ class ContentAddressedStore:
     """JSON contracts, Parquet lanes and HTML pages under one caller-owned root."""
 
     def __init__(
-        self, root: Path, *, uri_prefix: str, capacity: Callable[[int], None] | None = None
+        self,
+        root: Path,
+        *,
+        uri_prefix: str,
+        capacity: Callable[[int], None] | None = None,
+        peers: Mapping[str, Path] | None = None,
+        held_columns: Callable[[str], Path | None] | None = None,
+        retain_columns: Callable[[Mapping[str, npt.NDArray[Any]]], str | None] | None = None,
+        link: Callable[..., None] | None = None,
     ) -> None:
         """Configure a content store and optional write-capacity check.
 
@@ -804,23 +978,48 @@ class ContentAddressedStore:
             root: Workspace or store root used by this owner.
             uri_prefix: Public artifact address prefix; its trailing slash is removed.
             capacity: Optional capacity check called with the byte count before each atomic write.
+            peers: A category's peer folder in the same workspace that names equal
+                bodies by the same file name: a body it holds is linked, never written again.
+            held_columns: The body another owner holds under a lane's digest (the data root's
+                array door), or None: equal bytes are linked, never written again.
+            retain_columns: The array door's workspace hold, required before a cross-volume
+                citation can be published; None when the same bytes name a different layout.
+            link: The caller's verified link owner (`link_body`): it names a held file only when
+                its bytes equal the content, answering whether it did, and copies where a volume
+                refuses links; required with `peers` or `held_columns`.
         """
         self.root = root.resolve()
         self.uri_prefix = uri_prefix.rstrip("/")
         self.capacity = capacity
+        self.peers, self.held_columns, self.link = dict(peers or {}), held_columns, link
+        self.retain_columns = retain_columns
 
     @staticmethod
     def require_hash(value: str) -> None:
-        """Require exactly 64 lowercase hexadecimal identity characters.
+        """Require a tagged BLAKE3 identity.
 
         Args:
             value: Identity string to validate.
 
         Raises:
-            ContentAddressedStoreError: The value is not a lowercase SHA-256 representation.
+            ContentAddressedStoreError: The value is not a tagged BLAKE3 digest.
         """
-        if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+        if not is_blake3(value):
             raise ContentAddressedStoreError("content_store.identity_invalid")
+
+    @staticmethod
+    def _portable_path(path: Path) -> Path:
+        components = path.parts[1:] if path.is_absolute() else path.parts
+        if any(":" in component for component in components):
+            raise ContentAddressedStoreError("content_store.path_component_invalid")
+        return path
+
+    def artifact_path(self, *, category: str, content_hash: str, extension: str = "json") -> Path:
+        """Resolve the stored file for a content identity."""
+        self.require_hash(content_hash)
+        return self._portable_path(
+            self.root / category / f"{blake3_filename(content_hash)}.{extension}"
+        )
 
     def atomic_write(self, path: Path, content: bytes) -> None:
         """Check capacity and atomically replace the target with exact content bytes.
@@ -828,7 +1027,10 @@ class ContentAddressedStore:
         Args:
             path: Physical file path owned by the caller.
             content: Exact bytes to publish through a same-directory temporary file.
+        Raises:
+            ContentAddressedStoreError: A path component contains a colon.
         """
+        self._portable_path(path)
         if self.capacity is not None:
             self.capacity(len(content))
         with span("write", "content_store"):
@@ -837,6 +1039,26 @@ class ContentAddressedStore:
             staged.write_bytes(content)
             os.replace(staged, path)
             staged.unlink(missing_ok=True)
+
+    def _place(self, target: Path, content: bytes, held: Path | None) -> None:
+        """One content, one body: an equal file `held` elsewhere is named again, else the bytes
+        are written."""
+        if self.link is not None and held is not None and held.is_file():
+            if self.capacity is not None:
+                self.capacity(len(content))
+            if self.link(held, self._portable_path(target), equal_to=content):
+                return  # other bytes there are never named: they are written below
+        self.atomic_write(target, content)
+
+    def publish_named(self, target: Path, content: bytes, *, category: str) -> None:
+        """Write a file named by its key (an event's) whose bytes other keys may share: the bytes
+        once, a JSON document under `category` named by their digest, and the key's name linked to
+        it. With no link owner, only the key's file is written."""
+        if self.link is None:
+            self.atomic_write(target, content)
+            return
+        digest = self.publish_document(category=category, payload=content, extension="json")
+        self._place(target, content, self.artifact_path(category=category, content_hash=digest))
 
     def uri(self, category: str, content_hash: str, *, extension: str = "json") -> str:
         """Construct an artifact URI after validating its content hash.
@@ -855,13 +1077,16 @@ class ContentAddressedStore:
         self.require_hash(content_hash)
         return f"{self.uri_prefix}/{category}/{content_hash}.{extension}"
 
-    def publish_model(self, *, category: str, value: BaseModel, identity_field: str) -> str:
+    def publish_model(
+        self, *, category: str, value: BaseModel, identity_field: str, record_seal: bool = False
+    ) -> str:
         """Publish deterministic model JSON without reusing an identity for different bytes.
 
         Args:
             category: Caller-owned artifact category below the store root.
             value: Pydantic contract containing the declared identity field.
             identity_field: Contract field containing the content identity.
+            record_seal: Prove and record the model seal for the serialized file.
 
         Returns:
             Public URI of the stored JSON contract.
@@ -876,11 +1101,18 @@ class ContentAddressedStore:
             content = json.dumps(
                 value.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
             ).encode()
-        target = self.root / category / f"{content_hash}.json"
+        target = self.artifact_path(category=category, content_hash=content_hash)
         if target.is_file() and target.read_bytes() != content:
             raise ContentAddressedStoreError("content_store.identity_reused")
+        if record_seal:
+            type(value).model_validate_json(content)
         if not target.is_file():
-            self.atomic_write(target, content)
+            held = self.peers[category] / target.name if category in self.peers else None
+            self._place(target, content, held)
+        if record_seal:
+            record_written_model_file_seal(
+                target, type(value), identity_field, content_hash, content
+            )
         return self.uri(category, content_hash)
 
     def load_model[ContractT: BaseModel](
@@ -890,6 +1122,7 @@ class ContentAddressedStore:
         content_hash: str,
         model: type[ContractT],
         identity_field: str,
+        record_seal: bool = False,
     ) -> ContractT:
         """Load and validate a JSON contract at its exact content identity.
 
@@ -898,6 +1131,7 @@ class ContentAddressedStore:
             content_hash: Exact content identity used in the artifact address.
             model: Pydantic contract used to validate the stored JSON.
             identity_field: Contract field containing the content identity.
+            record_seal: Use the typed seal fact only for these exact file bytes.
 
         Returns:
             Validated instance of the supplied contract.
@@ -907,11 +1141,16 @@ class ContentAddressedStore:
                 address.
         """
         self.require_hash(content_hash)
-        target = self.root / category / f"{content_hash}.json"
+        target = self.artifact_path(category=category, content_hash=content_hash)
+        nested = not record_seal and _VERIFIED_SOURCE_BUILD.get()
+        payload_size = 0
 
         def verify() -> ContractT:
-            scope = _VERIFIED_MODEL_SCOPE.get()
-            fact = _file_identity(target) if scope is not None else None
+            nonlocal payload_size
+            # The outer source lookup has already named the file for this load. Only a
+            # nested reader needs its own model lookup: its enclosing source keeps the result.
+            scope = _VERIFIED_MODEL_SCOPE.get() if nested else None
+            fact = FileDigestTrust.identity(target) if scope is not None else None
             cacheable = fact is not None and model.model_config.get("frozen")
             key = (os.fspath(target.absolute()), fact, content_hash, model, identity_field)
             if cacheable:
@@ -920,7 +1159,11 @@ class ContentAddressedStore:
                     return cast(ContractT, kept)
             try:
                 with span("read", "model"):
-                    payload = target.read_bytes()
+                    if not record_seal:
+                        payload, content = target.read_bytes(), None
+                    else:
+                        payload, content = verified_bytes(target)
+                payload_size = len(payload)
             except FileNotFoundError as error:
                 raise ContentAddressedStoreError(
                     f"content_store.artifact_missing:{content_hash}"
@@ -928,17 +1171,28 @@ class ContentAddressedStore:
             except Exception as error:
                 raise ContentAddressedStoreError("content_store.artifact_tampered") from error
             try:
+                held_seal = False
                 with span("serialize", "model_validate"):
-                    value = model.model_validate_json(payload)
+                    if content is None:
+                        value = model.model_validate_json(payload)
+                    else:
+                        with verified_model_file_seal(
+                            target, model, identity_field, content_hash, content
+                        ) as held_seal:
+                            value = model.model_validate_json(payload)
             except Exception as error:
                 raise ContentAddressedStoreError("content_store.artifact_tampered") from error
             if getattr(value, identity_field) != content_hash:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
+            if content is not None and not held_seal:
+                record_model_file_seal(target, model, identity_field, content_hash, content)
             if cacheable and _deeply_immutable_model(value):
                 assert scope is not None
                 _verified_model_put(scope, key, value)
             return cast(ContractT, value)
 
+        if record_seal:
+            return verify()
         return cast(
             ContractT,
             verified_source_value(
@@ -952,7 +1206,7 @@ class ContentAddressedStore:
                 ),
                 (target,),
                 verify,
-                nbytes=lambda _: target.stat().st_size,
+                nbytes=lambda _: payload_size,
             ),
         )
 
@@ -968,7 +1222,9 @@ class ContentAddressedStore:
         if len(shapes) != 1:
             raise ContentAddressedStoreError("content_store.columns_invalid")
         content_hash = columns_digest(arrays)
-        target = self.root / category / f"{content_hash}.parquet"
+        target = self.artifact_path(
+            category=category, content_hash=content_hash, extension="parquet"
+        )
         kind = _column_kind(self)
         if target.is_file():
             if kind is None or file_fact(target, kind) != content_hash:
@@ -981,32 +1237,72 @@ class ContentAddressedStore:
                 if kind is not None:
                     record_file_fact(target, kind, content_hash, stat=stat, _content=content)
             return content_hash
+        if self._column_body(target, content_hash) != target:
+            return content_hash
+        peer = self.peers.get(category)
+        held = peer / target.name if peer is not None else None
+        if self.held_columns is not None and (held is None or not held.is_file()):
+            held = self.held_columns(content_hash)
+            if held is not None and self.retain_columns is not None and held.is_file():
+                parent = next(path for path in target.parents if path.is_dir())
+                if parent.stat().st_dev != held.stat().st_dev:
+                    retained = self.retain_columns(arrays)
+                    if retained is None:
+                        held = None
+                    else:
+                        if retained != content_hash:
+                            raise ContentAddressedStoreError("content_store.identity_reused")
+                        self.publish_document(
+                            category=category,
+                            payload=json.dumps(content_hash).encode(),
+                            extension="json",
+                            _address=content_hash,
+                        )
+                        return content_hash
         with span("serialize", "columns"):
             table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
             table = table.replace_schema_metadata({"shape": json.dumps(list(shapes.pop()))})
             sink = pa.BufferOutputStream()
             pq.write_table(table, sink, use_dictionary=False)
         payload = sink.getvalue().to_pybytes()
-        self.atomic_write(target, payload)
+        self._place(target, payload, held)
         if kind is not None:
             record_file_fact(
                 target,
                 kind,
                 content_hash,
                 written=True,
-                _content=integrity_sha256(payload).hexdigest(),
+                _content=tagged_blake3(integrity_blake3(payload)),
             )
         return content_hash
 
+    def _column_body(self, target: Path, content_hash: str) -> Path:
+        """Use a locally published table or its explicit, relocatable data-root citation."""
+        if self.retain_columns is None or self.held_columns is None or target.is_file():
+            return target
+        citation = target.with_suffix(".json")
+        if not citation.is_file():
+            return target
+        if citation.read_bytes() != json.dumps(content_hash).encode():
+            raise ContentAddressedStoreError("content_store.artifact_tampered")
+        held = self.held_columns(content_hash)
+        if held is None or not held.is_file():
+            raise ContentAddressedStoreError(f"content_store.artifact_missing:{content_hash}")
+        return held
+
     def holds_columns(self, *, category: str, content_hash: str) -> bool:
         """Whether this store holds the Parquet table a digest names."""
-        self.require_hash(content_hash)
-        return (self.root / category / f"{content_hash}.parquet").is_file()
+        target = self.artifact_path(
+            category=category, content_hash=content_hash, extension="parquet"
+        )
+        return self._column_body(target, content_hash).is_file()
 
     def load_columns(self, *, category: str, content_hash: str) -> dict[str, npt.NDArray[Any]]:
         """Read one table's columns, flat; in full proof, prove its digest names them."""
-        self.require_hash(content_hash)
-        target = self.root / category / f"{content_hash}.parquet"
+        target = self.artifact_path(
+            category=category, content_hash=content_hash, extension="parquet"
+        )
+        target = self._column_body(target, content_hash)
         if _FULL_PROOF.get() is None:
             return self._columns(target)
         kind = _column_kind(self)
@@ -1020,60 +1316,43 @@ class ContentAddressedStore:
         return columns
 
     def load_packed_bytes(self, *, category: str, content_hash: str) -> bytes:
-        """The bytes a lane's digest names: its columns' C-order bytes, in order.
+        """Return the stored columns' C-order bytes, in order."""
+        columns = self.load_columns(category=category, content_hash=content_hash)
+        return b"".join(values.tobytes() for values in columns.values())
 
-        A legacy store holds them as a ``.bin`` file, read as it is.
-        """
-        self.require_hash(content_hash)
-        target = self.root / category / f"{content_hash}.parquet"
-        if _FULL_PROOF.get() is None:
-            if not target.is_file():
-                return self._legacy(category, content_hash)
-            return b"".join(values.tobytes() for values in self._columns(target).values())
-        kind = _column_kind(self)
-        if not target.is_file():
-            payload, stat = self._legacy(category, content_hash), None
-        else:
-            stat = os.stat(target)
-            columns, content = self._stable_columns(target)
-            payload = b"".join(values.tobytes() for values in columns.values())
-            if kind is not None and file_fact(target, kind, _content=content) == content_hash:
-                return payload
-        with span("hash", "packed"):
-            if integrity_sha256(payload).hexdigest() != content_hash:
-                raise ContentAddressedStoreError("content_store.artifact_tampered")
-        if stat is not None and kind is not None:
-            record_file_fact(target, kind, content_hash, stat=stat, _content=content)
-        return payload
-
-    def publish_document(self, *, category: str, payload: bytes, extension: str) -> str:
-        """Write one JSON document or rendered page, named by the digest of its bytes."""
+    def publish_document(
+        self, *, category: str, payload: bytes, extension: str, _address: str | None = None
+    ) -> str:
+        """Seal document bytes, using the cited table's address when writing a column citation."""
         if extension not in {"json", "html"}:
             raise ContentAddressedStoreError("content_store.document_type_invalid")
-        content_hash = integrity_sha256(payload).hexdigest()
-        target = self.root / category / f"{content_hash}.{extension}"
+        content_hash = tagged_blake3(integrity_blake3(payload))
+        target = self.artifact_path(
+            category=category, content_hash=_address or content_hash, extension=extension
+        )
         if target.is_file() and target.read_bytes() != payload:
             raise ContentAddressedStoreError("content_store.identity_reused")
         if not target.is_file():
             self.atomic_write(target, payload)
+            record_sealed(target, content_hash)  # the digest of the very bytes it placed
         return content_hash
 
     def load_document(self, *, category: str, content_hash: str, extension: str) -> bytes:
-        """Read one document; in full proof, prove it is the one asked for.
-
-        A legacy store's is ``.bin``.
-        """
-        self.require_hash(content_hash)
-        target = self.root / category / f"{content_hash}.{extension}"
+        """Read one document and verify its identity in full proof."""
+        target = self.artifact_path(
+            category=category, content_hash=content_hash, extension=extension
+        )
         try:
             with span("read", "document"):
                 payload = target.read_bytes()
-        except FileNotFoundError:
-            payload = self._legacy(category, content_hash)
+        except FileNotFoundError as error:
+            raise ContentAddressedStoreError(
+                f"content_store.artifact_missing:{content_hash}"
+            ) from error
         if _FULL_PROOF.get() is None:
             return payload
         with span("hash", "document"):
-            if integrity_sha256(payload).hexdigest() != content_hash:
+            if tagged_blake3(integrity_blake3(payload)) != content_hash:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
         return payload
 
@@ -1091,7 +1370,7 @@ class ContentAddressedStore:
                 }
         except FileNotFoundError as error:
             raise ContentAddressedStoreError(
-                f"content_store.artifact_missing:{target.stem}"
+                f"content_store.artifact_missing:{blake3_from_filename(target.stem)}"
             ) from error
         except (OSError, pa.ArrowException) as error:
             raise ContentAddressedStoreError("content_store.artifact_tampered") from error
@@ -1099,27 +1378,17 @@ class ContentAddressedStore:
     def _stable_columns(self, target: Path) -> tuple[dict[str, npt.NDArray[Any]], str]:
         """Bind a decoded table to its bytes without keeping a changed read as a proof."""
         try:
-            before = integrity_sha256_path(target)
+            before = FileDigestTrust.fresh_digest(target)
             columns = self._columns(target)
-            if integrity_sha256_path(target) != before:
+            if FileDigestTrust.fresh_digest(target) != before:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
             return columns, before
         except FileNotFoundError as error:
             raise ContentAddressedStoreError(
-                f"content_store.artifact_missing:{target.stem}"
+                f"content_store.artifact_missing:{blake3_from_filename(target.stem)}"
             ) from error
         except OSError as error:
             raise ContentAddressedStoreError("content_store.artifact_tampered") from error
-
-    def _legacy(self, category: str, content_hash: str) -> bytes:
-        # A store written in a legacy format packed its lanes, documents and pages as `.bin` bytes;
-        # read only, until the formats registry names their upgrader.
-        try:
-            return (self.root / category / f"{content_hash}.bin").read_bytes()
-        except FileNotFoundError as error:
-            raise ContentAddressedStoreError(
-                f"content_store.artifact_missing:{content_hash}"
-            ) from error
 
 
 _INSTALLED_COLUMN_READER = ContentAddressedStore._columns
@@ -1181,16 +1450,18 @@ class CommittedIndex:
 
         Args:
             index: Caller-owned index namespace.
-            key: Lowercase hexadecimal SHA-256 index key.
+            key: Tagged BLAKE3 index key.
 
         Returns:
             Index namespace/key JSON path.
 
         Raises:
-            ContentAddressedStoreError: The index key is not a lowercase SHA-256 representation.
+            ContentAddressedStoreError: The index key is not a tagged BLAKE3 digest.
         """
         self.content.require_hash(key)
-        return self.root / "index" / index / f"{key}.json"
+        return self.content._portable_path(
+            self.root / "index" / index / f"{blake3_filename(key)}.json"
+        )
 
     def commit[ContractT: BaseModel](
         self, kind: CommittedKind[ContractT], key: str, value: ContractT
@@ -1251,22 +1522,70 @@ class CommittedIndex:
         Raises:
             ContentAddressedStoreError: If the entry does not hold what it names.
         """
+        value = self.read(kind, key)
+        if value is not None:
+            self.content.publish_model(
+                category=kind.category, value=value, identity_field=kind.identity_field
+            )
+        return value
+
+    def read[ContractT: BaseModel](
+        self, kind: CommittedKind[ContractT], key: str
+    ) -> ContractT | None:
+        """Read the sealed index entry without materializing its body."""
         target = self.path(kind.index, key)
         if not target.is_file():
             return None
-        try:
-            entry = json.loads(target.read_text(encoding="utf-8"))
+
+        def verify() -> ContractT:
+            entry = json.loads(payload.decode("utf-8"))
             if entry["key"] != key:
                 raise ValueError
-            value = kind.model.model_validate(entry["payload"])
+            value = cast(ContractT, kind.model.model_validate(entry["payload"]))
             if str(getattr(value, kind.identity_field)) != entry["identity"]:
                 raise ValueError
+            return value
+
+        try:
+            fact = None
+            with target.open("rb") as stream:
+                payload = stream.read()
+                if _VERIFIED_ARRAY_SCOPE.get() is not None or full_proof():
+                    try:
+                        fact = FileDigestTrust.stamp(target, handle=stream)
+                    except OSError:
+                        fact = None
+            if fact is None or not fact[1]:
+                value = verify()
+            else:
+                # The bytes catch in-place edits even if the file's clocks repeat.
+                value = verified_request_value(
+                    ("committed-index", target.absolute(), kind, key, fact, payload),
+                    verify,
+                    nbytes=len(payload),
+                    _request_only=True,
+                )
         except (ContentAddressedStoreError, KeyError, ValueError, json.JSONDecodeError) as error:
             raise ContentAddressedStoreError("content_store.committed_index_tampered") from error
-        self.content.publish_model(
-            category=kind.category, value=value, identity_field=kind.identity_field
-        )
-        return cast(ContractT, value)
+        return value
+
+    def entries[ContractT: BaseModel](
+        self, kind: CommittedKind[ContractT]
+    ) -> Iterator[tuple[str, ContractT]]:
+        """Read existing sealed entries in one index without opening their body files."""
+        directory = self.content._portable_path(self.root / "index" / kind.index)
+        try:
+            paths = tuple(directory.iterdir())
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise ContentAddressedStoreError("content_store.committed_index_tampered") from error
+        for path in paths:
+            key = blake3_from_filename(path.stem)
+            if path.suffix == ".json" and key is not None:
+                value = self.read(kind, key)
+                if value is not None:
+                    yield key, value
 
     def load[ContractT: BaseModel](
         self, kind: CommittedKind[ContractT], content_hash: str
@@ -1288,6 +1607,35 @@ class CommittedIndex:
         )
 
 
+_SOURCE_OBSERVATIONS: ContextVar[BoundedMemo[Path, tuple[object, ...] | None] | None] = ContextVar(
+    "content_store_source_observations", default=None
+)
+
+
+@contextmanager
+def verified_source_observations() -> Iterator[None]:
+    """Name shared immutable sources once in this acquisition of related proofs."""
+    token = _SOURCE_OBSERVATIONS.set(BoundedMemo())
+    try:
+        yield
+    finally:
+        _SOURCE_OBSERVATIONS.reset(token)
+
+
+def _observe_source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
+    observed = _SOURCE_OBSERVATIONS.get()
+    if observed is None:
+        return tuple(FileDigestTrust.identity(path) for path in sources)
+    facts = []
+    for path in sources:
+        try:
+            fact = observed[path]
+        except KeyError:
+            fact = observed[path] = FileDigestTrust.identity(path)
+        facts.append(fact)
+    return tuple(facts)
+
+
 __all__ = [
     "CommittedIndex",
     "CommittedKind",
@@ -1296,11 +1644,14 @@ __all__ = [
     "columns_digest",
     "full_content_proof",
     "full_proof",
+    "immutable_npz_arrays",
     "verified_array_read_scope",
     "verified_model_read_scope",
     "verified_npz_arrays",
     "verified_request_proof",
     "verified_request_value",
+    "verified_source_observations",
+    "verified_source_proof",
     "verified_source_value",
     "verify_source_checks",
 ]

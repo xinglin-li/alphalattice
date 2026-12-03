@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -18,13 +19,16 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
     read_workspace_component_inputs,
     workspace_score_source_identity,
 )
+from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
+from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
 from alphalattice.kernel.identity import file_stamp
+from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
 )
@@ -223,9 +227,16 @@ def test_a_prepared_read_reuses_the_capture_world_only_at_its_formation(
 
 
 def test_inference_selects_the_same_context_bytes_as_complete_training(
-    input_workspace, input_features
+    input_workspace, input_features, monkeypatch
 ):
     """requirement: selecting inference lanes preserves the full owner's saved observations."""
+    append = strategy_score_inputs.append_session_observation_values
+
+    def append_declared(source, specification, **kwargs):
+        assert set(source.columns) == {"session_date", "listing_id", *specification.required_fields}
+        return append(source, specification, **kwargs)
+
+    monkeypatch.setattr(strategy_score_inputs, "append_session_observation_values", append_declared)
     training_ids = tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
     publisher = AlphaCurrentArtifactStore(input_workspace / "artifacts")
     request = dict(
@@ -233,6 +244,12 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
         expected_source_hash=workspace_score_source_identity(input_workspace),
         ordered_feature_ids=input_features,
     )
+    admitted_workers = []
+
+    def record_calls(target, **options):
+        admitted_workers.append((options["workers"], options.get("preload_models", True)))
+        return child_calls(target, **options)
+
     for day in DAYS:
         complete, training = read_workspace_component_inputs(
             input_workspace, formation=day, training_factor_ids=training_ids, **request
@@ -241,6 +258,12 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
             input_workspace, formation=day, **request
         )
         assert training is not None and absent is None
+        for index, factor in enumerate(training_ids):
+            lane = training.raw_formula_values[:, :, index]
+            complete_lane = complete.formula_values[factor]
+            assert not lane.flags.writeable and not complete_lane.flags.writeable
+            assert np.shares_memory(lane, complete_lane)
+            assert lane.tobytes() == complete_lane[: len(lane)].tobytes()
         assert training.market_context_values.shape[1] == 17
         assert training.sector_context_values.shape[2] == 5
         for name in ("market_context_values", "sector_trend_values"):
@@ -254,6 +277,24 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
                 actual.flags.f_contiguous and not actual.flags.c_contiguous
             )
         _same_source(complete, inference, publisher)
+        if day == DAYS[0]:
+            lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
+            with monkeypatch.context() as owned:
+                owned.setattr(
+                    execution_port(),
+                    "kept_worker_admission",
+                    lambda: KeptWorkerAdmission(2, record_calls),
+                )
+                with use_resource_lease(lease), warm_child_workers(2, modules=()):
+                    parallel, parallel_training = read_workspace_component_inputs(
+                        input_workspace, formation=day, training_factor_ids=training_ids, **request
+                    )
+            assert admitted_workers == [(2, False)]
+            assert parallel_training is not None
+            assert parallel_training.raw_formula_values.tobytes() == (
+                training.raw_formula_values.tobytes()
+            )
+            _same_source(complete, parallel, publisher)
 
 
 def test_prepared_history_is_immutable_and_projects_independent_callers(
@@ -344,14 +385,14 @@ def test_repeat_source_proofs_in_a_process_hash_no_unchanged_store_file(
     monkeypatch.setattr(verified_facts, "wall_time", lambda: now / 1e9)
     monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: now)
     hashed: Counter[Path] = Counter()
-    whole = strategy_score_inputs.file_sha256
+    whole = strategy_score_inputs.verified_file_digest
 
     def counted(path):  # type: ignore[no-untyped-def]
-        if path.exists() and verified_facts.file_fact(path, "sha256") is None:
+        if path.exists() and verified_facts.file_fact(path, "digest") is None:
             hashed[path] += 1
         return whole(path)
 
-    monkeypatch.setattr(strategy_score_inputs, "file_sha256", counted)
+    monkeypatch.setattr(strategy_score_inputs, "verified_file_digest", counted)
     source_hash = workspace_score_source_identity(input_workspace)
     prepared = prepare_workspace_component_inputs(
         input_workspace,
@@ -385,14 +426,14 @@ def test_invalid_future_action_does_not_advance_an_earlier_formation_refusal(inp
     )
     assert manifest is not None
     listing = manifest.listings[0].listing_id
-    bars = market.raw_bars(listing, start=DAYS[-1], through=DAYS[-1])
-    assert bars
+    bars = market.raw_bar_tables({listing: DAYS[-1]}, through=DAYS[-1])[listing]
+    assert bars.num_rows
     with market.database.connect(read_only=False) as connection:
         connection.execute(
             "INSERT INTO corporate_action_current VALUES "
             "(?, ?, ?, 'CAPITAL_GAIN', NULL, NULL, TRUE, 'synthetic-future-action', "
             "?, 'ACTIVE', ?)",
-            [listing, bars[0].provider, DAYS[-1], "a" * 64, OBSERVED_AT],
+            [listing, bars.column("provider")[0].as_py(), DAYS[-1], "a" * 64, OBSERVED_AT],
         )
     source_hash = workspace_score_source_identity(input_workspace)
     with pytest.raises(ValueError, match="unsupported corporate action"):

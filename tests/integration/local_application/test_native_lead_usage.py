@@ -525,6 +525,8 @@ def test_submit_reads_before_send_and_usage_failure_preserves_cli_output(
     rows = scene.observer.read_external(ExternalActivityReadQuery())["items"]
     if failure is None:
         assert error == "" and len(rows) == 1
+    elif operation == "GOAL_SUBMIT" and scene.host == "codex" and failure == "missing":
+        assert error == "" and rows == []
     else:
         assert rows == []
         diagnostic = json.loads(error)["native_observation"]

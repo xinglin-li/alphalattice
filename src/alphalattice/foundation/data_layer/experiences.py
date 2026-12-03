@@ -16,15 +16,17 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
+from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
 
 RENDERER_VERSION: Final = 1
 """The renderer's release: a change to `render`'s output takes the next number."""
@@ -265,11 +267,19 @@ _COLUMNS: Final = (
 
 
 def _keep(blobs: Path, named: str, body: bytes) -> None:
-    """Write a body as blobs/<hex> once; a file already there holds the same bytes by its name."""
+    """Keep the verified body as blobs/<hex>, replacing any torn body under its name."""
     path = blobs / named.removeprefix("blake3:")
-    if path.exists():
-        return
-    blobs.mkdir(parents=True, exist_ok=True)
-    partial = path.with_suffix(".partial")
-    partial.write_bytes(body)
-    os.replace(partial, path)
+    try:
+        existing_hash = verified_file_digest(path)
+        if existing_hash == named:
+            return
+    except FileNotFoundError:
+        pass
+    make_body_directory(blobs)
+    partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        partial.write_bytes(body)
+        publish_body(partial, path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise

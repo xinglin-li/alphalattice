@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:bb02a2cda13b63aacc65ffc0c409eac35cb23f666d9949b63361c7e98be9d915",
+   "successor": "blake3:a6ff772051a2a0e7fbeae8dcd8b2e53e578b8b4f3e5520d9cde0351b3c6df871",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6b843a60dabc179a002d1729940a723354cf54417656be01ebe2b79bc706ab13",
+   "successor": "blake3:f08d8585a522cd12a098d50d3d8ceb2670dd23911596f8bb1caf59df7db81ec0",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:30748f8cd26bbd1d6cd34864e71d4964b8324c9a53b8a7d547eaabfd5cc2e21a",
+   "successor": "blake3:d62a8c0929eeed3113d8c6d44223efd8b47aa6a74140022f44c63bb256eae834",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:17d05bb5d95672d645757cee3ce1b19e0a7785f7f27bcb446b640dc3fd547f40",
+   "successor": "blake3:6c22a12eb3602ea6c33cd271e46ea5e446382d3ab9f3dfec2ac19bb0d7709579",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:85b023e6f2b889e756a30f49c0d2908415ea47b994896a47bb671d703204d7f7",
+   "successor": "blake3:e9e261602f0f21db4097a0f16e09f43f9f3d503451ab2111f73ebf13047b2f33",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:0f26df1ebff91b5fc072c22b7d24268fe2b6eaba2ed89d2a677e93935e1fde31",
+   "successor": "blake3:d8586df8c2978ac523dc17f7fea70e7566931b37e33545680ffc38d8d785d2de",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c1946f44c8bac043d978e6e33e9b1bca3411f3f835ba26e8393218f3f9d675d6",
+   "successor": "blake3:af9465d6fedad71a797c6c39021bdfcaadb6a22df39f89d58da803ceecaea065",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e80c40213b01490e271d5c71f2c1827732fa03d71e7fb144419460713ea21cd0",
+   "successor": "blake3:111175b545387205f19d6ab30f64295ffca775ea0d39449d1ead291b34ec927d",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:086b301677f700a9cb37238e6a1d1ba46589576ce8f1d92699bc464778281cd6",
+   "successor": "blake3:a25fd3ec5b854360a053c8e41132817ca72117319e313456285036af36fceed7",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:91aec9204d7fd1d31260d8395354c3d412ffa859f70ca7005c2c9b9acc5a1625",
+   "successor": "blake3:1b039bd13495ea9dddd6a756d031435ef6362ed0cbd31ce1cd85e093e498427b",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:91aec9204d7fd1d31260d8395354c3d412ffa859f70ca7005c2c9b9acc5a1625",
+   "successor": "blake3:1b039bd13495ea9dddd6a756d031435ef6362ed0cbd31ce1cd85e093e498427b",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:941f29e3e62f0897713cadba95a4250050ae27fa14d6a212e9a38073ae3fa035",
+   "successor": "blake3:c1cb18a18345e75f3692e8e6101b3b5348a1951cccca282c6ee884c73f6eb641",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:dd492a3557d3d2e0208d42b5ca4cf5fc34be24619ab83c3a6ce1ee0e9396f223",
+   "successor": "blake3:42c58b5997177ec3713800cd1ea48148982a06ce75fc1ae90b7cc52f2799bf78",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e048d82684169178fb5d653362dd9c6a38694d1e7cceb64a736c658a6073ddb9",
+   "successor": "blake3:bd30068ce19fb9b1ed1411b684389393e1c850d746e86e960722545effb4263c",
+   "change": "Stored arrays are checked once, then trusted while their files hold",
+   "reason": "Stored arrays are trusted only under a seal their writer or a proving read earned, and a preparation's declared values are checked against the data on first read. The real-use replay on this head gives the same answers; the repair decides only what is trusted and produces no value, so the earlier full equality replay carries to it."
+  }
+ ]
+}

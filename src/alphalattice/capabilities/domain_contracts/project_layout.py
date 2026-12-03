@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import functools
+import importlib.metadata
+import json
+import os
+import re
 import shutil
-import subprocess
-from contextlib import suppress
-from functools import cache
-from pathlib import Path
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any, Final
+from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     REFUSAL_WORDS_RESOURCE as REFUSAL_WORDS_RESOURCE,
@@ -29,40 +35,345 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     tracked_path as tracked_path,
 )
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
 
+LAUNCH_SETTING: Final = "ALPHALATTICE_LAUNCH"
+INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
+"""The forwarded setting that names the caller's installation kind (`installation`)."""
+"""The forwarded setting that carries the caller's own uvx launch, as a JSON list, to the Host."""
+DATA_ROOT_OPTION: Final = "--data-root"
+"""The console entry applies this explicit override before anything reads the data root."""
+RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
+_UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
+_PRODUCT_COMMAND: Final = re.compile(r"alphalattice(?:[@=<>~!].*)?")
+"""The product's command as a uvx line names it: bare, or with its version."""
+_URL: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s]*")
+_SECRET_NAME: Final = re.compile(
+    r"(?i)(?:^|[^a-z0-9])(?:token|secret|passw(?:or)?d|pwd|api[-_]?key|access[-_]?key|key|auth"
+    r"|authorization|credentials?|sig|signature)(?:$|[^a-z0-9])"
+)
+"""A URL's user information (`https://user:token@host`): where a launch line can carry a
+private package source's credential."""
+_LAUNCH_ANCESTORS: Final = 4
+"""How many parent processes a uvx launch is looked for in: uvx, the uv it starts and uv's
+entry trampoline sit within three."""
 
-def command_prefix(*, portable: bool = False) -> tuple[str, ...]:
-    """Return the tool-installed command, available in every host's fresh shell."""
-    if portable or (
-        "UV_RUN_RECURSION_DEPTH" not in process_config().public and shutil.which("alphalattice")
+
+def installation_kind(
+    direct_url: Mapping[str, object] | None, prefix: Path, *, source_tree: bool = False
+) -> str:
+    """How this product is installed, from its installation's own record: ``checkout`` for a
+    source tree (``source_tree``: its resource root holds pyproject.toml, as `native_setup`
+    reads it), an install from a source folder (direct_url.json's ``dir_info``, editable or
+    not) or no distribution record at all (None); ``uvx`` for an ephemeral environment in uv's
+    cache archive (its ``prefix`` directly inside an ``archive-v*`` folder); else ``wheel``."""
+    if source_tree or direct_url is None or isinstance(direct_url.get("dir_info"), Mapping):
+        return "checkout"
+    if prefix.parent.name.startswith("archive-v"):
+        return "uvx"
+    return "wheel"
+
+
+@functools.cache
+def installation() -> str:
+    """This process's `installation_kind`, read once from its source tree and distribution
+    record."""
+    source_tree = (resolve_playpen_root(Path(__file__)) / "pyproject.toml").is_file()
+    try:
+        record = importlib.metadata.distribution("alphalattice").read_text("direct_url.json")
+    except importlib.metadata.PackageNotFoundError:
+        return installation_kind(None, Path(sys.prefix), source_tree=source_tree)
+    try:
+        direct = json.loads(record) if record else {}
+    except ValueError:
+        direct = {}
+    return installation_kind(
+        direct if isinstance(direct, dict) else {}, Path(sys.prefix), source_tree=source_tree
+    )
+
+
+def launch_prefix(
+    own: Sequence[str],
+    ancestors: Sequence[Sequence[str]],
+    search: str | None = None,
+    *,
+    module: str | None = None,
+) -> tuple[str, ...] | None:
+    """The person's own uvx launch: the outermost of ``ancestors`` (command lines, nearest first)
+    that runs uv or uvx and ends with this process's own arguments (``own``), cut before them.
+
+    The cut ends in the product's command: `alphalattice` as uvx runs it, or, for a ``module``
+    run as ``python -m`` (the documented doctor's ``uvx ... python -m ...native_setup``), the
+    same uvx options with `alphalattice` in place of the interpreter and module. Its program is
+    named as typed where the shell's ``search`` path finds that same file. None when no ancestor
+    is such a launch, or when its line names a credential (a URL with user information): a
+    private source's token is never repeated in an offered command, a setting or a log."""
+    found = None
+    for line in ancestors:
+        if not line or len(line) <= len(own) or (own and list(line[-len(own) :]) != list(own)):
+            continue
+        name = Path(line[0]).name.lower().removesuffix(".exe")
+        if name in _UV_PROGRAMS:
+            found = (name, line)
+    if found is None:
+        return None
+    name, line = found
+    kept = list(line[: len(line) - len(own)])
+    run = ["-m", module] if module is not None else []
+    if run and kept[-len(run) :] == run:  # the interpreter and its module become the command
+        kept = [*kept[: -len(run)][:-1], "alphalattice"]
+    command = Path(kept[-1]).name.lower().removesuffix(".exe")
+    if not kept[1:] or not _PRODUCT_COMMAND.fullmatch(command):
+        return None
+    if any(map(carries_credential, kept)):
+        return None
+    typed = shutil.which(name, path=search)
+    if Path(kept[0]).is_absolute() and typed is not None:
+        try:
+            if Path(typed).samefile(kept[0]):
+                kept[0] = name
+        except OSError:
+            pass
+    return tuple(kept)
+
+
+@functools.cache
+def own_launch() -> tuple[str, ...] | None:
+    """This process's uvx launch (`launch_prefix`), read once from its parent processes under
+    an ephemeral uvx environment, else the one the launch that started it handed on
+    (`LAUNCH_SETTING`, as `serve --detach` gives its Host, whose launcher has gone); None for
+    any other installation, or where neither can be read."""
+    if installation() != "uvx":
+        return None
+    return launch_from_parents() or _forwarded_launch(process_config().public.get(LAUNCH_SETTING))
+
+
+def launch_from_parents() -> tuple[str, ...] | None:
+    """`launch_prefix` over this process's nearest parents' command lines, as psutil reads them."""
+    try:
+        import psutil  # lazy: only a uvx run reads its launcher
+
+        lines = []
+        for parent in psutil.Process().parents()[:_LAUNCH_ANCESTORS]:
+            try:
+                lines.append(parent.cmdline())
+            except (psutil.Error, OSError):
+                lines.append([])
+    except (ImportError, OSError) as error:  # pragma: no cover - psutil present and readable
+        del error
+        return None
+    main = getattr(sys.modules.get("__main__"), "__spec__", None)
+    return launch_prefix(sys.argv[1:], lines, module=getattr(main, "name", None))
+
+
+def carries_credential(argument: str) -> bool:
+    """Whether a launch argument may carry a credential, so no launch holding it is repeated in
+    a setting, an offered command, a stop line or a log: a URL with user information, a query
+    string or a fragment (a signed package URL), or an argument naming a token or key. Fail
+    closed: only an argument with none of these is repeated."""
+    for found in _URL.finditer(argument):
+        url = urlsplit(found.group())
+        if "@" in url.netloc or url.query or url.fragment or "?" in found.group():
+            return True
+    return _SECRET_NAME.search(argument) is not None
+
+
+class DataRootInvalid(ValueError):
+    """A data root override that names no absolute folder (`--data-root` or
+    ALPHALATTICE_DATA_ROOT): refused by name before any command runs."""
+
+
+def absolute_data_root(value: str, source: str) -> str:
+    """``value`` as the data root ``source`` names, refused unless it is an absolute folder spelt
+    as every reader takes it: one with leading or trailing space is ambiguous (a reader that trims
+    it opens another folder), so it is refused rather than trimmed."""
+    if not value.strip() or value != value.strip() or not Path(value).is_absolute():
+        raise DataRootInvalid(
+            f"{source} needs an absolute folder, and {value!r} is not one; name the data "
+            "root's folder in full, or leave it out for the default"
+        )
+    return value
+
+
+class WorkspaceDataRootRefusal(DataRootInvalid):
+    """The selected workspace cannot use the root named by this invocation."""
+
+    def __init__(
+        self, code: str, recorded: str | None = None, *, detail: str = "", next_action: str = ""
+    ) -> None:
+        """Carry the refusal name and the exact recorded root, when readable."""
+        self.failure_code = code
+        self.recorded = recorded
+        self.detail = detail
+        self.next_action = next_action
+        super().__init__(code)
+
+
+def read_research_workspace_document(workspace: Path) -> Any:
+    """Read the manifest bytes at the workspace boundary without loading Host libraries."""
+    return json.loads((workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME).read_text("utf-8"))
+
+
+def recorded_data_root(workspace: Path) -> str | None:
+    """Read the launch location from an existing manifest."""
+    try:
+        document = read_research_workspace_document(workspace)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
+    if not isinstance(document, dict):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    root = document.get("data_root")
+    if root is not None and not isinstance(root, str):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    return root
+
+
+def absolute_recorded_data_root(value: str) -> str:
+    """Preserve the path written by a workspace, including paths from another platform."""
+    if value != value.strip() or not (
+        PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()
     ):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    return value
+
+
+def resolve_workspace_data_root(
+    recorded: str | None, *, require_matching_override: bool = True
+) -> tuple[Path, bool]:
+    """Resolve the process override and the workspace's recorded root before using either.
+
+    Return the chosen folder and whether relocation must be recorded by the manifest owner.
+    A workspace command can use the recorded folder over an inherited machine default.
+    """
+    override = process_config().public.get(DATA_ROOT_ENV)
+    chosen = (
+        Path(absolute_data_root(override, DATA_ROOT_ENV)).resolve()
+        if override is not None
+        else None
+    )
+    if recorded is None:
+        return chosen if chosen is not None else data_root().absolute(), False
+    original = Path(absolute_recorded_data_root(recorded))
+    if original.is_absolute() and original.is_dir():
+        original = original.resolve()
+        if require_matching_override and chosen is not None and chosen != original:
+            raise WorkspaceDataRootRefusal("research_workspace.data_root_conflict", recorded)
+        return original, False
+    if chosen is None:
+        raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    return chosen, not original.is_absolute() or chosen != original.resolve()
+
+
+def apply_data_root_option(arguments: list[str]) -> list[str]:
+    """Apply a global `--data-root <dir>` as this process's data root, before the thin path or
+    any owner reads it, and return the line without it; the Host and every child inherit it as
+    ALPHALATTICE_DATA_ROOT. A later option wins, and every one leaves the line so no parser
+    meets one it would not apply. A missing, empty, option-like or relative value, or an
+    ALPHALATTICE_DATA_ROOT that is set but names no absolute folder, is refused by name
+    (`DataRootInvalid`) before any command runs, on the thin and the full path alike."""
+    kept: list[str] = []
+    chosen = None
+    rest = iter(arguments)
+    for argument in rest:
+        if argument == "--":
+            kept += [argument, *rest]
+            break
+        name, equal, value = argument.partition("=")
+        if name != DATA_ROOT_OPTION:
+            kept.append(argument)
+            continue
+        chosen = absolute_data_root(value if equal else next(rest, ""), DATA_ROOT_OPTION)
+    if chosen is None:
+        if (inherited := process_config().public.get(DATA_ROOT_ENV)) is not None:
+            absolute_data_root(inherited, DATA_ROOT_ENV)
+        return arguments
+    declare(Change("data-root-option", {DATA_ROOT_ENV: chosen}), native=True)
+    return kept
+
+
+def hand_on_launch() -> None:
+    """Hand this process's uvx launch (`own_launch`) to every process it starts, as
+    `LAUNCH_SETTING`, so a Host it starts, attached or detached, offers commands that start
+    with the person's line once this launcher has gone. Any other installation hands on none."""
+    launch = own_launch()
+    if launch and not process_config().public.get(LAUNCH_SETTING):
+        declare(Change("uvx-launch", {LAUNCH_SETTING: json.dumps(list(launch))}), native=True)
+
+
+def command_prefix(
+    *,
+    portable: bool = False,
+    environment: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
+    action: tuple[str, ...] = (),
+) -> tuple[str, ...]:
+    """Return the tool-installed command, available in every host's fresh shell, as this
+    process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
+    carries. A bundled action uses the same installed tool as its role's permission."""
+    if portable:
         return ("alphalattice",)
-    uv = shutil.which("uv")
-    folder = None
-    if uv:
-        # Catch outside @cache so a failed probe cannot become a retained value.
-        with suppress(OSError, subprocess.SubprocessError, UnicodeError):
-            folder = _tool_bin(uv)
-    command = shutil.which("alphalattice", path=folder) if folder else None
+    if action:
+        return (*bundle_tool_command(), *action)
+    values = process_config().public if environment is None else environment
+    search = None if environment is None else environment.get("PATH")
+    forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
+    launch = own_launch() if environment is None else forwarded
+    kind = installation() if environment is None else values.get(INSTALLATION_SETTING)
+    if launch is None and kind == "uvx":  # a uvx line not repeated: its environment's command
+        found = shutil.which("alphalattice", path=search)
+        launch = (str(Path(found).absolute()),) if found else None
+    return launch or _tool(values, search, cwd)
+
+
+def bundle_tool_command(installed: tuple[str, ...] | None = None) -> tuple[str, ...]:
+    """The same launch for a bundle's command and its installed role permission."""
+    return own_launch() or installed or tool_command()
+
+
+def tool_command() -> tuple[str, ...]:
+    """The tool-installed command alone, with no launch or data root, for shipped allowlists."""
+    return _tool(process_config().public, None, None)
+
+
+def _tool(values: Mapping[str, str], search: str | None, cwd: Path | None) -> tuple[str, ...]:
+    if "UV_RUN_RECURSION_DEPTH" not in values and shutil.which("alphalattice", path=search):
+        return ("alphalattice",)
+    if shutil.which("uv", path=search) is None:
+        return ("alphalattice",)
+    command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
     if command:
         return (str(Path(command).absolute()),)
     return ("alphalattice",)
 
 
-@cache
-def _tool_bin(uv: str) -> str:
-    """Cache successful directory discovery; failed probes remain retriable."""
-    from alphalattice.capabilities.domain_contracts import spawn  # lazy: tool directory discovery
+def _forwarded_launch(value: str | None) -> tuple[str, ...] | None:
+    """A forwarded command's launch (`LAUNCH_SETTING`): a nonempty JSON list of strings, else
+    none, so an unreadable value, or one an argument of which may carry a credential
+    (`carries_credential`), names the tool-installed command."""
+    try:
+        launch = json.loads(value) if value else None
+    except ValueError:
+        return None
+    if isinstance(launch, list) and launch and all(isinstance(p, str) and p for p in launch):
+        return None if any(map(carries_credential, launch)) else tuple(launch)
+    return None
 
-    found = spawn.run(
-        [uv, "tool", "dir", "--bin"],
-        process_kind="uv_tool_bin_probe",
-        capture_output=True,
-        encoding="utf-8",
-        timeout=10,
-        check=True,
-    ).stdout.strip()
-    if not found:
-        raise OSError
-    return found
+
+def tool_bin(environment: Mapping[str, str], cwd: Path) -> Path:
+    """uv's tool executable directory, the one `uv tool dir --bin` names, read without starting
+    uv: UV_TOOL_BIN_DIR, then XDG_BIN_HOME, then the bin beside XDG_DATA_HOME, then the home's
+    .local/bin (uv's storage reference, "Tool executables" and "Executable directory"). As uv
+    reads them, a nonempty UV_TOOL_BIN_DIR may be relative, to the caller's `cwd`, while an XDG
+    setting counts only when absolute."""
+    override = environment.get("UV_TOOL_BIN_DIR")
+    if override:
+        return Path(os.path.abspath(cwd / override))
+    for name in ("XDG_BIN_HOME", "XDG_DATA_HOME"):
+        value = environment.get(name)
+        if value and Path(value).is_absolute():
+            return Path(value).parent / "bin" if name == "XDG_DATA_HOME" else Path(value)
+    home = environment.get("USERPROFILE" if os.name == "nt" else "HOME")
+    return Path(home if home else Path.home(), ".local", "bin")

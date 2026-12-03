@@ -7,13 +7,14 @@ computes research.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, fields, replace
 from dataclasses import field as dataclass_field
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from secrets import token_hex
+from time import monotonic
 from typing import Any, Self
 from uuid import UUID, uuid5
 
@@ -31,6 +32,7 @@ from alphalattice.control.data_platform.data_decision_rule import (
     RULED_RUNS,
     DataDecisionRule,
     held_decisions,
+    rule_actor_id,
 )
 from alphalattice.control.data_platform.data_decision_rule import attach as attach_rule
 from alphalattice.control.product_host.composition.first_use_road import (
@@ -52,7 +54,6 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.publication.goals import (
-    EXPERIENCE_RECORD_WORDS,
     GoalRefusal,
     GoalStore,
     sessions_of,
@@ -68,6 +69,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -97,6 +99,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.questions import ANALYST_READS_QUESTION
+from alphalattice.kernel.door import question_key
+from alphalattice.kernel.execution import EVENTS, EventDeadline
+from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution import ActorKind
 from alphalattice.protocols.actor_execution.bundles import (
     bundle_directory_key,
@@ -328,6 +334,19 @@ def conversation_entries(entries: Sequence[Mapping[str, Any]]) -> list[dict[str,
     return sorted(rows, key=lambda row: str(row.get("recorded_at") or ""))
 
 
+def narrative_mark(saved: Mapping[str, Any], tasks: int) -> str:
+    """What a goal's waiter reads, as sixteen hex digits of three numbers that only grow: the
+    rows the goal's record keeps (5), its head revision (3) and ``tasks`` (8), its Tasks'
+    record versions summed, each successor that continued a stop counted once (Task Control
+    advances a Task's version with each write of its record, its lifecycle among them). A
+    message, any Task moving on or a new revision moves it; a read that finds nothing new
+    keeps it."""
+    record = saved["record"]
+    rows = record["request_count"] + record["event_count"]
+    revision = saved["head"]["revision"]
+    return f"{rows & 0xFFFFF:05x}{revision & 0xFFF:03x}{tasks & 0xFFFFFFFF:08x}"
+
+
 def session_usage(entries: Sequence[Mapping[str, object]]) -> list[dict[str, Any]]:
     """Each session's agents with their latest reading by model, without an unproved sum (AU).
 
@@ -378,6 +397,34 @@ def session_usage(entries: Sequence[Mapping[str, object]]) -> list[dict[str, Any
         }
         for held in sessions.values()
     ]
+
+
+def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list[GoalTaskFact]:
+    """A BLOCKED Task a later SUCCEEDED Task of the same work in the same goal finished is
+    continued by it, so it accounts for itself (goals.md): the newest such successor. The same
+    work is the same sealed input (``work``, by Task); a success for another request never
+    continues a stop. A Task with no update clock (a legacy seal) or no known input is never
+    continued this way."""
+    marked = []
+    for fact in tasks:
+        stopped_at = fact.updated_at
+        later = [
+            (finished_at, other.task_id)
+            for other in tasks
+            if fact.state == "BLOCKED"
+            and fact.continued_by is None
+            and stopped_at is not None
+            and other.kind == fact.kind
+            and work.get(fact.task_id) is not None
+            and work.get(other.task_id) == work.get(fact.task_id)
+            and other.state == "SUCCEEDED"
+            and (finished_at := other.updated_at) is not None
+            and finished_at > stopped_at
+        ]
+        successor = max(later, default=None)
+        continued = None if successor is None else {"continued_by": successor[1]}
+        marked.append(fact if continued is None else fact.model_copy(update=continued))
+    return marked
 
 
 @dataclass(slots=True)
@@ -861,12 +908,11 @@ class GoalApplication:
     ) -> bool:
         """A saved choice names either its exact rule actor or its actual agent session."""
         if actor.actor_kind is ActorKind.HOST_FALLBACK:
-            if (entry.get("decided_by"), entry.get("rule_hash"), actor.actor_id) == (
-                "RULE",
-                rule,
-                f"host-rule:{rule[:16]}",
-            ):
-                return True
+            return is_blake3(rule) and (
+                entry.get("decided_by"),
+                entry.get("rule_hash"),
+                actor.actor_id,
+            ) == ("RULE", rule, rule_actor_id(rule))
         elif (
             entry.get("status") == "CONFIRMED_PENDING_REVALIDATION"
             and isinstance(vendor := entry.get("agent_vendor"), str)
@@ -1002,11 +1048,23 @@ class GoalApplication:
         decision = relayed_decision(
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
+        assert session is not None
+        if confirmation.question_code == ANALYST_READS_QUESTION:
+            question = self.store.decisions.pending_question(
+                question_key(ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id),
+                request.operation,
+            )
+            if (
+                question is None
+                or confirmation.question not in (question["words"], question["words_zh"])
+                or request.analyst_reads_bundles != question.get("analyst_reads_bundles")
+                or request.analyst_reads_mode not in question["choices"]
+            ):
+                raise ValueError("person_confirmation.analyst_offer_changed")
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
-        assert session is not None
         key = canonical_hash(
             [decision, confirmation.words, confirmation.question, confirmation.nonce]
         )
@@ -1249,17 +1307,29 @@ class GoalApplication:
         return session
 
     def record(
-        self, goal: Goal, *, whole_conversation: bool = False, head: Goal | None = None
+        self,
+        goal: Goal,
+        *,
+        whole_conversation: bool = False,
+        head: Goal | None = None,
+        versions: list[int] | None = None,
     ) -> dict[str, Any]:
-        """The Host's facts; a waiter reads every message, never only the shown tail."""
+        """The Host's facts; a waiter reads every message, never only the shown tail. Each
+        Task's record version, and one for a successor that continued its stop, goes to
+        ``versions`` from the same read its row shows."""
         entries = joined_members(self.store.attributed(goal.goal_id))
         requests = [e for e in entries if "operation" in e]
         messages = conversation_entries(entries)
         assignments = assignment_records(entries, head or goal)
         tasks: list[GoalTaskFact] = []
+        work: dict[UUID, str] = {}
         for task_id in dict.fromkeys(str(e["task_id"]) for e in requests if e.get("task_id")):
             facts = self.task_facts(UUID(task_id))
             if facts is not None:
+                if isinstance(sealed := (*facts, None, None, None)[5], str):
+                    work[UUID(task_id)] = sealed
+                if versions is not None:
+                    versions.append((*facts, None, 0)[4] + ((*facts, None)[3] is not None))
                 tasks.append(
                     GoalTaskFact(
                         task_id=UUID(task_id),
@@ -1269,6 +1339,7 @@ class GoalApplication:
                         continued_by=(*facts, None)[3],
                     )
                 )
+        tasks = superseded_in_goal(tasks, work)
         delegated = [
             {
                 key: e[key]
@@ -1366,7 +1437,10 @@ class GoalApplication:
                 raise ValueError("goal.closed_open_a_follow_up")
             return self._save(request, caller, goal, state="ABANDONED")
         goal = self._selected(request)
-        readers = {"GOAL_NARRATIVE": self.narrative, "GOAL_PROFILE": self.profile}
+        readers: dict[str, Callable[[Goal], dict[str, Any]]] = {
+            "GOAL_NARRATIVE": partial(self._narrative_moved, request),
+            "GOAL_PROFILE": self.profile,
+        }
         if request.operation in readers:
             return readers[request.operation](goal)
         if request.operation in {"GOAL_SHOW", "GOAL_EXPORT", "GOAL_REFERENCE"}:
@@ -1810,9 +1884,8 @@ class GoalApplication:
         if hypothesis_id is not None:
             answer["hypothesis_id"] = hypothesis_id
         if request.operation == "GOAL_SUBMIT" and saved.completion is not None:
-            answer.update(
-                next_action="RECORD_THE_EXPERIENCE",
-                detail=EXPERIENCE_RECORD_WORDS.format(subject=saved.goal_id),
+            answer["detail"] = str(worded("goal.experience.optional_recording")).format(
+                subject=saved.goal_id
             )
             answer["next_requests"].update(
                 {
@@ -1899,7 +1972,7 @@ class GoalApplication:
     @staticmethod
     def _identity(body: dict[str, Any]) -> dict[str, Any]:
         # Immutable scientific identities take precedence over volatile next-action text.
-        identity = {
+        identity: dict[str, Any] = {
             k: body[k] for k in ("task_id", "input_binding_hash", "result_hash") if k in body
         }
         for key, field in (
@@ -2094,7 +2167,12 @@ class GoalApplication:
         }
 
     def _saved(
-        self, goal: Goal, *, whole_conversation: bool = False, head: Goal | None = None
+        self,
+        goal: Goal,
+        *,
+        whole_conversation: bool = False,
+        head: Goal | None = None,
+        versions: list[int] | None = None,
     ) -> dict[str, Any]:
         """Project saved facts; a supplied head is this request's fresh publication.
 
@@ -2102,8 +2180,8 @@ class GoalApplication:
         """
         head = head if head is not None else self.store.head(goal.goal_id)
         statement_context = {}
-        ancestor = goal
-        while True:
+        ancestor: Goal | None = goal
+        while ancestor is not None:
             for statement in ancestor.statements:
                 statement_context[statement.statement_id] = {
                     "goal_hash": ancestor.goal_hash,
@@ -2112,11 +2190,11 @@ class GoalApplication:
                     if ancestor.declaration.intent() == goal.declaration.intent()
                     else "PRIOR_DESIGN",
                 }
-            if ancestor.parent_hash is None:
-                break
-            parent = self.store.load(ancestor.parent_hash)
-            if parent.goal_id != goal.goal_id or parent.revision != ancestor.revision - 1:
-                raise ValueError("goal.revision_chain_invalid")
+            parent = None
+            if ancestor.parent_hash is not None:
+                parent = self.store.load(ancestor.parent_hash)
+                if parent.goal_id != goal.goal_id or parent.revision != ancestor.revision - 1:
+                    raise ValueError("goal.revision_chain_invalid")
             ancestor = parent
         return {
             "goal_id": str(goal.goal_id),
@@ -2135,7 +2213,9 @@ class GoalApplication:
             "open_choices": [
                 s.model_dump(mode="json") for s in goal.statements if s.disposition == "OPEN"
             ],
-            "record": self.record(goal, whole_conversation=whole_conversation, head=head),
+            "record": self.record(
+                goal, whole_conversation=whole_conversation, head=head, versions=versions
+            ),
             "next_requests": {
                 **self._next(goal),
                 **(
@@ -2158,9 +2238,14 @@ class GoalApplication:
         ``GOAL_SHOW`` re-checks every reference and ``GOAL_REFERENCE`` one. Its conversation is
         whole, so a waiter loses no message between reads.
         """
+        # The mark sums the versions of the very Task reads the record's rows show, in its one
+        # traversal, so a mark never names rows it did not read.
+        versions: list[int] = []
+        saved = self._saved(goal, whole_conversation=True, versions=versions)
         return {
             "status": "GOAL_NARRATIVE",
-            **self._saved(goal, whole_conversation=True),
+            **saved,
+            "narrative_mark": narrative_mark(saved, sum(versions)),
             "references": [
                 {
                     "reference": ref.model_dump(mode="json"),
@@ -2182,6 +2267,32 @@ class GoalApplication:
             "GOAL_REFERENCE verifies one selected reference. "
             "No current/scientific approval or retention pin.",
         }
+
+    def _narrative_moved(
+        self, request: PortfolioResearchOperationRequest, goal: Goal
+    ) -> dict[str, Any]:
+        """The narrative once its mark moves on from ``goal_seen``, or after ``wait_seconds``:
+        a goal's waiter learns of a message, a Task moving on or a revision when it happens.
+
+        It reads again on each event for the goal (a revision, a row its record keeps) or for
+        one of its Tasks, subscribing before each read, and nothing is held between reads.
+        """
+        body = self.narrative(goal)
+        if request.wait_seconds is None:
+            return body
+        deadline = monotonic() + request.wait_seconds
+        while (
+            body["narrative_mark"] == request.goal_seen
+            and body["state"] == "OPEN"
+            and (left := deadline - monotonic()) > 0
+        ):
+            tasks = [("task", t["task_id"]) for t in body["record"]["tasks"]]
+            with EVENTS.subscribed(("goal", body["goal_id"]), *tasks) as moved:
+                body = self.narrative(self._selected(request))  # what moved before it
+                if body["narrative_mark"] == request.goal_seen:
+                    with suppress(EventDeadline):
+                        moved.wait(0, timeout=left, what=f"goal {body['goal_id']}")
+        return body
 
     def _reference_row(
         self,

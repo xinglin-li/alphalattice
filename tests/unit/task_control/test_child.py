@@ -1,3 +1,5 @@
+import threading
+from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from itertools import count
 from types import SimpleNamespace
@@ -9,11 +11,15 @@ import pytest
 from alphalattice.control.task_control import child
 from alphalattice.kernel.execution import (
     CANCELLED,
+    cancel,
     cancel_execution,
     child_process,
     execution_cancellation,
+    interruptible,
     stop_reason,
+    worker_cancellation,
 )
+from alphalattice.kernel.execution.cancel import interrupt_on_execution_stop
 
 TEST_SOURCE = "src/alphalattice/control/task_control/child.py"
 
@@ -28,6 +34,106 @@ def test_cancellation_belongs_to_the_named_execution():
         cancel_execution(execution)
         assert stop_reason() == CANCELLED
     assert stop_reason() is None
+
+
+@pytest.mark.proves("execution.an_interrupt_releases_unrelated_resources")
+@pytest.mark.parametrize("release_other_early", [True, False], ids=["unregister", "past-deadline"])
+def test_one_engine_interrupt_cannot_hold_another_resources_release(
+    monkeypatch: pytest.MonkeyPatch, release_other_early: bool
+) -> None:
+    """A slow interrupt leaves unrelated release and the remaining first attempts available."""
+    execution = UUID(int=1)
+    entered, discharge, released, interrupted = (threading.Event() for _ in range(4))
+    attempts: list[None] = []
+    watchers: list[threading.Thread] = []
+    monkeypatch.setattr(cancel, "monotonic", lambda: 2.0 if discharge.is_set() else 0.0)
+
+    def watch_thread(**kwargs) -> threading.Thread:
+        watcher = threading.Thread(**kwargs)
+        watchers.append(watcher)
+        return watcher
+
+    monkeypatch.setattr(cancel, "Thread", watch_thread)
+
+    def blocked_interrupt() -> None:
+        entered.set()
+        discharge.wait(timeout=5)
+
+    def other_interrupt() -> None:
+        attempts.append(None)
+        interrupted.set()
+
+    with execution_cancellation(execution):
+        release_first = interrupt_on_execution_stop(blocked_interrupt)
+        release_other = interrupt_on_execution_stop(other_interrupt)
+        releaser = threading.Thread(target=lambda: (release_other(), released.set()))
+        cancel_execution(execution)
+        try:
+            assert entered.wait(timeout=5)
+            if release_other_early:
+                releaser.start()
+                assert released.wait(timeout=2)
+            assert not interrupted.is_set()
+            discharge.set()
+            if not release_other_early:
+                assert interrupted.wait(timeout=1)
+                watchers[0].join(timeout=1)
+                assert not watchers[0].is_alive()
+                cancel_execution(execution)
+                assert len(watchers) == 1
+        finally:
+            discharge.set()
+            release_first()
+            if releaser.ident is not None:
+                releaser.join(timeout=5)
+            else:
+                release_other()
+    assert not releaser.is_alive()
+    assert len(attempts) == int(not release_other_early)
+
+
+class _Bell:
+    """A worker's bell that counts each look its listener takes before waiting."""
+
+    def __init__(self) -> None:
+        self.rung, self.looks = threading.Event(), threading.Semaphore(0)
+        self.before_clear: Callable[[], object] | None = None
+
+    def set(self) -> None:
+        self.rung.set()
+
+    def clear(self) -> None:
+        if (hook := self.before_clear) is not None:
+            self.before_clear = None
+            hook()
+        self.rung.clear()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.looks.release()
+        return self.rung.wait(timeout)
+
+
+@pytest.mark.proves("execution.a_kept_call_stops_when_its_bell_rings_with_its_flag")
+def test_a_kept_call_stops_when_its_bell_rings_with_its_flag(tmp_path):
+    """A kept call stops once its worker's bell rings with the call's own flag set; a ring for
+    another call leaves it running, and the call's end releases its listener, even when the end
+    and its ring land just before the listener clears the bell."""
+    flag, bell, interrupted = tmp_path / "cancel", _Bell(), threading.Event()
+    with worker_cancellation(str(flag), bell), interruptible(interrupted.set):
+        assert bell.looks.acquire(timeout=5)  # listening, its flag not set
+        bell.set()  # a ring for another call
+        assert bell.looks.acquire(timeout=5) and stop_reason() is None
+        flag.touch()
+        bell.set()
+        assert interrupted.wait(5) and stop_reason() == CANCELLED
+    assert not [t for t in threading.enumerate() if t.name == "execution-bell"]
+    bell, clearing = _Bell(), threading.Event()
+    with worker_cancellation(str(tmp_path / "other"), bell):
+        assert bell.looks.acquire(timeout=5)
+        bell.before_clear = lambda: bell.rung.clear() or clearing.set() or bell.rung.wait(5)
+        bell.set()  # a ring for another call; the call ends before the listener clears it
+        assert clearing.wait(5)
+    assert not [t for t in threading.enumerate() if t.name == "execution-bell"]
 
 
 class _Ended(Exception):
@@ -101,3 +207,33 @@ def test_a_worker_that_makes_no_progress_is_ended_and_its_call_interrupted(
         assert child._waited(submitted, tmp_path / "cancel", None) == {"status": "OK"}
     assert ends == ended
     assert (pool in child._BUSY) == (not ended)
+
+
+@pytest.mark.proves("task_control.a_failed_worker_stop_keeps_its_owner")
+def test_a_failed_task_worker_stop_leaves_only_that_pool_owned(monkeypatch):
+    """The other pool is joined and the failed pool stays with the Task's worker owner."""
+    stopped = []
+    failure = OSError("worker_stop_unconfirmed")
+    first = object()
+    second = SimpleNamespace(shutdown=lambda **options: stopped.append(options))
+    lease = object()
+    monkeypatch.setattr(child, "current_resource_lease", lambda: lease)
+
+    def stop(pool, *, deadline):
+        assert deadline > 0
+        if pool is first:
+            raise failure
+        stopped.append(pool)
+
+    monkeypatch.setattr(child.spawn, "stop_pool", stop)
+    try:
+        with (
+            pytest.raises(OSError, match="worker_stop_unconfirmed") as raised,
+            child.warm_child_workers(0, modules=()),
+        ):
+            child._TASK_WORKERS[lease].pools.update({1: first, 2: second})
+        assert raised.value is failure
+        assert stopped == [second, {"wait": True, "cancel_futures": True}]
+        assert child._TASK_WORKERS[lease].pools == {1: first}
+    finally:
+        child._TASK_WORKERS.pop(lease, None)

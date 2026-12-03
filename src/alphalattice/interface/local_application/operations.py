@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     full_request_document,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 OPERATIONS: Final[tuple[str, ...]] = tuple(get_args(PortfolioResearchOperation.__value__))
 
@@ -49,6 +50,8 @@ class Command:
     collection: bool = False
     """Whether this read lists independent records, each with its own read or refusal (OP4).
     Numerical arrays and evidence inside one exact result remain that result's single read."""
+    alternate_for: str | None = None
+    """The operation that owns this command when the two are alternate selector branches."""
 
 
 GRAMMAR: Final[dict[str, Command]] = {
@@ -215,6 +218,19 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the committee's floor: its stage, members, tension points and the messages a "
         "member has not seen.",
+    ),
+    "PLUGIN_LIST": Command(
+        "plugin",
+        "list",
+        "Lists each installed capability: its plugin, effect, state and input schema.",
+        collection=True,
+    ),
+    "PLUGIN_INVOKE": Command(
+        "plugin",
+        "run",
+        "Runs one installed capability with parameters its input schema admits; answers its "
+        "receipt.",
+        "capability",
     ),
     "WAKE_REGISTER": Command(
         "activity",
@@ -455,6 +471,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows a saved study verified against its sealed evidence, its standing first.",
         "task_id",
+        alternate_for="EXPERIMENT_PREVIEW_READBACK",
     ),
     "EXPERIMENT_REPLAY": Command(
         "study",
@@ -522,7 +539,10 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Plans a feature change from its declaration and saves the plan; nothing is built.",
     ),
     "FEATURE_CATALOG_READBACK": Command(
-        "feature", "show", "Shows a saved feature plan: its changes, work and next requests."
+        "feature",
+        "show",
+        "Shows a saved feature plan: its changes, work and next requests.",
+        alternate_for="FEATURE_CATALOG_BUILD_READBACK",
     ),
     "FEATURE_DEACTIVATE": Command(
         "feature",
@@ -717,6 +737,9 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists everything waiting on a person, each with the request that takes it.",
         collection=True,
     ),
+    "DECISION_ANSWER": Command(
+        "decision", "answer", "Records the person's choice for a pending plugin activation."
+    ),
     "PLAN": Command(
         "strategy-book",
         "preview",
@@ -782,6 +805,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Recalls the experiences most like a query in a workspace, as known at a time, each with "
         "its text and its trials' classes; refused by name until the retrieval models are "
         "installed.",
+    ),
+    "EXPERIENCE_SQL": Command(
+        "experience",
+        "sql",
+        "Answers one read-only SELECT over the history's views and their macros, at most 1,000 "
+        "rows, with no table, file, network or path past them in reach; anything else is refused "
+        "by name.",
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
@@ -1027,6 +1057,12 @@ GRAMMAR: Final[dict[str, Command]] = {
         "plan",
         "Plans first-use workspace preparation, or recovery of a stopped one; acquires nothing.",
     ),
+    "PREPARATION_PREVIEW": Command(
+        "preparation",
+        "preview",
+        "Shows what a running preparation has so far: its universe, then a preliminary market "
+        "view over the listings loaded; never an input.",
+    ),
     "WORKSPACE_PREPARE_READBACK": Command(
         "preparation",
         "show",
@@ -1077,6 +1113,7 @@ FLAGS: Final[dict[str, str]] = {
     "committee_key": "key",
     "committee_role": "role",
     "committee_seen": "seen",
+    "goal_seen": "seen",
     "calibration_plan_hash": "plan",
     "candidate_hash": "candidate",
     "candidate_id": "candidate",
@@ -1137,6 +1174,7 @@ FLAGS: Final[dict[str, str]] = {
     "experience_budget": "budget",
     "experience_limit": "limit",
     "experience_query": "query",
+    "experience_statement": "statement",
     "review_subject": "reviews",
     "review_verdict": "verdict",
     "incident_key": "incident",
@@ -1148,6 +1186,8 @@ FLAGS: Final[dict[str, str]] = {
     "left_task_id": "left",
     "model_id": "model",
     "network_enabled": "enabled",
+    "decision_id": "decision",
+    "decision_answer": "answer",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",
@@ -1212,11 +1252,19 @@ def cli_name(operation: str) -> tuple[str, str]:
     return command.noun, command.verb
 
 
-COMMANDS: Final[dict[tuple[str, str], tuple[str, ...]]] = {}
-for _operation in sorted(OPERATIONS):
-    COMMANDS.setdefault(cli_name(_operation), ())
-    COMMANDS[cli_name(_operation)] += (_operation,)
-"""``(noun, verb)`` to its operations: one, or two told apart by their required selectors."""
+def _registered_commands() -> dict[tuple[str, str], tuple[str, ...]]:
+    commands: dict[tuple[str, str], tuple[str, ...]] = {}
+    for operation in sorted(OPERATIONS):
+        words = cli_name(operation)
+        existing = commands.get(words, ())
+        if existing != ((alternate,) if (alternate := GRAMMAR[operation].alternate_for) else ()):
+            raise ValueError(f"cli.command_duplicate: {' '.join(words)}")
+        commands[words] = (*existing, operation)
+    return commands
+
+
+COMMANDS: Final = _registered_commands()
+"""A command owns its operation and any explicitly declared alternate selector branch."""
 
 
 def fields(operation: str) -> tuple[frozenset[str], frozenset[str]]:
@@ -1265,7 +1313,8 @@ def _reference(spec: dict[str, Any]) -> bool:
             continue
         for typed in (option, option.get("items")):
             if isinstance(typed, dict) and (
-                typed.get("format") == "uuid" or typed.get("pattern") == r"^[0-9a-f]{64}$"
+                typed.get("format") == "uuid"
+                or typed.get("pattern") in (BLAKE3_PATTERN, r"^[0-9a-f]{64}$")
             ):
                 return True
     return False
@@ -1341,6 +1390,11 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("trial", "A formula factor tried against a completed study."),
             ("candidate", "Alpha candidates compared from their stored evidence."),
             ("model", "Alpha models an agent scaffolds, checks and sandboxes."),
+            (
+                "plugin",
+                "Plugins: list the installed capabilities and run one; write a workspace plugin "
+                "from a template and verify it.",
+            ),
             ("training", "A component's model-training inputs."),
         ),
     ),

@@ -3,12 +3,16 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import sys
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import identity_successors
 from alphalattice.capabilities.domain_contracts.identity_successors import (
     IdentitySuccessorError,
     is_current,
@@ -20,6 +24,7 @@ from alphalattice.capabilities.domain_contracts.identity_successors import (
 from alphalattice.capabilities.domain_contracts.source_identity import (
     current_module_name,
     number_deciding_rule,
+    observe_source_closures,
     source_component_id_from_tracked_path,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
@@ -44,7 +49,7 @@ def test_old_and_namespaced_paths_resolve_the_same_semantic_component() -> None:
     )
 
 
-_A, _B, _C, _D = ("a" * 64, "b" * 64, "c" * 64, "d" * 64)
+_A, _B, _C, _D = ("blake3:" + digit * 64 for digit in "abcd")
 
 
 def _successors(root: Path, moves: list[dict[str, str]], *, version: int = 1) -> Path:
@@ -87,10 +92,12 @@ def successor_chain(tmp_path: Path) -> Path:
 
 def test_a_recorded_move_names_the_installed_authority_for_its_role_only(
     successor_chain: Path,
+    monkeypatch,
 ) -> None:
     """Control: Recorded move names installed authority for its role only."""
     root = successor_chain
-
+    recorded_moves(root)
+    monkeypatch.setattr(identity_successors, "is_blake3", lambda _: pytest.fail("digest rechecked"))
     assert is_current("role", _C, _C, root=root)
     assert is_current("role", _A, _C, root=root), "two recorded moves lead to the installed value"
     assert not is_current("role", _C, _A, root=root), "a move is one way"
@@ -115,6 +122,15 @@ def test_a_bound_value_is_held_at_the_origin_its_recorded_moves_lead_from(
     tied = _successors(root.parent / "tied", [_move("role", _A, _C), _move("role", _B, _C)])
     assert recorded_origin("role", _C, root=tied) == _A
     assert predecessors("role", _C, root=tied) == (_C, _A, _B)
+
+    # A historical audit record cannot make a pre-BLAKE3 identity current.
+    retired = "a" * 64
+    root = _successors(root.parent / "retired", [_move("role", retired, _B), _move("role", _B, _C)])
+
+    assert [move.predecessor for move in recorded_moves(root)] == [retired, _B]
+    assert not is_current("role", retired, _C, root=root)
+    assert predecessors("role", _C, root=root) == (_C, _B)
+    assert recorded_origin("role", _C, root=root) == _B
 
 
 def test_a_keyed_store_finds_what_was_sealed_before_a_recorded_move(tmp_path: Path) -> None:
@@ -192,7 +208,7 @@ def test_a_keyed_store_finds_what_was_sealed_before_a_recorded_move(tmp_path: Pa
             id="self-successor",
         ),
         pytest.param(
-            [_move("role", _A, "not-a-hash")],
+            [_move("role", _A, "blake3:" + "F" * 64)],
             1,
             "shared_kernel.identity_successor_invalid",
             id="invalid-hash",
@@ -228,8 +244,9 @@ def test_moves_this_build_cannot_read_are_refused_not_ignored(
 ) -> None:
     root = _successors(tmp_path, moves, version=version)
 
-    with pytest.raises(IdentitySuccessorError, match=code):
+    with pytest.raises(IdentitySuccessorError, match=code) as refusal:
         is_current("role", _A, _B, root=root)
+    assert "identity-successors" in str(refusal.value)
 
 
 def test_the_committed_moves_read_and_each_predecessor_moves_once_per_role(
@@ -290,8 +307,95 @@ def test_study_identities_track_no_platform_or_build_file() -> None:
     assert report(ROOT, ["src/alphalattice/foundation/factor_research/experiments/execution.py"])
 
 
+# identity_readout.py at the BLAKE3 cutover d1ffa1481fb4e2a7ee3fedc181688a210880940e.
+_BLAKE3_CUTOVER = """\
+alpha_research.campaign_decision_policy=blake3:a91eabd195c767a22b9a61fc3f4dfddf6cc4389775aa4a8876a3d9ab4c5eabc1
+alpha_research.campaign_scale_catalog=blake3:486d0964ab174952511bcc5d42840fb99359bb3dbe383376819e9e2a86205c3b
+alpha_research.component_recipe.broad_feature=blake3:790e60f69bce202333ffc5a62d883d2b320045675241dfa7e3cbaaa27cd0654d
+alpha_research.component_recipe.contextual_momentum=blake3:6a5bebfa765ddebbfda61ad8497b90ca704eea408d027e800f4e33b2ea807152
+alpha_research.component_recipe.fast_rebound=blake3:2047b16f505035d6427ee97aa3338d84f95a7c37060308ca79bfb4253873839d
+alpha_research.component_recipe.trend_candidate=blake3:04c8dc7a2c3beece8f9f52ca5736a47c670764f7bcb63b64e9704584ceef4f04
+alpha_research.model_lifecycle_replay=blake3:d8ef361daed33f2df49ea9c356c652b29ac855cf55f15e027316c3bf207b978e
+alpha_research.product_recipe=blake3:f70b08583d2350e547b9f227ae73c6a1f55b059dde2fc1cf9d4d2bfc7e3369b6
+alpha_research.return_unit_capability=blake3:06a2fb8bb5aec5920e9e826e09cd178ef85f3ff62098a78ab4bae1fa00d592ef
+alpha_research.scale_implementation.ASYMMETRIC_EWMA_XS_DISPERSION=blake3:7a5a45cc2f3cc78f7b3edcd1e4adca3dc8db062111a3a4ec945af3ff9c7972f5
+alpha_research.scale_implementation.EWMA_XS_DISPERSION=blake3:f0439a6bccb8ee1cd2a5fdf034b23fe42e933df89475cce621675c00a9eb6a2d
+alpha_research.scale_implementation.HAR_XS_DISPERSION=blake3:e29e321897683372e943e99bef5e5474e09f250431f1e7717ec2a8a090191b15
+alpha_research.scale_implementation.LAGGED_XS_DISPERSION=blake3:04a12a40346790443a0e9eeaecd31cf31672a5bd1858748c5b399db4fd98eb3a
+alpha_research.strategy_recipe=blake3:aea75074b428d69d54e5cdcc0092d334364a52223d6a877c10954440edbac53d
+alternative_evidence.acquisition_binding=blake3:02cbca47334aaec71fe962a334e1207399e8ad169411f4514f56691ab69abdf5
+alternative_evidence.analysis_policy=blake3:2d95a4bf9e6d6a8ca9eff6acbafa624de1fd004a2c343ff5c9f51abf458e200f
+alternative_evidence.canonicalization_binding=blake3:ec4be0c1f9309cdfac08a2e9e84b1ce9cc1608e2a8b44c40ca16ab629e7df443
+alternative_evidence.decision_policy=blake3:ce2c85a7930e3336840d939a0ac98a08e691bd6ba2702799919965291b00830e
+alternative_evidence.publication_binding=blake3:b45031d606e0056ce6c8e5a080b4da82489dfbdd27384c2af223e02c03fa9bb7
+alternative_evidence.retrieval_binding=blake3:1fb22f90bf1940aa09a0641e2f360b657ddb80fe37e06aee76d3c8970d09f5fb
+chief_risk_officer.portfolio_review_policy=blake3:b7b50cc7bc1caf346cfceb564fe44e46f7b4d92b04f06fa0c5c1969f77fb0054
+factor_research.review_decision_policy=blake3:a074bd833a4ef29cfe50283af0cf8a97fa881d1158ebd5508ddc7dfa6105501a
+feature_engine.factor_value.ABSOLUTE_STATE=blake3:c86db890de8d96a5ac780259e1a3e9e27e7af8023c5f0b0e4491d0417f26902a
+feature_engine.factor_value.DOWNSIDE_TAIL=blake3:25a0de341ba7de83a6587a23445896da42e24e706a7cf5d4e764775f8e25e44d
+feature_engine.factor_value.FACTOR_FORMULA=blake3:7d7e87c49bd258fb6e07431529b25c9e7d1becf35a6b96ecbc6f0f14665ab373
+feature_engine.factor_value.OPEN_INTRADAY=blake3:e16d5b391596574cc8a33f4fca3e81325cece66e33d5802b3dad350f6458721a
+feature_engine.factor_value.RESIDUAL_REVERSAL=blake3:1fcedb2f8ac6e124a8d82622a67031e17a5e6549e8e264870de8ea5dd8f8b128
+feature_engine.factor_value.SECTOR_LEADER_LAG=blake3:685a78ceac8f94e19f14164e110dd5eb7327eae0d91fc985bc9612fc49334f99
+feature_engine.factor_value.SESSION_LIQUIDITY=blake3:c05dd87857d6deacb780238bd0e562644b2666714faeffbe5178c7a631e4dc72
+feature_engine.factor_value.SESSION_OBSERVATION=blake3:8927882c5e4a2afb3dff6fb21f0a14361d9b7bda8d152304c48736f415d148ed
+feature_engine.factor_value.STATE_INTERACTION=blake3:a37873eb6a0ea6f8ab111e7e388dab12ad6d501ac697665e14c5dde4e69a7ce7
+feature_engine.factor_value.controls=blake3:01eee097e672b554bf2a3ea164dcac51c35b70ea369078db7da8bfc4a438787c
+feature_engine.preprocessing_catalog=blake3:6c3ce17c27fd7f40119770c4184be70ae96128c27d58df882aac6efb2af8996d
+feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z=blake3:68c004b90038633764740612c995357fd5907885a38e8b27254e511a917f7e28
+feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK=blake3:4ebba87ab5ee232b3b748ed2f689364652364d211d7e50e7dea361e3c64b4ebf
+feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z=blake3:7d3e28df3c378851dc0e3fdca66f6c08f6b70593b639fba7336a1ec128b972d6
+feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z=blake3:485ef42f3b2966c4d1e9db5866ca0e7c61889acf51df6118b3e3107d9978706b
+feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK=blake3:722d7455ab52ca15dfc5cea6a77abef4bc98fad9f3b969b5a9d25c9412b90d40
+feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST=blake3:10366307d67708806bfcf79647729164d9c02cc4a1b11052b9bd0d5417364767
+feature_engine.source_availability_catalog=blake3:f7bb6c113c96bd5ce64e85629718f95cf91003ecf3f0f563775ddfe4c6e57c04
+portfolio_strategy_lab.book_alpha_recipe.rebound_return=blake3:ff304940c26bb80b2994126ffa4e10d2b30dd4e0c9a165ced28210bb5bce8f7b
+portfolio_strategy_lab.book_alpha_recipe.trend_rebound=blake3:6dac0cd9dcfb69a4bef11f4392a7cfceda95d8f0ff1ace0feb61b346265cc86a
+portfolio_strategy_lab.book_recipe.four_component=blake3:4b5c963e095804592b59cadc0014a9826832847c49f8598feaeda30ddccd78cb
+portfolio_strategy_lab.book_recipe.rebound_return=blake3:672131fdcd3525241c0a2d60078c27597774701570a6e521f525ce0b1c8db27d
+portfolio_strategy_lab.book_recipe.trend_rebound=blake3:230ad6f413560f12fa8d8de67b468f3a1ca274a46446b0dea7f366626868bf63
+portfolio_strategy_lab.policy_binding.four_component=blake3:491e5abe4d4e69675b7953a1d13c716f2b887fdc2117bf529fd09c18865f374c
+portfolio_strategy_lab.policy_binding.rebound_return=blake3:29a9fdb69793b72be5565329f09a02b04eb05f24d82ebbf348f49e2ab8646480
+portfolio_strategy_lab.policy_binding.trend_rebound=blake3:415b825e402cb62514a135b8bb3032f47aa6328f78a95c35f672335c9d0e5640
+portfolio_strategy_lab.policy_catalog.four_component=blake3:928556dfff44c78a936eae71657cfbfb3f569448ed7bd2b3670dbd1214d0fd51
+portfolio_strategy_lab.policy_catalog.rebound_return=blake3:ab7fc8193a6c129883d0d6bf31579f3e5911ade26302ff706c2f710993b4e8c1
+portfolio_strategy_lab.policy_catalog.trend_rebound=blake3:3157be7b33e74011ceb7fa020cc07f0144fb6da799665f10be0b3581dc966745
+portfolio_strategy_lab.public_path=blake3:187d66fc2fb5fa0a824944d63940c75269bfd4631394bc171dcdf0a815283776
+product_host.conditional_decision_advancement=blake3:0bdb0377ce7e0c3b0a7daee2cc4376ccb7f6c1fbb7c25efb9b75a0b2b8715ae2
+product_host.portfolio_updates=blake3:324c1cefb5367d4205ef4b40a8a990b797bcc2c1db021e47df3e137190927927
+product_host.research_component_training_input=blake3:277898e863979410a3e1eb19d8a1671f7b33f72c4e390a2347c36dda30460165
+product_host.research_feature_materialization=blake3:c9c4afc468d8624a8c90a7bfd1324f6701964676484c6fdce1f9f4b65563756e
+product_host.research_feature_materialization.prepared=blake3:e68915b4c1329cc834ee1b3ec9a608c4e45873000e591e567174fad5889dbe03
+product_host.research_feature_source_projection=blake3:1a31c473ccfbd20ce9f2456c9ad7b9c018feec7ca86dbf698d46ee5f286a15ea
+product_host.research_input_capture=blake3:1bf376e4e4d8893647c08b21a081e0ce1c0c52cfc0a92b1d2863c9dfae1a6146
+product_host.research_input_materializer=blake3:e4be43fa8d05740c8b1fcf5e41d527390511aec22bb94c4ee6e7fb91769ddbae
+product_host.research_strategy_preparation=blake3:c515537c4d819fda88761bf981dee55ad663ade4b792e58995a1a448e4c9bffd
+product_host.strategy_calibration=blake3:d6fdf7b9859d32233088ec64a55af1a81bb25caea334c66f2afd6ded202dc1d2
+product_host.strategy_scoring=blake3:62b14eefc2931be1ca23ab7aac17e9ae0c3d47ab6765010c9ca9fcfae1955cc8
+product_host.workspace_preparation=blake3:15f838d2416eff1d4cdda6e7a7e7177adc51bf9aa5d0e0ad8045c23535f154f1
+research_experiment.alpha.model-development.implementation=blake3:3176b9ef4eb43d3e2de51aad90f2a2bb225fe379b0db4295bbd210d63caed7ec
+research_experiment.alpha.model-development.lifecycle.implementation=blake3:3176b9ef4eb43d3e2de51aad90f2a2bb225fe379b0db4295bbd210d63caed7ec
+research_experiment.alpha.qualification.implementation=blake3:9e8394867368a40fb57c5e9cd220d5f99692157afd315ba63df349af7763126e
+research_experiment.factor.screening-development.implementation=blake3:37aff63db38dbbd2dd703b65eefa3f89594ff4b5337d8a6e0fadfbdd35b26a35
+research_experiment.portfolio.policy-development.implementation=blake3:f5c735fad0fe5b1c8e4d985dacf382abf871e69b0e945dd64dd150ec46445b12
+research_experiment.risk.covariance-development.implementation=blake3:95154eef6a594ebefa9c210afc81401fb9b8466e3d30bcd00f76774b604297b6
+risk_research.estimator.risk-covariance-diagonal-shrunk-ledoit-wolf=blake3:2bcffb523239bd90b0bdc3bbabed849ca6ac5610b0f6c891130aa19317bfb859
+risk_research.estimator.risk-covariance-ewma-standardized-ledoit-wolf=blake3:956c987a536fe2b64a201b79625ee0279ef43b7f1386dbf3ce5d651b785b271a
+risk_research.estimator.risk-covariance-fast-slow-ledoit-wolf=blake3:ea7b790a6ecbcb810727c1b3693435b2b8e900f5fc8337a5313210d66f386183
+risk_research.estimator_catalog=blake3:c934fc2d397cc0d54aa9db21b9dac2a71ee27bc40a3e9f420a8f8e83584132d1
+sector_research.development_execution=blake3:41ca001f89fdde6b6b14d06f50b231b9b095faf53048b8cca8638acb9294289c
+sector_research.forecast_catalog=blake3:2341d7d6e080b58d5419adeac3a3663ffdbe009679e78c7d56bf472b34ab30f8
+sector_research.method.DISTRIBUTED_LAG_ELASTIC_NET=blake3:77fea2fb68feeab345ce2104f9f74274e952d97bffcf10d492650cf285cdf8cc
+sector_research.method.EWMA_SECTOR_MEAN=blake3:82157ba52e90d3fabb616e228dd671742d641a60a888e7caba7aa5b8faa6a151
+sector_research.method.SECTOR_RELATIVE_STRENGTH_126=blake3:799e2add62ddea400a86b9c7b5189844bd82ea1e336cfbd69fe9ac53eb7746c0
+sector_research.method.ZERO_SECTOR_FORECAST=blake3:7dfb551d1fca4c326a0638121a7560ba044525f0503600a97bfb046ab1cdd2ae
+"""
+
+
+@pytest.mark.proves("domain_contracts.installed_roles_reach_the_blake3_cutover")
 def test_every_recorded_role_is_in_the_roles_table_and_resolves() -> None:
-    """Every recorded role is in the roles table and resolves."""
+    """Each installed role keeps its cutover and effective recorded BLAKE3 values current."""
+    import identity_readout
 
     table = json.loads((ROOT / "config" / "identity-roles.json").read_text(encoding="utf-8"))
     roles = {entry["role"]: entry for entry in table["roles"]}
@@ -310,6 +414,21 @@ def test_every_recorded_role_is_in_the_roles_table_and_resolves() -> None:
         for part in qualname.split("."):
             target = getattr(target, part)
         assert callable(target), role
+    installed = identity_readout.readout()
+    cutover = dict(line.split("=", 1) for line in _BLAKE3_CUTOVER.splitlines())
+    assert cutover
+    required = {role: {anchor} for role, anchor in cutover.items() if role not in retired}
+    for move in identity_successors.effective_moves(ROOT):
+        if move.role not in retired:
+            required.setdefault(move.role, set()).update((move.predecessor, move.successor))
+    disconnected = {}
+    for role, values in required.items():
+        value = installed.get(role)
+        chain = set(predecessors(role, value, root=ROOT)) if value is not None else set()
+        if missing := values - chain:
+            disconnected[role] = (value, sorted(missing))
+    assert not disconnected, f"BLAKE3 identities disconnected: {disconnected}"
+
     architecture = ROOT / "config" / "package-architecture.json"
     registry = json.loads(architecture.read_text(encoding="utf-8"))
     packages = {package["package_id"] for package in registry["packages"]}
@@ -370,6 +489,7 @@ MODEL = (
     "from .storage import reader\n"
     "from .storage import writer\n"
     "from .helper import offset\n"
+    "from .helper import scale as step, Y\n"
     "from .helper import offset as step\n"
     "from .helper import scale as rate\n\n"
     "if TYPE_CHECKING:\n    from .helper import Y\n\n"
@@ -450,12 +570,22 @@ EDITS: dict[str, tuple[Callable[[Path], None], Seen]] = {
         ),
         Seen.ROTATES,
     ),
-    "imports kept for their effect reordered": (
+    "imports kept for their effect reordered": (  # a leading block is a set: a sort moves nothing
         _replaced(
             MODEL_PATH,
             (
                 "from .storage import reader\nfrom .storage import writer\n",
                 "from .storage import writer\nfrom .storage import reader\n",
+            ),
+        ),
+        Seen.SAME,
+    ),
+    "imports that rebind one name reordered": (  # the later binding is the one read
+        _replaced(
+            MODEL_PATH,
+            (
+                "from .helper import scale as step, Y\nfrom .helper import offset as step\n",
+                "from .helper import offset as step\nfrom .helper import scale as step, Y\n",
             ),
         ),
         Seen.ROTATES,
@@ -485,6 +615,16 @@ EDITS: dict[str, tuple[Callable[[Path], None], Seen]] = {
         Seen.ROTATES,
     ),
 }
+
+
+def _settled_clock(monkeypatch: pytest.MonkeyPatch) -> int:
+    """A clock past every scratch file's racy window: its first identity is held."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.kernel.clock import wall_time_ns
+
+    clock = wall_time_ns() + 10_000_000_000
+    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+    return clock
 
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
@@ -544,20 +684,18 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     assert sorted(number_deciding_closure(entry, root=tmp_path, rule=rule)) == modules
 
     from alphalattice.capabilities.domain_contracts import source_identity
-    from alphalattice.kernel.clock import wall_time_ns
 
-    clock = wall_time_ns() + 10_000_000_000  # a settled scratch tree without waiting on its clock
-    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+    clock = _settled_clock(monkeypatch)
     if edit == "same-tick rewrite":
         model = source / MODEL_PATH
         # A same-size rewrite sees the exact same stamp on a coarse filesystem within its tick.
-        file_stamp = source_identity.file_stamp
-        racy = (*file_stamp(model)[:3], clock, clock)
-        monkeypatch.setattr(source_identity, "os_name", "nt")
+        trust = source_identity.FileDigestTrust
+        version = trust.version
+        racy = (*trust.stamp(model)[:3], clock, clock)
         monkeypatch.setattr(
-            source_identity,
-            "file_stamp",
-            lambda path: racy if path == model else file_stamp(path),
+            trust,
+            "version",
+            staticmethod(lambda path: (True, racy) if path == model else version(path)),
         )
 
     closures: list[object] = []
@@ -577,15 +715,38 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     monkeypatch.setattr(source_identity, "canonical_hash", hashed)
     monkeypatch.setattr(Path, "read_bytes", read)
 
+    run = uuid4().hex
+
     def identity(role="EXAMPLE") -> str:
         return source_rule_closure_hash(
             root=tmp_path,
             tracked_paths=("src/alphalattice/control/host/entry.py",),
             semantic_owner="host",
-            numerical_role=role,
+            numerical_role=f"{role}:{run}",  # this run's own: a process holds what it read
         )
 
-    before = identity()
+    if edit == "unchanged":
+        model = source / MODEL_PATH
+        observations = []
+        read_version = source_identity.FileDigestTrust.version
+
+        def observe_version(path):
+            if path == model:
+                observations.append(path)
+            return read_version(path)
+
+        with monkeypatch.context() as probe:
+            probe.setattr(source_identity.FileDigestTrust, "version", staticmethod(observe_version))
+            before = identity()
+        assert len(observations) == 2  # opening and final confirmation for one acquired source
+    elif edit == "same-tick rewrite":  # a first read inside the racy window is withheld
+        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
+            identity()
+        with source_identity.observe_source_closures(lambda _closure: None):
+            before = identity()
+        closures.clear()
+    else:
+        before = identity()
     if edit != "same-tick rewrite":
         assert identity() == before
         assert len(closures) == 1
@@ -601,23 +762,86 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     else:
         change(source)
     role = "ALSO_EXAMPLE" if edit == "module shared by two roles" else "EXAMPLE"
-    assert (Seen.SAME if identity(role) == before else Seen.ROTATES) is expected
+    if edit == "same-tick rewrite":  # still withheld: nothing unsettled is ever held
+        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
+            identity()
+        closures.clear()
+    else:  # a settled read is held: this process keeps it
+        assert identity() == before
+    with source_identity.observe_source_closures(lambda _closure: None):  # a new process's read
+        after = identity(role)
+    assert (Seen.SAME if after == before else Seen.ROTATES) is expected
     if edit == "unchanged":
-        assert len(closures) == 1 and source_reads == initial_reads
+        assert len(closures) == 2 and source_reads == initial_reads
         reached: list[dict[str, str]] = []
         with source_identity.observe_source_closures(reached.append):
             assert identity() == before
         assert [sorted(closure) for closure in reached] == [modules]
     elif edit == "module shared by two roles":
         assert len(closures) == 2 and source_reads == initial_reads
-    elif edit in ("constant changed", "same-tick rewrite", "rewrite with restored mtime"):
+        _assert_shared_advancement_source_stamp(source / MODEL_PATH, identity, monkeypatch)
+    elif edit == "same-tick rewrite":
+        assert (
+            len(closures) == 1 and source_reads[len(initial_reads) :] == [source / MODEL_PATH] * 2
+        )
+    elif edit in ("constant changed", "rewrite with restored mtime"):
         assert len(closures) == 2 and source_reads[len(initial_reads) :] == [source / MODEL_PATH]
+
+
+def _assert_shared_advancement_source_stamp(model, identity, monkeypatch):
+    from os import utime
+
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.control.product_host.composition import decision_advancement
+
+    monkeypatch.setattr(
+        decision_advancement, "source_rule_closure_hash", lambda **_: identity("ADVANCEMENT")
+    )
+    for getter in ("scoring_identity", "calibration_identity", "decision_identity"):
+        monkeypatch.setattr(decision_advancement, getter, lambda role=getter: identity(role))
+    implementation = decision_advancement.DecisionAdvancementApplication.implementation
+    before = implementation(None)
+    versions = []
+    trust = source_identity.FileDigestTrust
+    read_version = trust.version
+
+    def counted(path):
+        versions.append(path)
+        return read_version(path)
+
+    monkeypatch.setattr(trust, "version", staticmethod(counted))
+    stamp = model.stat()
+    original = model.read_text(encoding="utf-8")
+
+    def replace_source(contents):
+        staged = model.with_suffix(".next")
+        staged.write_text(contents, encoding="utf-8", newline="\n")
+        utime(staged, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        staged.replace(model)
+
+    with source_identity.source_read_admission(lambda: None):  # one process reads one identity
+        assert implementation(None) == before
+        with source_identity.source_role_acquisition(fresh=True):
+            assert implementation(None) == before
+            assert implementation(None) == before
+        assert versions.count(model) == 0  # each call, each acquisition: the process's read
+        with source_identity.source_role_acquisition():
+            assert identity("COLD_FIRST") != identity("COLD_SECOND")
+        assert versions.count(model) == 2  # one opening and one stability check
+        replace_source(original.replace("SHIFT = 1", "SHIFT = 2"))
+        with source_identity.source_role_acquisition(fresh=True):
+            assert implementation(None) == before  # this process runs the code it imported
+        with source_identity.observe_source_closures(lambda _closure: None):
+            assert implementation(None) != before  # a process started after the edit
+        replace_source(original)
+        with source_identity.observe_source_closures(lambda _closure: None):
+            assert implementation(None) == before
 
 
 @pytest.mark.proves("domain_contracts.source_identity_survives_relocation")
 @pytest.mark.parametrize("numerical", [False, True], ids=["external", "numerical"])
 def test_a_rule_closure_carries_the_semantic_binding_of_an_import(
-    tmp_path: Path, numerical: bool
+    tmp_path: Path, numerical: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Requirement (LAWS.md ID3): both closure forms preserve resolved source identity on a move."""
     from alphalattice.capabilities.domain_contracts.source_identity import (
@@ -626,6 +850,7 @@ def test_a_rule_closure_carries_the_semantic_binding_of_an_import(
         source_rule_closure_hash,
     )
 
+    _settled_clock(monkeypatch)
     entry = "src/alphalattice/control/host/entry.py"
     entry_module = "alphalattice.control.host.entry"
     binding = "alphalattice.kernel.storage"
@@ -675,11 +900,147 @@ def test_a_rule_closure_carries_the_semantic_binding_of_an_import(
     assert before[2] != different[2]
 
 
+_CACHED_TREE = {
+    "investment/__init__.py": "",
+    "investment/desk/__init__.py": "",
+    "investment/desk/model.py": (
+        "from alphalattice.investment.desk.helper import scale\n\n\ndef fit():\n"
+        "    return scale() + 1\n"
+    ),
+    "investment/desk/helper.py": "def scale():\n    return 2\n",
+}
+
+
+def _resealed(entry: Path, old: str, new: str) -> None:
+    """The entry rewritten and named after its new bytes, as a writer that sealed it would."""
+    from alphalattice.kernel.identity import FileDigestTrust, blake3_hex
+
+    text = entry.read_text(encoding="utf-8").replace(old, new, 1)
+    entry.unlink()
+    partial = entry.with_name("rewritten")
+    partial.write_text(text, encoding="utf-8")
+    own = blake3_hex(FileDigestTrust.fresh_digest(partial))
+    partial.replace(entry.with_name(f"{entry.name.rsplit('.', 2)[0]}.{own}.json"))
+
+
+def _altered(entry: Path) -> None:
+    """The entry's template changed in place, its name kept: still a form the walk reads."""
+    text = entry.read_text(encoding="utf-8")
+    entry.write_text(text.replace('"template": ["', '"template": ["x', 1), encoding="utf-8")
+
+
+_DAMAGED = {  # the file's own digest no longer matches its name
+    "corrupt entry": lambda entry: entry.write_bytes(b"not json"),
+    "partial entry": lambda entry: entry.write_bytes(
+        entry.read_bytes()[: entry.stat().st_size // 2]
+    ),
+    "altered form": _altered,
+    # resealed: its digest matches, its key or its form does not
+    "another key": lambda entry: _resealed(entry, '"package": "', '"package": "other.'),
+    "damaged form, key kept": lambda entry: _resealed(
+        entry, '"imports": [', '"imports": [["bogus"], '
+    ),
+}
+_RESEALED = ("another key", "damaged form, key kept")
+CACHE_CASES = (
+    "miss",
+    "hit",
+    *_DAMAGED,
+    "changed between reads",
+    "changed canonicaliser",
+    "changed bytes",
+)
+
+
+@pytest.mark.proves("domain_contracts.source_identity_cache_keyed_by_what_decides")
+@pytest.mark.parametrize(
+    "case", CACHE_CASES, ids=[case.replace(",", "").replace(" ", "-") for case in CACHE_CASES]
+)
+def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_parsed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """requirement (LAWS.md ID1): a cached canonical form gives a cold parse's digests, any entry
+    it cannot prove from the one read it decodes is parsed again, and no older file is removed."""
+
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.capabilities.domain_contracts.source_identity import (
+        NumberDecidingRule,
+        canonical_closure,
+    )
+    from alphalattice.kernel.config import CACHE_ROOT_ENV
+    from alphalattice.kernel.identity import file_facts
+
+    tree = tmp_path / "tree"
+    for relative, text in _CACHED_TREE.items():
+        path = tree / "src" / "alphalattice" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    entry, rule = (
+        ("alphalattice.investment.desk.model",),
+        NumberDecidingRule(frozenset({"desk"}), frozenset()),
+    )
+    # each call keys its process memo anew, as a new process would, unique to this run
+    monkeypatch.setattr(source_identity, "change_xxh3_128_hex", lambda _: uuid4().hex)
+    parses: list[str] = []
+    parse = ast.parse
+    monkeypatch.setattr(
+        ast,
+        "parse",
+        lambda source, *args, **kwargs: parses.append("") or parse(source, *args, **kwargs),
+    )
+
+    def digests(cache: Path) -> tuple[dict[str, str], int]:
+        monkeypatch.setenv(CACHE_ROOT_ENV, str(cache))
+        parses.clear()
+        return canonical_closure(entry, root=tree, rule=rule), len(parses)
+
+    cold, modules = digests(tmp_path / "cold")
+    (folder,) = (tmp_path / "cold" / "source-identity").iterdir()  # <cache tag>-<canonicaliser>
+    assert folder.name.startswith(f"{sys.implementation.cache_tag}-")
+    cache = tmp_path / "cache"
+    folder = cache / "source-identity" / folder.name
+    older = folder.with_name(f"{sys.implementation.cache_tag}-{'0' * 64}")
+    expected, parsed, left = cold, modules, set()
+    if case == "changed canonicaliser":
+        older.mkdir(parents=True)
+        (older / f"{'1' * 64}-alphalattice.{'2' * 64}.json").write_text("{}", encoding="utf-8")
+        (older / "notes.txt").write_text("not the cache's", encoding="utf-8")
+        left = {kept.name for kept in older.iterdir()}
+    elif case != "miss":
+        digests(cache)
+    for kept in folder.glob("*.json") if case in _DAMAGED else ():
+        _DAMAGED[case](kept)
+    hashed = file_facts.whole_digest
+    if case == "changed between reads":
+
+        def changing(handle: Any, kept: list[bytes] | None = None) -> str:
+            digest = hashed(handle, kept)
+            _altered(Path(handle.name))  # after its one read, before any decode
+            return digest
+
+        monkeypatch.setattr(file_facts, "whole_digest", changing)
+    if case in ("hit", "changed between reads"):
+        parsed = 0  # the bytes decoded are the bytes proved, so the form is the one written
+    if case == "changed bytes":
+        helper = tree / "src" / "alphalattice" / "investment" / "desk" / "helper.py"
+        helper.write_text("def scale():\n    return 3\n", encoding="utf-8")
+        expected, parsed = digests(tmp_path / "cold-changed")[0], 1
+        assert expected != cold
+    assert digests(cache) == (expected, parsed)
+    if case == "changed between reads":  # each entry, changed in place, is now a miss
+        monkeypatch.setattr(file_facts, "whole_digest", hashed)
+        assert digests(cache) == (expected, modules)
+    assert digests(cache) == (expected, 0)  # every entry now reads back
+    assert {kept.name for kept in older.iterdir()} == left if older.exists() else not left
+    stale = modules if case in _RESEALED else 0  # a resealed entry stays beside the new one
+    assert len(list(folder.glob("*.json"))) == modules + stale + (case == "changed bytes")
+
+
 def test_a_span_moves_no_identity_and_any_other_form_reads_as_written() -> None:
     """A span moves no identity and any other form reads as written."""
 
     from alphalattice.capabilities.domain_contracts.source_identity import (
-        source_bytes_syntax_sha256 as digest,
+        source_bytes_syntax_digest as digest,
     )
 
     plain = (
@@ -925,7 +1286,7 @@ def test_a_schema_hash_binds_the_structure_and_never_the_prose() -> None:
         "type": "object",
         "properties": {"exposure": {"type": "number", "default": 1.0}},
     }
-    same = "fd386cd7c291dda258a92802aa685ed951a6245cd709c93bb0e928408db072ef"
+    same = "blake3:0ec3e68bc13c78ea0f15224c610d0dca2f85ecc17994aa6fac186cf9dabd8c64"
     golden = [
         (schema_structure(schema), same),
         (schema_structure(schema), same),
@@ -937,11 +1298,11 @@ def test_a_schema_hash_binds_the_structure_and_never_the_prose() -> None:
                     "properties": {"exposure": {"type": "number", "default": 2.0}},
                 }
             ),
-            "204ebfe014853d5dba669f524ff7131e08481e266034c76476c2c11c4ed154b0",
+            "blake3:8a653ee96783d88ca5b143112b30a5c15cdb194562a8ad1cbf32f211b1f0fbad",
         ),
         (
             {"fees": [float("nan"), -0.0]},
-            "608b43c138fe874c06e8d57d07e21b01ea8e6696fceb1b84d1896abf2614a46a",
+            "blake3:93c1bea9c9fef87315b8341c258a5f9a092b03485bd572613142f265c107bfcc",
         ),
     ]
     for value, expected in golden:
@@ -987,6 +1348,9 @@ _SCHEMA_DISPLAYS = frozenset(
             "src/alphalattice/oversight/chief_risk_officer/decision/book_evidence.py",
             "PortfolioReviewAnswer",
         ),
+        # The interface inventory displays the plugin contract schemas and has no identity readers.
+        ("src/devtools/architecture/interface_registry.py", "TypeAdapter"),
+        ("src/devtools/architecture/interface_registry.py", "contract"),
         # The compatibility manifest displays typed contracts; neither schema feeds a hash.
         ("src/devtools/architecture/operation_registry.py", "PortfolioResearchRequestDocument"),
         ("src/devtools/architecture/operation_registry.py", "model"),
@@ -1049,9 +1413,36 @@ def test_preparation_identity_tracks_the_data_rule_and_not_grant_mechanics(tmp_p
     grant = tmp_path / "src/alphalattice/control/data_platform/delegation.py"
     grant.write_text("GRANT = 1\n", encoding="utf-8")
     monkeypatch.setattr(application, "resolve_playpen_root", lambda _: tmp_path)
+    _settled_clock(monkeypatch)
+
+    def started() -> str:  # a process started now; this one holds what it first read
+        with observe_source_closures(lambda _closure: None):
+            return str(application._implementation())
+
     before = application._implementation()
     grant.write_text("GRANT = 2\n", encoding="utf-8")
-    assert application._implementation() == before
+    assert application._implementation() == before == started()
     rule = tmp_path / "src/alphalattice/control/data_platform/data_decision_rule.py"
     rule.write_text("VALUE = 2\n", encoding="utf-8")
-    assert application._implementation() != before
+    assert application._implementation() == before != started()
+
+
+@pytest.mark.proves("domain_contracts.source_identity_reads_alike_on_every_python")
+def test_a_module_reads_the_same_syntax_on_every_supported_python() -> None:
+    """A module's identity text is the one Python 3.12 wrote, so moving the interpreter moves no
+    identity: newer interpreters' empty fields stay written, and a type parameter's absent default
+    (PEP 696) writes nothing."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+
+    text = "def f[T](x: T) -> T:\n    return x\n"
+    assert source_identity._dumped(ast.parse(text)) == (
+        "Module(body=[FunctionDef(name='f', args=arguments(posonlyargs=[], args=[arg(arg='x', "
+        "annotation=Name(id='T', ctx=Load()))], kwonlyargs=[], kw_defaults=[], defaults=[]), "
+        "body=[Return(value=Name(id='x', ctx=Load()))], decorator_list=[], "
+        "returns=Name(id='T', ctx=Load()), type_params=[TypeVar(name='T')])], type_ignores=[])"
+    )
+    template = source_identity._canonical_tree(ast.parse(text), ("module", "alphalattice")).template
+    assert template == (
+        "Module([FunctionDef('f',arguments([],[arg('x',Name('T',Load),None,),],None,[],[],None,[],),"
+        "[Return(Name('x',Load),),],[],Name('T',Load),None,[TypeVar('T',None,),],),],[],)",
+    )

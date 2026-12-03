@@ -23,6 +23,7 @@ from the workspace's consent and network control (`alphalattice evidence-consent
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import re
@@ -33,31 +34,57 @@ import tempfile
 import threading
 import time
 import webbrowser
-from contextlib import suppress
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, suppress
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from threading import Lock
+from typing import Any, BinaryIO
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    WorkspaceDataRootRefusal,
+    command_prefix,
+    recorded_data_root,
+    runtime_json,
+)
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE as ANSWER_LANGUAGE,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    add_residency_options,
+    agent_session,
     terminal_serve_command,
     worded,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import safe_failure_code
+from alphalattice.interface.local_application.request_offers import join, shell
+from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
+from alphalattice.interface.local_application.thin_cli import (
+    HOST_RESIDENT_INVALID,
+    configured_residency,
+    connect_current_host,
+    connection_path,
+    ended_path,
+    matches_host_build,
+    resident_host,
+)
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
     OPEN_THE_WORKBENCH,
 )
+from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.resources import bound_native_threads, raise_open_file_limit
 
 from .process_job import ChildJob
-from .workspace_folder import RESEARCH_WORKSPACE_MANIFEST_NAME, holds_foreign_files
+from .workspace_folder import holds_foreign_files
 
 # The Host's session (and the numerical libraries it brings) is imported in `main`, never here:
 # a Host run as `-m` this module has each spawned worker re-import it first, before the worker
@@ -145,7 +172,7 @@ def _wait_for_stop_on_stdin() -> None:
             waiting, pending = wintypes.DWORD(), b""
             while kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(waiting), None):
                 if not waiting.value:
-                    time.sleep(0.2)
+                    pause(0.2)
                     continue
                 chunk = os.read(descriptor, waiting.value)
                 if not chunk:
@@ -159,10 +186,17 @@ def _wait_for_stop_on_stdin() -> None:
             return
 
 
-READY_SECONDS = 300
-"""How long a detached launch waits for its Host to report it serves."""
 HANDED_KEY = "key=<from the launcher>"
 """What a detached Host prints in place of the launch key its launcher made and holds."""
+READY_VARIABLE = "ALPHALATTICE_HOST_READY"
+"""Where a detached launch names the pipe its Host writes one byte to once it serves."""
+_OBSERVED = tuple(
+    words.partition("{reason}")[0]
+    for words in runtime_json("config/registries/messages.json")["entries"]["host.memory_observed"][
+        "words"
+    ].values()
+)
+"""How a Host's start line that observes its memory budget begins, in each language."""
 
 
 def _refusal(
@@ -172,6 +206,7 @@ def _refusal(
     *,
     message_id: str | None = None,
     terminal_command: list[str] | None = None,
+    terminal_environment: dict[str, str] | None = None,
     terminal_routes: list[dict[str, str]] | None = None,
     launch_context: dict[str, int | None] | None = None,
     cause: str | None = None,
@@ -189,6 +224,8 @@ def _refusal(
         answer["message_id"] = message_id
     if terminal_command is not None:
         answer["terminal_command"] = terminal_command
+    if terminal_environment is not None:
+        answer["terminal_environment"] = terminal_environment
     if terminal_routes is not None:
         answer["terminal_routes"] = terminal_routes
     if launch_context is not None:
@@ -201,6 +238,16 @@ def _refusal(
         answer["workspaces"] = workspaces
     print(json.dumps(answer), flush=True)
     return 2
+
+
+def refuse_residency_setting() -> int:
+    """Name the invalid launch setting without exposing its contents."""
+    return _refusal(
+        HOST_RESIDENT_INVALID,
+        str(worded("host.resident_invalid")),
+        "SET_HOST_RESIDENT_TO_0_OR_1",
+        message_id="host.resident_invalid",
+    )
 
 
 def attached_child(command: list[str], *, env: dict[str, str]) -> int:
@@ -222,12 +269,15 @@ def attached_child(command: list[str], *, env: dict[str, str]) -> int:
         )
 
 
-def _spawn_detached(command: list[str], log: Any, key: str) -> subprocess.Popen[bytes]:
+def _spawn_detached(
+    command: list[str], log: Any, key: str, ready: int | None = None
+) -> subprocess.Popen[bytes]:
     """Start the Host apart from this process: its own process group (session), no console
     window and no standard input, and out of this process's Job where the Job allows it (a
     Codex turn ends its shell's children, by its tree or its Job).
 
-    Denied Job breakaway raises; no still-held child is started.
+    Denied Job breakaway raises; no still-held child is started. ``ready``, a pipe's write
+    end, is the one descriptor the Host inherits: it writes there once it serves.
     """
     # The new interpreter imports this same source, as `entry.serve` gives its child.
     source = str(Path(__file__).resolve().parents[4])
@@ -237,17 +287,16 @@ def _spawn_detached(command: list[str], log: Any, key: str) -> subprocess.Popen[
         "PYTHONPATH": source + os.pathsep + inherited if inherited else source,
         "PYTHONFAULTHANDLER": "1",
         LAUNCH_KEY_VARIABLE: key,
+        **({} if ready is None else {READY_VARIABLE: spawn.descriptor_name(ready)}),
     }
-    return spawn.detached(command, log=log, env=environment)
+    return spawn.detached(command, log=log, env=environment, inherit=ready)
 
 
 def _names_a_host(workspace: Path) -> bool:
     """Whether a Host left its connection here: whether that Host serves is the launch's to read."""
-    from alphalattice.interface.local_application import client  # lazy: only a refusal's path.
-
     try:
-        return client.LocalResearchConnection.path(workspace).exists()
-    except client.LocalResearchClientError:
+        return connection_path(workspace).exists()
+    except ValueError:
         return True  # a record that leaves the workspace is refused by name at that read
 
 
@@ -276,6 +325,57 @@ def _workspace_refusal(workspace: Path) -> int | None:
     return None
 
 
+def detached_refusal(workspace: Path, *, stop_on_stdin: bool) -> int | None:
+    """Answer a detached launch refusal before reading the workspace's CPU policy."""
+    if stop_on_stdin:
+        return _refusal(
+            "local_web.detach_with_stop_on_stdin",
+            "A detached Host has no standard input to stop on; `alphalattice host stop` stops "
+            "it. Drop --stop-on-stdin, or --detach for an attached Host.",
+            "DROP_ONE_OF_DETACH_AND_STOP_ON_STDIN",
+        )
+    return _workspace_refusal(workspace)
+
+
+def _open_launch_log(path: Path) -> BinaryIO:
+    """Allow the launcher to retire a refused log while its inherited handle closes."""
+    if sys.platform != "win32":
+        return path.open("wb")
+    import _winapi  # lazy: constants and handle cleanup for the Windows log
+    import ctypes  # lazy: native sharing mode for the Windows log
+    import msvcrt  # lazy: hand the Windows log handle to Python's file owner
+    from ctypes import wintypes  # lazy: native argument and handle types for the Windows log
+
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    create.restype = wintypes.HANDLE
+    share = 0x7  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    handle = create(str(path), _winapi.GENERIC_WRITE, share, None, _winapi.OPEN_EXISTING, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    descriptor = None
+    try:
+        descriptor = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+        return os.fdopen(descriptor, "wb")
+    except BaseException as error:
+        try:
+            if descriptor is None:
+                _winapi.CloseHandle(handle)
+            else:
+                os.close(descriptor)
+        except OSError as cleanup:
+            error.add_note(f"Closing the detached launch log: {cleanup}")
+        raise
+
+
 def _detach(
     arguments: argparse.Namespace, host_interpreter: Path | None = None, new_research: bool = False
 ) -> int:
@@ -287,15 +387,10 @@ def _detach(
     shell: `alphalattice host stop` stops the Host. The log sits in the temporary directory,
     since a new workspace must be empty until the Host initializes it.
     """
-    if arguments.stop_on_stdin:
-        return _refusal(
-            "local_web.detach_with_stop_on_stdin",
-            "A detached Host has no standard input to stop on; `alphalattice host stop` stops "
-            "it. Drop --stop-on-stdin, or --detach for an attached Host.",
-            "DROP_ONE_OF_DETACH_AND_STOP_ON_STDIN",
-        )
-    if (workspace_refusal := _workspace_refusal(arguments.workspace)) is not None:
-        return workspace_refusal
+    with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
+        existing = connect_current_host(arguments.workspace.resolve(), READY_SECONDS)
+        if existing is not None:
+            existing[1].close()
     descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
     os.close(descriptor)
     log_path, key = Path(name), secrets.token_urlsafe(32)
@@ -308,11 +403,15 @@ def _detach(
         "--port",
         str(arguments.port),
         *(["--no-browser"] if arguments.no_browser else []),
+        *(["--resident"] if getattr(arguments, "resident", False) else []),
+        *(["--no-resident"] if getattr(arguments, "no_resident", False) else []),
     ]
+    reader, writer = os.pipe()
     try:
-        with log_path.open("wb") as log:
-            host = _spawn_detached(command, log, key)
+        with _open_launch_log(log_path) as log:
+            host = _spawn_detached(command, log, key, writer)
     except PermissionError as error:
+        os.close(reader)
         from alphalattice.interface.local_application import client
 
         with suppress(client.LocalResearchClientError, OSError):
@@ -331,6 +430,10 @@ def _detach(
             win32_error = error.winerror
         else:
             win32_error = None
+        terminal_environment = None
+        with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
+            if recorded_data_root(arguments.workspace) is None:
+                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
         return _refusal(
             "local_web.detached_breakaway_denied",
             str(worded(message_id)),
@@ -351,30 +454,51 @@ def _detach(
             terminal_command=terminal_serve_command(
                 arguments.workspace, port=arguments.port, new_research=new_research
             ),
+            terminal_environment=terminal_environment,
         )
-    deadline = time.monotonic() + READY_SECONDS
-    while time.monotonic() < deadline:
-        text = log_path.read_text(encoding="utf-8", errors="replace")
-        launch = next(
-            (line for line in text.splitlines() if line.startswith("Portfolio Research")), None
-        )
-        if launch is not None and "Loopback only." in text:
-            from alphalattice.interface.local_application import client
+    except BaseException:
+        os.close(reader)
+        raise
+    finally:
+        os.close(writer)  # the Host holds the one write end left, so its end closes the pipe
+    return _heard_from(arguments, host, reader, log_path, key)
 
-            with suppress(client.LocalResearchClientError):
-                ready = client.LocalResearchClient(
-                    arguments.workspace, timeout=READY_SECONDS
-                ).request(
-                    {"operation": "OPERATION_LIST", "schema_operation": "HOST_STOP"},
-                    timeout=deadline - time.monotonic(),
-                )
-                if "HOST_STOP" in ready.get("operation_fields", {}):
-                    return _served(
-                        arguments, launch.replace(HANDED_KEY, f"key={key}"), host, log_path
-                    )
-        if host.poll() is not None:
-            return _failed_start(arguments.workspace, host, text, log_path)
-        pause(0.2)
+
+def _heard_from(
+    arguments: argparse.Namespace,
+    host: subprocess.Popen[bytes],
+    reader: int,
+    log_path: Path,
+    key: str,
+) -> int:
+    """The detached start's answer from its Host: served once its ready byte came and it serves
+    `HOST_STOP`; its own refusal, read from the log it left, once it ended; else stopped as not
+    ready. One deadline holds the byte, the Host's exit and the serving check together."""
+    deadline = time.monotonic() + READY_SECONDS
+    said = _ready(reader, READY_SECONDS)
+    if said == b"":  # the Host ended without serving: its pipe closed with it
+        with suppress(subprocess.TimeoutExpired):
+            host.wait(timeout=max(deadline - time.monotonic(), 0.0))
+        if host.returncode is not None:  # its last words are in the log once it has ended
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+            return _failed_start(
+                arguments.workspace, host, text, log_path, deadline - time.monotonic()
+            )
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    launch = next(
+        (line for line in text.splitlines() if line.startswith("Portfolio Research")), None
+    )
+    if said and launch is not None and (left := deadline - time.monotonic()) > 0:
+        from alphalattice.interface.local_application import client  # lazy: the serving check only
+
+        with suppress(client.LocalResearchClientError):  # its bound is the client's: no floor
+            answered = client.LocalResearchClient(arguments.workspace, timeout=left).request(
+                {"operation": "OPERATION_LIST", "schema_operation": "HOST_STOP"}
+            )
+            if "HOST_STOP" in answered.get("operation_fields", {}):
+                observed = [line for line in text.splitlines() if line.startswith(_OBSERVED)]
+                launch = launch.replace(HANDED_KEY, f"key={key}")
+                return _served(arguments, "\n".join([launch, *observed[:1]]), host, log_path)
     spawn.stop_tree(host.pid)
     return _refusal(
         "local_web.detached_host_not_ready",
@@ -382,6 +506,36 @@ def _detach(
         f"Its log is {log_path}. Run alphalattice serve again.",
         "SERVE_AGAIN",
     )
+
+
+def _ready(reader: int, seconds: float) -> bytes | None:
+    """The detached Host's ready byte; b"" once it ended without one, its pipe closed with it;
+    None when it said neither within ``seconds``. The read blocks in its own thread, which ends
+    on the byte, on the Host's end, or on its stop after the bound."""
+    heard: list[bytes] = []
+
+    def read() -> None:
+        with os.fdopen(reader, "rb", buffering=0) as pipe:
+            heard.append(pipe.read(1))
+
+    reading = threading.Thread(target=read, name="host-ready", daemon=True)
+    reading.start()
+    reading.join(seconds)
+    return heard[0] if heard else None
+
+
+def stop_command(workspace: Path) -> str:
+    """The stop line's command, as the person launched this one (`command_prefix`): their own
+    launch and data root, then this workspace's `host stop`."""
+    return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
+
+
+def workbench_step(environ: Mapping[str, str]) -> str | None:
+    """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
+    when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
+    link and the stop line; an agent on a Host already serving reads the same step in its
+    Session's first answer (`workbench`)."""
+    return OPEN_THE_WORKBENCH if agent_session(environ) is not None else None
 
 
 def _served(
@@ -400,26 +554,53 @@ def _served(
         stream.reconfigure(encoding="utf-8")
     print(f"STARTED: a Host now serves {workspace} at {address[0] if address else 'its link'}.")
     print(launch)
+    idle = (
+        "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
+        if not getattr(arguments, "resident", False)
+        else ""
+    )
     print(
         f"Loopback only. This Host (process {host.pid}) runs apart from the shell that "
-        f"started it and outlives it; `alphalattice host stop` stops it. Log: {log_path}\n"
-        f"{str(worded('host.idle')).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)}",
+        f"started it and outlives it; `{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
         flush=True,
     )
-    if arguments.no_browser:
-        print(OPEN_THE_WORKBENCH, flush=True)
+    step = workbench_step(process_config().public) if arguments.no_browser else None
+    if step:
+        print(step, flush=True)
     return 0
 
 
 def _failed_start(
-    workspace: Path, host: subprocess.Popen[bytes] | None, text: str, log_path: Path
+    workspace: Path,
+    host: subprocess.Popen[bytes] | None,
+    text: str,
+    log_path: Path,
+    seconds: float = READY_SECONDS,
 ) -> int:
-    """Reuse only the exact authenticated serving Host; preserve unverified discovery and lease."""
+    """Reuse only the exact authenticated serving Host; preserve unverified discovery and lease.
+    Its verification spends only the ``seconds`` its start has left, and none left is unverified."""
+    if host is not None and host.returncode == 2 and (refused := _data_start_refusal(text)):
+        code, detail = refused
+        if code == "data_layer.extension_unavailable":
+            return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
+        result = _root_held(workspace, detail, seconds)
+        if result == 0:
+            log_path.unlink(missing_ok=True)
+        return result
     if host is None or "workspace_runtime.writer_already_owned" in text:
         from alphalattice.interface.local_application import client
 
         try:
-            reader = client.LocalResearchClient(workspace, timeout=READY_SECONDS)
+            if seconds <= 0:  # nothing of the start's deadline is left to verify with
+                raise TimeoutError
+            reader = client.LocalResearchClient(workspace, timeout=seconds)
+            connection = getattr(reader, "connection", None)
+            if not matches_host_build(
+                getattr(connection, "build_version", None),
+                getattr(connection, "build_code", None),
+                getattr(connection, "build_stamp", None),
+            ):
+                raise ValueError("local_client.connection_unreadable")
             body = reader.activity(limit=1)
             observer = body.get("observer")
             serving = observer.get("host") if isinstance(observer, dict) else None
@@ -443,7 +624,9 @@ def _failed_start(
                 str(worded(message_id)),
                 "READ_THE_HOST_LOG",
                 message_id=message_id,
-                cause=safe_failure_code(str(error)) or "local_client.connection_unreadable",
+                cause="local_web.detached_host_not_ready"
+                if seconds <= 0
+                else safe_failure_code(str(error)) or "local_client.connection_unreadable",
                 host_log=str(log_path),
             )
         log_path.unlink(missing_ok=True)
@@ -452,7 +635,7 @@ def _failed_start(
         served = {
             "workspace": str(workspace.resolve()),
             "address": reader.connection.url,
-            "host": profile,
+            "host": {**profile, "memory": serving.get("memory")},
             "message_id": message_id,
             "detail": str(worded(message_id)).format(**profile),
         }
@@ -473,12 +656,104 @@ def _failed_start(
     )
 
 
+def _data_start_refusal(text: str) -> tuple[str, str] | None:
+    """Read the detached child's final relayable data-start refusal."""
+    codes = ("data_layer.host_running", "data_layer.extension_unavailable")
+    line = next(
+        (
+            line
+            for line in reversed(text.splitlines())
+            if line.startswith("{") and any(code in line for code in codes)
+        ),
+        None,
+    )
+    if line is None:
+        return None
+    try:
+        answer = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(answer, dict):
+        return None
+    code, detail = answer.get("failure_code"), answer.get("detail")
+    if code in codes and isinstance(detail, str) and detail:
+        return code, detail
+    return None
+
+
+def _root_held(workspace: Path, detail: str, seconds: float) -> int:
+    """Name the authenticated serving Host when the data-root lock has another holder."""
+    answer: dict[str, object] = {
+        "status": "REFUSED",
+        "failure_code": "data_layer.host_running",
+        "next_action": "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+        "detail": detail,
+    }
+    if seconds > 0:
+        with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
+            if (found := resident_host(seconds)) is not None:
+                record, exchange = found
+                exchange.close()
+                serving = Path(record["workspace"]).resolve()
+                answer.update(
+                    address=record["url"],
+                    workspace=str(serving),
+                    stop_command=stop_command(serving),
+                    next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+                )
+                if serving == workspace.resolve():
+                    del answer["failure_code"]
+                    answer.update(
+                        status="ALREADY_SERVING",
+                        next_action="USE_THE_SERVING_HOST",
+                        detail=f"The Host at {record['url']} already serves this workspace.",
+                    )
+    print(json.dumps(answer), flush=True)
+    return 0 if answer["status"] == "ALREADY_SERVING" else 2
+
+
+def prepare_native_threads(workspace: Path) -> None:
+    """Resolve the workspace's startup CPU budget before loading runtime owners."""
+    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: CPU
+        current_allowed_logical_processors,
+    )
+    from alphalattice.evidence.alternative_evidence.runtime.execution import (  # lazy: startup
+        CpuBudgetStore,
+        safe_intra_op_threads,
+    )
+
+    allowed = len(current_allowed_logical_processors()) or 1
+    budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
+    bound_native_threads(
+        safe_intra_op_threads(allowed) if budget == "auto" else min(allowed, budget)
+    )
+
+
+@contextmanager
+def served_process(
+    *, ended: Path | None = None, host_instance: str | None = None
+) -> Iterator[None]:
+    """Serve in the Host's own process tree, then hand its stopped heap to the process's end.
+
+    Once the serving returns, every close has, so the interpreter's finalizing collections
+    would only walk objects the exit frees anyway: about 0.5 to 0.8 s of a Host's stop after
+    first use, measured on Windows and macOS. Frozen, those passes skip them; reference counting
+    still frees each one, and the atexit callbacks still close the storage sessions. Only the
+    process that ends next serves in it: a frozen heap is never collected again.
+    """
+    raise_open_file_limit()
+    with spawn.current_tree("host", ended=ended, host_instance=host_instance):
+        yield
+    gc.freeze()
+
+
 def main(
     argv: list[str] | None = None,
     *,
     host_interpreter: Path | None = None,
     new_research: bool = False,
     own_process_tree: bool = False,
+    native_threads_prepared: bool = False,
 ) -> int:
     """Run the declared command and return its exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -490,6 +765,7 @@ def main(
         help="0 lets the operating system choose, which is the safe default",
     )
     parser.add_argument("--no-browser", action="store_true")
+    add_residency_options(parser)
     parser.add_argument(
         "--stop-on-stdin",
         action="store_true",
@@ -503,22 +779,51 @@ def main(
         "once it serves; `alphalattice host stop` stops it.",
     )
     arguments = parser.parse_args(argv)
+    configured = configured_residency()
+    if configured is None:
+        return refuse_residency_setting()
+    arguments.resident = not arguments.no_resident and (arguments.resident or configured)
+    if not native_threads_prepared:
+        if (
+            arguments.detach
+            and (
+                refusal := detached_refusal(
+                    arguments.workspace, stop_on_stdin=arguments.stop_on_stdin
+                )
+            )
+            is not None
+        ):
+            return refusal
+        prepare_native_threads(arguments.workspace)
     if arguments.detach:
         return _detach(arguments, host_interpreter, new_research)
+    host_instance = secrets.token_hex(16)
     if own_process_tree:
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
             # The detached launcher verifies it escaped its caller's Job before
             # we enter the serving process's own Job.
-            sys.stdin.read()
-        with spawn.current_tree("host"):
-            return _serve(arguments)
-    return _serve(arguments)
+            released = sys.stdin.read()
+            if process_config().secret(READY_VARIABLE) is not None and released != "1":
+                return 2
+        with served_process(
+            ended=ended_path(arguments.workspace.resolve()), host_instance=host_instance
+        ):
+            return _serve(arguments, host_instance)
+    return _serve(arguments, host_instance)
 
 
-def _serve(arguments: argparse.Namespace) -> int:
+def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
     """Run one Host and drain its work before releasing the service."""
     handed = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
+    trims_idle = arguments.resident or (not handed and not arguments.no_resident)
+    # A detached launch's ready pipe, taken before this Host starts any child of its own.
+    named = consume_secret(READY_VARIABLE)
+    ready = None if named is None else spawn.inherited(named.reveal(), os.O_WRONLY)
 
+    from alphalattice.capabilities.data.errors import DataError  # lazy: startup refusal
+    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: RAM
+        resident_memory_pressure,
+    )
     from alphalattice.control.product_host.composition.local_web_session import (  # lazy: serve
         LocalPortfolioWebSession,
     )
@@ -526,24 +831,46 @@ def _serve(arguments: argparse.Namespace) -> int:
     session = LocalPortfolioWebSession.from_workspace(
         arguments.workspace,
         port=arguments.port,
+        host_instance=host_instance,
     )
+    session.launched_detached = handed
     if not handed:
         session.idle_timeout_seconds = 0
     # `start` is inside the cleanup boundary, not before it. It acquires a
     # workspace lease and starts a worker before it binds a socket, so a failure
     # part-way through is released by `finally`.
     tied = arguments.stop_on_stdin and _stdin_ties()
-    stop = threading.Event()
+    stop, wake = threading.Event(), threading.Event()
+    if trims_idle:
+        session.residency_wake = wake.set
+    shutdown_lock = Lock()
+    shutdown_deadline: float | None = None
+
+    def begin_stop() -> float:
+        nonlocal shutdown_deadline
+        with shutdown_lock:
+            if shutdown_deadline is None:
+                shutdown_deadline = time.monotonic() + HOST_STOP_SECONDS
+            deadline = shutdown_deadline
+        stop.set()
+        wake.set()
+        return deadline
 
     def stopping() -> dict[str, object]:
-        stop.set()
-        if session.dispatcher is not None:
-            session.dispatcher._begin_drain()
+        deadline = begin_stop()
+        dispatcher = session.dispatcher
+        finishing = (
+            []
+            if dispatcher is None
+            else dispatcher._begin_drain(timeout=max(0.0, deadline - time.monotonic()))
+        )
+        if finishing is None:
+            return worded_refusal(
+                {"status": "REFUSED", "failure_code": "local_web_session.writer_still_live"}
+            )
         return {
             **STOPPING,
-            "finishing_task_ids": (
-                [] if session.dispatcher is None else session.dispatcher.finishing()
-            ),
+            "finishing_task_ids": finishing,
         }
 
     def watched() -> None:
@@ -554,11 +881,32 @@ def _serve(arguments: argparse.Namespace) -> int:
     # next step instead of after it, past a caller's wait, with its connection left behind.
     session.stop_requested = stop.is_set
     session.stop_host = stopping
+    session.shutdown_deadline = begin_stop
+    # A detached Host's standard error is its log already; an attached one's is the terminal.
+    warnings_log = None if handed else spawn.route_warnings()
     try:
         if tied:
             # Either way of stopping ends the wait: the input's own, or `host stop`.
             threading.Thread(target=watched, daemon=True).start()
-        session.start()
+        try:
+            session.start()
+        except DataError as error:
+            if error.failure.code == "data_layer.root_moved":
+                return _refusal(
+                    error.failure.code,
+                    str(error),
+                    "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP",
+                )
+            if error.failure.code == "data_layer.extension_unavailable":
+                return _refusal(error.failure.code, str(error), "RESTORE_LOCKED_DATA_DEPENDENCIES")
+            if error.failure.code != "data_layer.host_running":
+                raise
+            if handed:
+                # The parent reports the holder using its remaining start budget.
+                return _refusal(
+                    error.failure.code, str(error), "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+                )
+            return _root_held(arguments.workspace, str(error), READY_SECONDS)
         if stop.is_set():  # stopped while starting: no launch line, no browser; `finally` stops it
             return 0
         # The launch URL gives the browser that opens it the session, and only it (HB):
@@ -574,40 +922,73 @@ def _serve(arguments: argparse.Namespace) -> int:
         # A detached launch holds the key it handed over and prints it itself (never on disk).
         shown = re.sub(r"key=[^&#]+", HANDED_KEY, url) if handed else url
         print(f"Portfolio Research workspace: {shown}")
+        stop_line = stop_command(arguments.workspace.resolve())
         print(
             (
-                "Loopback only. Send 'stop' or close stdin, or run "
-                "`alphalattice host stop`, to stop."
+                f"Loopback only. Send 'stop' or close stdin, or run `{stop_line}`, to stop."
                 if tied
                 else "Loopback only. No standard input holds this Host, so it serves until "
-                "`alphalattice host stop` or its process ends."
+                f"`{stop_line}` or its process ends."
                 if arguments.stop_on_stdin
-                else "Loopback only. Ctrl-C or `alphalattice host stop` to stop."
+                else f"Loopback only. Ctrl-C or `{stop_line}` to stop."
             )
+            + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (
                 "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
-                if handed
+                if handed and not trims_idle
                 else ""
             ),
             flush=True,
         )
-        if arguments.no_browser:
-            print(OPEN_THE_WORKBENCH, flush=True)
-        else:
+        held = spawn.held_memory()
+        if held is not None and held["unproved"]:  # the start says what its budget does
+            print(str(worded("host.memory_observed")).format(reason=held["unproved"]), flush=True)
+        if ready is not None:  # the launch line is in the log: the launcher may relay it now,
+            # before any browser work, which can take longer than the launcher waits
+            with suppress(OSError), os.fdopen(ready, "wb", buffering=0) as pipe:
+                ready = None
+                pipe.write(b"1")
+        if not arguments.no_browser:
             webbrowser.open(url)
-        while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
-            if session.dispatcher is not None and session.dispatcher._idle_expired(
-                session.idle_timeout_seconds, needed
-            ):
-                stopping()
+        elif step := workbench_step(process_config().public):
+            print(step, flush=True)
+        if not trims_idle:
+            while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
+                if session.dispatcher is not None and session.dispatcher._idle_expired(
+                    session.idle_timeout_seconds, needed
+                ):
+                    stopping()
+        else:
+            pressure_at = time.monotonic()
+            while not stop.is_set():
+                wake.clear()
+                if stop.is_set():
+                    break
+                delay = session.seconds_to_trim()
+                if delay is not None:
+                    now = time.monotonic()
+                    pressure = now >= pressure_at and resident_memory_pressure()
+                    if now >= pressure_at:
+                        pressure_at = now + 60
+                    session.trim_idle(memory_pressure=pressure)
+                    delay = session.seconds_to_trim()
+                    if delay is not None:
+                        delay = min(delay, max(0.0, pressure_at - time.monotonic()))
+                if os.name == "nt" and not handed and not tied:
+                    delay = 1.0 if delay is None else min(delay, 1.0)  # Ctrl-C at the terminal
+                wake.wait(delay)
     except KeyboardInterrupt:
         stopping()
         print("\nStopping.")
     finally:
-        # Unbounded on purpose: it joins every request thread and the dispatcher
-        # worker before releasing the lease, and a launcher that gave up early
-        # would leave a second writer behind for the next one to meet.
-        session.stop()
+        # The session keeps the writer lease if its shutdown deadline expires.
+        try:
+            session.stop(deadline=begin_stop())
+        finally:
+            if ready is not None:  # never served: the launcher reads the pipe's end as the exit
+                os.close(ready)
+            if warnings_log is not None:
+                spawn.route_warnings(False)
     return 0
 
 

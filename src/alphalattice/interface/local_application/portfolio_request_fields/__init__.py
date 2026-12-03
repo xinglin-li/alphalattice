@@ -35,6 +35,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "experience_budget": "research",
     "experience_query": "research",
     "experience_limit": "research",
+    "experience_statement": "research",
     "review_subject": "research",
     "review_verdict": "research",
     "review_note": "research",
@@ -141,6 +142,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "formation_session": "portfolio",
     "automation_enabled": "portfolio",
     "network_enabled": "workspace",
+    "decision_id": "workspace",
+    "decision_answer": "workspace",
     "evidence_documents_per_issuer": "review",
     "evidence_total_documents": "review",
     "evidence_total_bytes": "review",
@@ -149,6 +152,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "committee_daily_enabled": "goals",
     "analyst_reads_mode": "workspace",
     "analyst_reads_bundles": "workspace",
+    "analyst_reads_bytes": "workspace",
     "automation_package_ids": "portfolio",
     "upgrade_set_hash": "workspace",
     "feature_trial_id": "feature",
@@ -173,7 +177,10 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "committee_key": "goals",
     "committee_message": "goals",
     "committee_seen": "goals",
+    "goal_seen": "goals",
     "person_confirmation": "data",
+    "capability": "workspace",
+    "params": "workspace",
 }
 
 

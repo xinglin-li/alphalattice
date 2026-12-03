@@ -1,7 +1,12 @@
 # Research dependencies and results
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
+
+Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.
+To study a roughly monthly holding period, set `factor.prediction_horizon_sessions`
+to `21` in the declaration from `alphalattice study controls`. The report uses that
+horizon, accounts for overlapping returns and adjusts for the full factor family.
 
 ```mermaid
 flowchart LR
@@ -27,11 +32,34 @@ Preparation and updates can publish immutable inputs. Each study retains its inp
 | What challenges that book? | Completed book; cited Evidence findings followed by a CRO assessment |
 | Does a formula change the research result? | Compatible completed Factor-handoff Alpha, or a Portfolio built on it; a [formula trial](formula-factors.md#trial-and-review) |
 
-Read Factor coverage before curation and Alpha's support before drafting a book. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.
+Read Factor coverage, evidence class and `reason_codes` before curation, and Alpha's support before drafting a book. The reason code `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` always means positive direction without confirmation at the study's false-discovery threshold. Newly classified evidence puts it in `DIRECTIONAL_NOT_CONFIRMED` and keeps `POSITIVE_OOS_EVIDENCE` for confirmed direction; a study saved before that class keeps it under `POSITIVE_OOS_EVIDENCE`. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.
+
+Alpha family qualification includes a positive direction in `POSITIVE_OOS_EVIDENCE`
+only with Holm confirmation. `DIRECTIONAL_NOT_CONFIRMED` retains the directional
+evidence and leaves the candidate outside the positive and development-admissible sets.
+An earlier sealed assessment can show the same direction in the former positive
+class with the reason `DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED`.
 
 An activated agent model can be qualified with its declared family. Its current refit binds the state projected by its adapter and its numerical binding. For kinds other than `LINEAR` and `TREE`, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED` because tree diagnostics read the installed family. The [model extension path](extending.md#alpha-model-extension) describes its contract, sandbox and activation requirements.
 
 Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in `portfolio.risk_task_id`; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.
+
+## Reuse lessons from research
+
+Before planning a new study, use `experience recall` with its question in the
+served workspace. With the retrieval model packs installed, recall returns the
+text of similar experiences and their linked trial classes. Use what they show
+about earlier methods, failures and lessons to decide what to test.
+
+```powershell
+alphalattice experience recall --query "momentum after costs" --limit 5
+```
+
+Record an experience after reviewing an ended trial or Task, or after reviewing
+a goal. Use `experience record` for the hypothesis, method, conclusion,
+lessons and verdict. A sealed goal offers readbacks for optional experience
+recording. The [command reference](commands.md) also covers
+`experience list` and read-only `experience sql`.
 
 ## Read an installed strategy's book and positions
 
@@ -46,6 +74,8 @@ The activation offer's `review_holdings` are the book's last sealed holdings wit
 For the daily road, name the date on which the positions will be entered. A plan's `positions_for` distinguishes that trade date from the preceding formation close; follow its offered run and read the published positions before preparing their review. The workspace data rule can decide an update's data cases and dividend-related history audits within the authority and bounds described in [Data and care](data-and-care.md#updates-and-data-issues).
 
 On later days, Evidence omits filing revisions already read and reuses earlier selections when their recorded inputs and bindings still match and verify. Analysts receive the new filings; earlier readings supplied as context are not new evidence to cite. Changed inputs require a fresh selection, and coverage gaps remain explicit.
+
+When the admitted SEC filings include an amendment for the same report period, typed disclosures read each section from the latest filing that carries it. A Part III amendment leaves the original's financial sections effective. The packet identifies the filing for each typed observation and records the amendment's declared scope alongside it. Both filings remain available in source history.
 
 ## Read review standing and claim limits
 

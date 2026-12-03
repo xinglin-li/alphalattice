@@ -83,6 +83,16 @@
         "safe_dump"
       ]
     },
+    "tests/integration/resources/test_caches.py::test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds": {
+      "facet": "cache_holdings",
+      "within": [
+        "src/alphalattice/*.py"
+      ],
+      "inputs": [
+        "config/registries/caches.json",
+        "src/devtools/pipeline/facets.py"
+      ]
+    },
     "tests/structural/test_moved_names.py::test_a_staged_check_reads_the_index_not_an_unstaged_repair": {
       "inputs": [
         "src/devtools/architecture/moved_names.py",
@@ -780,7 +790,7 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/feature_engine/test_formula_language.py*",
+      "pattern": "tests/unit/feature_engine/test_formula_language.py*",
       "owner": "tests.feature_engine",
       "size": "medium"
     },
@@ -1492,9 +1502,10 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/market_data_ops/test_data_remediation_receipt.py*",
+      "pattern": "tests/unit/market_data_ops/test_data_remediation_receipt.py*",
       "owner": "tests.workspace_maintenance",
-      "size": "medium"
+      "size": "medium",
+      "reason": "Checks that sealed Data remediation receipts bind the selected option and policy decision and refuse mismatched or tampered submissions."
     },
     {
       "pattern": "tests/integration/workspace_runtime/test_database_retention.py*",
@@ -1627,6 +1638,12 @@
       "size": "medium"
     },
     {
+      "pattern": "tests/unit/data_layer/test_inputs.py::test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_paths[[]multiple-mappings[]]",
+      "owner": "tests",
+      "size": "medium",
+      "reason": "Crossing the 64 MiB production mapping window used 67,108,869 temporary bytes and took 0.176 seconds in Windows Workshop."
+    },
+    {
       "pattern": "tests/integration/product_host/test_native_session_binding.py::test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said[[]*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium",
@@ -1746,6 +1763,13 @@
   ],
   "large": [
     {
+      "pattern": "tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
+      "owner": "tests.workspace_task_runner",
+      "reason": "Runs each real preparation Task twice in one Host using the 120-listing offline readiness shape, preserving its installed Factor and training history floors.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-11-29: one first-use and training-input pair took 189 seconds on the main PC. The nightly runs two pairs to detect retained Task allocations."
+    },
+    {
       "pattern": "tests/integration/data_layer/test_knowledge.py::test_recall_answers_within_a_second_at_100k_chunks",
       "owner": "tests",
       "reason": "Builds and embeds a store of 100,000 chunks with the real CPU models to read the retrieval store's speed target.",
@@ -1778,14 +1802,6 @@
       "owner": "tests.workspace_maintenance",
       "reason": "Uses 60 registered sufficient-set members so the resumed approved quarantine clears the 98% floor and reaches the later missing-scope refusal.",
       "size_contract": "nightly_only"
-    },
-    {
-      "pattern": "tests/integration/product_host/composition/test_first_start.py::test_the_first_start_upgrades_every_old_qa_workspace_on_one_plan*",
-      "owner": "tests",
-      "reason": "Upgrades three copies of the recorded QA root alpha_development_outcomes (alpha-base, alpha-after-1, alpha-before-1), real workspaces the development sets do not give, so it runs only in the nightly (the person, 11-19); its held case keeps the plan's proof at merge.",
-      "admitted": "2026-11-19: the merge stage reads no QA copy (the person, 11-19); this was the one real-evidence node the commit tier still collected, skipped as an absent root on every settle leg without the QA store.",
-      "size_contract": "nightly_only",
-      "original_data": "upgrade replay"
     },
     {
       "pattern": "tests/integration/product_host/test_strategy_activation.py::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session*",
@@ -1828,7 +1844,8 @@
     {
       "pattern": "tests/integration/product_host/test_first_use_goal.py::test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on*",
       "owner": "tests.portfolio_strategy_lab",
-      "reason": "Runs the complete first-use Data decision route and resumes the same stopped preparation."
+      "reason": "Runs the complete first-use Data decision route and resumes the same stopped preparation.",
+      "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_workspace_preparation.py::test_initialization_creates_real_factor_inputs_and_reopens_without_strategies*",
@@ -2047,14 +2064,6 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/research_authoring/test_factor_inputs.py::test_qa_copies_are_kept_read_back_and_removed_only_after_the_backup_replays_them*",
-      "owner": "tests",
-      "reason": "Upgrades a copy of the recorded QA root alpha_development_outcomes' alpha-base research inputs (1.4 GB, 0.2.7's real binding and pools), real data the development sets do not give, so it runs only in the nightly; the held test keeps the upgrade's and the batch's proof at merge.",
-      "admitted": "2026-11-19: the QA copy's replay and rollback, proved on real 0.2.7 research inputs",
-      "size_contract": "nightly_only",
-      "original_data": "upgrade replay"
-    },
-    {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_the_portfolio_draft_offers_the_weight_rules_risk_studies_and_policies*",
       "owner": "tests.researcher_methodology_surface",
       "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: historical maximum 148.380 s, over the 60 s Medium limit; returns to Medium when a candidate or nightly measurement shows it under 60 s.",
@@ -2120,6 +2129,11 @@
   ],
   "budget_admissions": [
     {
+      "budget": "large:tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
+      "value": 900,
+      "admitted": "2026-11-29: the nightly runs the two-kind retention guard above the commit-stage bound. The local two-pair guard took 437.22 seconds with setup, below the Large hang limit."
+    },
+    {
       "budget": "large:tests/integration/feature_engine/test_real_workspace.py::test_a_golden_that_disagrees_with_its_sidecar_is_refused_not_repaired*",
       "value": 5400,
       "admitted": "2026-11-20: Retain the existing nightly timeout pending Medium admission."
@@ -2165,11 +2179,6 @@
       "admitted": "2026-11-20: Retain the existing nightly timeout pending Medium admission."
     },
     {
-      "budget": "large:tests/integration/product_host/research_authoring/test_factor_inputs.py::test_qa_copies_are_kept_read_back_and_removed_only_after_the_backup_replays_them*",
-      "value": 900,
-      "admitted": "2026-11-19: the QA copy's 1.4 GB upgrade, rollback, batch and restore ran 15.9 s here; a Large test is killed only as hung, at the large timeout of 900 s"
-    },
-    {
       "budget": "large:tests/integration/data_layer/test_knowledge.py::test_recall_answers_within_a_second_at_100k_chunks",
       "value": 900,
       "admitted": "2026-11-18: The 100,000-chunk build and its 62 timed queries ran 73 s on mac1 and about 100 s on the main PC; a Large test is killed only as hung, at the large timeout of 900 s"
@@ -2178,11 +2187,6 @@
       "budget": "large:tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged",
       "value": 900,
       "admitted": "2026-11-14: Cold input-revision setup ran 317-408 s in six nightly runs on 11-13 and 11-14; three times the slowest exceeds 900 s, so 900 s holds and no lower step fits"
-    },
-    {
-      "budget": "large:tests/integration/product_host/composition/test_first_start.py::test_the_first_start_upgrades_every_old_qa_workspace_on_one_plan*",
-      "value": 900,
-      "admitted": "2026-11-19: A Large test is killed only as hung, at the large timeout of 900 s; its three QA-root upgrades run in the nightly"
     },
     {
       "budget": "large:tests/structural/test_test_shape.py::test_nightly_antipattern_rules_hold_the_product_tree",

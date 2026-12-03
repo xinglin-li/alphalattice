@@ -5,12 +5,15 @@ from __future__ import annotations
 import functools
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 from datetime import date
 from fractions import Fraction
-from itertools import pairwise
 from typing import Final, Literal
+
+import numpy as np
+import pyarrow as pa
+from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -18,25 +21,34 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
     RawDailyBar,
 )
-from alphalattice.kernel.identity import identity_sha256, integrity_sha256
+from alphalattice.kernel.identity import (
+    canonical_json,
+    identity_blake3,
+    integrity_blake3,
+    tagged_blake3,
+)
 
 DailyPriceBasis = Literal["unadjusted", "split_adjusted"]
 _RAW_BAR_FIELDS: Final = tuple(item.name for item in fields(RawDailyBar))
 
-ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = identity_sha256(
-    json.dumps(
-        {
-            "comparison": "provider-backward-action-adjustment",
-            "threshold_bps": 5.0,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-).hexdigest()
+ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = tagged_blake3(
+    identity_blake3(
+        json.dumps(
+            {
+                "comparison": "provider-backward-action-adjustment",
+                "threshold_bps": 5.0,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+)
 
 
 class FeatureAdmissionBlocked(ValueError):
     """A known action ambiguity must not be guessed into a feature series."""
+
+    audit_listing_id: str | None = None
 
     def __init__(self, code: str, detail: str) -> None:
         """Build a typed projection refusal with its failure code.
@@ -87,10 +99,7 @@ class ProviderAdjustedRatioDiagnostic:
 
 
 def _canonical_hash(value: object) -> str:
-    payload = json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-    )
-    return identity_sha256(payload.encode("utf-8")).hexdigest()
+    return tagged_blake3(identity_blake3(canonical_json(value, ensure_ascii=False).encode("utf-8")))
 
 
 def _plain_number(value: object) -> str | None:
@@ -153,7 +162,84 @@ def _bar_hash(bar: RawDailyBar) -> str:
         f'"open":{open_},"provider":{provider},'
         f'"session_date":"{bar.session_date.isoformat()}","volume":{volume}}}'
     )
-    return identity_sha256(payload.encode("utf-8")).hexdigest()
+    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+
+
+_JSON_ESCAPES: Final = (
+    ("\\", "\\\\"),
+    ('"', '\\"'),
+    ("\n", "\\n"),
+    ("\r", "\\r"),
+    ("\t", "\\t"),
+    ("\b", "\\b"),
+    ("\f", "\\f"),
+    *((chr(code), f"\\u{code:04x}") for code in range(ord(" ")) if chr(code) not in "\n\r\t\b\f"),
+)
+
+
+def _sql_text(value: str) -> str:
+    """A SQL string literal of `value`, each control character by its code point."""
+    return " || ".join(
+        f"chr({ord(character)})" if character < " " else "'" + character.replace("'", "''") + "'"
+        for character in value
+    )
+
+
+def _json_string_sql(expression: str) -> str:
+    """A VARCHAR expression's JSON string as `json.dumps` writes it (``ensure_ascii=False``):
+    quoted, with a quote, a backslash and a control character escaped."""
+    escaped = expression
+    for character, spelled in _JSON_ESCAPES:
+        escaped = f"replace({escaped}, {_sql_text(character)}, {_sql_text(spelled)})"
+    return (
+        f"""'"' || CASE WHEN regexp_matches({expression}, '[\\x00-\\x1f"\\\\]')"""
+        f""" THEN {escaped} ELSE {expression} END || '"'"""
+    )
+
+
+def _json_double_sql(expression: str) -> str:
+    """A DOUBLE expression as `json.dumps` writes it: `repr`, which a cast to text spells,
+    and ``NaN``, ``Infinity`` and ``-Infinity``."""
+    return (
+        f"CASE WHEN isnan({expression}) THEN 'NaN' WHEN {expression} = 'inf'::DOUBLE"
+        f" THEN 'Infinity' WHEN {expression} = '-inf'::DOUBLE THEN '-Infinity'"
+        f" ELSE CAST({expression} AS VARCHAR) END"
+    )
+
+
+def bar_hash_sql(alias: str) -> str:
+    """`_bar_hash` in the engine over a relation's raw-bar columns (DOUBLE prices, a BIGINT
+    volume, a DATE session), hashed by ``alphalattice_blake3``: the bytes `_canonical_hash`
+    encodes for the bar's eight fields.
+
+    DuckDB spells a DOUBLE, a BIGINT and a DATE cast to text as `repr` and `isoformat` do; a
+    string is escaped and a non-finite price spelled as the encoder writes them.
+    """
+    payload = " || ',' || ".join(
+        f"'\"{name}\":' || {spelled}"
+        for name, spelled in (
+            ("close", _json_double_sql(f"{alias}.close")),
+            ("high", _json_double_sql(f"{alias}.high")),
+            ("listing_id", _json_string_sql(f"{alias}.listing_id")),
+            ("low", _json_double_sql(f"{alias}.low")),
+            ("open", _json_double_sql(f"{alias}.open")),
+            ("provider", _json_string_sql(f"{alias}.provider")),
+            ("session_date", f"""'"' || CAST({alias}.session_date AS VARCHAR) || '"'"""),
+            ("volume", f"CAST({alias}.volume AS VARCHAR)"),
+        )
+    )
+    return f"system.main.alphalattice_blake3('{{' || {payload} || '}}')"
+
+
+def adjusted_close_hash_sql(alias: str) -> str:
+    """An adjusted close's payload hash in the engine over its columns: `_canonical_hash` of
+    ``[listing_id, provider, session, adjusted_close]``, hashed by ``alphalattice_blake3``."""
+    return (
+        f"system.main.alphalattice_blake3('[' || {_json_string_sql(f'{alias}.listing_id')}"
+        f" || ',' || {_json_string_sql(f'{alias}.provider')}"
+        f""" || ',"' || CAST({alias}.session_date AS VARCHAR) || '",'"""
+        f" || {_json_double_sql(f'{alias}.adjusted_close')} || ']')"
+    )
 
 
 def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
@@ -187,35 +273,63 @@ def action_set_hash(actions: Iterable[CorporateActionEvent]) -> str:
             ),
         )
     ]
-    return identity_sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    return tagged_blake3(
+        identity_blake3(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    )
 
 
 def provider_adjusted_close_evidence_hash(
     points: Iterable[ProviderAdjustedClosePoint],
 ) -> str:
-    """Hash an audit-only adjusted-close observation without persisting its rows."""
-    payload = [
-        {
-            "listing_id": item.listing_id,
-            "provider": item.provider,
-            "session_date": item.session_date.isoformat(),
-            "adjusted_close": item.adjusted_close,
+    """Hash an audit-only adjusted-close observation without persisting its rows.
+
+    A float point's object is spelled as the encoder writes it (sorted keys, ``repr`` numbers,
+    ASCII-escaped strings), so the payload is built directly; any other value is encoded by
+    `json.dumps` itself.
+    """
+    ordered = sorted(points, key=lambda item: item.session_date)
+    if not all(
+        type(item.adjusted_close) is float and math.isfinite(item.adjusted_close)
+        for item in ordered
+    ):
+        text = json.dumps(
+            [
+                {
+                    "listing_id": item.listing_id,
+                    "provider": item.provider,
+                    "session_date": item.session_date.isoformat(),
+                    "adjusted_close": item.adjusted_close,
+                }
+                for item in ordered
+            ],
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    else:
+        names = {
+            key: json.dumps(key)
+            for key in {value for item in ordered for value in (item.listing_id, item.provider)}
         }
-        for item in sorted(points, key=lambda item: item.session_date)
-    ]
-    return integrity_sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+        text = (
+            "["
+            + ",".join(
+                f'{{"adjusted_close":{item.adjusted_close!r},"listing_id":{names[item.listing_id]},'
+                f'"provider":{names[item.provider]},"session_date":"{item.session_date.isoformat()}"}}'
+                for item in ordered
+            )
+            + "]"
+        )
+    return tagged_blake3(integrity_blake3(text.encode("utf-8")))
 
 
-def _actions_by_session(
-    bars: tuple[RawDailyBar, ...], actions: tuple[CorporateActionEvent, ...]
+def _action_factors(
+    ordered: Sequence[date], actions: tuple[CorporateActionEvent, ...]
 ) -> tuple[dict[date, float], dict[date, float]]:
-    sessions = {item.session_date for item in bars}
-    multipliers = {item.session_date: 1.0 for item in bars}
-    dividends = {item.session_date: 0.0 for item in bars}
+    """The split multiplier and cash dividend of each session an action names, among the
+    bars' sessions in order; every other session's are 1.0 and 0.0."""
+    sessions = set(ordered)
+    multipliers: dict[date, float] = {}
+    dividends: dict[date, float] = {}
     for event in actions:
         if event.effective_date not in sessions:
             raise FeatureAdmissionBlocked(
@@ -231,14 +345,14 @@ def _actions_by_session(
             value = event.new_shares_per_old_share
             if value is None or value <= 0:
                 raise FeatureAdmissionBlocked("INVALID_SPLIT_MULTIPLIER", str(event.effective_date))
-            multipliers[event.effective_date] *= value
+            multipliers[event.effective_date] = multipliers.get(event.effective_date, 1.0) * value
         elif event.action_kind == "CASH_DIVIDEND":
             value = event.cash_amount
             if value is None or value < 0:
                 raise FeatureAdmissionBlocked("INVALID_CASH_DIVIDEND", str(event.effective_date))
-            dividends[event.effective_date] += value
+            dividends[event.effective_date] = dividends.get(event.effective_date, 0.0) + value
     for session in sessions:
-        if multipliers[session] != 1.0 and dividends[session] != 0.0:
+        if multipliers.get(session, 1.0) != 1.0 and dividends.get(session, 0.0) != 0.0:
             raise FeatureAdmissionBlocked(
                 "AMBIGUOUS_SAME_DAY_ACTIONS",
                 f"split and cash dividend on {session.isoformat()}",
@@ -246,8 +360,46 @@ def _actions_by_session(
     return multipliers, dividends
 
 
+def _projection_inputs(
+    bars: Iterable[RawDailyBar] | pa.Table,
+) -> (
+    tuple[
+        str,
+        Sequence[date],
+        Sequence[float],
+        Sequence[float],
+        Sequence[float],
+        Sequence[float],
+        Sequence[int],
+    ]
+    | None
+):
+    """The ordered session and OHLCV columns of one listing's bars."""
+    names = ("session_date", "open", "high", "low", "close", "volume")
+    if isinstance(bars, pa.Table):
+        if not bars.num_rows:
+            return None
+        listings = bars.column("listing_id")
+        if pc.count_distinct(listings).as_py() != 1:
+            raise ValueError("projection accepts exactly one listing")
+        sessions, opens, highs, lows, closes, volumes = (
+            bars.column(name).to_numpy().tolist() for name in names
+        )
+        return listings[0].as_py(), sessions, opens, highs, lows, closes, volumes
+    ordered = tuple(sorted(bars, key=lambda bar: bar.session_date))
+    if not ordered:
+        return None
+    listing = ordered[0].listing_id
+    if any(bar.listing_id != listing for bar in ordered):
+        raise ValueError("projection accepts exactly one listing")
+    sessions, opens, highs, lows, closes, volumes = (
+        [getattr(bar, name) for bar in ordered] for name in names
+    )
+    return listing, sessions, opens, highs, lows, closes, volumes
+
+
 def project_research_series(
-    bars: Iterable[RawDailyBar],
+    bars: Iterable[RawDailyBar] | pa.Table,
     actions: Iterable[CorporateActionEvent],
     *,
     daily_price_basis: DailyPriceBasis = "unadjusted",
@@ -263,69 +415,62 @@ def project_research_series(
     corrupt prices and volume; their OHLCV is projected unchanged. A supplied
     action digest must describe the exact events passed as actions.
     """
-    ordered_bars = tuple(sorted(bars, key=lambda item: item.session_date))
-    if not ordered_bars:
+    inputs = _projection_inputs(bars)
+    if inputs is None:
         return ()
-    listing_ids = {item.listing_id for item in ordered_bars}
-    if len(listing_ids) != 1:
-        raise ValueError("projection accepts exactly one listing")
+    listing, sessions, opens, highs, lows, closes, volumes = inputs
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
-    if any(item.listing_id != ordered_bars[0].listing_id for item in ordered_actions):
+    if any(item.listing_id != listing for item in ordered_actions):
         raise ValueError("action listing does not match bar listing")
-    multipliers, dividends = _actions_by_session(ordered_bars, ordered_actions)
+    split_by_session, cash_by_session = _action_factors(sessions, ordered_actions)
+    multipliers = [split_by_session.get(session, 1.0) for session in sessions]
+    dividends = [cash_by_session.get(session, 0.0) for session in sessions]
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
     projection_multipliers = (
-        multipliers
-        if daily_price_basis == "unadjusted"
-        else {session: 1.0 for session in multipliers}
+        multipliers if daily_price_basis == "unadjusted" else [1.0] * len(sessions)
     )
     digest = action_set_hash(ordered_actions) if action_digest is None else action_digest
 
     later_multiplier = 1.0
     split_adjusted: list[tuple[float, float, float, float, float]] = [
-        (0.0, 0.0, 0.0, 0.0, 0.0) for _ in ordered_bars
+        (0.0, 0.0, 0.0, 0.0, 0.0) for _ in sessions
     ]
-    for index in range(len(ordered_bars) - 1, -1, -1):
-        bar = ordered_bars[index]
+    for index in range(len(sessions) - 1, -1, -1):
         split_adjusted[index] = (
-            bar.open / later_multiplier,
-            bar.high / later_multiplier,
-            bar.low / later_multiplier,
-            bar.close / later_multiplier,
-            float(bar.volume) * later_multiplier,
+            opens[index] / later_multiplier,
+            highs[index] / later_multiplier,
+            lows[index] / later_multiplier,
+            closes[index] / later_multiplier,
+            float(volumes[index]) * later_multiplier,
         )
-        later_multiplier *= projection_multipliers[bar.session_date]
+        later_multiplier *= projection_multipliers[index]
 
-    total_return = [0.0 for _ in ordered_bars]
+    total_return = [0.0 for _ in sessions]
     total_return[-1] = split_adjusted[-1][3]
-    for index in range(len(ordered_bars) - 1, 0, -1):
-        current = ordered_bars[index]
-        previous = ordered_bars[index - 1]
+    for index in range(len(sessions) - 1, 0, -1):
         gross_return = (
-            projection_multipliers[current.session_date]
-            * (current.close + dividends[current.session_date])
-            / previous.close
+            projection_multipliers[index] * (closes[index] + dividends[index]) / closes[index - 1]
         )
         if gross_return <= 0:
-            raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", current.session_date.isoformat())
+            raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", sessions[index].isoformat())
         total_return[index - 1] = total_return[index] / gross_return
 
-    anchor = ordered_bars[-1].session_date
+    anchor = sessions[-1]
     return tuple(
         ProjectedBar(
-            listing_id=bar.listing_id,
-            session_date=bar.session_date,
-            open_raw=bar.open,
-            high_raw=bar.high,
-            low_raw=bar.low,
-            close_raw=bar.close,
-            volume_raw=bar.volume,
-            cash_dividend=dividends[bar.session_date],
-            new_shares_per_old_share=multipliers[bar.session_date],
-            split_ratio=multipliers[bar.session_date],
+            listing_id=listing,
+            session_date=session,
+            open_raw=opens[index],
+            high_raw=highs[index],
+            low_raw=lows[index],
+            close_raw=closes[index],
+            volume_raw=volumes[index],
+            cash_dividend=dividends[index],
+            new_shares_per_old_share=multipliers[index],
+            split_ratio=multipliers[index],
             open_split_adjusted=split_adjusted[index][0],
             high_split_adjusted=split_adjusted[index][1],
             low_split_adjusted=split_adjusted[index][2],
@@ -335,7 +480,7 @@ def project_research_series(
             action_set_hash=digest,
             anchor_session=anchor,
         )
-        for index, bar in enumerate(ordered_bars)
+        for index, session in enumerate(sessions)
     )
 
 
@@ -400,7 +545,7 @@ AS_TRADED_FIELDS: Final = tuple(item.name for item in fields(AsTradedBar))[1:]
 
 
 def project_as_traded_series(
-    bars: Iterable[RawDailyBar],
+    bars: Iterable[RawDailyBar] | pa.Table,
     actions: Iterable[CorporateActionEvent],
     *,
     daily_price_basis: DailyPriceBasis = "unadjusted",
@@ -429,16 +574,15 @@ def project_as_traded_series(
         ValueError: Bars of more than one listing, an action of another listing, or an
             unsupported price basis.
     """
-    ordered = tuple(sorted(bars, key=lambda item: item.session_date))
-    if not ordered:
+    inputs = _projection_inputs(bars)
+    if inputs is None:
         return ()
-    if len({item.listing_id for item in ordered}) != 1:
-        raise ValueError("projection accepts exactly one listing")
+    listing, sessions, opens, highs, lows, closes, volumes = inputs
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
     ratios: list[tuple[date, float, bool]] = []
     for event in actions:
-        if event.listing_id != ordered[0].listing_id:
+        if event.listing_id != listing:
             raise ValueError("action listing does not match bar listing")
         if event.action_kind in {"CAPITAL_GAIN", "SPIN_OFF"}:
             raise FeatureAdmissionBlocked(
@@ -459,25 +603,23 @@ def project_as_traded_series(
         return value
 
     rows = []
-    for bar in ordered:
+    for index, session in enumerate(sessions):
         later = (
-            product(r for when, r, _ in ratios if when > bar.session_date)
+            product(r for when, r, _ in ratios if when > session)
             if daily_price_basis == "split_adjusted"
             else 1.0
         )
         rows.append(
             AsTradedBar(
-                session_date=bar.session_date,
-                open_as_traded=bar.open * later,
-                high_as_traded=bar.high * later,
-                low_as_traded=bar.low * later,
-                close_as_traded=bar.close * later,
-                volume_as_traded=float(bar.volume) / later,
-                price_adjustment_index=product(
-                    r for when, r, _ in ratios if when <= bar.session_date
-                ),
+                session_date=session,
+                open_as_traded=opens[index] * later,
+                high_as_traded=highs[index] * later,
+                low_as_traded=lows[index] * later,
+                close_as_traded=closes[index] * later,
+                volume_as_traded=float(volumes[index]) / later,
+                price_adjustment_index=product(r for when, r, _ in ratios if when <= session),
                 share_count_index=product(
-                    r for when, r, share in ratios if share and when <= bar.session_date
+                    r for when, r, share in ratios if share and when <= session
                 ),
             )
         )
@@ -506,55 +648,88 @@ def provider_adjusted_ratio_diagnostics(
     :func:`project_research_series` remains the authority for total return.
     """
     ordered_bars = tuple(sorted(bars, key=lambda item: item.session_date))
-    if len(ordered_bars) < 2:
+    if not ordered_bars:
         return ()
+    previous, sessions, provider_gross, internal_gross, difference_bps = adjusted_ratio_columns(
+        ordered_bars[0].listing_id,
+        ordered_bars[0].provider,
+        np.array([item.session_date for item in ordered_bars], "datetime64[D]"),
+        np.array([item.close for item in ordered_bars], np.float64),
+        actions,
+        adjusted_closes,
+        daily_price_basis=daily_price_basis,
+    )
+    return tuple(
+        ProviderAdjustedRatioDiagnostic(*row)
+        for row in zip(
+            previous.astype(object),
+            sessions.astype(object),
+            provider_gross.tolist(),
+            internal_gross.tolist(),
+            difference_bps.tolist(),
+            strict=True,
+        )
+    )
+
+
+def adjusted_ratio_columns(
+    listing_id: str,
+    provider: str,
+    sessions: np.ndarray,
+    closes: np.ndarray,
+    actions: Iterable[CorporateActionEvent],
+    adjusted_closes: Iterable[ProviderAdjustedClosePoint],
+    *,
+    daily_price_basis: DailyPriceBasis = "unadjusted",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """`provider_adjusted_ratio_diagnostics` over one listing's bars as columns (distinct
+    sessions as ``datetime64[D]`` and their closes): each compared pair's previous and
+    current session, provider and internal gross return and difference in basis points, in
+    session order, each value the one the row form computes and each refusal its own."""
+    order = np.argsort(sessions, kind="stable")
+    sessions, closes = sessions[order], closes[order]
+    empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
+    if len(sessions) < 2:
+        return (*empty, np.empty(0), np.empty(0), np.empty(0))
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
     observed = tuple(sorted(adjusted_closes, key=lambda item: item.session_date))
     if any(
-        item.listing_id != ordered_bars[0].listing_id
-        or item.provider != ordered_bars[0].provider
+        item.listing_id != listing_id
+        or item.provider != provider
         or not math.isfinite(item.adjusted_close)
         or item.adjusted_close <= 0
         for item in observed
     ):
         raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
-    adjusted_by_session = {item.session_date: item.adjusted_close for item in observed}
-    if len(adjusted_by_session) != len(observed):
+    if len({item.session_date for item in observed}) != len(observed):
         raise ValueError("provider adjusted-close diagnostic contains duplicate sessions")
-    multipliers, dividends = _actions_by_session(ordered_bars, ordered_actions)
+    multipliers, dividends = _action_factors(sessions.astype(object), ordered_actions)
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
-    return_multipliers = (
-        multipliers
-        if daily_price_basis == "unadjusted"
-        else {session: 1.0 for session in multipliers}
-    )
-    diagnostics: list[ProviderAdjustedRatioDiagnostic] = []
-    for previous, current in pairwise(ordered_bars):
-        previous_adjusted = adjusted_by_session.get(previous.session_date)
-        current_adjusted = adjusted_by_session.get(current.session_date)
-        if previous_adjusted is None or current_adjusted is None:
-            continue
-        provider_gross_return = current_adjusted / previous_adjusted
-        backward_adjusted_denominator = previous.close - dividends[current.session_date]
-        if backward_adjusted_denominator <= 0.0:
-            raise ValueError(
-                "provider adjusted-close diagnostic has a non-positive "
-                "backward-adjusted denominator"
+    split = np.ones(len(sessions))
+    dividend = np.zeros(len(sessions))
+    for factors, column in ((multipliers, split), (dividends, dividend)):
+        if factors:
+            column[np.searchsorted(sessions, np.array(list(factors), "datetime64[D]"))] = list(
+                factors.values()
             )
-        internal_gross_return = (
-            return_multipliers[current.session_date] * current.close / backward_adjusted_denominator
+    if daily_price_basis != "unadjusted":
+        split = np.ones(len(sessions))
+    adjusted = np.full(len(sessions), np.nan)
+    if observed:
+        days = np.array([item.session_date for item in observed], "datetime64[D]")
+        at = np.minimum(np.searchsorted(sessions, days), len(sessions) - 1)
+        held = sessions[at] == days
+        adjusted[at[held]] = np.array([item.adjusted_close for item in observed], np.float64)[held]
+    pair = ~np.isnan(adjusted[:-1]) & ~np.isnan(adjusted[1:])
+    provider_gross = adjusted[1:][pair] / adjusted[:-1][pair]
+    denominator = closes[:-1][pair] - dividend[1:][pair]
+    if (denominator <= 0.0).any():
+        raise ValueError(
+            "provider adjusted-close diagnostic has a non-positive backward-adjusted denominator"
         )
-        difference_bps = abs(provider_gross_return / internal_gross_return - 1.0) * 10_000.0
-        diagnostics.append(
-            ProviderAdjustedRatioDiagnostic(
-                previous.session_date,
-                current.session_date,
-                provider_gross_return,
-                internal_gross_return,
-                difference_bps,
-            )
-        )
-    return tuple(diagnostics)
+    internal_gross = split[1:][pair] * closes[1:][pair] / denominator
+    difference_bps = np.abs(provider_gross / internal_gross - 1.0) * 10_000.0
+    return sessions[:-1][pair], sessions[1:][pair], provider_gross, internal_gross, difference_bps

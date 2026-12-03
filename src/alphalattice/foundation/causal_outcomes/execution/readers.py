@@ -14,6 +14,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.foundation.data_layer import history
@@ -21,10 +22,10 @@ from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 from .artifacts import (
     DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
@@ -35,8 +36,9 @@ from .artifacts import (
     chunk_identity,
     rows_intact,
 )
-from .compile import _action_dividends, _schema, derive_causal_execution_row
+from .compile import ExecutionOpens, _action_dividends, _schema, derive_causal_execution_row
 from .contracts import (
+    CapturedMarketBar,
     CausalExecutionOutcomeChunk,
     CausalExecutionOutcomeManifest,
     CausalExecutionOutcomeMarker,
@@ -114,6 +116,12 @@ def _qa_source_manifest(
     return manifest
 
 
+def _captured_market_bars(table: pa.Table) -> map[CapturedMarketBar]:
+    """Materialize the listing's current columns only at the sealed QA record boundary."""
+    columns = (column.to_numpy().tolist() for column in table.itercolumns())
+    return map(CapturedMarketBar, *columns)
+
+
 def read_local_qa_market_snapshot(
     *,
     store: MarketDataRepository,
@@ -137,12 +145,12 @@ def read_local_qa_market_snapshot(
     covered = store.manifest_raw_range(manifest)
     if covered is None or through > covered[1] or start < covered[0]:
         raise ValueError("causal_outcomes.qa_source_support_absent")
-    bars: list[RawDailyBar] = []
+    bars: list[CapturedMarketBar] = []
     actions: list[CorporateActionEvent] = []
-    bars_by_listing = store.raw_bars_by_listing(listing_ids, start=start, through=through)
+    bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
-        bars.extend(bars_by_listing[listing])
+        bars.extend(_captured_market_bars(bars_by_listing[listing]))
         actions.extend(v for v in actions_by_listing[listing] if v.effective_date <= through)
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,
@@ -232,7 +240,7 @@ class PreparedLocalQASnapshotRows:
     _through: date = field(repr=False)
     _listing_ids: tuple[str, ...] = field(repr=False)
     _schedule: tuple[CausalExecutionSchedulePoint, ...] = field(repr=False)
-    _bars: tuple[RawDailyBar, ...] = field(repr=False)
+    _bars: tuple[CapturedMarketBar, ...] = field(repr=False)
     _actions: tuple[CorporateActionEvent, ...] = field(repr=False)
     _artifact_store: _ExecutionOutcomeArtifactStore | None = field(repr=False, compare=False)
     _completed: (
@@ -322,7 +330,7 @@ class PreparedLocalQASnapshotRows:
 
     def rows(
         self, *, sessions: tuple[date, ...], through: date
-    ) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+    ) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
         """Read the same bounded causal rows without resealing the captured input.
 
         Args:
@@ -356,7 +364,7 @@ def _local_qa_source_prefix_hash(
     through: date,
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
-    observations: tuple[RawDailyBar, ...],
+    observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     recipe_hash: str,
 ) -> str:
@@ -372,6 +380,11 @@ def _local_qa_source_prefix_hash(
     return cast(str, canonical_hash(prefix.model_dump(mode="json")))
 
 
+def _axis_digest(axis: tuple[object, ...]) -> str:
+    """An ordered axis's canonical identity, once per stage: its check and its publication."""
+    return stage_digest(("local-qa-axis", axis), axis, canonical_hash)
+
+
 def _local_qa_snapshot_rows(
     *,
     sessions: tuple[date, ...],
@@ -379,10 +392,10 @@ def _local_qa_snapshot_rows(
     maximum_through: date,
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
-    observations: tuple[RawDailyBar, ...],
+    observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     prepared: PreparedLocalQASnapshotRows | None = None,
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     if through > maximum_through or through not in {v.formation_session for v in schedule}:
         raise ValueError("causal_outcomes.qa_calendar_support_absent")
     axis = tuple(v.formation_session for v in schedule if v.formation_session <= through)
@@ -425,10 +438,10 @@ def _local_qa_snapshot_rows(
             if (
                 through >= head.through
                 and head.recipe_hash == method.recipe_hash
-                and head.listing_axis_hash == canonical_hash(listing_ids)
+                and head.listing_axis_hash == _axis_digest(listing_ids)
                 and head.listing_count == len(listing_ids)
                 and len(sessions) >= head.requested_session_count
-                and canonical_hash(sessions[: head.requested_session_count])
+                and _axis_digest(sessions[: head.requested_session_count])
                 == head.requested_axis_hash
                 and len(points) >= head.matured_point_count
                 and _local_qa_points_hash(points[: head.matured_point_count])
@@ -493,10 +506,10 @@ def _local_qa_snapshot_rows(
             previous=durable_previous,
             values={
                 "recipe_hash": method.recipe_hash,
-                "listing_axis_hash": canonical_hash(listing_ids),
+                "listing_axis_hash": _axis_digest(listing_ids),
                 "listing_count": len(listing_ids),
                 "requested_session_count": len(sessions),
-                "requested_axis_hash": canonical_hash(sessions),
+                "requested_axis_hash": _axis_digest(sessions),
                 "matured_point_count": len(points),
                 "matured_points_hash": _local_qa_points_hash(points),
                 "source_prefix_hash": _local_qa_source_prefix_hash(
@@ -539,7 +552,7 @@ def local_qa_snapshot_rows(
     *,
     sessions: tuple[date, ...],
     through: date,
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     """Derive completed labels from raw or independently prepared recovery inputs."""
     if isinstance(snapshot, PreparedLocalQASnapshotRows):
         return snapshot.rows(sessions=sessions, through=through)
@@ -563,7 +576,7 @@ def read_local_qa_execution_rows(
     through: date,
     observed_at: datetime,
     retained_listing_ids: tuple[str, ...] = (),
-) -> tuple[pa.Table, dict[tuple[date, str], RawDailyBar], tuple[date, ...]]:
+) -> tuple[pa.Table, dict[tuple[date, str], CapturedMarketBar], tuple[date, ...]]:
     """Derive completed QA observations from explicitly admitted local bars.
 
     This is not a development/holdout reader or publisher. The caller must hold
@@ -612,23 +625,25 @@ def read_local_qa_execution_rows(
         if v.formation_session in wanted
     )
     start = axis[max(0, axis.index(sessions[0]) - 20)]
-    bars: dict[tuple[date, str], RawDailyBar] = {}
+    bars: dict[tuple[date, str], CapturedMarketBar] = {}
     rows: list[dict[str, object]] = []
     dividend_axis = ExecutionOutcomeSessionAxis(axis)
-    bars_by_listing = store.raw_bars_by_listing(listing_ids, start=start, through=through)
+    bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
-        for bar in bars_by_listing[listing]:
-            bars[bar.session_date, listing] = bar
+        table = bars_by_listing[listing]
+        observations = ExecutionOpens(table)
         dividends = _action_dividends(actions_by_listing[listing], through=through)
+        for bar in _captured_market_bars(table):
+            bars[bar.session_date, listing] = bar
         for point in points:
             rows.append(
                 derive_causal_execution_row(
                     listing_id=listing,
                     symbol=listing,
                     point=point,
-                    entry_bar=bars.get((point.entry_session, listing)),
-                    holding_bar=bars.get((point.holding_end_session, listing)),
+                    entry_bar=observations.get(point.entry_session),
+                    holding_bar=observations.get(point.holding_end_session),
                     period_dividend_split_adjusted=period_dividend_for_point(
                         recipe=method,
                         dividends=dividends,
@@ -748,47 +763,7 @@ class CausalExecutionOutcomeDevelopmentReader:
         manifest = CausalExecutionOutcomeManifest.model_validate(
             self.artifacts.load_json(category="manifests", uri=manifest_ref)
         )
-        schedule_columns = (
-            "sequence",
-            "formation_session",
-            "formation_close_at",
-            "entry_session",
-            "entry_open_at",
-            "holding_end_session",
-            "holding_end_open_at",
-            "actual_session_span",
-        )
-        tables = tuple(
-            self.artifacts.read_chunk(chunk, columns=["listing_id", *schedule_columns])
-            for chunk in manifest.development_chunks
-        )
-        if not tables:
-            raise ValueError("causal execution development schedule is absent")
-        grouped = (
-            pa.concat_tables(tables)
-            .group_by(schedule_columns)
-            .aggregate([("listing_id", "count")])
-            .sort_by([("sequence", "ascending")])
-        )
-        rows = grouped.to_pylist()
-        expected_listing_count = len(manifest.listing_ids)
-        if len(rows) != manifest.development_formation_count or any(
-            row["listing_id_count"] != expected_listing_count for row in rows
-        ):
-            raise ValueError("causal execution development schedule is inconsistent")
-        points = tuple(
-            CausalExecutionSchedulePoint.model_validate(
-                {name: row[name] for name in schedule_columns}
-            )
-            for row in rows
-        )
-        if tuple(value.sequence for value in points) != tuple(
-            range(points[0].sequence, points[0].sequence + len(points))
-        ) or tuple(value.formation_session for value in points) != tuple(
-            sorted({value.formation_session for value in points})
-        ):
-            raise ValueError("causal execution development schedule is inconsistent")
-        return pa.Table.from_pylist([value.model_dump(mode="python") for value in points])
+        return _development_schedule(self.artifacts, manifest)
 
     def available_development_sessions(
         self,
@@ -902,6 +877,51 @@ class CausalExecutionOutcomeDevelopmentReader:
         return cast(CausalExecutionOutcomeMarker, matches[0])
 
 
+def _development_schedule(
+    artifacts: _ExecutionOutcomeArtifactStore,
+    manifest: CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest,
+) -> pa.Table:
+    schedule_columns = (
+        "sequence",
+        "formation_session",
+        "formation_close_at",
+        "entry_session",
+        "entry_open_at",
+        "holding_end_session",
+        "holding_end_open_at",
+        "actual_session_span",
+    )
+    tables = tuple(
+        artifacts.read_chunk(chunk, columns=["listing_id", *schedule_columns])
+        for chunk in manifest.development_chunks
+    )
+    if not tables:
+        raise ValueError("causal execution development schedule is absent")
+    grouped = (
+        pa.concat_tables(tables)
+        .group_by(schedule_columns)
+        .aggregate([("listing_id", "count")])
+        .sort_by([("sequence", "ascending")])
+    )
+    rows = grouped.to_pylist()
+    expected_listing_count = len(manifest.listing_ids)
+    if len(rows) != manifest.development_formation_count or any(
+        row["listing_id_count"] != expected_listing_count for row in rows
+    ):
+        raise ValueError("causal execution development schedule is inconsistent")
+    points = tuple(
+        CausalExecutionSchedulePoint.model_validate({name: row[name] for name in schedule_columns})
+        for row in rows
+    )
+    if tuple(value.sequence for value in points) != tuple(
+        range(points[0].sequence, points[0].sequence + len(points))
+    ) or tuple(value.formation_session for value in points) != tuple(
+        sorted({value.formation_session for value in points})
+    ):
+        raise ValueError("causal execution development schedule is inconsistent")
+    return pa.Table.from_pylist([value.model_dump(mode="python") for value in points])
+
+
 class DevelopmentOnlyExecutionOutcomeReader:
     """Read one development-only snapshot, with no sealed-holdout capability at all.
 
@@ -949,6 +969,10 @@ class DevelopmentOnlyExecutionOutcomeReader:
         manifest = self._manifest_by_ref(manifest_ref)
         return _rows_for_sessions(self.artifacts, manifest.development_chunks, sessions)
 
+    def read_development_schedule(self, manifest_ref: str) -> pa.Table:
+        """Read the shared, per-formation schedule of a development-only snapshot."""
+        return _development_schedule(self.artifacts, self._manifest_by_ref(manifest_ref))
+
     def available_development_sessions(
         self, manifest_ref: str, *, holding_end_through: date
     ) -> tuple[date, ...]:
@@ -991,8 +1015,8 @@ class DevelopmentOnlyExecutionOutcomeReader:
         binding = ExecutionOutcomeMethodBinding.model_validate(
             self.artifacts.load_json(category=METHOD_BINDING_CATEGORY, uri=seal_marker.binding_ref)
         )
-        catalog = build_installed_execution_outcome_method_catalog()
-        policies = build_installed_execution_outcome_publication_policy_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(binding.recipe_id)
+        policies = build_installed_execution_outcome_publication_policy_catalog(binding.recipe_id)
         if policies.resolve(binding.recipe_id).publication_scope != "DEVELOPMENT_ONLY":
             # A method whose admission covers a sealed holdout has no business
             # publishing under a contract that carries none.
@@ -1061,26 +1085,31 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             if active != {"claim_hash": self.authority.claim_hash}:
                 raise ValueError("active claim mismatch")
             claim = json.loads(
-                (root / "claims" / "content" / f"{self.authority.claim_hash}.json").read_text(
-                    encoding="utf-8"
-                )
+                (
+                    root
+                    / "claims"
+                    / "content"
+                    / f"{blake3_filename(self.authority.claim_hash)}.json"
+                ).read_text(encoding="utf-8")
             )
             mandate = json.loads(
-                (root / "mandates" / f"{self.authority.mandate_hash}.json").read_text(
-                    encoding="utf-8"
-                )
+                (
+                    root / "mandates" / f"{blake3_filename(self.authority.mandate_hash)}.json"
+                ).read_text(encoding="utf-8")
             )
             authority_index = json.loads(
                 (
                     root
                     / "execution-outcome-authorities"
                     / "by-claim"
-                    / f"{self.authority.claim_hash}.json"
+                    / f"{blake3_filename(self.authority.claim_hash)}.json"
                 ).read_text(encoding="utf-8")
             )
             durable_authority = json.loads(
                 (
-                    root / "execution-outcome-authorities" / f"{self.authority.authority_hash}.json"
+                    root
+                    / "execution-outcome-authorities"
+                    / f"{blake3_filename(self.authority.authority_hash)}.json"
                 ).read_text(encoding="utf-8")
             )
         except Exception as error:
@@ -1117,7 +1146,10 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         """Report physical release presence without treating corruption as absence."""
         artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
         return (
-            artifacts.root / cls._RELEASE_CATEGORY / "by-claim" / f"{claim_hash}.json"
+            artifacts.root
+            / cls._RELEASE_CATEGORY
+            / "by-claim"
+            / f"{blake3_filename(claim_hash)}.json"
         ).is_file()
 
     @classmethod
@@ -1138,7 +1170,12 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
 
         """
         artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
-        index = artifacts.root / cls._RELEASE_CATEGORY / "by-claim" / f"{claim_hash}.json"
+        index = (
+            artifacts.root
+            / cls._RELEASE_CATEGORY
+            / "by-claim"
+            / f"{blake3_filename(claim_hash)}.json"
+        )
         try:
             payload = json.loads(index.read_text(encoding="utf-8"))
             if (
@@ -1187,7 +1224,10 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             current, through=final_point.holding_end_session
         )
         release_index = (
-            self.artifacts.root / self._RELEASE_CATEGORY / "by-claim" / f"{self.claim_hash}.json"
+            self.artifacts.root
+            / self._RELEASE_CATEGORY
+            / "by-claim"
+            / f"{blake3_filename(self.claim_hash)}.json"
         )
         if release_index.is_file():
             durable = self.load_release(
@@ -1232,7 +1272,10 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             identity_field="release_hash",
         )
         index = (
-            self.artifacts.root / self._RELEASE_CATEGORY / "by-claim" / f"{self.claim_hash}.json"
+            self.artifacts.root
+            / self._RELEASE_CATEGORY
+            / "by-claim"
+            / f"{blake3_filename(self.claim_hash)}.json"
         )
         self.artifacts._atomic_write(
             index,
@@ -1300,14 +1343,12 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         axis = (point.formation_session, point.entry_session, point.holding_end_session)
         rows: list[dict[str, object]] = []
         ids = tuple(listing.listing_id for listing in listings)
-        bars_by_listing = self.market_store.raw_bars_by_listing(
-            ids, start=point.entry_session, through=point.holding_end_session
+        bars_by_listing = self.market_store.raw_bar_tables(
+            dict.fromkeys(ids, point.entry_session), through=point.holding_end_session
         )
         actions_by_listing = self.market_store.actions_by_listing(ids)
         for listing in listings:
-            by_session = {
-                value.session_date: value for value in bars_by_listing[listing.listing_id]
-            }
+            by_session = ExecutionOpens(bars_by_listing[listing.listing_id])
             dividends = _action_dividends(
                 actions_by_listing[listing.listing_id], through=point.holding_end_session
             )
@@ -1488,8 +1529,11 @@ def committed_outcome_chunks(
                     chunks.extend(manifest.sealed_holdout_chunks)
         if not bound:
             for index in json_files(store.root / "policy-holdout-releases" / "by-claim"):
+                claim_hash = blake3_from_filename(index.stem)
+                if claim_hash is None:
+                    raise ValueError("causal_outcomes.upgrade_path_invalid")
                 release = CausalExecutionOutcomePolicyHoldoutReader.load_release(
-                    artifact_root=artifact_root, claim_hash=index.stem
+                    artifact_root=artifact_root, claim_hash=claim_hash
                 )
                 chunks.append(release.extension_chunk)
         for chunk in chunks:

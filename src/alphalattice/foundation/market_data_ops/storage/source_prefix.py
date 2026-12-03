@@ -17,12 +17,12 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _canonical_hash,
     _selected_provider_sql,
-    _source_prefix_arrow_hash,
 )
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -41,13 +41,13 @@ def _listing_arrow_hashes(table: pa.Table) -> dict[str, str]:
     stops: list[int] = np.asarray(np.searchsorted(ids, keys, side="right"), np.int64).tolist()
     hashes: dict[str, str] = {}
     for listing, first, stop in zip(map(str, keys), bounds, stops, strict=True):
-        digest = identity_sha256(table.schema.to_string().encode())
+        digest = identity_blake3(table.schema.to_string().encode())
         for column in columns:
             part = column[first:stop]
             digest.update(
                 "\x1f".join(map(repr, part)).encode() if part.dtype == object else part.tobytes()
             )
-        hashes[listing] = digest.hexdigest()
+        hashes[listing] = tagged_blake3(digest)
     return hashes
 
 
@@ -93,14 +93,14 @@ def market_data_source_prefix_proofs(
     scope = tuple(sorted(scope))
     with market.market_reads(_connection, listings=scope) as (connection, tables):
         providers_sql = _selected_provider_sql(tables["mappings"])
-        providers = connection.execute(
+        providers = connection.sql(
             providers_sql
             + "SELECT listing_id, provider FROM selected_provider ORDER BY listing_id",
-            [scope],
+            params=[scope],
         ).to_arrow_table()
         if providers.column("provider").null_count:
             raise ValueError("listing has no provider mapping")
-        raw = connection.execute(
+        raw = connection.sql(
             f"""
             SELECT listing_id, provider, session_date,
                    COALESCE(open, 0::DOUBLE) AS open,
@@ -116,9 +116,9 @@ def market_data_source_prefix_proofs(
               AND session_date BETWEEN ? AND ?
             ORDER BY listing_id, session_date, provider
             """,
-            [scope, start, through],
+            params=[scope, start, through],
         ).to_arrow_table()
-        actions = connection.execute(
+        actions = connection.sql(
             providers_sql
             + f"""
             SELECT action.listing_id, action.provider, action.effective_date,
@@ -136,7 +136,7 @@ def market_data_source_prefix_proofs(
             WHERE action.status = 'ACTIVE' AND action.effective_date <= ?
             ORDER BY action.listing_id, action.effective_date, action.action_kind
             """,
-            [scope, through],
+            params=[scope, through],
         ).to_arrow_table()
     whole = _canonical_hash(
         {
@@ -144,9 +144,9 @@ def market_data_source_prefix_proofs(
             "listing_ids": scope,
             "start": start,
             "through": through,
-            "providers": _source_prefix_arrow_hash(providers),
-            "raw": _source_prefix_arrow_hash(raw),
-            "actions": _source_prefix_arrow_hash(actions),
+            "providers": arrow_table_content_hash(providers),
+            "raw": arrow_table_content_hash(raw),
+            "actions": arrow_table_content_hash(actions),
         }
     )
 

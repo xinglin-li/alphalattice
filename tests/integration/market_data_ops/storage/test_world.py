@@ -14,27 +14,40 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     FactorInputBundle,
     file_digest,
     select_research_inputs,
 )
+from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.workspace_runtime.database import release_workspace_database
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN
+from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
 )
-from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.sources.manifest import (
+    UniverseManifest,
+    build_quality_filtered_research_manifest,
+)
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_storage
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import market_upgrade_family
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import task_observation
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
 
@@ -110,7 +123,7 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
     """A workspace its own owner wrote: two listings' bars, AAPL's adjusted closes and a
     dividend, and a Host history open on a data root of its own."""
     manifest = acquisition_manifest()
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
     bars(store, manifest, DAYS, 101.0, 0)
     dividend = CorporateActionEvent("listing-aapl", "fixture", DAYS[2], "CASH_DIVIDEND", None, 0.5)
@@ -132,6 +145,31 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
         yield store, manifest, tmp_path / "workspace" / "market-data.duckdb"
     finally:
         history.release_history()
+
+
+def _market_reference_reuses_one_manifest(
+    store: MarketDataRepository, parent: UniverseManifest, *, membership_changes: bool
+) -> None:
+    """The world admits the same SPY manifest before and after a parent membership change."""
+    first = MarketReference.spy(parent).manifest
+    store.bootstrap(first)
+    world.admit(store.path, "w1")
+    later = parent
+    if membership_changes:
+        later = replace(
+            parent,
+            profile=replace(parent.profile, manifest_as_of=NOW.date() + timedelta(days=4)),
+            listings=parent.listings[:-1],
+        )
+    second = MarketReference.spy(later).manifest
+    try:
+        store.bootstrap(second)
+        world.admit(store.path, "w1")
+    except ValueError as exc:
+        pytest.fail(f"The SPY manifest was refused on readmission: {exc}")
+    assert second == first
+    cutoff = int((NOW + timedelta(days=5)).timestamp() * 1_000_000)
+    assert world.load_universe_manifest(first.manifest_id, cutoff, workspace_id="w1") == first
 
 
 def _provider_summary(dataset: str, providers: list[str]) -> dict[str, Any]:
@@ -227,12 +265,12 @@ def _universe_records_follow_their_rows(
         cohort_listing_ids=("listing-aapl", "listing-msft"),
         cohort_hash="",
         manifest_revision=manifest.revision_sha256,
-        candidate_manifest_hash="1" * 64,
-        qualification_policy_hash="2" * 64,
-        feature_input_policy_hash="3" * 64,
+        candidate_manifest_hash=fixture_digest("1"),
+        qualification_policy_hash=fixture_digest("2"),
+        feature_input_policy_hash=fixture_digest("3"),
         source_observed_at=NOW - timedelta(days=1),
         admitted_at=NOW,
-        panel_snapshot_hash="4" * 64,
+        panel_snapshot_hash=fixture_digest("4"),
         derivation="FIRST_QUALIFIED_PUBLICATION",
     )
     # its writer's publish, interrupted inside its snapshot, records nothing it names
@@ -254,7 +292,7 @@ def _universe_records_follow_their_rows(
             observed_at=datetime(2026, 7, 28, 15, tzinfo=UTC),
             decided_at=datetime(2026, 7, 28, 16, tzinfo=UTC),
             authority="fixture",
-            reference_hash="5" * 64,
+            reference_hash=fixture_digest("5"),
             manifest_revision=manifest.revision_sha256,
         ),
     )
@@ -275,6 +313,82 @@ def _universe_records_follow_their_rows(
     assert bootstrap_read == store.universe_bootstrap(profile)
     assert after_interruption == recorded
     assert port.log.read(journal)[0][0] == recorded + 1
+    world.publish_pending(database, "w1")
+    with store._connect(read_only=True) as connection:
+        manifests = market_snapshots.pending_table(database, "universe_manifest")
+        members = market_snapshots.pending_table(database, "universe_manifest_listing")
+        remaining = connection.execute(
+            "SELECT (SELECT count(*) FROM universe_bootstrap),"
+            f" (SELECT count(*) FROM universe_membership_event),"
+            f" (SELECT count(*) FROM {manifests}), (SELECT count(*) FROM {members})"
+        ).fetchone()
+        assert connection.execute(
+            "SELECT listing_count FROM universe_manifest WHERE manifest_id = ?",
+            [manifest.manifest_id],
+        ).fetchone() == (len(manifest.listings),)
+    assert remaining == (0, 0, 0, 0)
+    with store._connect() as connection:
+        connection.begin()
+        assert (
+            connection.execute(
+                "SELECT view_name FROM duckdb_views() WHERE temporary AND view_name = ?",
+                ["universe_manifest"],
+            ).fetchone()
+            is None
+        )
+        query = "SELECT listing_count FROM universe_manifest WHERE manifest_id = ?"
+        assert connection.execute(query, [manifest.manifest_id]).fetchone() == (
+            len(manifest.listings),
+        )
+        connection.rollback()
+        assert connection.execute(query, [manifest.manifest_id]).fetchone() == (
+            len(manifest.listings),
+        )
+    assert store.universe_bootstrap(profile) == record
+    assert store.membership_events(profile) == event
+    root = database.parent.parent
+    moved = MarketDataRepository(root / "moved")
+    release_workspace_database(database)
+    shutil.copyfile(database, moved.path)
+    reentry = replace(
+        event[0],
+        sequence=2,
+        kind="ENTRY",
+        effective_session=NEW,
+        observed_at=datetime(2026, 7, 30, 15, tzinfo=UTC),
+        decided_at=datetime(2026, 7, 30, 16, tzinfo=UTC),
+        event_hash="",
+    )
+    with writer.writing():
+        writer.append_membership_events((reentry,))
+        assert writer.membership_events(profile) == (*event, reentry)
+        assert store.universe_bootstrap(profile) == record
+    assert world.membership_events(profile, workspace_id="w1") == (*event, reentry)
+    with store._connect(read_only=True) as connection:
+        assert connection.execute("SELECT count(*) FROM universe_membership_event").fetchone() == (
+            0,
+        )
+    backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=root / "backups")
+    generation = backups.create(reason="REQUEST")
+    restored = root / "restored"
+    backups.restore(restored, generation_hash=generation.generation_hash)
+    held = restored / "held-state" / "market"
+    assert pq.read_table(held / "universe_bootstrap.parquet")["record_hash"].to_pylist() == [
+        record.record_hash
+    ]
+    assert sorted(
+        pq.read_table(held / "universe_membership_event.parquet")["event_hash"].to_pylist()
+    ) == sorted((event[0].event_hash, reentry.event_hash))
+    history.release_history()
+    history.open_history("w2", "moved", moved.workspace, root=root / "other")
+    assert world.carry_workspace(root / "data", moved.path) > 0
+    assert world.carry_workspace(root / "data", moved.path) == 0
+    assert moved.universe_bootstrap(profile) == record
+    assert moved.membership_events(profile) == event
+    assert moved.load_universe_manifest(manifest.manifest_id) == manifest_read
+    world.publish_pending(moved.path, "w2")
+    assert moved.universe_bootstrap(profile) == record
+    assert moved.membership_events(profile) == event
 
 
 @pytest.mark.proves("market_data_ops.a_reverted_mapping_is_admitted_again")
@@ -312,11 +426,7 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
 @pytest.mark.parametrize(
     "focus",
     (
-        pytest.param(
-            "identity",
-            id="identity",
-            marks=pytest.mark.proves("market_data_ops.market_upgrade_is_all_equal"),
-        ),
+        "identity",
         "workspace",
         "lineage",
         "providers",
@@ -324,7 +434,11 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
         "absent-file",
         "resent",
         "delta",
+        "reference-same-parent",
+        "reference-later-membership",
+        "qualified-membership-returns",
     ),
+    ids=lambda focus: focus,
 )
 def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_its_admission(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],
@@ -335,6 +449,42 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     """A workspace open admits its market tables into world once, equal row for row, and a
     later correction is seen only from its admission."""
     store, manifest, database = workspace
+    if focus in {"reference-same-parent", "reference-later-membership"}:
+        _market_reference_reuses_one_manifest(
+            store, manifest, membership_changes=focus == "reference-later-membership"
+        )
+        return
+    if focus == "qualified-membership-returns":
+        ids = tuple(listing.listing_id for listing in manifest.listings)
+        observations = ((0, ids), (2, ids[:-1]), (4, ids))
+        versions = []
+        for days_later, eligible in observations:
+            observed = NOW.date() + timedelta(days=days_later)
+            acquisition = replace(
+                manifest, profile=replace(manifest.profile, manifest_as_of=observed)
+            )
+            qualified = build_quality_filtered_research_manifest(
+                acquisition, eligible_listing_ids=eligible
+            )
+            try:
+                store.bootstrap(qualified)
+                world.admit_universe_manifest(qualified, "w1")
+            except ValueError as error:
+                raise AssertionError(
+                    f"World refused the membership on {observed}: {error}"
+                ) from error
+            versions.append(qualified)
+        assert len({qualified.revision_sha256 for qualified in versions}) == len(observations)
+        cutoff = int((NOW + timedelta(days=5)).timestamp() * 1_000_000)
+        for qualified in versions:
+            assert store.load_universe_manifest(qualified.manifest_id) == qualified
+            assert (
+                world.load_universe_manifest_revision(
+                    qualified.revision_sha256, cutoff, workspace_id="w1"
+                )
+                == qualified
+            )
+        return
     if focus == "providers":
         providers = [f"development-alias-{index:02d}-" + "a" * 225 for index in range(17)]
         with store.database.transaction() as connection:
@@ -378,57 +528,26 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         assert not absent.exists()
         return
     if focus == "identity":
-        from functools import partial
-
+        from alphalattice.capabilities.data.errors import DataError
         from alphalattice.control.product_host.composition import first_start
-        from alphalattice.control.product_host.composition.application_session import (
-            verify_upgrade_backups,
-        )
-        from alphalattice.control.product_host.storage.backup import WorkspaceBackups
-        from alphalattice.foundation.data_layer.backup import backup_data_root
-        from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
+        from alphalattice.control.workspace_runtime.database import WorkspaceConnection
 
+        # The market family refuses an earlier release's market tables and holds nothing else.
         assert "market-data" in [make().name for make in first_start.FAMILIES]
         family = market_upgrade_family(lambda _workspace: "w1")
-        assert not family.holds(store.workspace)
+        # A current workspace's format check opens no snapshot, which binds every market read.
+        with monkeypatch.context() as unbound:
+            unbound.setattr(
+                WorkspaceConnection,
+                "snapshot",
+                lambda *_: pytest.fail("the format check opened a snapshot"),
+            )
+            assert not family.holds(store.workspace)
         with store.database.transaction() as connection:
             connection.execute("COMMENT ON TABLE market_profile IS NULL")
-        assert family.holds(store.workspace)
-        (store.workspace / "research-workspace.json").write_text('{"workspace_id":"w1"}')
-        history.flush()
-        root = tmp_path / "data"
-        log = history.held(root)
-        generation = backup_data_root(root, tmp_path / "machine-backups")
-        backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=tmp_path / "backups")
-        backups.create(reason="REQUEST")
-        runner = UpgradeRunner(
-            root,
-            log,
-            (store.workspace,),
-            (family,),
-            partial(
-                verify_upgrade_backups, machine_generation=generation, workspace_backups=(backups,)
-            ),
-        )
-        assert runner.run() is True
-        assert family.holds(store.workspace) is False
-        assert runner.run() is False
-        assert runner.id_map["market-data", "XNAS"] == str(
-            history.store()
-            .lake.execute(
-                "SELECT market_id FROM market_asof(?) WHERE mic = 'XNAS'", [world_reads.LATEST]
-            )
-            .fetchone()[0]
-        )
-        attrs = json.loads(
-            log.read(
-                "SELECT attrs FROM event WHERE type = 'admission' AND subject_id = 'w1'"
-                " AND json_extract(attrs, '$.dataset') = 'market' ORDER BY seq DESC LIMIT 1"
-            )[0][0]
-        )
-        first = {key: attrs[key] for key in ("rows", "dropped", "rewritten") if key in attrs}
-    else:
-        first = world.admit(database, "w1")
+        with pytest.raises(DataError, match="the release that wrote its market tables"):
+            family.holds(store.workspace)
+    first = world.admit(database, "w1")
     again = world.admit(database, "w1")
     lake = history.store().lake
     assert lake.execute(
@@ -550,12 +669,12 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         cohort_listing_ids=("listing-aapl", "listing-msft"),
         cohort_hash="",
         manifest_revision=manifest.revision_sha256,
-        candidate_manifest_hash="1" * 64,
-        qualification_policy_hash="2" * 64,
-        feature_input_policy_hash="3" * 64,
+        candidate_manifest_hash=fixture_digest("1"),
+        qualification_policy_hash=fixture_digest("2"),
+        feature_input_policy_hash=fixture_digest("3"),
         source_observed_at=NOW - timedelta(days=1),
         admitted_at=NOW,
-        panel_snapshot_hash="4" * 64,
+        panel_snapshot_hash=fixture_digest("4"),
         derivation="FIRST_QUALIFIED_PUBLICATION",
     )
     store.record_universe_bootstrap(bootstrap)
@@ -574,7 +693,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         observed_at=datetime(2026, 7, 28, 15, tzinfo=UTC),
         decided_at=datetime(2026, 7, 28, 16, tzinfo=UTC),
         authority="fixture",
-        reference_hash="5" * 64,
+        reference_hash=fixture_digest("5"),
         manifest_revision=manifest.revision_sha256,
     )
     MarketDataRepository(store.workspace).append_membership_events((event,))
@@ -663,7 +782,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         effective_session=entry_day,
         observed_at=NOW + timedelta(minutes=30),
         decided_at=NOW + timedelta(hours=1),
-        reference_hash="6" * 64,
+        reference_hash=fixture_digest("6"),
         event_hash="",
     )
     MarketDataRepository(store.workspace).append_membership_events((entry,))
@@ -681,9 +800,13 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         manifest.profile.market_profile_id, sessions=DAYS, fallback_listing_ids=()
     )
     # A different workspace owns a different bootstrap even when both use the same profile.
-    other = MarketDataRepository(tmp_path / "other-universe", universe_reader="workspace")
+    other = MarketDataRepository(tmp_path / "other-universe")
     other.bootstrap(manifest)
-    bars(other, manifest, (*DAYS, NEW), 101.0, 0)
+    next_selection = NOW + timedelta(days=1)
+    other_days = (
+        (*DAYS, NEW, NOW.date(), next_selection.date()) if focus == "workspace" else (*DAYS, NEW)
+    )
+    bars(other, manifest, other_days, 101.0, 0)
     audit_one(
         other,
         manifest,
@@ -724,7 +847,15 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
             decided_at=datetime(2026, 7, 30, 21, tzinfo=UTC),
             event_hash="",
         )
-        other.append_membership_events((late_exit, late_entry))
+        new_listing = replace(
+            late_entry,
+            sequence=3,
+            listing_id="listing-msft",
+            effective_session=NOW.date(),
+            decided_at=NOW + timedelta(hours=1),
+            event_hash="",
+        )
+        other.append_membership_events((late_exit, late_entry, new_listing))
     history.open_history("w-universe2", "other", other.workspace, root=tmp_path / "data")
     try:
         world.admit(other.path, "w-universe2")
@@ -752,14 +883,36 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         ) != world.universe_lineage("w-universe2", manifest.profile.market_profile_id)
         if focus == "workspace":
             # A decision after the effective close cannot change that session's historical read.
-            schedule = other_world.membership_schedule(
-                manifest.profile.market_profile_id,
-                sessions=(DAYS[2], DAYS[3], NEW),
-                fallback_listing_ids=(),
+            profile = manifest.profile.market_profile_id
+            admission = world_reads.cutoff(other_bootstrap.admitted_at)
+            assert (
+                world.universe_bootstrap(profile, admission - 1, workspace_id="w-universe2") is None
             )
-            assert schedule.members(DAYS[2]) == ("listing-aapl",)
-            assert schedule.members(DAYS[3]) == ()
-            assert schedule.members(NEW) == ("listing-aapl",)
+            assert world.universe_bootstrap(profile, admission, workspace_id="w-universe2") == (
+                other_bootstrap
+            )
+            decision = world_reads.cutoff(new_listing.decided_at)
+            for cutoff, sequence, admitted in (
+                (decision - 1, 2, ("listing-aapl",)),
+                (decision, 3, ("listing-aapl", "listing-msft")),
+            ):
+                schedule = world.membership_schedule(
+                    profile, (DAYS[2], DAYS[3], NEW), (), cutoff, workspace_id="w-universe2"
+                )
+                assert schedule.members(DAYS[2]) == ("listing-aapl",)
+                assert schedule.members(DAYS[3]) == ()
+                assert schedule.members(NEW) == ("listing-aapl",)
+                assert schedule.journal_sequence == sequence
+                assert schedule.admitted_listing_ids == admitted
+            later = world.membership_schedule(
+                profile,
+                (NOW.date(), next_selection.date()),
+                (),
+                world_reads.cutoff(next_selection),
+                workspace_id="w-universe2",
+            )
+            assert later.members(NOW.date()) == ("listing-aapl",)
+            assert later.members(next_selection.date()) == ("listing-aapl", "listing-msft")
     finally:
         history.release_history()
     lake.execute(f"ATTACH '{database.as_posix()}' AS old (READ_ONLY)")
@@ -804,9 +957,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
                 "AAPL",
                 "Technology",
                 None,
-                "a" * 64,
-                "b" * 64,
-                "c" * 64,
+                fixture_digest("a"),
+                fixture_digest("b"),
+                fixture_digest("c"),
                 NOW,
             ],
         )
@@ -818,9 +971,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
                 "MSFT",
                 "Technology",
                 None,
-                "a" * 64,
-                "b" * 64,
-                "c" * 64,
+                fixture_digest("a"),
+                fixture_digest("b"),
+                fixture_digest("c"),
                 NOW,
             ],
         )
@@ -829,18 +982,23 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     sector = world.admit_sectors(database, "w1")
     summary = _provider_summary("sector", ["fixture"])
     assert summary["rows"] == sector["rows"]
-    with store._connect(read_only=True) as connection:
-        marks = {
-            name: connection.execute(
-                f"SELECT [count(*), bit_xor(hash(t))] FROM {table} t"
-            ).fetchone()[0]
-            for name, table in (
-                ("current", "sector_classification_current"),
-                ("revision", "sector_classification_revision"),
-            )
-        }
-    assert summary["marks"] == marks
     assert world.admit_sectors(database, "w1") is None
+    if focus == "identity":
+        with store.database.transaction() as connection:
+            connection.execute(
+                "UPDATE sector_classification_current SET retrieved_at = ?",
+                [NOW + timedelta(hours=1)],
+            )
+        assert world.admit_sectors(database, "w1") == {"rows": {"sector": 0}}
+        [(marked,)] = history.store().log.read(
+            "SELECT json_extract(attrs, '$.marks') FROM event WHERE type = 'admission'"
+            " AND subject_id = 'w1' AND json_extract(attrs, '$.dataset') = 'sector'"
+            " ORDER BY seq DESC LIMIT 1"
+        )
+        observed = json.loads(marked)
+        assert observed["current"] != summary["marks"]["current"]
+        assert observed["revision"] == summary["marks"]["revision"]
+        assert world.admit_sectors(database, "w1") is None
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,
@@ -852,14 +1010,14 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     from tests.integration.feature_engine.test_sector_forward_rule import _map
 
     artifacts = PanelClosureArtifactStore(ArtifactResolver(database.parent / "artifacts"))
-    old_map = _map("1" * 64, {"listing-aapl": "Technology"})
+    old_map = _map(fixture_digest("1"), {"listing-aapl": "Technology"})
     artifacts.publish_json(
         category="sector-maps", content_hash=old_map.map_hash, payload=durable_payload(old_map)
     )
     connection = store._connect()
     try:
         connection.execute(
-            "UPDATE sector_classification_current SET sector_revision = ?", ["d" * 64]
+            "UPDATE sector_classification_current SET sector_revision = ?", [fixture_digest("d")]
         )
         connection.execute(
             "UPDATE sector_classification_current SET sector_name = ? WHERE listing_id = ?",
@@ -890,7 +1048,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         for cutoff in (known - 1, known)
     ] == [{"listing-aapl": "Technology"}, {"listing-aapl": "Energy"}]
     state = feature.current_sector_state(manifest, cutoff_us=known - 1)
-    assert state is not None and state.sector_revision == "d" * 64
+    assert state is not None and state.sector_revision == fixture_digest("d")
     if focus == "identity":
         assert state.sector_by_listing_id["listing-aapl"] == "Energy"
     from alphalattice.foundation.feature_engine.panels.closure_source import (
@@ -902,7 +1060,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     )
     rows = source.read_sector_rows(listing_ids=("listing-aapl",), cutoff_us=known - 1)
     if focus == "identity":
-        assert rows[0]["sector_name"] == "Energy" and rows[0]["sector_revision"] == "d" * 64
+        assert rows[0]["sector_name"] == "Energy" and rows[0]["sector_revision"] == fixture_digest(
+            "d"
+        )
     assert dict(sector_history_as_of(artifacts, old_map.sector_revision)) == {
         "listing-aapl": "Technology"
     }
@@ -914,12 +1074,12 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
             " prior_sector_name, sector_name, effective_session)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
-                "d" * 64,
+                fixture_digest("d"),
                 "listing-aapl",
                 "fixture",
-                "a" * 64,
-                "e" * 64,
-                "f" * 64,
+                fixture_digest("a"),
+                fixture_digest("e"),
+                fixture_digest("f"),
                 "CORRECTED",
                 NOW + timedelta(days=1),
                 "Energy",
@@ -1137,7 +1297,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     def read() -> tuple[object, ...]:
         before = uses["world"]
         values = (
-            store.raw_bars_by_listing(ids),
+            store.raw_bar_tables(dict.fromkeys(ids)),
             store.actions_by_listing(ids),
             store.provider_adjusted_closes("listing-aapl", through=NEW),
             store.listing_raw_ranges(ids),
@@ -1151,9 +1311,17 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
         )[0][0]
 
     monkeypatch.setattr(world_reads, "relations", counted)
+    with store.database.connect(read_only=False) as connection:
+        market_snapshots.install(connection)
     world.publish_pending(store.path, "w1")  # the Host's open publishes what was written before it
+    with store._connect(read_only=True) as connection:
+        pending = market_snapshots.pending_table(database, "provider_symbol_mapping")
+        assert connection.execute(f"SELECT 1 FROM {pending} LIMIT 1").fetchone() is None
+        assert connection.execute(
+            "SELECT provider_symbol FROM provider_symbol_mapping ORDER BY provider_symbol"
+        ).fetchall() == [("AAPL",), ("MSFT",)]
     host = [read()]
-    assert store.raw_bars("listing-aapl", cutoff_us=0) == ()
+    assert store.raw_bar_tables({"listing-aapl": None}, cutoff_us=0)["listing-aapl"].num_rows == 0
     receipt = store.latest_action_audit_receipt(listing_id="listing-aapl", provider="fixture")
     checked = []
     for _ in range(3):
@@ -1187,11 +1355,33 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
                 elsewhere = request.submit(read).result()
             bars(store, manifest, (NEW,), 105.0, 3)
         held = (admissions() - before, read())
+    with store._connect(read_only=True) as connection:
+        versions = connection.execute(
+            f"SELECT CAST(version_id AS VARCHAR) FROM {market_snapshots.VERSIONS}"
+            " WHERE world_table = 'raw_bar' AND day = ? ORDER BY listing_id",
+            [NEW],
+        ).fetchall()
+        anchor = connection.execute(f"SELECT snapshot_id FROM {market_snapshots.ANCHOR}").fetchone()
+        scoped = "WHERE session_date = ? ORDER BY listing_id"
+        bodies = market_snapshots.version_relations(market_snapshots.VERSIONS, "workspace_market")
+        committed = bodies["committed_raw_bars"]
+        pending = market_snapshots.pending_table(database, "raw_daily_bar_current")
+        assert connection.execute(f"SELECT * FROM {pending} {scoped}", [NEW]).fetchall() == []
+        assert (
+            connection.execute(f"SELECT * FROM ({committed}) {scoped}", [NEW]).fetchall()
+            == connection.execute(f"SELECT * FROM raw_daily_bar_current {scoped}", [NEW]).fetchall()
+        )
+    assert len(versions) == 2 and anchor is not None
+    assert history.store().lake.execute(
+        "SELECT close FROM lake.world.raw_bar WHERE version_id IN (?, ?) ORDER BY close",
+        [row[0] for row in versions],
+    ).fetchall() == [(105.0,), (105.0,)]
     # Import one source's live, delisted and re-listed intervals together. The real
     # StorePort/catalog boundary must retain their values and historical opening state.
+    mappings = market_snapshots.pending_table(database, "provider_symbol_mapping")
     with store._connect() as connection:
         connection.executemany(
-            "INSERT INTO provider_symbol_mapping VALUES (?, 'lifecycle-fixture', ?, ?, ?, ?)",
+            f"INSERT INTO {mappings} VALUES (?, 'lifecycle-fixture', ?, ?, ?, ?)",
             [
                 ("listing-msft", "LIVE", DAYS[0], None, "ACTIVE"),
                 ("listing-aapl", "OLD", DAYS[0], DAYS[2], "DELISTED"),
@@ -1200,7 +1390,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
         )
         # A recorded future end is known from its admission, never at that future date.
         connection.execute(
-            "INSERT INTO provider_symbol_mapping VALUES"
+            f"INSERT INTO {mappings} VALUES"
             " ('listing-msft', 'scheduled-fixture', 'LATER', ?, '2099-12-31', 'DELISTED')",
             [DAYS[0]],
         )
@@ -1241,7 +1431,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     for state, equal in (("ACTIVE", False), ("DELISTED", True)):
         with store._connect() as connection:
             connection.execute(
-                "UPDATE provider_symbol_mapping SET lifecycle_state = ?"
+                f"UPDATE {mappings} SET lifecycle_state = ?"
                 " WHERE provider = 'lifecycle-fixture' AND provider_symbol = 'OLD'",
                 [state],
             )
@@ -1252,12 +1442,107 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     bars(store, manifest, (NEW,), 106.0, 4)  # a write no Host has published
     unseen = [read()]
     assert [read_[1] for read_ in (host[0], written[0], child[0])] == [4, 4, 4]
-    assert written[0][0][0]["listing-aapl"][-1].close == 103.0
-    assert (inside[0][0]["listing-aapl"][-1].close, inside[1]) == (104.0, 0)
-    assert (elsewhere[0][0]["listing-aapl"][-1].close, elsewhere[1]) == (103.0, 4)
-    assert (held[0], held[1][0][0]["listing-aapl"][-1].close, held[1][1]) == (1, 105.0, 4)
+    assert written[0][0][0]["listing-aapl"]["close"][-1].as_py() == 103.0
+    assert (inside[0][0]["listing-aapl"]["close"][-1].as_py(), inside[1]) == (104.0, 0)
+    assert (elsewhere[0][0]["listing-aapl"]["close"][-1].as_py(), elsewhere[1]) == (103.0, 4)
+    assert (held[0], held[1][0][0]["listing-aapl"]["close"][-1].as_py(), held[1][1]) == (
+        1,
+        105.0,
+        4,
+    )
     # world serves it, without the write no Host published
-    assert (unseen[0][0][0]["listing-aapl"][-1].close, unseen[0][1]) == (105.0, 4)
+    assert (unseen[0][0][0]["listing-aapl"]["close"][-1].as_py(), unseen[0][1]) == (105.0, 4)
+
+
+@pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")
+def test_a_selection_copied_to_another_root_reads_there_once_carried(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path], tmp_path: Path
+) -> None:
+    """A sealed selection and a published workspace copied to another data root refuse their
+    market reads until carried, then read there as they read on their own root; a transaction
+    that reads no market row does not wait for the carry."""
+    store, _manifest, database = workspace
+    with store.database.connect(read_only=False) as connection:
+        market_snapshots.install(connection)
+    with storage.memory() as raw:  # one-row version-index reads leave no result open on a raw
+        market_snapshots.install(raw)  # connection, which DuckDB would refuse its next relation
+        assert market_snapshots.enabled(raw) and market_snapshots.enabled(raw)
+        assert raw.sql("SELECT 1").fetchall() == [(1,)]
+    world.publish_pending(store.path, "w1")
+    sealed = MarketDataRepository(tmp_path / "sealed")
+    with store.database.connect(read_only=False) as connection:
+        with pytest.raises(ValueError, match="content_hash_scratch_unowned"):
+            market_snapshots.write_selection_index(
+                connection, store.path, sealed.path, omit=frozenset(), scratch=None
+            )
+        assert not sealed.path.exists()  # refused before anything is attached or written
+        market_snapshots.write_selection_index(
+            connection,
+            store.path,
+            sealed.path,
+            omit=frozenset(),
+            scratch=tmp_path,
+            archive=world.universe_archive_tables(store.path, connection),
+        )
+
+    def reads(market: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
+        with market._connect(read_only=True) as connection:
+            return {
+                table: connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall()
+                for table in market_snapshots.OVERLAYS
+            }
+
+    there, published = reads(sealed), reads(store)
+    with sealed._connect(read_only=True) as connection:
+        named = connection.execute(
+            f"SELECT world_table, version_id FROM {market_snapshots.VERSIONS} ORDER BY ALL"
+        ).fetchall()
+    history.release_history()
+    for held in (database, sealed.path):
+        release_workspace_database(held)
+    moved = tmp_path / "moved"
+    shutil.copytree(database.parent, moved)
+    other = tmp_path / "other"
+    history.open_history("w2", "moved", moved, root=other)
+    unavailable = r"^market_data_ops\.catalog_selection_unavailable$"
+    lake = history.store().lake
+    copied = MarketDataRepository(moved)
+    for market in (sealed, copied):
+        with pytest.raises(ValueError, match=unavailable):
+            reads(market)
+    with copied.database.read_transaction() as connection:
+        assert connection.execute("SELECT count(*) FROM market_profile").fetchone() is not None
+    assert world.carry_selection(tmp_path / "data", sealed.path) == len(named)
+    assert reads(sealed) == there
+    held_ids = sorted(
+        (table, version)
+        for table in ("raw_bar", "corporate_action", "provider_symbol")
+        for (version,) in lake.execute(f"SELECT version_id FROM lake.world.{table}").fetchall()
+    )
+    assert held_ids == sorted(named)
+    assert lake.execute(
+        "SELECT count(*) FROM lake.world.superseded WHERE superseded_asof = '-infinity'"
+    ).fetchone() == (len(named),)
+    snapshot = lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchone()
+    assert world.carry_selection(tmp_path / "data", sealed.path) == 0
+    assert lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchone() == snapshot
+    (first,) = lake.execute("SELECT min(version_id) FROM lake.world.raw_bar").fetchone()
+    lake.execute("UPDATE lake.world.raw_bar SET close = -1.0 WHERE version_id = ?", [first])
+    with pytest.raises(DataError) as conflict:
+        world.carry_selection(tmp_path / "data", sealed.path)
+    assert conflict.value.failure.code == "data_layer.carried_version_conflict"
+    assert lake.execute(
+        "SELECT close FROM lake.world.raw_bar WHERE version_id = ?", [first]
+    ).fetchone() == (-1.0,)
+    assert world.carry_workspace(tmp_path / "data", copied.path) > 0
+    assert world.carry_workspace(tmp_path / "data", copied.path) == 0
+    assert reads(copied) == published
+    world.publish_pending(copied.path, "w2")  # the new root's open selects them under its own ids
+    with copied._connect(read_only=True) as connection:
+        assert market_snapshots.anchored(connection)
+        held = market_snapshots.pending_table(copied.path, "raw_daily_bar_current")
+        assert connection.execute(f"SELECT count(*) FROM {held}").fetchone() == (0,)
+    assert reads(copied) == published
 
 
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")
@@ -1270,7 +1555,7 @@ def test_a_first_use_reads_at_its_own_moment_the_mappings_and_members_it_wrote(
     now = datetime(2026, 8, 2, tzinfo=UTC)
     fixture = acquisition_manifest()
     manifest = replace(fixture, profile=replace(fixture.profile, manifest_as_of=now.date()))
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     monkeypatch.setattr(market_storage, "utc_now", lambda: now)
     with task_observation(now - timedelta(minutes=1)):
         store.bootstrap(manifest)
@@ -1332,8 +1617,8 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     digest = file_digest(database)
     bundles = [
         FactorInputBundle.create(
-            panel_snapshot_hash=panel * 64,
-            outcome_snapshot_hash="d" * 64,
+            panel_snapshot_hash=fixture_digest(panel),
+            outcome_snapshot_hash=fixture_digest("d"),
             sessions=DAYS,
             files=(("market-data.duckdb", digest),),
             database_snapshot_hash=digest,
@@ -1342,7 +1627,13 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     ]
     copies = []
     for bundle in bundles:  # both copied before the correction
-        copy = root / "research-inputs" / bundle.binding_hash / "source" / "market-data.duckdb"
+        copy = (
+            root
+            / "research-inputs"
+            / blake3_filename(bundle.binding_hash)
+            / "source"
+            / "market-data.duckdb"
+        )
         copy.parent.mkdir(parents=True)
         shutil.copy2(database, copy)
         copies.append(MarketDataRepository(copy.parent))
@@ -1367,7 +1658,7 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     def read(copy: MarketDataRepository) -> tuple[object, ...]:
         before = uses["world"]
         values = (
-            copy.raw_bars_by_listing(["listing-aapl", "listing-msft"]),
+            copy.raw_bar_tables({"listing-aapl": None, "listing-msft": None}),
             copy.actions_by_listing(["listing-aapl"]),
             copy.provider_adjusted_closes("listing-aapl", through=NEW),
         )
@@ -1378,7 +1669,7 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     made = history.store().log.read("SELECT count(*) FROM selection")[0][0]
     assert (made, selected[1], unselected[1]) == (1, 3, 0)
     assert selected[0] == unselected[0]
-    assert [bar.close for bar in selected[0][0]["listing-aapl"]] == [101.0] * 4
+    assert selected[0][0]["listing-aapl"]["close"].to_pylist() == [101.0] * 4
 
 
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")
@@ -1392,7 +1683,7 @@ def test_a_selection_before_a_first_use_reads_its_members_though_world_saw_them_
     now = datetime(2026, 8, 2, tzinfo=UTC)
     fixture = acquisition_manifest()
     manifest = replace(fixture, profile=replace(fixture.profile, manifest_as_of=now.date()))
-    store = MarketDataRepository(tmp_path / "workspace", universe_reader="workspace")
+    store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
     history.open_history("w1", "workspace", tmp_path / "workspace", root=tmp_path / "data")
     try:
@@ -1407,12 +1698,12 @@ def test_a_selection_before_a_first_use_reads_its_members_though_world_saw_them_
                 cohort_listing_ids=listings,
                 cohort_hash="",
                 manifest_revision=manifest.revision_sha256,
-                candidate_manifest_hash="1" * 64,
-                qualification_policy_hash="2" * 64,
-                feature_input_policy_hash="3" * 64,
+                candidate_manifest_hash=fixture_digest("1"),
+                qualification_policy_hash=fixture_digest("2"),
+                feature_input_policy_hash=fixture_digest("3"),
                 source_observed_at=now,
                 admitted_at=now,
-                panel_snapshot_hash="4" * 64,
+                panel_snapshot_hash=fixture_digest("4"),
                 derivation="FIRST_QUALIFIED_PUBLICATION",
             )
         )
@@ -1436,7 +1727,7 @@ def _a_series_sent_again_unchanged_is_no_delta(
     dividend = CorporateActionEvent("listing-aapl", "fixture", DAYS[2], "CASH_DIVIDEND", None, 0.5)
     count = "SELECT count(*) FROM lake.world.{} WHERE table_id = world_table_id('raw_bar')"
 
-    def resend(day: int, last: float) -> tuple[int, int, int]:
+    def resend(observed_at: datetime, last: float) -> tuple[int, int, int]:
         audit_one(
             store,
             manifest,
@@ -1452,7 +1743,7 @@ def _a_series_sent_again_unchanged_is_no_delta(
             ),
             history_start=DAYS[0],
             history_end=DAYS[-1],
-            observed_at=NOW + timedelta(days=day),
+            observed_at=observed_at,
         )
         with store._connect(read_only=True) as connection:
             journal = connection.execute("SELECT count(*) FROM market_delta").fetchone()[0]
@@ -1462,8 +1753,18 @@ def _a_series_sent_again_unchanged_is_no_delta(
             journal,
         )
 
-    assert resend(1, 100.5) == (0, 0, 0)
-    assert resend(2, 100.75) == (0, 1, 0)
+    before = datetime(2026, 11, 1, 5, 59, tzinfo=UTC)
+    after = datetime(2026, 11, 1, 6, 1, tzinfo=UTC)
+    port.lake.execute("SET TimeZone = 'America/New_York'").complete()
+    try:
+        assert resend(before, 100.5) == (0, 0, 0)
+        assert resend(after, 100.75) == (0, 1, 0)
+        value = port.lake.execute(
+            "SELECT max(epoch_us(source_observed_at)) FROM lake.world.raw_bar"
+        ).fetchall()
+        assert value == [(int(after.timestamp() * 1_000_000),)]
+    finally:
+        port.lake.execute("SET TimeZone = 'UTC'").complete()
 
 
 def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
@@ -1474,11 +1775,23 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     after its revert, of a bar and of an action, copy their changed rows and only the revisions
     their inserts added; corrections days apart leave the day between unread; and two reference
     writes before one publish keep each row at its own write's time, never a later write's or
-    bar's, a new session at its own day's bars'. A Host's open with nothing pending opens the file
+    bar's, a new session at its own day's bars'. A workspace holding its bodies with no selection,
+    as an upgraded one does, selects them all at its open and keeps none itself, its reads
+    unchanged on any owner's connection. A Host's open with nothing pending opens the file
     read-only."""
     from alphalattice.foundation.market_data_ops.sources.manifest import ManifestListing
 
+    bars_read = "SELECT * FROM raw_daily_bar_current ORDER BY ALL"
+    with store._connect(read_only=True) as connection:
+        before = connection.execute(bars_read).fetchall()
     world.publish_pending(store.path, "w1")
+    held = market_snapshots.pending_table(store.path, "raw_daily_bar_current")
+    with store._connect(read_only=True) as connection:
+        assert market_snapshots.anchored(connection)
+        assert connection.execute(f"SELECT count(*) FROM {held}").fetchone() == (0,)
+        assert connection.execute(bars_read).fetchall() == before != []
+    with store.database.read_transaction() as connection:  # another owner's door reads them too
+        assert connection.execute(bars_read).fetchall() == before
     opened: list[bool] = []
     open_database = world.open_workspace_database
 
@@ -1493,7 +1806,7 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     port, staged = history.store(), {}
     publish = port.publish
 
-    def staging(table: str, provider: str, batch: Any, lag: Any) -> Any:
+    def staging(table: str, provider: str, batch: Any, lag: Any, **named: Any) -> Any:
         if not read:  # the delta the publish read, which its first batch is built from
             counts = " UNION ALL ".join(
                 f"SELECT '{name}', count(*) FROM {world.WORKSPACE}.{name}"
@@ -1501,7 +1814,7 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
             )
             read.update(port.lake.execute(counts).fetchall())
         staged.setdefault(table, []).extend(batch.to_pylist())
-        return publish(table, provider, batch, lag)
+        return publish(table, provider, batch, lag, **named)
 
     monkeypatch.setattr(port, "publish", staging)
 
@@ -1558,10 +1871,14 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     nvda = ManifestListing(
         listing_id="listing-nvda", symbol="NVDA", mic="XNAS", provider_symbol="NVDA"
     )
-    added = replace(manifest, listings=(*manifest.listings, nvda), revision_sha256="b" * 64)
+    added = replace(
+        manifest, listings=(*manifest.listings, nvda), revision_sha256=fixture_digest("b")
+    )
     later = NOW.date() + timedelta(days=1)  # a second write's mappings, effective a day later
     again = replace(
-        added, profile=replace(added.profile, manifest_as_of=later), revision_sha256="c" * 64
+        added,
+        profile=replace(added.profile, manifest_as_of=later),
+        revision_sha256=fixture_digest("c"),
     )
     with store.writing():
         first = datetime.now(UTC)
@@ -1598,3 +1915,137 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         DAYS[-1]: us(NOW + timedelta(days=3)),
         NEW: us(NOW + timedelta(days=2)),  # its own bars', never the later corrections'
     }
+
+
+_FORMS = {  # each form's columns over range(rows), and the digest today's encoder gave them
+    "text": (
+        "SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE repeat('é', i % 5) || i::VARCHAR END AS v",
+        300,
+        "128d0511c75595b9263e74ffc7de63c369c36f9a7367325bb5fa37c893ffbcf5",
+    ),
+    "boolean": (
+        "SELECT CASE WHEN i % 5 = 0 THEN NULL ELSE i % 2 = 0 END AS v",
+        300,
+        "45f7ffaadfcad01a503d4169427ad6493e70fb7aedbcc8006a2f4d058b104537",
+    ),
+    "float": (
+        "SELECT CASE WHEN i % 4 = 0 THEN NULL WHEN i % 11 = 0 THEN 'nan'::DOUBLE ELSE i / 7 END"
+        " AS v, (i / 3)::FLOAT AS w",
+        300,
+        "6fbdb3a397334dc4373e9d9000e0e5815df6ea17c343c1592819e99d9941ed29",
+    ),
+    "integer": (
+        "SELECT CASE WHEN i % 6 = 0 THEN NULL ELSE i - 150 END::INTEGER AS v,"
+        " i::BIGINT * 1000003 AS w, (i % 100)::TINYINT AS x",
+        300,
+        "2a6540658c8cbd209ceb30fb5bf258a9a1aeb622c86ef741f1f1c34dbb0cab9f",
+    ),
+    "temporal": (
+        "SELECT CASE WHEN i % 8 = 0 THEN NULL ELSE DATE '2026-01-01' + i::INTEGER END AS v,"
+        " TIMESTAMP '2026-01-01' + to_seconds(i * 3601) AS w",
+        300,
+        "11ce34db034e604166d52bfeea96479a645e036702ba02e8314602732a642fe1",
+    ),
+    "empty": (
+        "SELECT 1::BIGINT AS v, 'a' AS w",
+        0,
+        "65aa89c67360d82c998bd5d366c6ef0688e1e9e81a03c3afbb1010c1ff010bb6",
+    ),
+    "smaller-than-a-batch": (
+        "SELECT i::BIGINT AS v, i::VARCHAR AS w",
+        3,
+        "547af62aaa0ae88eced7ea2c454e68c4c7b62857d602dac5b749abfc9b56ba7b",
+    ),
+    "many-batches": (
+        "SELECT (i * 7919) % 70001 AS v, CASE WHEN i % 13 = 0 THEN NULL ELSE 'r' || i::VARCHAR END"
+        " AS w, i / 9 AS x",
+        140003,  # past two batches
+        "387595f8d72ccd3690cc9443550abc54de4488257c0fe4198c40eaac8a09d015",
+    ),
+    "refused": ("SELECT 1.5::DECIMAL(4, 2) AS v", 1, None),
+}
+
+
+@pytest.mark.proves("market_data_ops.a_sealed_index_streams_to_its_digest")
+@pytest.mark.parametrize("form", list(_FORMS), ids=list(_FORMS))
+def test_a_sealed_index_streams_to_todays_digest(tmp_path: Path, form: str) -> None:
+    """Each column kind streams in batches to the digest the whole-table encoder gave, and the
+    scratch holds nothing afterwards; a type the index does not hold is refused by name."""
+    sql, rows, expected = _FORMS[form]
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    with duckdb.connect() as connection:
+        connection.execute("ATTACH ':memory:' AS sealed")
+        connection.execute(f"CREATE TABLE sealed.main.t AS {sql} FROM range({rows}) t(i)")
+        if expected is None:
+            with pytest.raises(ValueError, match="content_hash_type_unsupported: v decimal"):
+                market_snapshots.content_hash(connection, "sealed", scratch=scratch)
+        else:
+            hashed = market_snapshots.content_hash(connection, "sealed", scratch=scratch)
+            assert hashed == f"blake3:{expected}"
+    assert not any(scratch.iterdir())
+
+
+@pytest.mark.proves("market_data_ops.a_sealed_index_hashes_its_values_never_its_file")
+def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path) -> None:
+    """A sealed index's content hash reads one table, nulls and NaN among its values, to one hash
+    each time, and the same values written under two writer settings to that hash; a null where
+    a zero was moves it."""
+    rows = [
+        (
+            i if i % 3 else None,
+            i % 2 == 0 if i % 5 else None,
+            date(2026, 1, 1 + i % 28) if i % 7 else None,
+            (float("nan") if i % 11 == 0 else i / 7) if i % 4 else None,
+            i if i % 6 else None,
+            datetime(2026, 1, 1, i % 24) if i % 8 else None,
+            f"0000000{i % 10}-0000-0000-0000-000000000000" if i % 9 else None,
+            "x" * (i % 13) if i % 10 else None,
+        )
+        for i in range(3000)
+    ]
+
+    def written(name: str, options: str, setting: str | None, parts: list[list[tuple]]) -> Path:
+        path = tmp_path / f"{name}.duckdb"
+        with duckdb.connect() as writer:
+            writer.execute(f"ATTACH '{path.as_posix()}' AS w {options}")
+            if setting is not None:
+                writer.execute(setting)
+            writer.execute(
+                "CREATE TABLE w.t (a BIGINT, b BOOLEAN, c DATE, d DOUBLE, e INTEGER,"
+                " f TIMESTAMP, g UUID, h VARCHAR)"
+            )
+            for part in parts:
+                writer.register(
+                    "part", pa.table(list(zip(*part, strict=True)), names=list("abcdefgh"))
+                )
+                writer.execute("INSERT INTO w.t BY NAME SELECT * REPLACE (g::UUID AS g) FROM part")
+                writer.unregister("part")
+        return path
+
+    def hashed(path: Path) -> str:
+        with duckdb.connect() as reader:
+            reader.execute(f"ATTACH '{path.as_posix()}' AS sealed (READ_ONLY)")
+            return market_snapshots.content_hash(reader, "sealed", scratch=tmp_path)
+
+    rows += rows[:40]  # rows equal in every column, so ties stand in the sort
+    one = written("one", "", None, [rows])
+    two = written(
+        "two",
+        "(STORAGE_VERSION 'v1.0.0')",
+        "SET force_compression = 'uncompressed'",
+        [rows[1500:][::-1], rows[:1500]],
+    )
+    zero = written("zero", "", None, [[(0, *rows[0][1:]), *rows[1:]]])
+    gapped = written("gapped", "", None, [[(-1, *row[1:]) for row in rows[:700]], rows])
+    with duckdb.connect(str(gapped)) as writer:  # deleted rows leave gaps in the row ids
+        writer.execute("DELETE FROM t WHERE a = -1")
+
+    assert one.read_bytes() != two.read_bytes()
+    # Pinned from the pre-streaming encoder over the same fixtures.
+    expected = "blake3:76c014457b3de012c9c6ae2900c529b89a05c1e5c85bb47da2c799436d20a370"
+    assert hashed(one) == hashed(one) == hashed(two) == hashed(gapped) == expected
+    assert rows[0][0] is None and hashed(zero) != hashed(one)
+    large = written("large", "", None, [rows * 11])
+    expected_large = "blake3:6200b2ab395c16fb30d74706f8c5ec10c79f47b293e5ca38d85013ad3b2625d0"
+    assert hashed(large) == expected_large

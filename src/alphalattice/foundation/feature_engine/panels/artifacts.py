@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
+from errno import EEXIST, ENOTEMPTY
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
@@ -15,6 +16,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
@@ -31,7 +36,7 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     panel_schema_hash,
 )
 from alphalattice.foundation.feature_engine.storage.contracts import PanelContentIdentity
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -188,7 +193,7 @@ class _PatchFragment:
 
 
 @dataclass(frozen=True)
-class _YearAxis:
+class PanelYearKeyAxis:
     """Every (session, listing) row a year holds, each session's members in order, as keys.
 
     A row's key is its session's place in the year times the listing axis's length plus its
@@ -200,29 +205,57 @@ class _YearAxis:
     listings: pa.Array
     keys: np.ndarray
 
+    @classmethod
+    def from_members(
+        cls,
+        sessions: Sequence[date],
+        listings: tuple[str, ...],
+        members: Callable[[date], tuple[str, ...]] | None,
+    ) -> PanelYearKeyAxis:
+        """Build the ordered numeric keys from the two compact axes."""
+        width = len(listings)
+        keys: np.ndarray
+        if members is None:
+            keys = np.arange(len(sessions) * width, dtype=np.int64)
+        else:
+            place = {listing: index for index, listing in enumerate(listings)}
+            axes: dict[tuple[str, ...], np.ndarray] = {}
+            sections: list[np.ndarray] = []
+            for index, session in enumerate(sessions):
+                scope = members(session)
+                if scope not in axes:
+                    axis: np.ndarray = np.fromiter(
+                        (place[listing] for listing in scope), dtype=np.int64
+                    )
+                    if (np.diff(axis) <= 0).any():
+                        raise ValueError("Panel year axis is not in session and listing order")
+                    axes[scope] = axis
+                sections.append(axes[scope] + index * width)
+            keys = np.concatenate(sections) if sections else np.array([], dtype=np.int64)
+        return cls(pa.array(sessions, pa.date32()), pa.array(listings, pa.string()), keys)
+
     def positions(self, table: pa.Table) -> np.ndarray:
         """Each row's place in the year, or -1 for a row the year does not hold."""
         session = _located(table.column("session_date"), self.sessions)
         listing = _located(table.column("listing_id"), self.listings)
+        known = (session >= 0) & (listing >= 0)
+        keys = session * len(self.listings) + listing
+        if len(self.keys) == len(self.sessions) * len(self.listings):
+            return cast(np.ndarray, np.where(known, keys, -1))
         found: np.ndarray = np.full(table.num_rows, -1, dtype=np.intp)
         if not len(self.keys):
             return found
-        keys = session.astype(np.int64) * len(self.listings) + listing
         at = np.searchsorted(self.keys, keys)
-        held = (
-            (session >= 0)
-            & (listing >= 0)
-            & (self.keys[np.minimum(at, len(self.keys) - 1)] == keys)
-        )
+        held = known & (self.keys[np.minimum(at, len(self.keys) - 1)] == keys)
         found[held] = at[held]
         return found
 
-    def columns(self) -> tuple[np.ndarray, np.ndarray]:
-        """The year's sessions and listings, row by row, as the values a frame holds."""
+    def columns(self) -> tuple[pa.Array, pa.Array]:
+        """Take the year's keys from their Arrow axes in row order."""
         width = len(self.listings)
         return (
-            np.asarray(self.sessions.to_pylist(), dtype=object)[self.keys // width],
-            np.asarray(self.listings.to_pylist(), dtype=object)[self.keys % width],
+            pc.take(self.sessions, pa.array(self.keys // width)),
+            pc.take(self.listings, pa.array(self.keys % width)),
         )
 
 
@@ -281,7 +314,9 @@ class PanelArtifactCompositionOwner:
         claimed_hash = str(payload.get("composition_hash", ""))
         identity = dict(payload)
         identity.pop("composition_hash", None)
-        if claimed_hash != canonical_hash(identity):
+        if claimed_hash != scoped_payload_digest(
+            identity, "composition_hash", claimed_hash, digest=canonical_hash
+        ):
             raise ValueError("Panel composition staging identity is invalid")
         binding_payload = cast(dict[str, object], payload["binding"])
         binding = PanelCompositionBinding(
@@ -361,7 +396,10 @@ class PanelArtifactCompositionOwner:
 
     def _publish(self, composition: PreparedPanelComposition) -> None:
         identity = _composition_identity(composition)
-        if canonical_hash(identity) != composition.composition_hash:
+        expected = composition.composition_hash
+        if scoped_payload_digest(identity, "composition_hash", expected, digest=canonical_hash) != (
+            expected
+        ):
             raise ValueError("Panel composition hash does not match its payload")
         payload = {**identity, "composition_hash": composition.composition_hash}
         target = self._composition_path(
@@ -381,7 +419,23 @@ class PanelArtifactCompositionOwner:
         os.replace(staged, target)
 
     def _composition_path(self, panel_binding_hash: str, panel_content_hash: str) -> Path:
-        return self._staging_root / panel_binding_hash / f"{panel_content_hash}.json"
+        return (
+            self._staging_root
+            / blake3_filename(panel_binding_hash)
+            / f"{blake3_filename(panel_content_hash)}.json"
+        )
+
+    def retire(self, *, panel_binding_hash: str, panel_content_hash: str) -> None:
+        """Remove the staging record once the snapshot owns its composition."""
+        path = self._composition_path(panel_binding_hash, panel_content_hash)
+        path.unlink(missing_ok=True)
+        try:
+            path.parent.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            if error.errno not in {EEXIST, ENOTEMPTY}:
+                raise
 
 
 class PanelCompositionSession:
@@ -548,7 +602,7 @@ class PanelCompositionSession:
     def finalize(
         self,
         *,
-        availability: Sequence[Mapping[str, object]],
+        availability: pa.Table,
         progress: Callable[[int, int, int], object] | None = None,
     ) -> PreparedPanelComposition:
         """Seal annual chunks and publish the prepared composition."""
@@ -616,7 +670,8 @@ class PanelCompositionSession:
         self._identity_tables.clear()
         origins = self._partition_origins(prepared, availability)
         composition = PreparedPanelComposition(
-            composition_hash=canonical_hash(
+            composition_hash=seal_payload_digest(
+                "composition_hash",
                 _composition_identity_parts(
                     binding=self.binding,
                     content=content,
@@ -625,7 +680,8 @@ class PanelCompositionSession:
                     partition_origins=origins,
                     membership=self.membership,
                     listing_ids=self._listing_ids,
-                )
+                ),
+                digest=canonical_hash,
             ),
             binding=self.binding,
             content=content,
@@ -644,7 +700,7 @@ class PanelCompositionSession:
     def _partition_origins(
         self,
         chunks: Sequence[PreparedPanelChunk],
-        availability: Sequence[Mapping[str, object]],
+        availability: pa.Table,
     ) -> dict[str, PanelPartitionOriginRecord]:
         """Resolve every binding whose cells the composition holds to its inputs.
 
@@ -657,10 +713,14 @@ class PanelCompositionSession:
         present: set[str] = {
             chunk.origin_binding_hash for chunk in chunks if chunk.origin_binding_hash is not None
         }
-        for item in availability:
-            binding_hash = item.get("panel_binding_hash")
-            if binding_hash:
-                present.add(str(binding_hash))
+        if "panel_binding_hash" in availability.column_names:
+            present.update(
+                str(value)
+                for value in pc.unique(availability["panel_binding_hash"]).to_numpy(
+                    zero_copy_only=False
+                )
+                if value
+            )
         base_origins = (
             manifest_partition_origins(self.base_manifest)
             if self.base_manifest is not None and self.base_compatible
@@ -729,11 +789,11 @@ class PanelCompositionSession:
                 "schema_hash": current_schema_hash,
             },
         )
-        chunk_sessions = cast(list[date], table.column("session_date").to_pylist())
+        chunk_sessions = pc.min_max(table.column("session_date"))
         self._prepared_by_year[span] = PreparedPanelChunk(
             year=year,
-            first_session=min(chunk_sessions),
-            last_session=max(chunk_sessions),
+            first_session=chunk_sessions["min"].as_py(),
+            last_session=chunk_sessions["max"].as_py(),
             row_count=table.num_rows,
             chunk_hash=chunk_hash,
             metadata_hash=descriptor.metadata_hash,
@@ -991,28 +1051,14 @@ class PanelCompositionSession:
         """The whole schema of a written partition, from its metadata alone."""
         return pq.read_schema(self._chunk_path(chunk)).remove_metadata()
 
-    def _year_axis(self, sessions: Sequence[date]) -> _YearAxis:
+    def _year_axis(self, sessions: Sequence[date]) -> PanelYearKeyAxis:
         """Every (session, listing) row the year holds: each session's members."""
-        place = {listing_id: index for index, listing_id in enumerate(self._listing_ids)}
-        width = len(self._listing_ids)
         try:
-            keys: np.ndarray = np.fromiter(
-                (
-                    index * width + place[listing_id]
-                    for index, session in enumerate(sessions)
-                    for listing_id in self.members(session)
-                ),
-                dtype=np.int64,
+            return PanelYearKeyAxis.from_members(
+                sessions, self._listing_ids, self.members if self.membership is not None else None
             )
         except KeyError as exc:
             raise ValueError("Panel composition member is outside its listing axis") from exc
-        if (np.diff(keys) <= 0).any():
-            raise ValueError("Panel composition year axis is not in session and listing order")
-        return _YearAxis(
-            sessions=pa.array(list(sessions), pa.date32()),
-            listings=pa.array(self._listing_ids, pa.string()),
-            keys=keys,
-        )
 
     def _hash_rows(self, raw: pa.Table) -> pa.Table:
         if self.binding.row_identity_basis == PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
@@ -1044,8 +1090,6 @@ class PanelCompositionSession:
         base: PreparedPanelChunk | None,
         fragments: Sequence[_PatchFragment],
     ) -> pa.Table:
-        import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
         columns = [
             "session_date",
             "listing_id",
@@ -1076,7 +1120,16 @@ class PanelCompositionSession:
         values: dict[str, np.ndarray] = {
             factor_id: np.full(size, np.nan, dtype=float) for factor_id in self.binding.factor_ids
         }
-        receipts: np.ndarray = np.full(size, None, dtype=object)
+        receipt_positions: np.ndarray = np.full(size, -1, dtype=np.int64)
+        receipt_batches: list[pa.Array] = []
+        receipt_offset = 0
+
+        def place_receipts(table: pa.Table, positions: np.ndarray, source_rows: np.ndarray) -> None:
+            nonlocal receipt_offset
+            receipt_positions[positions] = receipt_offset + source_rows
+            receipt_batches.extend(table["materialization_receipt_hash"].cast(pa.string()).chunks)
+            receipt_offset += table.num_rows
+
         covered: dict[str, np.ndarray] = {
             factor_id: np.zeros(size, dtype=bool) for factor_id in sorted(added)
         }
@@ -1091,9 +1144,7 @@ class PanelCompositionSession:
                 raise ValueError(f"Panel composition base chunk for {year} lacks its columns")
             held = axis.positions(base_table)
             kept = held >= 0
-            receipts[held[kept]] = np.asarray(
-                base_table.column("materialization_receipt_hash").to_pylist(), dtype=object
-            )[kept]
+            place_receipts(base_table, held[kept], np.flatnonzero(kept))
             for factor_id in self.binding.factor_ids:
                 if factor_id not in missing:
                     values[factor_id][held[kept]] = base_table.column(factor_id).to_numpy(
@@ -1109,22 +1160,21 @@ class PanelCompositionSession:
                 )
                 if factor_id in covered:
                     covered[factor_id][at] = True
-            receipts[at] = np.asarray(
-                fragment.table.column("materialization_receipt_hash").to_pylist(), dtype=object
-            )
-        if pd.isna(receipts).any() or not all(item.all() for item in covered.values()):
+            place_receipts(fragment.table, at, np.arange(len(at), dtype=np.int64))
+        receipts = pc.take(
+            pa.chunked_array(receipt_batches, type=pa.string()),
+            pa.array(receipt_positions, mask=receipt_positions < 0),
+        )
+        if receipts.null_count or not all(item.all() for item in covered.values()):
             raise ValueError(f"Panel composition has unmaterialized rows for {year}")
         session_column, listing_column = axis.columns()
-        raw = pa.Table.from_pandas(
-            pd.DataFrame(
-                {
-                    "session_date": session_column,
-                    "listing_id": listing_column,
-                    "materialization_receipt_hash": receipts,
-                    **values,
-                }
-            ).loc[:, columns],
-            preserve_index=False,
+        raw = pa.table(
+            {
+                "session_date": session_column,
+                "listing_id": listing_column,
+                "materialization_receipt_hash": receipts,
+                **{name: pa.array(value, from_pandas=True) for name, value in values.items()},
+            },
         )
         return self._hash_rows(raw)
 
@@ -1134,10 +1184,10 @@ def panel_content_identity(
     binding: PanelCompositionBinding,
     chunks: Sequence[PreparedPanelChunk],
     load_table: Callable[[PreparedPanelChunk], pa.Table],
-    availability: Sequence[Mapping[str, object]],
+    availability: pa.Table,
 ) -> PanelContentIdentity:
     """Hash ordered Panel chunks and availability into content identity."""
-    digest = identity_sha256()
+    digest = identity_blake3()
     digest.update(
         json.dumps(
             {
@@ -1169,26 +1219,26 @@ def panel_content_identity(
             raise ValueError("Panel row identity buffer is missing")
         digest.update(memoryview(data))
         row_count += table.num_rows
-    ordered_availability = sorted(
-        availability,
-        key=lambda item: (str(item["session_date"]), str(item["factor_id"])),
-    )
-    for item in ordered_availability:
-        availability_hash = str(item.get("availability_hash") or "")
-        if not availability_hash:
-            raise ValueError("Panel availability lacks a content hash")
-        digest.update(
-            (
-                f"A|{date.fromisoformat(str(item['session_date'])).isoformat()}|"
-                f"{item['factor_id']}|{availability_hash}\n"
-            ).encode()
-        )
-    if row_count == 0 or not ordered_availability:
+    if row_count == 0 or not len(availability):
         raise ValueError("Panel content identity has no durable rows")
+    ordered = availability.select(["session_date", "factor_id", "availability_hash"]).sort_by(
+        [("session_date", "ascending"), ("factor_id", "ascending")]
+    )
+    hashes = ordered["availability_hash"]
+    if hashes.null_count or pc.any(pc.equal(hashes, "")).as_py():
+        raise ValueError("Panel availability lacks a content hash")
+    sessions = pc.cast(pc.cast(ordered["session_date"], pa.date32()), pa.string())
+    if sessions.null_count or ordered["factor_id"].null_count:
+        raise ValueError("Panel availability lacks a session or factor key")
+    lines = pc.binary_join_element_wise(
+        pa.scalar("A"), sessions, ordered["factor_id"], hashes, pa.scalar("|")
+    )
+    lines = pc.binary_join_element_wise(lines, pa.scalar("\n"), pa.scalar(""))
+    digest.update(memoryview(lines.combine_chunks().buffers()[2]))
     return PanelContentIdentity(
-        panel_content_hash=digest.hexdigest(),
+        panel_content_hash=tagged_blake3(digest),
         row_count=row_count,
-        availability_count=len(ordered_availability),
+        availability_count=len(availability),
         history_start=binding.history_start,
         as_of_session=binding.as_of_session,
     )
@@ -1196,7 +1246,9 @@ def panel_content_identity(
 
 def _session_axis(table: pa.Table) -> tuple[date, ...]:
     """The distinct sessions of a Panel table, in calendar order."""
-    return tuple(sorted(set(cast(list[date], table.column("session_date").to_pylist()))))
+    return tuple(
+        sorted(pc.unique(table["session_date"]).to_numpy(zero_copy_only=False).astype(object))
+    )
 
 
 def _identity_by_session(

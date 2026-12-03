@@ -65,6 +65,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResolvedResearchAuthority,
     SealedResearchProgram,
 )
+from tests._support.identity_fixtures import fixture_digest
 from tests.researcher_methodology_surface.real_workspace import RealRiskWorkspace
 from tests.researcher_methodology_surface.risk_development_program_support import (
     _admission,
@@ -377,7 +378,7 @@ def test_the_default_covariance_recipe_seal_does_not_move() -> None:
     """The default covariance recipe keeps its recorded field-based seal."""
 
     assert default_covariance_recipe().recipe_hash == (
-        "9e095c7c46c7df9ca09e56f7c8cb2f5b08fccb3c803d0f7d6883f2bab001a21c"
+        "blake3:e906218c4b571387c8cb014200987b62d23295a2a19cb3791f08a81eabe35c00"
     )
 
 
@@ -394,27 +395,38 @@ def test_runtime_measurement_cannot_move_a_covariance_identity() -> None:
     assert not any(module.endswith("telemetry.process_metrics") for module in closure)
 
 
-def test_every_declared_development_owner_actually_moves_the_identity(tmp_path: Path) -> None:
+def test_every_declared_development_owner_actually_moves_the_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every declared development owner actually moves the identity."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+    from alphalattice.kernel.clock import wall_time_ns
+
+    clock = wall_time_ns() + 10_000_000_000  # past the scratch copy's racy window
+    monkeypatch.setattr(source_identity, "wall_time_ns", lambda: clock, raising=False)
+
+    def started(root: Path) -> str:  # a process started now; one process holds its first read
+        with source_identity.observe_source_closures(lambda _closure: None):
+            return str(risk_development_source_closure_hash(root))
 
     root = tmp_path / "playpen"
     for path in (*RISK_DEVELOPMENT_SOURCE_PATHS, "config/identity-roles.json"):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((PLAYPEN_ROOT / path).read_bytes())
-    baseline = risk_development_source_closure_hash(root)
+    baseline = started(root)
 
     for path in RISK_DEVELOPMENT_SOURCE_PATHS:
         target = root / path
         original = target.read_bytes()
         target.write_bytes(original + b"\n_AN_EDIT_TO_AN_ACTIVE_DEVELOPMENT_OWNER = 1\n")
-        assert risk_development_source_closure_hash(root) != baseline, path
+        assert started(root) != baseline, path
         target.write_bytes(original + b"\n# a comment is not syntax\n")
-        assert risk_development_source_closure_hash(root) == baseline, path
+        assert started(root) == baseline, path
         target.write_bytes(original)
     # And restoring every file restores the identity, so the moves above were
     # caused by the edits rather than by the copy.
-    assert risk_development_source_closure_hash(root) == baseline
+    assert started(root) == baseline
 
 
 @pytest.mark.parametrize(
@@ -443,8 +455,8 @@ def _sealed_program(
 ) -> SealedResearchProgram:
     return SealedResearchProgram.create(
         kind=RISK_EXPERIMENT_KIND,
-        envelope_hash="0" * 64,
-        desk_program_hash="1" * 64,
+        envelope_hash=fixture_digest("risk envelope"),
+        desk_program_hash=fixture_digest("risk desk program"),
         resolved_sessions=sessions,
         catalog_hash=binding.catalog_hash,
         method_binding_hash=binding.development_binding_hash,

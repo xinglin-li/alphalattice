@@ -1,9 +1,11 @@
 """Persisted set-scoped quality reads agree with the same store's listing readers."""
 
+from contextlib import closing
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -11,6 +13,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.data_update_support import (
@@ -69,19 +72,23 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
             },
             observed_at=evaluated_at,
         )
-        for listing_id in ("listing-aapl", "listing-msft"):
-            market_data.record_current_universe_quality_admission(
-                onboarding_id=onboarding_id,
-                listing_id=listing_id,
-                eligible=eligible,
-                expected_sessions=4,
-                observed_sessions=4,
-                missing_sessions=0,
-                missing_ratio=0.0,
-                maximum_consecutive_gap=0,
-                reasons=() if eligible else ("QUALITY_FIXTURE",),
-                observed_at=evaluated_at,
-            )
+        market_data.record_current_universe_quality_admission(
+            [
+                CurrentUniverseQualityAdmission(
+                    onboarding_id=onboarding_id,
+                    listing_id=listing_id,
+                    eligible=eligible,
+                    expected_sessions=4,
+                    observed_sessions=4,
+                    missing_sessions=0,
+                    missing_ratio=0.0,
+                    maximum_consecutive_gap=0,
+                    reasons=() if eligible else ("QUALITY_FIXTURE",),
+                    evaluated_at=evaluated_at,
+                )
+                for listing_id in ("listing-aapl", "listing-msft")
+            ]
+        )
     audit_one(
         market_data,
         manifest,
@@ -130,20 +137,47 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
 
     series = inputs.raw_close_series
     assert series.column_names == ["listing_id", "session_date", "close"]
-    observed = list(
-        zip(
-            series.column("listing_id").to_pylist(),
-            series.column("session_date").to_pylist(),
-            series.column("close").to_pylist(),
-            strict=True,
-        )
+    expected = pa.concat_tables(
+        [
+            market_data.raw_bar_tables({listing_id: None}, through=through)[listing_id].select(
+                series.column_names
+            )
+            for listing_id in sorted(known)
+        ]
     )
-    assert observed == [
-        (listing_id, bar.session_date, bar.close)
-        for listing_id in sorted(known)
-        for bar in market_data.raw_bars(listing_id, through=through)
-    ]
-    assert {session for _listing, session, _close in observed} == set(sessions[:-1])
+    assert series.equals(expected)
+    assert set(series.column("session_date").to_pylist()) == set(sessions[:-1])
+
+    starts = {"listing-msft": sessions[2], "listing-aapl": sessions[0], "listing-none": sessions[1]}
+    with market_data.market_reads(listings=tuple(starts)) as (connection, tables):
+        chunks = market_data._raw_bar_tables(connection, starts, through=through, tables=tables)
+    assert tuple(chunks) == tuple(starts)
+    assert chunks["listing-aapl"].column("session_date").to_pylist() == list(sessions[:3])
+    assert chunks["listing-msft"].column("session_date").to_pylist() == [sessions[2]]
+    assert chunks["listing-none"].num_rows == 0
+    with market_data.market_reads(listings=tuple(starts)) as (connection, _):
+        with closing(
+            market_data.raw_bar_tables(
+                starts, through=through, _connection=connection, as_iterator=True
+            )
+        ) as streaming:
+            listed = dict(streaming)
+        assert listed.keys() == chunks.keys()
+        assert all(listed[key].equals(chunks[key]) for key in chunks)
+        with closing(
+            market_data.raw_bar_tables(
+                starts, through=through, _connection=connection, as_iterator=True
+            )
+        ) as streaming:
+            assert next(streaming)[0] == "listing-aapl"
+        assert connection.execute("SELECT 1").fetchone() == (1,)
+    assert market_data.raw_bar_sessions_by_listing(tuple(starts), through=through) == {
+        "listing-msft": sessions[1:3],
+        "listing-aapl": sessions[:3],
+        "listing-none": (),
+    }
+    assert market_data.raw_bar_sessions("listing-msft", through=through) == sessions[1:3]
+    assert market_data.raw_bar_sessions("listing-none", through=through) == ()
 
     assert inputs.actions == {listing_id: market_data.actions(listing_id) for listing_id in known}
     assert [item.action_kind for item in inputs.actions["listing-aapl"]] == [

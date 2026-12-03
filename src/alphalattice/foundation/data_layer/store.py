@@ -28,14 +28,16 @@ in deletion_queue and is retried at each start, and nothing a live_ref holds is 
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime, timedelta
 from importlib import resources
 from importlib.util import find_spec
+from itertools import chain
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -54,6 +56,7 @@ from alphalattice.foundation.data_layer.root import (
     catalog_matches,
     configure_read_cache,
     enable_catalog_wal,
+    hold_catalog,
     lake_thread_config,
     load_extensions,
     schema_text,
@@ -67,6 +70,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
+from alphalattice.protocols.plugin_contract import CatalogRead
 
 _GROUPING = threading.Lock()
 _grouping: list[threading.Thread] = []
@@ -154,6 +158,17 @@ DERIVED_PARTS: Final = {rule["table"]: rule["part"] for rule in _ADMISSION_RULES
 listing (a feature set's: a build's batch writes whole listings, and a day's append moves one
 month of each), or an as-of date."""
 CHANGES: Final = "__ducklake_metadata_lake.main.ducklake_snapshot_changes"
+LAYOUT_CHANGES: Final = (
+    "inline_flush",
+    "flushed_inlined",
+    "rewrite_delete",
+    "merge_adjacent",
+    "compacted_table",
+)
+"""The catalog's change kinds for maintenance that only moves a table's bytes (flushing inlined
+rows, rewriting files past their delete threshold, merging and compacting files); they change no
+data, so no version reads them. The deletes a rewrite applies were already changes when made."""
+_CATALOG_METADATA: Final = "__ducklake_metadata_lake.main"
 """Each snapshot's commit message and info, read in the catalog database DuckLake attaches for
 `lake` under its documented name (METADATA_CATALOG's default, `__ducklake_metadata_<name>`)."""
 KEEP_SNAPSHOTS: Final = timedelta(days=7)
@@ -168,6 +183,13 @@ DERIVED_REWRITE: Final = 0.5
 """The share of a derived file's rows that must be dead before maintenance rewrites it: a
 collected partition is the derived schema's normal churn, so its dead bytes never outgrow the live
 ones. World and results keep DuckLake's own 0.95, since their rows are rarely deleted."""
+MERGE_BELOW: Final = 8_388_608  # 8 MiB
+REWRITE_BYTES_PER_PASS: Final = 33_554_432  # 32 MiB
+"""Compressed input and delete-file bytes one idle pass admits for DuckLake rewriting."""
+"""The size from which maintenance leaves a data file unmerged (merge_adjacent_files'
+max_file_size). A merge decodes every file of its group, about ten times its Parquet bytes held
+at the instance's width, while a file this size already has the few megabytes DuckLake asks of
+one; the small files that flushes and appends write still merge."""
 LEGACY_VALID: Final = {
     "listing": ("last_session", "first_session"),
     "provider_symbol": ("valid_to", "valid_from"),
@@ -198,8 +220,10 @@ REWRITTEN: Final = "rewritten"
 """A row of a TIMED table whose source wrote its key's newest value again, later: world.rewritten
 records the write against that version, which adds no version and moves its ordering time."""
 DROPPED: Final = ("older", "equal_time")
-"""Why a changed row of a held key was not admitted: its source wrote it before the newest version,
-or at the same time with another value, which keeps the held version."""
+"""Why a changed row did not win: its source wrote it before the newest version or at
+the same time with another value. Its distinct observation is still retained."""
+NEVER_CURRENT: Final = "TIMESTAMPTZ '-infinity'"
+"""An explicit version has no interval in the canonical World view."""
 PARTITION: Final = {"raw_bar": "session_date"}
 """The date column whose year partitions a table, as catalog.sql sets it; any other table is one
 part, `all`. An admission's event names the knowledge times it brought to each part."""
@@ -291,14 +315,30 @@ def expirable(
 class _Block:
     """The admissions one `StorePort.admitting` block has made: the events its snapshot owes, the
     staging folders its commit settles, the records naming its rows that its commit publishes
-    (`StorePort.after_commit`), and whether an admission's writes are under way, which a failure
-    then rolls back with the whole block."""
+    (`StorePort.after_commit`), whether an admission's writes are under way, which a failure
+    then rolls back with the whole block, the world lookups it holds read (`LOOKUPS`), and the
+    temp tables it made for them, read again or not, which its commit drops."""
 
     def __init__(self) -> None:
         self.owed: list[dict[str, Any]] = []
         self.staging: list[str] = []
         self.published: list[Callable[[], None]] = []
         self.writing = False
+        self.lookups: set[str] = set()
+        self.made: set[str] = set()
+
+
+def fresh_rows(target: str, part: str, rows: str, digests: int) -> str:
+    """The query of the rows in `rows` whose partition `target` does not hold under its digest
+    yet, given the count of the parts' distinct digests. The digests are bound values, one `?`
+    each: DuckLake prunes the table's files by their input_digest statistics for a list of values,
+    and a join on the parts would read every file. No digest names nothing held."""
+    named = ", ".join("?" * digests) or "NULL"
+    held = f"SELECT DISTINCT recipe_key, {part} AS part, input_digest FROM {target}"
+    held += f" WHERE input_digest IN ({named})"
+    fresh = f"SELECT n.* FROM {rows} n WHERE NOT EXISTS (SELECT 1 FROM ({held})"
+    fresh += " h WHERE h.recipe_key = n.recipe_key AND h.input_digest = n.input_digest"
+    return fresh + f" AND h.part = {part})"
 
 
 class StorePort:
@@ -318,17 +358,21 @@ class StorePort:
         self._columns: dict[tuple[str, tuple[str, ...]], dict[str, str]] = {}
         self._block: _Block | None = None  # the open `admitting` block, on the writer's thread
         self._maintained: tuple[int, datetime] | None = None
+        self._held_catalog: sqlite3.Connection | None = None  # kept open (`hold_catalog`)
 
     @classmethod
-    def open(cls, root: Path, log: HostLog, *, owner: Any = None) -> StorePort:
+    def open(
+        cls, root: Path, log: HostLog, *, owner: Any = None, owner_lifetime: bool = False
+    ) -> StorePort:
         """Attach the catalog and the reading surface's world macros, then run `start`. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
         lake = (
-            owner.cursor()
+            storage.cursor(owner, owner_lifetime=owner_lifetime)
             if owner is not None
             else storage.connect(  # through the driver: DuckDB, the optional data extra
                 storage.MEMORY,
+                owner_lifetime=owner_lifetime,
                 config={
                     "autoinstall_known_extensions": False,
                     "autoload_known_extensions": False,
@@ -336,47 +380,47 @@ class StorePort:
                 },
             )
         )
-        configure_read_cache(lake)
-        if owner is None:
-            load_extensions(lake)
-            bound_reads(lake)
-        if not catalog(root, owner=lake, keep_attached=True):
+        try:
+            configure_read_cache(lake)
             if owner is None:
-                enable_catalog_wal(root)
-            attach_catalog(lake, root)
-        lake.execute("SET TimeZone = 'UTC'").complete()
-        catalog_matches(lake)  # before the views, which name its columns
-        if not lake.execute(
-            "SELECT 1 FROM duckdb_tables() WHERE database_name = 'lake'"
-            " AND schema_name = 'results' AND table_name = 'validation_receipt'"
-        ).fetchone():  # the one additive 0.2.8 catalog upgrade
-            ddl = next(
-                sql
-                for sql in statements(schema_text("catalog.sql"))
-                if sql.partition("(")[0].strip().endswith("results.validation_receipt")
-            )
-            lake.execute(
-                ddl.replace("results.validation_receipt", "lake.results.validation_receipt", 1)
-            ).complete()
-        port = cls(root, log, lake)
-        for sql in view_statements(port.table_ids):
-            if "log." not in sql:
+                load_extensions(lake)
+                bound_reads(lake)
+            if not catalog(root, owner=lake, keep_attached=True):
+                if owner is None:
+                    enable_catalog_wal(root)
+                attach_catalog(lake, root)
+            lake.execute("SET TimeZone = 'UTC'").complete()
+            # A Host's owner checked this catalog through its reading session when the history
+            # opened, or this open just made it from catalog.sql: once per process.
+            if owner is None:
+                catalog_matches(lake)  # before the views, which name its columns
+            port = cls(root, log, lake)
+            for sql in view_statements(port.table_ids):
+                if "log." not in sql:
+                    lake.execute(sql).complete()
+            port.started = start(root, log, lake)
+            for sql in statements(schema_text("telemetry.sql")):
                 lake.execute(sql).complete()
-        port.started = start(root, log, lake)
-        for sql in statements(schema_text("telemetry.sql")):
-            lake.execute(sql).complete()
-        lake.execute(
-            "CREATE VIEW agent_telemetry AS SELECT *,"
-            " CASE WHEN vendor = 'codex' THEN CASE WHEN input_tokens >="
-            " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) THEN input_tokens"
-            " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
-            " ELSE input_tokens END AS uncached_input_tokens,"
-            " conversation_id IS NULL AND session_id IS NULL AS unplaced"
-            ", CASE WHEN name IN ('claude_code.api_request', 'codex.api_request')"
-            " THEN 'gen_ai.client.inference' WHEN name = 'claude_code.subagent_completed'"
-            " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
-            " FROM lake.telemetry.event"
-        ).complete()
+            lake.execute(
+                "CREATE VIEW agent_telemetry AS SELECT *,"
+                " CASE WHEN vendor = 'codex' THEN CASE WHEN input_tokens >="
+                " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0)"
+                " THEN input_tokens"
+                " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
+                " ELSE input_tokens END AS uncached_input_tokens,"
+                " conversation_id IS NULL AND session_id IS NULL AS unplaced"
+                ", CASE WHEN name IN ('claude_code.api_request', 'codex.api_request')"
+                " THEN 'gen_ai.client.inference' WHEN name = 'claude_code.subagent_completed'"
+                " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
+                " FROM lake.telemetry.event"
+            ).complete()
+            port._held_catalog = hold_catalog(root)  # last: a failure before it holds nothing
+        except BaseException as error:
+            try:
+                lake.close()
+            except Exception as cleanup:
+                error.add_note(f"Closing the failed lake session: {cleanup}")
+            raise
         return port
 
     def telemetry_batch(self, rows: list[dict[str, Any]]) -> int:
@@ -389,7 +433,7 @@ class StorePort:
             return 0
         import pyarrow as pa  # lazy: the Host's existing data extra
 
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             received_us = self.log.clock()
             batch = pa.Table.from_pylist(
                 [
@@ -399,16 +443,15 @@ class StorePort:
             )
             lake.register("agent_batch", batch)
             try:
-                lake.execute("BEGIN TRANSACTION").complete()
-                ((before,),) = lake.execute("SELECT count(*) FROM lake.telemetry.event").fetchall()
-                lake.execute(
-                    "INSERT INTO lake.telemetry.event BY NAME"
-                    " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
-                    " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
-                ).complete()
-                ((after,),) = lake.execute("SELECT count(*) FROM lake.telemetry.event").fetchall()
-                lake.execute("COMMIT").complete()
-                return int(after - before)
+                with storage.transaction(lake):
+                    (added,) = storage.first(
+                        lake.execute(  # the insert's own count: the table is never counted
+                            "INSERT INTO lake.telemetry.event BY NAME"
+                            " SELECT DISTINCT b.* FROM agent_batch b WHERE NOT EXISTS"
+                            " (SELECT 1 FROM lake.telemetry.event e WHERE e.event_id = b.event_id)"
+                        )
+                    )
+                return int(added)
             finally:
                 # The private cursor closes and rolls back any transaction left open.
                 lake.unregister("agent_batch")
@@ -417,7 +460,7 @@ class StorePort:
         self, host: str, session: str, *, workspace_id: str
     ) -> list[dict[str, Any]]:
         """Read this workspace's exact vendor and conversation/session, in event order."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             result = lake.execute(
                 "SELECT * FROM agent_telemetry WHERE workspace_id = ? AND vendor = ?"
                 " AND (conversation_id = ? OR session_id = ? OR parent_agent_id = ?)"
@@ -429,7 +472,7 @@ class StorePort:
 
     def unplaced_telemetry(self, *, workspace_id: str) -> int:
         """Count only this workspace's observations without a conversation or session."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             ((count,),) = lake.execute(
                 "SELECT count(*) FROM agent_telemetry WHERE workspace_id = ? AND unplaced",
                 [workspace_id],
@@ -438,7 +481,7 @@ class StorePort:
 
     def trial_agent_usage(self, trial: str, *, workspace_id: str) -> dict[str, Any]:
         """The observed native sums a trial closes with, with no invented zero on absence."""
-        with self._writer, self.lake.cursor() as lake:
+        with self._writer, storage.cursor(self.lake) as lake:
             result = lake.execute(
                 "SELECT * FROM agent_telemetry WHERE workspace_id = ? AND trial_id = ?"
                 " ORDER BY received_us, record_index",
@@ -487,16 +530,16 @@ class StorePort:
             try:
                 with interruptible(self.lake.interrupt):
                     yield
-            except Exception:
+            except Exception as error:
                 self._block = None
                 if block.writing:
-                    self._rolled_back()
+                    self._rolled_back(error)
                 else:
                     self._close_block(block)
                 raise
-            except BaseException:
+            except BaseException as error:
                 self._block = None
-                self._rolled_back()
+                self._rolled_back(error)
                 raise
             self._block = None
             self._close_block(block)
@@ -507,16 +550,18 @@ class StorePort:
         and publish, in order, the records naming its rows."""
         run = self.lake.execute
         try:
+            for name in sorted(block.made):
+                run(LOOKUPS[name][3]).complete()
             if block.owed:
                 info = {"version": OWED_EVENTS_VERSION, "events": block.owed}
                 run(
                     "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                     (canonical(info).decode(),),
                 ).complete()
-            run("COMMIT").complete()
-        except BaseException:
-            self._rolled_back()
+        except BaseException as error:
+            self._rolled_back(error)
             raise
+        run("COMMIT").complete()  # outside the rollback: a failed COMMIT raises its own cause
         repair(self.log, self.lake, self._repaired)
         for admission in block.staging:
             delete(self.root, self.log, f"staging/{admission}")
@@ -539,9 +584,140 @@ class StorePort:
             else:
                 self._block.published.append(publish)
 
-    def _rolled_back(self) -> None:
-        """Roll back an open block."""
-        self.lake.execute("ROLLBACK").complete()
+    def catalog_read(
+        self, tables: Collection[str], snapshot: int | str | None = None
+    ) -> CatalogRead:
+        """The catalog snapshot a run reads at, the latest when `snapshot` is None, with each of
+        these tables' version at it, in one read of the catalog's own change record. `snapshot`
+        is the snapshot's number or the id an earlier read named it by (`CatalogRead.snapshot_id`).
+
+        A table's version is the last snapshot at or before the read one that changed its data
+        or schema: its creation, an insert, a delete (a collection's too) or an alteration. A
+        commit that writes nothing records no change, and maintenance that only moves bytes
+        (LAYOUT_CHANGES) changes no data, so neither moves it; expiry keeps the change record,
+        so it moves none either. When a change record between that snapshot and the read one is
+        missing, so a later change cannot be ruled out, the version is the read snapshot itself:
+        a lost reuse, never a wrong one. A table the catalog does not define at the snapshot, or
+        a snapshot it does not keep, is refused by name.
+        """
+        schemas = {
+            **dict.fromkeys(WORLD_KEYS, "world"),
+            **dict.fromkeys(RESULTS_KEYS, "results"),
+            **{table: "derived" for table in tables if _family(table) in DERIVED_KEYS},
+        }
+        unknown = sorted(set(tables) - schemas.keys())
+        if unknown:
+            raise DataError(
+                f"the catalog defines no table {', '.join(unknown)}; declare the tables read",
+                code="data_layer.input_unversioned",
+            )
+        if isinstance(snapshot, str):
+            number = snapshot.removeprefix("lake:")
+            if number == snapshot or not number.isdigit():
+                raise DataError(
+                    f"the catalog names no snapshot {snapshot!r}; read at an id it returned",
+                    code="data_layer.input_unversioned",
+                )
+            snapshot = int(number)
+        wanted = json.dumps(sorted([schemas[table], table] for table in set(tables)))
+        found = self.lake.execute(
+            f"WITH bound AS (SELECT snapshot_id AS v FROM {_CATALOG_METADATA}.ducklake_snapshot"
+            " WHERE snapshot_id = coalesce(CAST(? AS BIGINT),"
+            f" (SELECT max(snapshot_id) FROM {_CATALOG_METADATA}.ducklake_snapshot))),"
+            " wanted AS (SELECT w[1] AS schema_name, w[2] AS table_name"
+            " FROM (SELECT unnest(CAST(? AS JSON)::VARCHAR[][]) AS w)),"
+            " live AS (SELECT t.table_id, s.schema_name, t.table_name, t.begin_snapshot"
+            f" FROM {_CATALOG_METADATA}.ducklake_table t"
+            f" JOIN {_CATALOG_METADATA}.ducklake_schema s USING (schema_id) CROSS JOIN bound"
+            " WHERE t.begin_snapshot <= v AND coalesce(t.end_snapshot > v, true)"
+            " AND s.begin_snapshot <= v AND coalesce(s.end_snapshot > v, true)),"
+            " recorded AS (SELECT c.snapshot_id, u.change"
+            f" FROM {CHANGES} c CROSS JOIN bound,"
+            " unnest(string_split(c.changes_made, ',')) AS u(change) WHERE c.snapshot_id <= v),"
+            " touched AS (SELECT snapshot_id,"
+            " TRY_CAST(split_part(change, ':', 2) AS BIGINT) AS table_id FROM recorded"
+            " WHERE NOT list_contains(CAST(? AS VARCHAR[]), split_part(change, ':', 1))),"
+            " last AS (SELECT b.v, coalesce(w.table_name, '') AS table_name,"
+            " greatest(max(l.begin_snapshot), max(x.snapshot_id)) AS changed"
+            " FROM bound b LEFT JOIN (wanted w JOIN live l"
+            " ON l.schema_name = w.schema_name AND l.table_name = w.table_name) ON true"
+            " LEFT JOIN touched x ON x.table_id = l.table_id GROUP BY b.v, w.table_name)"
+            " SELECT v, table_name, CASE WHEN (SELECT count(DISTINCT r.snapshot_id)"
+            " FROM recorded r WHERE r.snapshot_id > changed) = v - changed"
+            " THEN changed ELSE v END AS version FROM last",
+            [snapshot, wanted, list(LAYOUT_CHANGES)],
+        ).fetchnumpy()
+        at = int(found["v"][0]) if len(found["v"]) else snapshot
+        versions = {
+            str(table): int(version)
+            for table, version in zip(found["table_name"], found["version"], strict=True)
+            if table
+        }
+        if not len(found["v"]) or len(versions) != len(set(tables)):
+            raise DataError(
+                f"the catalog keeps no snapshot {at} holding {', '.join(sorted(tables))};"
+                " read at a kept snapshot",
+                code="data_layer.input_unversioned",
+            )
+        return CatalogRead(snapshot_id=f"lake:{at}", input_versions=versions)
+
+    @contextmanager
+    def hold_disjoint_catalog(self, since: int, input_schema: str) -> Iterator[int | None]:
+        """Hold the writer through use of an unchanged schema's catalog inputs."""
+        with self._writer:
+            yield self._disjoint_catalog(since, input_schema)
+
+    def _disjoint_catalog(self, since: int, input_schema: str) -> int | None:
+        """Allow only known insertions outside the input schema as it stood at admission."""
+        try:
+            latest = storage.first(
+                self.lake.execute(
+                    f"SELECT max(snapshot_id) FROM {_CATALOG_METADATA}.ducklake_snapshot"
+                )
+            )[0]
+            if not isinstance(latest, int) or latest < since:
+                return None
+            if latest == since:
+                return latest
+            changes = self.lake.execute(
+                f"SELECT snapshot_id, changes_made FROM {CHANGES}"
+                " WHERE snapshot_id > ? AND snapshot_id <= ? ORDER BY snapshot_id",
+                [since, latest],
+            ).fetchall()
+            tables = self.lake.execute(
+                "WITH boundary(snapshot) AS (VALUES (?))"
+                f" SELECT t.table_id, s.schema_name FROM {_CATALOG_METADATA}.ducklake_table t"
+                f" JOIN {_CATALOG_METADATA}.ducklake_schema s USING (schema_id)"
+                " CROSS JOIN boundary"
+                " WHERE t.begin_snapshot <= snapshot"
+                " AND (t.end_snapshot IS NULL OR t.end_snapshot > snapshot)"
+                " AND s.begin_snapshot <= snapshot"
+                " AND (s.end_snapshot IS NULL OR s.end_snapshot > snapshot)",
+                [since],
+            ).fetchall()
+        except Exception:  # unavailable catalog metadata leaves the ordinary publish due
+            return None
+        if len(changes) != latest - since or not any(
+            schema == input_schema for _, schema in tables
+        ):
+            return None
+        disjoint = {str(table) for table, schema in tables if schema != input_schema}
+        for expected, (snapshot, description) in enumerate(changes, start=since + 1):
+            if snapshot != expected or not isinstance(description, str):
+                return None
+            for change in description.split(","):
+                kind, _, table = change.partition(":")
+                if kind not in {"inserted_into_table", "inlined_insert"} or table not in disjoint:
+                    return None
+        return latest
+
+    def _rolled_back(self, error: BaseException) -> None:
+        """Roll back an open block; a ROLLBACK that fails is noted on the block's `error`, which
+        stays the cause."""
+        try:
+            self.lake.execute("ROLLBACK").complete()
+        except Exception as failed:
+            error.add_note(f"its rollback also failed: {failed}")
 
     def market_id(self, mic: str, provider_id: str) -> str:
         """Resolve a recorded MIC binding, or register a new market under the Host's writer.
@@ -565,9 +741,9 @@ class StorePort:
                 )
             if held:
                 return str(held[0][0])
-            if self.lake.execute(
-                "SELECT 1 FROM lake.world.market WHERE mic = ? LIMIT 1", [mic]
-            ).fetchone():
+            if storage.first(
+                self.lake.execute("SELECT 1 FROM lake.world.market WHERE mic = ? LIMIT 1", [mic])
+            ):
                 raise DataError(
                     f"MIC {mic} has no current binding; register its verified market binding",
                     code="data_layer.market_mic_ambiguous",
@@ -591,6 +767,7 @@ class StorePort:
         registers."""
         with self._writer:
             tables = staged.tables if isinstance(staged, StagedSet) else (staged,)
+            retained = False
             if isinstance(staged, StagedSet) or staged.table in RESULTS_KEYS:
                 for table in tables:
                     self._registered(table, _staged_rows(self.root, table))
@@ -600,37 +777,220 @@ class StorePort:
                 source = _staged_rows(self.root, staged)
                 columns = self._registered(staged, source)
                 lag = None if staged.lag is None else self._lag(*staged.lag)
-                count, dropped, rewritten = self._catalog_commit(
+                count, dropped, rewritten, retained = self._catalog_commit(
                     staged, self.log.clock(), lag, source, columns
                 )
             if self._block is not None:  # the block's one commit repairs and collects
                 self._block.staging.append(staged.admission_id)
                 return Committed(None, count, dropped, rewritten)
-            return self._committed(staged, count, dropped, rewritten, staging=True)
+            return self._committed(
+                staged, count, dropped, rewritten, staging=True, retained=retained
+            )
+
+    def publish_results(self, rows: Mapping[str, Any]) -> Committed:
+        """Admit Arrow results together, with their rows already ordered at the SQL sink.
+
+        Validate and order the Arrow tables before taking the writer. The result keys,
+        owed event and recovery use the same transaction as a staged results set.
+        """
+        if not rows:
+            raise TypeError("Publish a results set with a nonempty mapping of table names to rows.")
+        admission = uuid7()
+        tables = []
+        prepared = {}
+        for table, values in rows.items():
+            data = _ordered_results(table, values)
+            artifacts = _result_artifacts(data)
+            tables.append(Staged(admission, table, None, data.num_rows, None, artifacts))
+            prepared[table] = data
+        batches = tuple(tables)
+        staged = batches[0] if len(batches) == 1 else StagedSet(admission, batches)
+        with self._writer, ExitStack() as registered:
+            sources = {}
+            for batch in batches:
+                name = f"published_{batch.table}"
+                self.lake.register(name, prepared[batch.table])
+                registered.callback(self.lake.unregister, name)
+                self._registered(batch, name)
+                sources[batch.table] = name
+            count = self._catalog_results(staged, batches, self.log.clock(), sources)
+            if self._block is not None:
+                return Committed(None, count, {}, 0)
+            return self._committed(staged, count, {}, 0)
 
     def publish(
-        self, table: str, provider_id: str, rows: Any, lag: tuple[str, int] | None = None
+        self,
+        table: str,
+        provider_id: str,
+        rows: Any,
+        lag: tuple[str, int] | None = None,
+        *,
+        capture_versions: Callable[[Any], None] | None = None,
     ) -> Committed:
         """Commit a world batch held in memory, an Arrow table, as `commit` commits a staged one,
         with no staging file: its rows are judged once, against world as an open block
         (`admitting`) has written it, and written in that block's transaction, or in one snapshot
         of their own. A batch carrying KNOWN dates each row's change by its observed time, never by
-        this commit's clock. Refused by name as `admissible` and `commit` refuse."""
-        with self._writer:
-            data = admissible(table, provider_id, rows, legacy=lag is not None)
-            staged = Staged(uuid7(), table, provider_id, data.num_rows, lag)
-            self.lake.register(PUBLISHED, data)
-            try:
-                columns = self._registered(staged, PUBLISHED)
-                rule = None if lag is None else self._lag(*lag)
-                count, dropped, rewritten = self._catalog_commit(
-                    staged, self.log.clock(), rule, PUBLISHED, columns
-                )
-            finally:
-                self.lake.unregister(PUBLISHED)
+        this commit's clock. A snapshot writer can receive the exact versions of the input rows
+        after the catalog commits, including shared and nonwinning versions. Refused by name as
+        `admissible` and `commit` refuse."""
+        with self._writer, self._published_rows(table, provider_id, rows, lag is not None) as count:
+            staged = Staged(uuid7(), table, provider_id, count, lag)
+            columns = self._registered(staged, PUBLISHED)
+            rule = None if lag is None else self._lag(*lag)
+            count, dropped, rewritten, retained = self._catalog_commit(
+                staged, self.log.clock(), rule, PUBLISHED, columns, capture_versions
+            )
             if self._block is not None:  # the block's one commit repairs
                 return Committed(None, count, dropped, rewritten)
-            return self._committed(staged, count, dropped, rewritten)
+            return self._committed(staged, count, dropped, rewritten, retained=retained)
+
+    @contextmanager
+    def _published_rows(
+        self, table: str, provider_id: str, rows: Any, legacy: bool
+    ) -> Iterator[int]:
+        """Give the writer a relation it can scan repeatedly, taking a reader only once."""
+        import pyarrow as pa  # lazy: optional data extra
+
+        if isinstance(rows, pa.RecordBatchReader):
+            key = _admission_key(table, provider_id, legacy)
+            first = next(rows, None)
+            second = next(rows, None)
+            if second is not None:
+                batches = _BatchAdmission(table, provider_id, rows, legacy, key=key)
+                with self._published_batches(batches, batches.read((first, second))) as count:
+                    yield count
+                return
+            rows = pa.Table.from_batches(() if first is None else (first,), schema=rows.schema)
+        data = admissible(table, provider_id, rows, legacy=legacy)
+        self.lake.register(PUBLISHED, data)
+        try:
+            yield data.num_rows
+        finally:
+            self.lake.unregister(PUBLISHED)
+
+    @contextmanager
+    def _published_batches(self, batches: _BatchAdmission, stream: Iterator[Any]) -> Iterator[int]:
+        """Stage multiple batches in a private DuckDB table that can spill and be rescanned."""
+        import pyarrow as pa  # lazy: optional data extra
+
+        with pa.RecordBatchReader.from_batches(batches.schema, stream) as reader:
+            source = "published_reader"
+            self.lake.register(source, reader)
+            try:
+                self.lake.execute(
+                    "CREATE TEMP TABLE published_batch AS SELECT * FROM published_reader"
+                ).complete()
+            except BaseException:
+                if self._block is not None:
+                    self._block.writing = True
+                raise
+            finally:
+                self.lake.unregister(source)
+        try:
+            batches.checked_keys()
+            yield batches.count
+        except BaseException as error:
+            try:
+                self.lake.execute("DROP TABLE temp.published_batch").complete()
+            except Exception as cleanup:
+                error.add_note(f"Dropping the failed publication's rows: {cleanup}")
+            raise
+        else:
+            self.lake.execute("DROP TABLE temp.published_batch").complete()
+
+    def carry(self, source: Path, versions: Any) -> int:
+        """Carry the world versions `versions` names, an Arrow table of world_table and
+        version_id, from the catalog of the data root `source` into this one, each as it is, its
+        version id and knowledge times included. A version this catalog lacks is retained as an
+        observation that never wins, so this root's own current values stay as they are, and one
+        it holds already is carried as nothing: a repeated carry adds no row. One snapshot per
+        table, owing its admission event. Refused by name, with nothing carried: a version
+        `source` does not hold (market_data_ops.catalog_selection_unavailable), and one this
+        catalog holds with other content (data_layer.carried_version_conflict). The rows carried."""
+        run = self.lake.execute
+        with self._writer:
+            run(
+                f"ATTACH 'ducklake:sqlite:{sql_path(source / 'machine' / 'catalog.sqlite')}'"
+                f" AS carried (DATA_PATH '{sql_path(source / 'data')}/', READ_ONLY)"
+            ).complete()
+            self.lake.register("carried_versions", versions)
+            try:
+                plans = []
+                for table in sorted(set(versions.column("world_table").to_pylist())):
+                    columns = self._catalog_columns(f"lake.world.{table}", ("admission_id",))
+                    rows = (
+                        f"SELECT {', '.join(columns)} FROM carried.world.{table} WHERE version_id"
+                        " IN (SELECT CAST(version_id AS UUID) FROM carried_versions"
+                        f" WHERE world_table = '{table}')"
+                    )
+                    wanted, held = storage.first(
+                        run(
+                            "SELECT (SELECT count(DISTINCT version_id) FROM carried_versions"
+                            f" WHERE world_table = ?), (SELECT count(*) FROM ({rows}))",
+                            (table,),
+                        )
+                    )
+                    if held != wanted:
+                        raise DataError(
+                            f"{source} holds {held} of the {wanted} {table} versions the selection"
+                            " names; carry it from the data root it was published on",
+                            code="market_data_ops.catalog_selection_unavailable",
+                        )
+                    same = " AND ".join(
+                        f"h.{name} IS NOT DISTINCT FROM c.{name}" for name in columns
+                    )
+                    if run(
+                        f"SELECT 1 FROM lake.world.{table} h JOIN ({rows}) c"
+                        f" ON h.version_id = c.version_id WHERE NOT ({same}) LIMIT 1"
+                    ).fetchall():
+                        raise DataError(
+                            f"this catalog holds a carried {table} version with other content;"
+                            " nothing was carried",
+                            code="data_layer.carried_version_conflict",
+                        )
+                    plans.append(
+                        (
+                            table,
+                            f"SELECT c.* FROM ({rows}) c ANTI JOIN"
+                            f" lake.world.{table} h USING (version_id)",
+                        )
+                    )
+                return sum(self._carried(table, rows) for table, rows in plans)
+            finally:
+                self.lake.unregister("carried_versions")
+                run("DETACH DATABASE IF EXISTS carried").complete()
+
+    def _carried(self, table: str, rows: str) -> int:
+        """Write one table's carried versions, never current, in a snapshot owing its event."""
+        run = self.lake.execute
+        run(f"CREATE OR REPLACE TEMP TABLE carrying AS {rows}").complete()
+        try:
+            parts, count = self._parts(table, "SELECT * FROM temp.carrying")
+            if not count:
+                return 0
+            staged = Staged(str(uuid7()), table, None, count, None)
+            owed = self._owed(staged, self.log.clock(), parts, count, {}, 0)
+            admission = staged.admission_id
+            with storage.transaction(self.lake, begin="BEGIN"):
+                info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
+                run(
+                    "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
+                    (canonical(info).decode(),),
+                ).complete()
+                run(
+                    f"INSERT INTO lake.world.{table} BY NAME"
+                    f" SELECT *, '{admission}' AS admission_id"
+                    f" FROM temp.carrying ORDER BY {', '.join(WORLD_KEYS[table])}"
+                ).complete()
+                run(
+                    f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'),"
+                    f" version_id, {NEVER_CURRENT}, '{admission}' FROM temp.carrying"
+                ).complete()
+        finally:
+            run("DROP TABLE IF EXISTS temp.carrying").complete()
+        self._committed(staged, count, {}, 0)
+        return count
 
     def _committed(
         self,
@@ -640,13 +1000,14 @@ class StorePort:
         rewritten: int,
         *,
         staging: bool = False,
+        retained: bool = False,
     ) -> Committed:
         """What a commit outside a block did, once its owed event is appended and its `staging`
         folder, if it had one, deleted."""
         repair(self.log, self.lake, self._repaired)
         if staging:
             delete(self.root, self.log, f"staging/{staged.admission_id}")
-        if not count and not rewritten:
+        if not count and not rewritten and not retained:
             return Committed(None, 0, dropped, 0)
         found = self.log.read(
             "SELECT catalog_snapshot FROM admission WHERE admission_id = ?",
@@ -710,8 +1071,7 @@ class StorePort:
                 for (rows, _), derivation in zip(names, derivations, strict=True):
                     if derivation.table.startswith("feature_set_"):
                         self._feature_set(derivation.table, rows)
-                run("BEGIN").complete()
-                try:
+                with storage.transaction(self.lake, begin="BEGIN") as held:
                     infos = []
                     for (rows, parts), derivation in zip(names, derivations, strict=True):
                         counts.append(self._derived(derivation, rows, parts))
@@ -726,12 +1086,8 @@ class StorePort:
                             "CALL lake.set_commit_message('host', 'derived', extra_info => ?)",
                             (canonical(info).decode(),),
                         ).complete()
-                        run("COMMIT").complete()
                     else:
-                        run("ROLLBACK").complete()
-                except BaseException:
-                    run("ROLLBACK").complete()
-                    raise
+                        held.discard()  # nothing derived: nothing to commit
                 for (rows, _), derivation in zip(names, derivations, strict=True):
                     part = DERIVED_PARTS[_family(derivation.table)]
                     filled.append(
@@ -779,13 +1135,12 @@ class StorePort:
         hold under its digest yet; the rows written, as the insert counts them."""
         family = _family(derivation.table)
         target, part = f"lake.derived.{derivation.table}", DERIVED_PARTS[family]
-        held = f"SELECT DISTINCT recipe_key, {part} AS part, input_digest FROM {target}"
-        held += f" WHERE input_digest IN (SELECT input_digest FROM {parts})"
-        fresh = f"SELECT n.* FROM {rows} n WHERE NOT EXISTS (SELECT 1 FROM ({held})"
-        fresh += " h WHERE h.recipe_key = n.recipe_key AND h.input_digest = n.input_digest"
-        fresh += f" AND h.part = {part})"
+        digests = derivation.parts.column("input_digest").unique().to_numpy(zero_copy_only=False)
+        fresh = fresh_rows(target, part, rows, len(digests))
         order = ", ".join(DERIVED_KEYS[family])
-        inserted = self.lake.execute(f"INSERT INTO {target} BY NAME {fresh} ORDER BY {order}")
+        inserted = self.lake.execute(
+            f"INSERT INTO {target} BY NAME {fresh} ORDER BY {order}", digests
+        )
         return int(inserted.fetchall()[0][0])
 
     def collect(self, table: str | None = None) -> int:
@@ -838,18 +1193,13 @@ class StorePort:
             try:
                 count = run(f"SELECT count(*) FROM {target} t WHERE {unrooted}").fetchall()[0][0]
                 if count:
-                    run("BEGIN").complete()
-                    try:
+                    with storage.transaction(self.lake, begin="BEGIN"):
                         info = canonical({"table": table, "collected": count}).decode()
                         run(
                             "CALL lake.set_commit_message('host', 'derived', extra_info => ?)",
                             (info,),
                         ).complete()
                         run(f"DELETE FROM {target} t WHERE {unrooted}").complete()
-                        run("COMMIT").complete()
-                    except BaseException:
-                        run("ROLLBACK").complete()
-                        raise
             finally:
                 self.lake.unregister("collect_parts")
             self.log.collect_cached(table)
@@ -883,8 +1233,7 @@ class StorePort:
         if made and not added:
             return
         self._columns.clear()  # this session's DDL
-        run("BEGIN").complete()
-        try:
+        with storage.transaction(self.lake, begin="BEGIN"):
             if not made:
                 run(
                     f"CREATE TABLE {target} (recipe_key VARCHAR NOT NULL,"
@@ -896,10 +1245,6 @@ class StorePort:
             for column, kind in added:
                 if column not in held:
                     run(f'ALTER TABLE {target} ADD COLUMN "{column}" {kind}').complete()
-            run("COMMIT").complete()
-        except BaseException:
-            run("ROLLBACK").complete()
-            raise
 
     def maintain_idle(self, now: datetime | None = None) -> None:
         """Run the existing maintenance once per age or write interval at an idle opportunity."""
@@ -924,7 +1269,12 @@ class StorePort:
                     and now - checked < IDLE_MAINTENANCE_AGE
                 ):
                     return
-                self.maintain(now)
+                receipt = self.maintain(now)
+                if skipped := receipt.get("oversized_rewrites"):
+                    logging.getLogger(__name__).warning(
+                        "Idle catalog maintenance skipped oversized rewrites %s",
+                        json.dumps(skipped),
+                    )
                 ((latest,),) = run("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()
                 self._maintained = latest, now
             finally:
@@ -932,24 +1282,22 @@ class StorePort:
         finally:
             governance.COPYING.release()
 
-    def maintain(self, now: datetime | None = None) -> dict[str, int]:
+    def maintain(self, now: datetime | None = None) -> dict[str, int | list[dict[str, str | int]]]:
         """Keep the catalog compact and its bytes bounded, in one writer hold: flush inlined
         rows, rewrite files past their delete threshold (DERIVED_REWRITE in the derived schema),
-        merge adjacent files, expire the snapshots older than KEEP_SNAPSHOTS, and delete the files
-        no kept snapshot names once they have waited SETTLE_FILES. Expiry never reaches the oldest
-        snapshot whose owed event the log lacks, which the next start's repair reads; when the log
-        cannot be read, nothing expires. A retained backup holds its own copy of every file
-        (backup.py, its files pool); a running one that finds a listed file deleted is refused by
-        name (backup_unreadable) and is run again. The snapshots expired and the files deleted."""
+        merge adjacent files below MERGE_BELOW, expire the snapshots older than KEEP_SNAPSHOTS,
+        and delete the files no kept snapshot names once they have waited SETTLE_FILES. Expiry
+        never reaches the oldest snapshot whose owed event the log lacks, which the next start's
+        repair reads; when the log cannot be read, nothing expires. A retained backup holds its
+        own copy of every file (backup.py, its files pool); a running one that finds a listed file
+        deleted is refused by name (backup_unreadable) and is run again. The snapshots expired and
+        the files deleted, plus the paths and input sizes of individual rewrites over the cap."""
         now = now or utc_now()
         run = self.lake.execute
+        receipt: dict[str, int | list[dict[str, str | int]]] = {"expired": 0, "deleted": 0}
         with self._writer:
-            run(
-                "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
-                (DERIVED_REWRITE,),
-            ).fetchall()
-            for step in ("flush_inlined_data", "rewrite_data_files", "merge_adjacent_files"):
-                run(f"CALL ducklake_{step}('lake')").fetchall()
+            if oversized := self._compact():
+                receipt["oversized_rewrites"] = oversized
             snapshots = [
                 (snapshot, at, event["event_id"] if event else None)
                 for snapshot, at, message, info in run(
@@ -968,7 +1316,7 @@ class StorePort:
                     )
                 }
             except sqlite3.Error:  # an unreadable log keeps every snapshot
-                return {"expired": 0, "deleted": 0}
+                return receipt
             expiring = expirable(snapshots, held, now)
             if expiring:
                 run("CALL ducklake_expire_snapshots('lake', versions => ?)", (expiring,)).fetchall()
@@ -984,14 +1332,105 @@ class StorePort:
             deleted = run(
                 "CALL ducklake_cleanup_old_files('lake', older_than => ?)", (now - SETTLE_FILES,)
             ).fetchall()
-        return {"expired": len(expiring), "deleted": len(deleted)}
+        receipt.update(expired=len(expiring), deleted=len(deleted))
+        return receipt
+
+    def _compact(self) -> list[dict[str, str | int]]:
+        """Compact one table at a time under the instance's memory limit, which its opener set
+        (`reader_threads.MEMORY_LIMIT`) and no compaction moves: the limit is the instance's,
+        shared by every connection to it."""
+        from alphalattice.control.workspace_runtime.reader_threads import (  # lazy: idle only
+            MEMORY_LIMIT_BYTES,
+        )
+
+        run = self.lake.execute
+        tables = run(
+            "SELECT t.table_id, schema_name, table_name, file_count, delete_file_count,"
+            f" EXISTS (SELECT 1 FROM {METADATA}.ducklake_inlined_data_tables i"
+            f"         JOIN {METADATA}.ducklake_table_stats stats USING (table_id)"
+            "         WHERE i.table_id = t.table_id AND stats.record_count > 0) AS inlined,"
+            " t.file_size_bytes + t.delete_file_size_bytes AS table_bytes"
+            " FROM ducklake_table_info('lake') t"
+            f" JOIN {METADATA}.ducklake_schema s USING (schema_id)"
+            " WHERE s.end_snapshot IS NULL AND (file_count > 1 OR delete_file_count > 0"
+            "                                    OR inlined)"
+            " ORDER BY t.table_id"
+        ).fetchall()
+        oversized: list[dict[str, str | int]] = []
+        if not tables:
+            return oversized
+        costs = {table_id: size or 0 for table_id, _, _, _, deletes, _, size in tables if deletes}
+        if any(not size for size in costs.values()) or sum(costs.values()) > REWRITE_BYTES_PER_PASS:
+            # Whole-table sizes already bound small passes. Larger tables can still rewrite
+            # when their subset with live delete files fits, using one columnar catalog read.
+            candidates = run(
+                "WITH deleted AS ("
+                " SELECT data_file_id, sum(file_size_bytes) AS size_bytes"
+                f" FROM {METADATA}.ducklake_delete_file WHERE end_snapshot IS NULL"
+                " GROUP BY data_file_id"
+                ") SELECT f.table_id, f.path,"
+                " (f.file_size_bytes + d.size_bytes)::BIGINT AS size_bytes"
+                f" FROM {METADATA}.ducklake_data_file f JOIN deleted d USING (data_file_id)"
+                " WHERE f.end_snapshot IS NULL ORDER BY f.table_id, f.data_file_id"
+            ).fetchnumpy()
+            costs = {}
+            for table_id, path, size in zip(
+                candidates["table_id"], candidates["path"], candidates["size_bytes"], strict=True
+            ):
+                size = int(size)
+                costs[table_id] = costs.get(table_id, 0) + size
+                if size > REWRITE_BYTES_PER_PASS:
+                    oversized.append({"path": path, "size_bytes": size})
+        if any(0 < size <= REWRITE_BYTES_PER_PASS for size in costs.values()):
+            run(
+                "CALL lake.set_option('rewrite_delete_threshold', ?, schema => 'derived')",
+                (DERIVED_REWRITE,),
+            ).complete()
+        (previous_target,) = storage.first(
+            run("SELECT value FROM duckdb_settings() WHERE name = 'ducklake_target_file_size'")
+        )
+        try:
+            # During compaction the merge target is measured in Parquet bytes. Decoding
+            # and encoding need room for several times that amount in the working set.
+            run("SET ducklake_target_file_size = ?", (f"{MEMORY_LIMIT_BYTES // 8}B",)).complete()
+            remaining = REWRITE_BYTES_PER_PASS
+            for table_id, schema, table, files, _, inlined, _ in tables:
+                # A rewrite runs per table. Charge every live file with pending deletes
+                # before the engine applies its own delete threshold, and before flushing.
+                if 0 < (rewrite_bytes := costs.get(table_id, 0)) <= remaining:
+                    run(
+                        "CALL ducklake_rewrite_data_files('lake', ?, schema => ?)", (table, schema)
+                    ).complete()
+                    remaining -= rewrite_bytes
+                if inlined:
+                    run(
+                        "CALL ducklake_flush_inlined_data("
+                        "'lake', schema_name => ?, table_name => ?)",
+                        (schema, table),
+                    ).complete()
+                if files > 1 or inlined:
+                    run(
+                        "CALL ducklake_merge_adjacent_files("
+                        "'lake', ?, schema => ?, max_file_size => ?)",
+                        (table, schema, MERGE_BELOW),
+                    ).complete()
+        finally:
+            if previous_target is None:
+                run("RESET ducklake_target_file_size").complete()
+            else:
+                run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
+        return oversized
 
     def close(self) -> None:
         """Close the Host's DuckDB session once no call holds it; the log is the caller's. A call
         borrows the session under the writer outside the history's lock, so the close waits for
         it there: DuckDB refuses to close a session a call is using."""
         with self._writer:
-            self.lake.close()
+            try:
+                self.lake.close()
+            finally:  # after the writer, failed or not: this close checkpoints the catalog
+                if self._held_catalog is not None:
+                    self._held_catalog.close()
 
     def _registered(self, staged: Staged, source: str) -> set[str]:
         """Read the staging relation's columns and refuse any unregistered lineage."""
@@ -1014,10 +1453,12 @@ class StorePort:
                     code="data_layer.lineage_unregistered",
                 )
         if "market_id" in columns and staged.table != "market":
-            missing = self.lake.execute(
-                f"SELECT n.market_id FROM {source} n ANTI JOIN"
-                " lake.world.market m USING (market_id) LIMIT 1"
-            ).fetchone()
+            missing = storage.first(
+                self.lake.execute(
+                    f"SELECT n.market_id FROM {source} n ANTI JOIN"
+                    " lake.world.market m USING (market_id) LIMIT 1"
+                )
+            )
             if missing:
                 raise DataError(
                     f"market {missing[0]} is not registered; admit its market record first",
@@ -1041,11 +1482,12 @@ class StorePort:
         lag: tuple[int, str] | None,
         source: str,
         source_columns: set[str],
-    ) -> tuple[int, dict[str, int], int]:
+        capture_versions: Callable[[Any], None] | None = None,
+    ) -> tuple[int, dict[str, int], int, bool]:
         """One snapshot: the supersession of each world version the rows replace, then the rows and
         the later writes of held values, carrying the event it owes; the rows admitted, those
-        dropped and the rewrites recorded, with no snapshot when it admits and records none. A
-        batch whose changed rows were all dropped is recorded with no snapshot (`_judged`). Its
+        withheld from the current view, the rewrites and whether it retained a distinct
+        nonwinning observation. A batch with no new version or rewrite takes no snapshot. Its
         rows are read from `source`, a relation; a KNOWN column dates each one (`_known`)."""
         table, admission = staged.table, staged.admission_id
         key = WORLD_KEYS[table]
@@ -1057,99 +1499,180 @@ class StorePort:
         rule = None if staged.lag is None or lag is None else (*staged.lag, *lag)
         known_rows = self._known(table, source, columns, known, rule, carried)
         run(f"CREATE OR REPLACE TEMP TABLE admitting AS {known_rows}").complete()
+        dropped: dict[str, int] = {}
         try:
             fates = dict(run("SELECT fate, count(*) FROM temp.admitting GROUP BY ALL").fetchall())
             dropped = {fate: int(count) for fate, count in fates.items() if fate in DROPPED}
             rewritten = int(fates.get(REWRITTEN, 0))
             excluded = ", ".join(("fate", "_held", *([carried] if carried else [])))
             rows = f"SELECT * EXCLUDE ({excluded}) FROM temp.admitting WHERE fate = 'admit'"
-            parts, count = self._parts(table, rows)
+            parts, count = self._parts(table, rows) if "admit" in fates else ([], 0)
             if count or staged.lag is not None:
                 self._in_order(table, target, same, staged.lag)
-            if not count and not rewritten:
+            retained = self._retain_observations(table, excluded) if dropped else False
+            if not count and not rewritten and not retained:
                 if dropped:
                     self._judged(staged, known, dropped)
-                return 0, dropped, 0
-            owed = self._owed(staged, known, parts, count, dropped, rewritten)
-            self._write(admission, ((table, rows),), owed)
+            else:
+                owed = self._owed(staged, known, parts, count, dropped, rewritten)
+                self._write(admission, ((table, rows),), owed, retain=retained)
+            if capture_versions is not None:
+                versions = self._admitted_versions(table, dropped=bool(dropped))
+                self.after_commit(lambda: capture_versions(versions))
         finally:
             run("DROP TABLE IF EXISTS temp.admitting").complete()
-        return count, dropped, rewritten
+            if dropped:
+                run("DROP TABLE IF EXISTS temp.retaining_observations").complete()
+        return count, dropped, rewritten, retained
+
+    def _admitted_versions(self, table: str, *, dropped: bool) -> Any:
+        """Resolve winning, shared and retained bodies to immutable catalog version IDs."""
+        # A symbol's key names no listing; its listing places the version in a workspace.
+        named = (*WORLD_KEYS[table], *(("listing_id",) if table == "provider_symbol" else ()))
+        key = ", ".join(f"n.{name}" for name in named)
+        older = "NULL"
+        if dropped:
+            values = self._catalog_columns(f"lake.world.{table}", ADMITTED)
+            equal = " AND ".join(f"v.{name} IS NOT DISTINCT FROM n.{name}" for name in values)
+            older = (
+                f"(SELECT v.version_id FROM lake.world.{table} v WHERE {equal}"
+                " ORDER BY v.known_asof, v.version_id LIMIT 1)"
+            )
+        selected = " WHERE NOT n._opening" if table == "provider_symbol" else ""
+        return self.lake.sql(
+            f"SELECT {key}, CASE WHEN n.fate = 'admit' THEN n.version_id"
+            f" WHEN n.fate IN ('older', 'equal_time') THEN {older}"
+            f" ELSE n._held END AS version_id FROM temp.admitting n{selected}"
+            " ORDER BY ALL"
+        ).to_arrow_table()
+
+    def _retain_observations(self, table: str, excluded: str) -> bool:
+        """Keep each distinct nonwinning observation exactly once, including its source stamp."""
+        target = f"lake.world.{table}"
+        values = self._catalog_columns(target, ADMITTED)
+        equal = " AND ".join(f"v.{name} IS NOT DISTINCT FROM n.{name}" for name in values)
+        run = self.lake.execute
+        run(
+            f"CREATE TEMP TABLE retaining_observations AS SELECT n.* EXCLUDE ({excluded}, _opening)"
+            " FROM temp.admitting n WHERE n.fate IN ('older', 'equal_time')"
+            f" AND NOT EXISTS (SELECT 1 FROM {target} v WHERE {equal})"
+        ).complete()
+        return storage.first(run("SELECT 1 FROM temp.retaining_observations LIMIT 1")) is not None
 
     def _catalog_results(
-        self, staged: Staged | StagedSet, tables: tuple[Staged, ...], known: int
+        self,
+        staged: Staged | StagedSet,
+        tables: tuple[Staged, ...],
+        known: int,
+        ordered_sources: Mapping[str, str] | None = None,
     ) -> int:
         """Write every nonempty table in one snapshot; `_write` checks the named results keys."""
         writes = []
         for batch in tables:
             if not batch.row_count:
                 continue
-            writes.append((batch.table, f"SELECT * FROM {_staged_rows(self.root, batch)}"))
+            relation = (
+                _staged_rows(self.root, batch)
+                if ordered_sources is None
+                else ordered_sources[batch.table]
+            )
+            writes.append((batch.table, f"SELECT * FROM {relation}"))
         count = sum(batch.row_count for batch in tables)
         if count:
             owed = self._owed(staged, known, None, count, {}, 0)
-            self._write(staged.admission_id, writes, owed)
+            artifacts = (
+                {batch.table: batch.artifacts for batch in tables}
+                if ordered_sources is not None
+                else None
+            )
+            self._write(staged.admission_id, writes, owed, ordered_artifacts=artifacts)
         return count
 
     def _write(
-        self, admission: str, writes: Collection[tuple[str, str]], owed: dict[str, Any]
+        self,
+        admission: str,
+        writes: Collection[tuple[str, str]],
+        owed: dict[str, Any],
+        *,
+        retain: bool = False,
+        ordered_artifacts: Mapping[str, tuple[str, ...]] | None = None,
     ) -> None:
         """Put the owed event and every table's writes in the same catalog transaction. A results
         table's keys are checked inside it, so the checks and the writes read one catalog state."""
         block = self._block
         if block is not None:  # the block's transaction, which its end commits or rolls back
             block.writing = True
-            self._statements(admission, writes)
+            self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
             block.writing = False
             block.owed.append(owed)
             return
         run = self.lake.execute
-        run("BEGIN").complete()
-        try:
+        with storage.transaction(self.lake, begin="BEGIN"):
             info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
             run(
                 "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                 (canonical(info).decode(),),
             ).complete()
-            self._statements(admission, writes)
-            run("COMMIT").complete()
-        except BaseException:
-            run("ROLLBACK").complete()
-            raise
+            self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
 
-    def _statements(self, admission: str, writes: Collection[tuple[str, str]]) -> None:
+    def _statements(
+        self,
+        admission: str,
+        writes: Collection[tuple[str, str]],
+        *,
+        retain: bool,
+        ordered_artifacts: Mapping[str, tuple[str, ...]] | None,
+    ) -> None:
         """One admission's supersessions and inserts, in its writes' order, in the open
         transaction."""
         run = self.lake.execute
         for table, rows in writes:
             if table in WORLD_KEYS:
                 target = f"lake.world.{table}"
-                self._supersede(table, target, rows, admission)
+                self._supersede(table, rows, admission)
                 rows = f"SELECT * EXCLUDE (_opening), '{admission}' AS admission_id FROM ({rows})"
             else:
                 target = f"lake.results.{table}"
                 same = " AND ".join(f"t.{k} = n.{k}" for k in RESULTS_KEYS[table])
-                if run(f"SELECT 1 FROM {target} t, ({rows}) n WHERE {same}").fetchone():
+                artifacts = () if ordered_artifacts is None else ordered_artifacts[table]
+                if artifacts:
+                    # Bound keys let DuckLake prune files before the exact key comparison.
+                    names = ", ".join("?" * len(artifacts))
+                    same = f"t.artifact_id IN ({names}) AND {same}"
+                if storage.first(
+                    run(f"SELECT 1 FROM {target} t, ({rows}) n WHERE {same} LIMIT 1", artifacts)
+                ):
                     raise DataError(
                         f"{table} already holds rows of these keys; an artifact's rows are"
                         " admitted once",
                         code="data_layer.result_key_present",
                     )
             order = ", ".join(WORLD_KEYS.get(table) or RESULTS_KEYS[table])
-            run(f"INSERT INTO {target} BY NAME {rows} ORDER BY {order}").complete()
+            ordering = "" if ordered_artifacts is not None else f" ORDER BY {order}"
+            run(f"INSERT INTO {target} BY NAME {rows}{ordering}").complete()
+            if self._block is not None:  # a lookup this table feeds is read again when next used
+                self._block.lookups -= {name for name, held in LOOKUPS.items() if held[0] == table}
+            if retain:
+                run(
+                    f"INSERT INTO {target} BY NAME SELECT *, '{admission}' AS admission_id"
+                    f" FROM temp.retaining_observations ORDER BY {order}"
+                ).complete()
+                run(
+                    f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'),"
+                    f" version_id, {NEVER_CURRENT}, '{admission}' FROM temp.retaining_observations"
+                ).complete()
 
-    def _supersede(self, table: str, target: str, rows: str, admission: str) -> None:
-        """Record the world versions this batch replaces and later writes of held values."""
+    def _supersede(self, table: str, rows: str, admission: str) -> None:
+        """Record the world versions this batch replaces and later writes of held values. A version
+        it replaces is its key's newest, which the judging joined as `_held` (`_known`): world
+        holds one unreplaced version per key, and nothing replaced it since in this transaction."""
         run = self.lake.execute
         table_id, key = f"world_table_id('{table}')", WORLD_KEYS[table]
-        same = " AND ".join(f"t.{k} = n.{k}" for k in key)
         pair = " AND ".join(f"o.{k} = c.{k}" for k in key)
         run(  # once, by its earliest replacement: an interval's pair replaces it once
-            f"INSERT INTO lake.world.superseded SELECT {table_id}, t.version_id,"
-            f" min(n.known_asof), '{admission}' FROM {target} t, ({rows}) n"
-            f" WHERE {same} AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s"
-            f" WHERE s.table_id = {table_id} AND s.version_id = t.version_id)"
-            " GROUP BY t.version_id"
+            f"INSERT INTO lake.world.superseded SELECT {table_id}, _held, min(known_asof),"
+            f" '{admission}' FROM temp.admitting WHERE fate = 'admit' AND _held IS NOT NULL"
+            " GROUP BY _held"
         ).complete()
         run(
             f"INSERT INTO lake.world.superseded SELECT {table_id}, o.version_id,"
@@ -1175,10 +1698,22 @@ class StorePort:
                 " IS DISTINCT FROM n.lag_rule OR t.lag_rule_version IS DISTINCT FROM"
                 " n.lag_rule_version))"
             )
-        late, other = self.lake.execute(
+        counted = (
             "SELECT count(*) FILTER (WHERE n.fate = 'admit' AND n.known_asof < t.known_asof),"
             f" {moved} FROM {target} t, temp.admitting n WHERE {same}"
-        ).fetchone()
+        )
+        late, other = storage.first(self.lake.execute(counted))
+        if late or other:
+            # A version that never wins, retained or carried, orders nothing. Leaving it out
+            # only lowers both counts, so the read of every held supersession, the read's
+            # largest cost, is paid only when a count would refuse.
+            late, other = storage.first(
+                self.lake.execute(
+                    f"{counted} AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s"
+                    f" WHERE s.table_id = world_table_id('{table}')"
+                    f" AND s.superseded_asof = {NEVER_CURRENT} AND s.version_id = t.version_id)"
+                )
+            )
         if other:
             raise DataError(
                 f"{other} {table} rows' keys are held under another lag rule or version than"
@@ -1197,7 +1732,10 @@ class StorePort:
         a retried commit of it finds its event. Its event names the snapshot it was judged against:
         the newest committed one, recorded now and durably, before its staging goes, or, judged
         against a block's own writes, the block's, whose commit carries the event in its order
-        (`admitting`)."""
+        (`admitting`). A retry whose first attempt kept a nonwinning row finds that attempt's
+        event once the catalog's owed events are repaired."""
+        if self._block is None:
+            repair(self.log, self.lake, self._repaired)
         if self.log.read(
             "SELECT 1 FROM event WHERE type = 'admission.committed' AND subject_id = ?",
             (staged.admission_id,),
@@ -1207,7 +1745,7 @@ class StorePort:
         if self._block is not None and self._block.owed:
             self._block.owed.append(owed)
             return
-        snapshot = self.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchone()
+        snapshot = storage.first(self.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))
         row = {column: owed[column] for column in ENVELOPE if column in owed and column != "seq"}
         attrs = json.loads(owed["attrs"]) | {"catalog_snapshot": snapshot[0]}
         row["attrs"] = canonical(attrs).decode()
@@ -1338,30 +1876,41 @@ class StorePort:
         market, joined = "n.market_id", ""
         if table != "listing":
             market = "l.market_id"
-            joined = (  # a listing that changed market has no market for a date before the change
-                " LEFT JOIN (SELECT listing_id, any_value(market_id) AS market_id"
-                " FROM lake.world.listing"
-                " WHERE NOT retracted GROUP BY listing_id HAVING count(DISTINCT market_id) = 1) l"
-                " ON l.listing_id = n.listing_id"
-            )
+            joined = f" LEFT JOIN {self._lookup('listing_market')} l ON l.listing_id = n.listing_id"
         asof = (
             f"CASE WHEN p.version_id IS NULL THEN {derived}"
             f" ELSE greatest({derived}, {at}, p.known_asof) END"
         )
         return (
             f"SELECT n.*, NULL::TIMESTAMPTZ AS known_at, {asof} AS known_asof, {fate},"
-            f" {named} FROM ({rows}) n{joined} ASOF LEFT JOIN {_current('session')} a"
+            f" {named} FROM ({rows}) n{joined} ASOF LEFT JOIN {self._lookup('session_current')} a"
             f" ON a.market_id = {market} AND coalesce({valid}) <= a.session_date{held}"
         )
+
+    def _lookup(self, name: str) -> str:
+        """A world lookup the legacy judging reads (`LOOKUPS`), as a relation: inside an admitting
+        block, a temp table read once and again only after the block writes its source table;
+        outside one, the query itself, since a lone admission reads it once anyway."""
+        _, query, hold, _ = LOOKUPS[name]
+        block = self._block
+        if block is None:
+            return f"({query})"
+        if name not in block.lookups:
+            self.lake.execute(hold + query).complete()
+            block.lookups.add(name)
+            block.made.add(name)
+        return f"temp.{name}"
 
     def _catalog_columns(self, target: str, omit: tuple[str, ...] = ()) -> dict[str, str]:
         """The attached table's committed columns until the writer changes its catalog."""
         key = (target, omit)
         declared = self._columns.get(key)
         if declared is None:
-            (described,) = self.lake.execute(
-                f"SELECT map(list(column_name), list(column_type)) FROM (DESCRIBE {target})"
-            ).fetchone()
+            (described,) = storage.first(
+                self.lake.execute(
+                    f"SELECT map(list(column_name), list(column_type)) FROM (DESCRIBE {target})"
+                )
+            )
             declared = {name: kind for name, kind in described.items() if name not in omit}
             self._columns[key] = declared
         return declared
@@ -1498,11 +2047,18 @@ def stage(
         if not table or provider_id is not None or rows is not None or lag is not None:
             raise TypeError("Stage a results set with a nonempty mapping of table names to rows.")
         sources = tuple(table.items())
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.parquet as pq  # lazy: optional data extra
+
     prepared = [
-        (name, admissible(name, provider_id, source, legacy=lag is not None))
+        (
+            name,
+            _BatchAdmission(name, provider_id, source, lag is not None)
+            if isinstance(source, pa.RecordBatchReader)
+            else admissible(name, provider_id, source, legacy=lag is not None),
+        )
         for name, source in sources
     ]
-    import pyarrow.parquet as pq  # lazy: the optional data extra, as DuckDB
 
     lock = root / "staging" / f"{admission}.lock"
     held = hold(lock)  # before the folder, so no start sees the folder unheld
@@ -1515,18 +2071,39 @@ def stage(
     try:
         folder = root / "staging" / admission
         folder.mkdir()
-        tables = []
-        for name, data in prepared:
-            pq.write_table(data, folder / f"{name}.parquet")
-            artifacts = (
-                tuple(sorted(data.column("artifact_id").unique().to_pylist()))
-                if name in RESULTS_KEYS
-                else ()
-            )
-            tables.append(Staged(admission, name, provider_id, data.num_rows, lag, artifacts))
+        try:
+            tables = []
+            for name, data in prepared:
+                path = folder / f"{name}.parquet"
+                if isinstance(data, _BatchAdmission):
+                    # The writer checks and consumes all staged rows.
+                    with pq.ParquetWriter(
+                        path, data.schema, write_statistics=False, use_dictionary=list(data.key)
+                    ) as writer:
+                        for batch in data.read():
+                            writer.write_batch(batch)
+                    keys = data.checked_keys()
+                    count = data.count
+                else:
+                    pq.write_table(data, path)
+                    keys, count = data, data.num_rows
+                artifacts = _result_artifacts(keys) if name in RESULTS_KEYS else ()
+                tables.append(Staged(admission, name, provider_id, count, lag, artifacts))
+        except BaseException as error:
+            try:
+                for name, _ in prepared:
+                    (folder / f"{name}.parquet").unlink(missing_ok=True)
+                folder.rmdir()
+            except OSError as cleanup:
+                error.add_note(f"Removing the partial staging folder {folder}: {cleanup}")
+            raise
         yield tables[0] if len(tables) == 1 else StagedSet(admission, tuple(tables))
     finally:
         drop(held, lock)
+
+
+def _result_artifacts(rows: Any) -> tuple[str, ...]:
+    return tuple(sorted(rows.column("artifact_id").unique().to_pylist()))
 
 
 def lag_rule(spec: Mapping[str, Any], name: str, version: int) -> tuple[int, str]:
@@ -1578,6 +2155,13 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
     date to count a lag from, a TIMED row with no source time (OBSERVED), which could not be
     ordered against a held value, and two rows of one key, since DuckLake keeps no keys.
     """
+    key = _admission_key(table, provider_id, legacy)
+    data = _admission_batch(table, provider_id, rows, key)
+    _check_repeated(table, data, key, provider_id)
+    return data
+
+
+def _admission_key(table: str, provider_id: str | None, legacy: bool) -> tuple[str, ...]:
     key = WORLD_KEYS.get(table) or RESULTS_KEYS.get(table)
     if key is None:
         raise DataError(
@@ -1597,9 +2181,12 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
             f"{table} rows have no valid date a lag rule counts from; admit them as observed",
             code="data_layer.legacy_table_unanchored",
         )
+    return key
+
+
+def _admission_batch(table: str, provider_id: str | None, data: Any, key: tuple[str, ...]) -> Any:
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    data = rows.read_all() if isinstance(rows, pa.RecordBatchReader) else rows
     if table in TIMED and (OBSERVED not in data.column_names or data.column(OBSERVED).null_count):
         raise DataError(
             f"{table} rows need {OBSERVED}, the source's own last write of the value: without"
@@ -1614,30 +2201,147 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
             if at >= 0
             else data.append_column("provider_id", lineage)
         )
-    repeated = _repeated(data, key)
+    return data
+
+
+def _varying_key(key: tuple[str, ...]) -> tuple[str, ...]:
+    """The provider is set on every row to the admission's one lineage."""
+    return key[1:] if key[0] == "provider_id" else key
+
+
+def _check_repeated(table: str, data: Any, key: tuple[str, ...], provider_id: str | None) -> None:
+    varying = _varying_key(key)
+    repeated = _repeated(data, varying)
     if repeated is not None:
+        values = (provider_id, *repeated) if varying is not key else repeated
         raise DataError(
-            f"{table} {dict(zip(key, repeated, strict=True))} appears twice in one admission;"
+            f"{table} {dict(zip(key, values, strict=True))} appears twice in one admission;"
             " send one version of a key",
             code="data_layer.admission_key_repeated",
         )
-    return data
+
+
+def _ordered_results(table: str, rows: Any) -> Any:
+    """Order Arrow rows by their registered keys using the keys' numeric ranks."""
+    import numpy as np  # lazy: the optional data extra, as Arrow
+
+    key = _admission_key(table, None, False)
+    data = _admission_batch(table, None, rows, key)
+    numbers = _number_keys(data.select(list(key)), ascending=True)
+    order = np.argsort(numbers)
+    sorted_numbers = numbers[order]
+    if (sorted_numbers[1:] == sorted_numbers[:-1]).any():
+        _check_repeated(table, data, key, None)  # names the first repeat in input order
+    return data.take(order)
+
+
+class _BatchAdmission:
+    """Stream payloads while retaining only the keys needed for whole-admission validation."""
+
+    def __init__(
+        self,
+        table: str,
+        provider_id: str | None,
+        rows: Any,
+        legacy: bool,
+        *,
+        key: tuple[str, ...] | None = None,
+    ) -> None:
+        self.table, self.provider_id, self.rows = table, provider_id, rows
+        self.key = key if key is not None else _admission_key(table, provider_id, legacy)
+        empty = _admission_batch(table, provider_id, rows.schema.empty_table(), self.key)
+        self.schema = empty.schema
+        self.keys = empty.select(_varying_key(self.key))
+        self.batches: list[Any] = []
+        self.count = 0
+        self.error: BaseException | None = None
+
+    def read(self, first: tuple[Any, ...] = ()) -> Iterator[Any]:
+        # DuckDB would turn an exception crossing the Arrow C stream into an engine error,
+        # aborting an open admission block. Let the scan finish and raise it before admitting.
+        try:
+            for batch in chain(first, self.rows):
+                data = _admission_batch(self.table, self.provider_id, batch, self.key)
+                self.batches.append(data.select(self.keys.column_names))
+                self.count += data.num_rows
+                yield data
+        except GeneratorExit:
+            raise
+        except BaseException as error:
+            self.error = error
+
+    def checked_keys(self) -> Any:
+        import pyarrow as pa  # lazy: optional data extra
+
+        if self.error is not None:
+            raise self.error
+        keys = pa.Table.from_batches(self.batches, schema=self.keys.schema)
+        self.batches.clear()
+        _check_repeated(self.table, keys, self.key, self.provider_id)
+        return keys
 
 
 def _repeated(data: Any, key: tuple[str, ...]) -> tuple[Any, ...] | None:
     """The first key a later row repeats, in row order; None when every key is once."""
-    keys = data.select(list(key))
-    if key != ("doc_id",):
-        import pyarrow.acero  # noqa: F401  # lazy: the grouping engine for general admissions
+    import numpy as np  # lazy: the optional data extra, as Arrow
 
-        if keys.group_by(list(key)).aggregate([]).num_rows == keys.num_rows:
-            return None
-    seen: set[tuple[Any, ...]] = set()
-    for values in zip(*(keys.column(name).to_pylist() for name in key), strict=True):
-        if values in seen:
-            return values
-        seen.add(values)
-    return None
+    keys = data.select(list(key))
+    rows = _number_keys(keys)
+    ordered = np.sort(rows)
+    if not (ordered[1:] == ordered[:-1]).any():
+        return None
+    later = np.ones(keys.num_rows, dtype=bool)
+    later[np.unique(rows, return_index=True)[1]] = False  # each key's first row
+    first = keys.slice(int(np.argmax(later)), 1).to_pylist()[0]
+    return tuple(first[name] for name in key)
+
+
+def _number_keys(keys: Any, *, ascending: bool = False) -> Any:
+    """Encode each key as one integer, optionally preserving its lexicographic order.
+
+    Each column becomes its rows' positions among its distinct values. If the next column's
+    radix would overflow int64, rank the prefix keys by their current integers first.
+    """
+    import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
+
+    rows, span = np.zeros(keys.num_rows, dtype=np.int64), 1
+    for name in keys.column_names:
+        column = keys.column(name)
+        dictionary = pa.types.is_dictionary(column.type)
+        distinct = pc.unique(column)
+        if dictionary:
+            distinct = distinct.dictionary_decode()
+        if ascending:
+            distinct = distinct.take(pc.sort_indices(distinct))
+        if span * len(distinct) > np.iinfo(np.int64).max:
+            rows = np.unique(rows, return_inverse=True)[1].astype(np.int64, copy=False)
+            span = int(rows.max()) + 1
+        rows *= len(distinct)
+        # The integer lookup contains every distinct value, including null. Use its buffers
+        # through DLPack so Arrow's NumPy conversion does not import pandas on a cold stage.
+        if dictionary:
+            # Rank each dictionary value once, then gather the integer ranks by row.
+            chunks = (
+                pc.take(
+                    pc.index_in(values.dictionary, value_set=distinct, skip_nulls=False),
+                    values.indices,
+                )
+                if not values.null_count
+                else pc.index_in(values, value_set=distinct, skip_nulls=False)
+                for values in column.iterchunks()
+            )
+        else:
+            ordinals = pc.index_in(column, value_set=distinct, skip_nulls=False)
+            chunks = ordinals.iterchunks() if isinstance(ordinals, pa.ChunkedArray) else (ordinals,)
+        offset = 0
+        for chunk in chunks:
+            stop = offset + len(chunk)
+            rows[offset:stop] += np.from_dlpack(chunk)
+            offset = stop
+        span *= len(distinct)
+    return rows
 
 
 def as_columns(rows: list[dict[str, Any]]) -> dict[str, list[Any]]:
@@ -1680,7 +2384,8 @@ def delete(root: Path, log: HostLog, handle: str) -> bool:
     """Delete the file or folder at `handle` (a path under the data root); True once it is gone.
 
     A body a live_ref holds is refused by name. One another process holds open goes to
-    deletion_queue with its error, to be retried; False then.
+    deletion_queue with its error, to be retried; False then. A research input's body a
+    workspace's door holds (`inputs.housed_body`) is removed there, as the log names its place.
     """
     path, kind = _resolve(root, handle)
     if kind == "blob" and log.read("SELECT 1 FROM live_ref WHERE artifact_id = ?", (path.name,)):
@@ -1688,6 +2393,10 @@ def delete(root: Path, log: HostLog, handle: str) -> bool:
             f"{handle} is held by a live reference and is never collected",
             code="data_layer.live_ref_held",
         )
+    if kind == "blob":
+        import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
+
+        path = inputs.housed_body(log.read, path.name) or path
     try:
         if path.is_dir():
             shutil.rmtree(path)
@@ -1785,12 +2494,13 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
     under the writer, or at the start before any; the handles removed, and those still held."""
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    queued = log.read(
-        "SELECT handle, kind FROM deletion_queue WHERE kind IN ('blob', 'rows') ORDER BY handle"
-    )
     report: dict[str, list[str]] = {"collected": [], "waiting": []}
-    for handle in (str(row[0]) for row in queued if row[1] == "blob"):
-        report["collected" if delete(root, log, handle) else "waiting"].append(handle)
+    with log.reading():  # an array can cancel a queued deletion before its body is replaced
+        queued = log.read(
+            "SELECT handle, kind FROM deletion_queue WHERE kind IN ('blob', 'rows') ORDER BY handle"
+        )
+        for handle in (str(row[0]) for row in queued if row[1] == "blob"):
+            report["collected" if delete(root, log, handle) else "waiting"].append(handle)
     rows = [str(row[0]) for row in queued if row[1] == "rows"]
     if not rows:
         return report
@@ -1801,8 +2511,7 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
     ids = pa.table({"artifact_id": pa.array([Path(handle).name for handle in rows], pa.string())})
     lake.register("collected_ids", ids)
     try:
-        lake.execute("BEGIN").complete()
-        try:
+        with storage.transaction(lake, begin="BEGIN"):
             info = canonical({"collected": len(rows)}).decode()
             lake.execute(
                 "CALL lake.set_commit_message('host', 'collect', extra_info => ?)", (info,)
@@ -1812,10 +2521,6 @@ def remove_bodies(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
                     f"DELETE FROM lake.results.{name} WHERE artifact_id IN"
                     " (SELECT artifact_id FROM collected_ids)"
                 ).complete()
-            lake.execute("COMMIT").complete()
-        except BaseException:
-            lake.execute("ROLLBACK").complete()
-            raise
     finally:
         lake.unregister("collected_ids")
     for handle in rows:
@@ -1836,6 +2541,28 @@ def _current(table: str) -> str:
         f" FROM lake.world.superseded s WHERE s.table_id = world_table_id('{table}')"
         " AND s.version_id = x.version_id))"
     )
+
+
+LOOKUPS: Final = {
+    # a listing that changed market has no market for a date before the change
+    "listing_market": (
+        "listing",
+        "SELECT listing_id, any_value(market_id) AS market_id FROM lake.world.listing"
+        " WHERE NOT retracted GROUP BY listing_id HAVING count(DISTINCT market_id) = 1",
+        "CREATE OR REPLACE TEMP TABLE listing_market AS ",
+        "DROP TABLE IF EXISTS temp.listing_market",
+    ),
+    "session_current": (
+        "session",
+        f"SELECT * FROM {_current('session')}",
+        "CREATE OR REPLACE TEMP TABLE session_current AS ",
+        "DROP TABLE IF EXISTS temp.session_current",
+    ),
+}
+"""The world lookups a legacy row's known_asof is derived from, by name: the world table whose
+writes change it, its query, and the statements that hold it in a temp table and drop it. Every
+legacy judging of an admitting block reads the same ones, so the block holds each read
+(`StorePort._lookup`)."""
 
 
 def _named_files(lake: Any) -> frozenset[str]:

@@ -1,5 +1,10 @@
 {
 "entries": {
+"factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
+"factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},
+"factor_research.label_reaches_sealed_holdout": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"Refuse a development label whose holding interval reaches the reserved holdout."},
+"factor_research.program_horizon_mismatch": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The declared study, target, split and evidence must use the same session horizon."},
+"research_experiment.outcome_panel_listing_mismatch": {"owner":"research_experiment","category":"FAILED_PRECONDITION","classification_note":"Use longer-horizon outcomes derived on the admitted Feature Panel's listing axis."},
 "door.operation_unknown": {"owner": "alphalattice.kernel.door", "category": "NOT_FOUND", "classification_note": "Choose a registered operation from operation list."},
 "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "Two families registered the same operation. Repair the Host installation."},
 "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "The Host is missing a registered operation. Repair the Host installation."},
@@ -7,11 +12,16 @@
 "door.family_import_failed": {"owner": "alphalattice.kernel.door", "category": "UNAVAILABLE", "classification_note": "The operation's family could not load. Check the named family and repair the Host installation."},
 "door.person_unavailable": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "This request needs a person's decision. Ask them before continuing."},
 "door.person_required": {"owner": "alphalattice.kernel.door", "category": "PERMISSION_DENIED", "classification_note": "Only the person can answer this decision."},
+"door.decision_answer_invalid": {"owner": "alphalattice.kernel.door", "category": "INVALID_ARGUMENT", "classification_note": "Choose approve or decline for this pending activation."},
+"door.decision_id_invalid": {"owner": "alphalattice.kernel.door", "category": "INVALID_ARGUMENT", "classification_note": "Use the decision ID from the current activation question."},
 "door.paid_run_approval_required": {"owner": "alphalattice.kernel.door", "category": "PERMISSION_DENIED", "classification_note": "The person must approve this paid run before it can start."},
 "door.decision_not_pending": {"owner": "alphalattice.kernel.door", "category": "FAILED_PRECONDITION", "classification_note": "This decision is no longer pending. Read the current decision before answering."},
 "door.decisions_unavailable": {"owner": "alphalattice.kernel.door", "category": "UNAVAILABLE", "classification_note": "The workspace's decision file could not be opened or written. Check the workspace before retrying."},
 "execution.timeout": {"owner": "alphalattice.kernel.execution", "category": "DEADLINE_EXCEEDED", "classification_note": "The execution reached its deadline and left its verified work available for recovery."},
 "spawn.tree_memory_limit": {"owner": "alphalattice.kernel.execution", "category": "RESOURCE_EXHAUSTED", "classification_note": "The process tree reached its registered memory budget. The report names its kind, limit and measured peak."},
+"spawn.host_aborted": {"owner": "alphalattice.control.product_host", "category": "UNAVAILABLE", "classification_note": "The serving Host recorded a native abort before it stopped. Its successor keeps the interrupted Task available for recovery."},
+"task_control.child_stop_deadline": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A child still used the Task's resources when its settlement deadline passed."},
+"local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
@@ -53,6 +63,48 @@
 "native_bridge.usage_disabled": {"owner": "native_bridge", "category": "FAILED_PRECONDITION"},
 "agent_telemetry.payload_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "The native export is malformed, uses an unsupported encoding or exceeds the existing request body bound; no payload text is logged or stored."},
 "agent_telemetry.host_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "The Host has no writable catalog, so it cannot commit native observations."},
+"task_control.plugin_not_staging_write": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "Only a STAGING_WRITE capability stages output for the Host to commit; run another effect through its own owner."},
+"task_control.plugin_read_unbound": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "An invocation's read snapshot and input versions are not one catalog read; nothing runs; invoke the capability again from one catalog read."},
+"task_control.plugin_staging_unproved": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A folder between the workspace and a plugin run's staging folder is a link or reparse point; nothing runs; replace it with a folder and rerun."},
+"task_control.plugin_staged_entry_invalid": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A staged entry is a link, hard link or non-regular file, the Host's provenance name, or the answer is missing; nothing is committed; stage only regular files and rerun."},
+"task_control.plugin_role_hash_mismatch": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The invocation was keyed for other code than the capability's; invoke the capability's current code again."},
+"task_control.plugin_provenance_mismatch": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A staged run's receipt does not name its invocation and key or did not end ok; nothing is committed; rerun the invocation."},
+"task_control.plugin_input_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "The invocation's parameters do not meet the installed capability's declared input schema."},
+"task_control.plugin_output_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A staged answer is missing, not JSON or outside the capability's output schema; nothing is committed; repair the plugin's output and rerun."},
+"task_control.plugin_inputs_changed": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A declared input changed after the run read it; the staged result is discarded; rerun the invocation against the current catalog."},
+"task_control.plugin_network_refused": {"owner": "alphalattice.control.task_control", "category": "PERMISSION_DENIED", "classification_note": "A guarded plugin reached for the network (a connect or a name lookup) under a lease without network; nothing is committed; remove the call or declare network in the plugin's lease."},
+"task_control.plugin_subprocess_refused": {"owner": "alphalattice.control.task_control", "category": "PERMISSION_DENIED", "classification_note": "A guarded plugin started a process; nothing is committed; do the work in the plugin's own process."},
+"task_control.plugin_write_outside_staging": {"owner": "alphalattice.control.task_control", "category": "PERMISSION_DENIED", "classification_note": "A guarded plugin wrote, renamed or deleted a path outside its run's staging folder, or through a link; nothing is committed; write only inside the staging folder."},
+"task_control.plugin_import_outside_environment": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A guarded plugin imported a module neither the locked environment nor its own sources hold; nothing is committed; import only what the environment holds."},
+"plugin_new.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "plugin.workspace_absent", "classification_note": "Plugin authoring needs a research workspace manifest; serve the folder before retrying."},
+"plugin_verify.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "plugin.workspace_absent", "classification_note": "Plugin verification needs a research workspace manifest; serve the folder before retrying."},
+"plugin_verify.name_invalid": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "plugin verify was given a name no plugin may have; name it in lowercase letters, digits, '-', '_' and '.', starting with a letter."},
+"plugin_verify.manifest_invalid": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "A workspace plugin's plugin.json is no plugin's manifest; give it effect_mode, lease, schemas, an entry and its files, as plugin new writes them."},
+"plugin_verify.sample_unreadable": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "A workspace plugin's sample.json is missing or not a JSON object; write a sample slice of its declared inputs."},
+"plugin_verify.sample_invalid": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "A workspace plugin's sample slice does not match its input_schema; correct either."},
+"plugin_verify.output_invalid": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "A workspace plugin's answer does not match its output_schema; correct its run or its schema."},
+"plugin_verify.failed": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "A workspace plugin's run raised in its guarded child; fix the error its test shows."},
+"plugin_verify.network": {"owner": "alphalattice.control.product_host", "category": "PERMISSION_DENIED", "classification_note": "A workspace plugin reached for the network under a lease without network; remove the call or declare network for a person to confirm."},
+"plugin_verify.subprocess": {"owner": "alphalattice.control.product_host", "category": "PERMISSION_DENIED", "classification_note": "A workspace plugin started a process in its guarded child; do the work in its run."},
+"plugin_verify.import_outside_environment": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "A workspace plugin imported a module neither the environment nor its own files hold; import only those."},
+"plugin_verify.write_outside_staging": {"owner": "alphalattice.control.product_host", "category": "PERMISSION_DENIED", "classification_note": "A workspace plugin wrote outside its staging folder, or changed its own folder during a run; return its answer from run."},
+"plugin_verify.nondeterministic": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "Two runs of a workspace plugin on the same sample answered differently; derive every value from its inputs alone."},
+"plugin_verify.memory_cap": {"owner": "alphalattice.control.product_host", "category": "RESOURCE_EXHAUSTED", "classification_note": "A workspace plugin used more memory than its lease; use less or raise its lease."},
+"plugin_verify.timeout": {"owner": "alphalattice.control.product_host", "category": "DEADLINE_EXCEEDED", "classification_note": "A workspace plugin did not answer within its lease's timeout; make it faster or raise the timeout."},
+"plugin_verify.cancel_slow": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "A cancelled run of a workspace plugin took more than a second to end; keep no work running past its run."},
+"plugin_verify.look_ahead": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "A workspace plugin's value at a session changed when later sessions were added; compute each session from it and earlier ones only."},
+"plugin_new.name_invalid": {"owner": "alphalattice.control.product_host", "category": "INVALID_ARGUMENT", "classification_note": "plugin new was given a name no plugin may have; name it in lowercase letters, digits, '-', '_' and '.'."},
+"plugin_new.outside_workspace": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "plugin new would write through a link out of the workspace; make the plugins folder a plain folder inside it."},
+"plugin_verify.cancel_unproved": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "A workspace plugin's run ended before verify saw its child running, so no cancel of a running child was proved; rerun verify."},
+"plugin_verify.look_ahead_unproved": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "Look-ahead could not be checked: the sample has too few sessions or the answer is not one row per session of its slice."},
+"plugin_new.exists": {"owner": "alphalattice.control.product_host", "category": "ALREADY_EXISTS", "classification_note": "plugin new names a plugin already in the workspace's plugins folder; give another name or edit its files."},
+"local_client.plugin_unavailable": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "Writing and verifying plugins is the installed entry's; run plugin new or plugin verify through the installed command."},
+"task_control.plugin_guard_unavailable": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The guarded child could not install its audit hook, so the plugin never started; nothing is committed; rerun on a standard CPython."},
+"task_control.plugin_confinement_failed": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The system's confinement the guarded child sets before the plugin loads failed, so the plugin never started; nothing is committed; rerun, and report the system if it recurs."},
+"task_control.plugin_failed": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A guarded plugin raised an error or returned an answer that is not JSON; nothing is committed; repair the plugin and rerun."},
+"task_control.plugin_lease_timeout": {"owner": "alphalattice.control.task_control", "category": "DEADLINE_EXCEEDED", "classification_note": "A guarded plugin ran past its lease's timeout and its process tree was ended; nothing is committed; make the plugin faster or declare a longer timeout."},
+"task_control.plugin_lease_memory": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "A guarded plugin's process tree passed its lease's memory and was ended; nothing is committed; use less memory or declare a larger lease."},
+"task_control.plugin_child_unanswered": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "The guarded child ended without its one answer; nothing is committed; rerun, and read its error output if it recurs."},
 "task_control.heartbeat_import_unequal": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The copied heartbeat differs from its old signal; preserve the old store and repair the named family before upgrading."},
 "task_control.heartbeat_task_unbound": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The signal has no Task on this log; restore its Task ledger before importing the lease."},
 "task_control.live_lease_present": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The named execution still holds an old live lease; finish or stop its source Task before upgrading."},
@@ -85,7 +137,9 @@
 "data_layer.array_digest_reused": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A digest names one array; the same bytes as another dtype or shape are not kept under it."},
 "data_layer.array_collected": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A collected array body cannot be read or kept as present."},
 "data_layer.array_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "No array, or no body for its profile, is held for the digest; restore the data root from its backup."},
+"data_layer.array_workspace_required": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "Open the workspace to retain an array cited across volumes."},
 "data_layer.input_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "No research input is kept for the binding, or a file it lists is gone; restore the data root from its backup."},
+"data_layer.input_unversioned": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A capability declares a table no admission versions; declare the world or results tables it reads."},
 "data_layer.input_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A research input folder or file is a link; bind the input again from its source."},
 "data_layer.part_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The Alpha part relation is absent; restore the workspace and data root from their backup."},
 "data_layer.part_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "An Alpha part relation or carried body is invalid; restore the workspace and data root from their backup."},
@@ -101,6 +155,14 @@
 "upgrade.backup_space": {"owner": "alphalattice.control.product_host", "category": "RESOURCE_EXHAUSTED", "classification_note": "Writing the plan's backups would leave less than the free-space floor; nothing was written."},
 "workspace_database.runtime_extension_refused": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "Workspace connections use the installed data dependencies and refuse runtime extension installation or loading."},
 "workspace_database.derived_setup_absent": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "A workspace connection would serve a derived view with no data layer setup registered; import the data layer first, or unset the view's setting."},
+"workspace_database.market_catalog_unavailable": {"owner": "alphalattice.control.workspace_runtime", "category": "UNAVAILABLE", "classification_note": "A catalog-backed workspace connection could not attach the machine market catalog; check the data root and its catalog, then open the workspace again."},
+"workspace_database.market_catalog_root_changed": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "This connection already attached the market catalog of another data root; open a new connection for this data root."},
+"workspace_database.market_catalog_attach_in_transaction": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "The market catalog is attached before a transaction begins; attach it, then begin the transaction."},
+"market_data_ops.catalog_selection_unpublished": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "The workspace still holds market rows its catalog selection has not published; finish the stage that wrote them, then seal again."},
+"market_data_ops.catalog_selection_unavailable": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "This data root's market catalog does not hold every version the workspace's or research input's market selection names, as after copying a workspace from another data root; carry them from the data root it was published on, a workspace with world.carry_workspace(<that root>, <its market database>) and a research input with world.carry_selection(<that root>, <its market database>), or restore the workspace from its backup."},
+"data_layer.carried_version_conflict": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A carried market version is already held in this data root's catalog with other content; nothing was carried, and the held version stays as it is; report the code."},
+"market_data_ops.content_hash_scratch_unowned": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A market index was hashed with no owned scratch for its spill; run the read inside a Task or the workspace's scratch owner, and report the code."},
+"market_data_ops.catalog_version_count_moved": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "The catalog versions a publication returned did not each match one of the workspace rows it published, so the workspace selection was not recorded; report the code."},
 "feature_panel.derived_reads_unserved": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "A derived Panel read with no data layer registered to read the data root; import the data layer, or unset ALPHALATTICE_PANEL_READS."},
 "feature_panel.chunk_unserved": {"owner": "alphalattice.control.workspace_runtime", "category": "NOT_FOUND", "classification_note": "A derived Panel read found neither the chunk's kept body nor its stored chunk to refill it from; rebuild the Panel, or restore the workspace from its last backup."},
 "feature_panel.panel_reads_unknown": {"owner": "alphalattice.control.workspace_runtime", "category": "INVALID_ARGUMENT", "classification_note": "ALPHALATTICE_PANEL_READS names neither stored nor derived."},
@@ -113,6 +175,10 @@
 "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "A class read's known time was not an ISO-8601 time with its offset."},
 "experience.history_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "The Host's history is not open, so it cannot answer or register the hypothesis."},
 "experience.recall_models_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The retrieval-store model packs are not installed, so a recall cannot embed its query; nothing was read."},
+"experience.sql_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "An agent's statement was empty, over 8,192 characters, more than one statement, or not a SELECT by DuckDB's parser; nothing was read."},
+"experience.sql_names_a_path": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT answered with a path of this machine (a setting or an attached file); the answer was withheld."},
+"experience.sql_off_the_surface": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT named a relation or function past the history's views (a log or catalog table, a Host-only column's table, another table function, SHOW or an engine setting); nothing was read."},
+"experience.sql_refused": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "DuckDB refused or failed an agent's SELECT, a file or network read among them; nothing was read."},
 "experience.recall_query_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A recall query was empty or over 512 characters, or its limit was outside 1 to 20; nothing was read."},
 "experience.note_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A note did not say its hypothesis, method and conclusion, or held a blank lesson; nothing was recorded."},
 "experience.layer_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A note named something other than a trial, a Task or a goal."},
@@ -169,6 +235,18 @@
 "testing.layer_contract": {"owner": "devtools.testing", "category": "INVALID_ARGUMENT"},
 "testing.layer_contract_unmeasured": {"owner": "devtools.testing", "category": "UNAVAILABLE"},
 "test_size.required_selection_invalid": {"owner": "devtools.testing", "category": "INVALID_ARGUMENT", "message_id": "test_size.required_selection_invalid"},
+"factor_research.artifact_identity_invalid": {
+"owner": "factor_research",
+"category": "INVALID_ARGUMENT"
+},
+"factor_research.artifact_name_invalid": {
+"owner": "factor_research",
+"category": "INVALID_ARGUMENT"
+},
+"identity.blake3_digest_invalid": {
+"owner": "identity",
+"category": "INVALID_ARGUMENT"
+},
 "result_cache.request_invalid": {
 "owner": "devtools.pipeline",
 "category": "INVALID_ARGUMENT",
@@ -335,6 +413,11 @@
 "owner": "data",
 "category": "FAILED_PRECONDITION",
 "classification_note": "Acquired provider history fails sanitization before publication. Includes CorruptedPayload, ValueError and maintenance KeyError; persisted/source input condition, not a presumed Host crash."
+},
+"data.sentinel.bar_session_not_trading": {
+"owner": "data",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The qualified exchange calendar names no trading session for a provider bar. First use and daily maintenance refuse that listing batch before writing it."
 },
 "data.truth_review_required": {
 "owner": "data",
@@ -561,6 +644,51 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The Task is already RECOVERY_REQUIRED and must use its in-place recovery route rather than creating a competing plan."
 },
+"workspace_preparation.task_not_found": {
+"owner": "workspace_preparation",
+"category": "NOT_FOUND",
+"classification_note": "The named Task is not a preparation this workspace holds, or the workspace has none yet; read STATUS for the Task that runs."
+},
+"feature_research.custom_factor_failed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_field_unknown": {
+"owner": "feature_research",
+"category": "INVALID_ARGUMENT"
+},
+"feature_research.custom_factor_fingerprint_lapsed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_input_invalid": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_misaligned": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_not_enabled": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_output_invalid": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_refused": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_runs_once_per_build": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
+"feature_research.custom_factor_unconfirmed": {
+"owner": "feature_research",
+"category": "FAILED_PRECONDITION"
+},
 "feature_research.document_invalid": {
 "owner": "feature_research",
 "category": "INVALID_ARGUMENT",
@@ -588,6 +716,10 @@
 "person_confirmation.question_words_differ": {
 "owner": "person_confirmation",
 "category": "INVALID_ARGUMENT"
+},
+"person_confirmation.analyst_offer_changed": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
 },
 "person_confirmation.question_code_required": {
 "owner": "person_confirmation",
@@ -685,6 +817,82 @@
 "actor_execution.usage_model_id_inconsistent": {
 "owner": "actor_execution",
 "category": "INVALID_ARGUMENT"
+},
+"plugin_contract.invocation_key_mismatch": {
+"owner": "plugin_contract",
+"category": "INVALID_ARGUMENT"
+},
+"plugin_contract.json_value_not_finite": {
+"owner": "plugin_contract",
+"category": "INVALID_ARGUMENT"
+},
+"plugin_contract.as_of_unresolved": {
+"owner": "plugin_contract",
+"category": "INVALID_ARGUMENT"
+},
+"plugin_contract.input_versions_mismatch": {
+"owner": "plugin_contract",
+"category": "INVALID_ARGUMENT"
+},
+"plugin_registry.configuration_invalid": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "The workspace plugin enablement file cannot be read as named BLAKE3 bindings."
+},
+"plugin_registry.ledger_commit_unavailable": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "A capability that commits to the ledger is not run on request; run a read-only or staging capability."
+},
+"plugin_registry.manifest_invalid": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "Repair the named plugin's static manifest and verify the corrected closure."
+},
+"plugin_registry.capability_conflict": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "More than one explicit registration claims the same capability."
+},
+"plugin_registry.capability_unlisted": {
+  "owner": "alphalattice.control.product_host",
+  "category": "NOT_FOUND",
+  "classification_note": "The requested capability is absent from the installed and enabled registrations."
+},
+"plugin_registry.catalog_unavailable": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "Run the capability in a Host whose data root is open; its catalog read has no store."
+},
+"plugin_registry.closure_changed": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "Verify the named plugin again before enabling its changed bytes."
+},
+"plugin_registry.dispatch_unverified": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "Only a named, verified installed capability may run in a kept worker."
+},
+"plugin_registry.confirmation_required": {
+  "owner": "alphalattice.control.product_host",
+  "category": "PERMISSION_DENIED",
+  "classification_note": "Have the person confirm the named plugin's verified fingerprint before a workspace activation."
+},
+"plugin_registry.effect_unknown": {
+  "owner": "alphalattice.control.product_host",
+  "category": "INVALID_ARGUMENT",
+  "classification_note": "Use an effect mode named by the plugin contract in the named plugin's manifest."
+},
+"plugin_registry.worker_exited": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "The worker exited before the named plugin could become active."
+},
+"plugin_registry.workspace_run_unavailable": {
+  "owner": "alphalattice.control.product_host",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "A confirmed workspace plugin runs once its guarded child process is installed; run a built-in capability meanwhile."
 },
 "agent_bundle.analyst_task_required": {
 "owner": "agent_bundle",
@@ -2397,6 +2605,10 @@
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
 },
+"alpha_research.heterogeneous_evidence_before_blake3": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION"
+},
 "alpha_research.heterogeneous_evidence_identity_invalid": {
 "owner": "alpha_research",
 "category": "INVALID_ARGUMENT"
@@ -2576,6 +2788,21 @@
 "alpha_research.lifecycle_component_not_installed": {
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
+},
+"alpha_research.study_adapter_not_refittable": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A study's model is refit in the lifecycle only for the dynamic-panel LightGBM adapter at a fixed-iteration point; another model needs a source checkout (docs/public-source/extending.md)."
+},
+"alpha_research.study_factor_not_in_training_axis": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A study's base factors must all be in the frozen training factor axis the lifecycle trains over."
+},
+"alpha_research.study_target_not_refittable": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The lifecycle compiles a study's target only for CROSS_SECTIONAL_TOTAL_RETURN_STD_Z; plan the study with that target to make it a strategy."
 },
 "alpha_research.lifecycle_declaration_invalid": {
 "owner": "alpha_research",
@@ -3276,6 +3503,10 @@
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
 },
+"alpha_research.portfolio_preflight_source_not_installed": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION"
+},
 "alpha_research.portfolio_return_surface_not_this_risk_input": {
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
@@ -3673,6 +3904,10 @@
 "category": "FAILED_PRECONDITION"
 },
 "alpha_research.replay_manifest_axis_lineage_mismatch": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION"
+},
+"alpha_research.replay_manifest_before_blake3": {
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
 },
@@ -5731,6 +5966,10 @@
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
+"alternative_evidence.source_commitment_corrupt": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.source_deferral_clock_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
@@ -6522,6 +6761,10 @@
 "owner": "content_store",
 "category": "ALREADY_EXISTS"
 },
+"content_store.path_component_invalid": {
+"owner": "content_store",
+"category": "INVALID_ARGUMENT"
+},
 "content_store.verified_value_size_invalid": {
 "owner": "content_store",
 "category": "INVALID_ARGUMENT"
@@ -6542,6 +6785,11 @@
 "owner": "data",
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _open_run; repair/setup/replan before retry. IF revision != completed.research_manifest_revision or members != qualified or (manifest is None and (not self.requested_listing_ids)) AND IF completed.lifecycle == 'COMPLETED'"
+},
+"data.conflicting_session_rows": {
+"owner": "data",
+"category": "UNAVAILABLE",
+"classification_note": "The provider supplied different values for the same listing and session. No conflicting row was admitted. Retry when the provider supplies consistent data."
 },
 "data.current_universe_no_feature_ready_listings": {
 "owner": "data",
@@ -7268,6 +7516,10 @@
 "owner": "execution",
 "category": "FAILED_PRECONDITION"
 },
+"execution.memory_allocation_refused": {
+"owner": "alphalattice.control.task_control",
+"category": "RESOURCE_EXHAUSTED"
+},
 "execution.memory_insufficient": {
 "owner": "execution",
 "category": "RESOURCE_EXHAUSTED"
@@ -7888,9 +8140,17 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _run_cycle; repair/setup/replan before retry. EXCEPT (ValueError, OSError)"
 },
+"feature.source_prefix_catalog_empty": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
+},
 "feature.source_prefix_request_invalid": {
 "owner": "feature",
 "category": "INVALID_ARGUMENT"
+},
+"feature.source_prefix_session_axis_invalid": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
 },
 "feature.source_session_outside_calendar": {
 "owner": "feature",
@@ -10790,6 +11050,10 @@
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
 },
+"portfolio_application.pipeline_publication_failed": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION"
+},
 "portfolio_application.pipeline_manifest_unreadable": {
 "owner": "portfolio_application",
 "category": "FAILED_PRECONDITION",
@@ -11182,6 +11446,11 @@
 "portfolio_application.strategy_disclosure_identity_invalid": {
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
+},
+"portfolio_application.study_book_required": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A research strategy in the installation list names an authority that holds no single study component, so no book is drafted from it."
 },
 "portfolio_application.study_window_axis_invalid": {
 "owner": "portfolio_application",
@@ -15341,6 +15610,10 @@
 "owner": "research_experiment",
 "category": "INVALID_ARGUMENT"
 },
+"research_experiment.input_market_selection_unavailable": {
+"owner": "research_experiment",
+"category": "FAILED_PRECONDITION"
+},
 "research_experiment.input_not_selected": {
 "owner": "research_experiment",
 "category": "FAILED_PRECONDITION"
@@ -15682,6 +15955,16 @@
 "research_strategy.completed_preparation_required": {
 "owner": "research_strategy",
 "category": "FAILED_PRECONDITION"
+},
+"research_strategy.drafted_strategy_active": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A person's activation binds the book of a strategy drafted earlier from the same study; deactivate it before installing the study's later strategy, which retires it."
+},
+"research_strategy.drafted_strategy_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "This authority was installed as a strategy that a later one from the same study retired; retired is terminal, so it is never installed again under any id."
 },
 "research_strategy.duplicate_parent": {
 "owner": "research_strategy",
@@ -16082,6 +16365,14 @@
 "owner": "research_workspace",
 "category": "INVALID_ARGUMENT"
 },
+"research_workspace.data_root_conflict": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION"
+},
+"research_workspace.data_root_missing": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION"
+},
 "research_workspace.manifest_identity_invalid": {
 "owner": "research_workspace",
 "category": "INVALID_ARGUMENT"
@@ -16090,6 +16381,10 @@
 "owner": "research_workspace",
 "category": "FAILED_PRECONDITION",
 "classification_note": "The source requires compatible persisted metadata, complete observation/source/projection support, an installed service or a usable current workflow state before proceeding."
+},
+"research_workspace.manifest_before_blake3": {
+"owner": "research_workspace",
+"category": "FAILED_PRECONDITION"
 },
 "research_workspace.manifest_unreadable": {
 "owner": "research_workspace",
@@ -16114,6 +16409,11 @@
 "research_workspace.publication_readback_failed": {
 "owner": "research_workspace",
 "category": "INTERNAL"
+},
+"research_workspace.research_strategy_invalid": {
+"owner": "research_workspace",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The manifest's research strategies repeat an id, or one is ACTIVE without the decision update that binds its book, or bound while not ACTIVE; the manifest is refused as written."
 },
 "research_workspace.scoring_source_invalid": {
 "owner": "research_workspace",
@@ -17808,6 +18108,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _evict_evidence_index; repair/setup/replan before retry. EXCEPT OSError"
 },
+"storage.transaction_joined_cannot_discard": {
+"owner": "alphalattice.kernel.storage",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A block that joined an outer transaction on the same connection cannot end it with ROLLBACK; the outer block decides its end. IF self.joined"
+},
 "storage.cleanup_plan_stale": {
 "owner": "storage",
 "category": "FAILED_PRECONDITION",
@@ -18196,6 +18501,10 @@
 "category": "UNAVAILABLE",
 "classification_note": "The required worker process, external HTTP service or network transport could not execute/answer. The source separately represents ordinary owner refusals and input failures."
 },
+"task_control.host_call_requires_storage_free_task": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION"
+},
 "task_control.child_workers_invalid": {
 "owner": "task_control",
 "category": "INVALID_ARGUMENT"
@@ -18280,6 +18589,10 @@
 "task_control.recovery_link_successor_invalid": {
 "owner": "task_control",
 "category": "INVALID_ARGUMENT"
+},
+"task_control.recovery_prefix_unverifiable": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION"
 },
 "task_control.recovery_version_stale": {
 "owner": "task_control",
@@ -18436,6 +18749,10 @@
 "category": "INVALID_ARGUMENT"
 },
 "workspace_backup.generation_ambiguous": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.generation_before_blake3": {
 "owner": "workspace_backup",
 "category": "FAILED_PRECONDITION"
 },
@@ -19038,6 +19355,13 @@
 "owner": "activity",
 "category": "FAILED_PRECONDITION"
 },
+"local_web.host_resident_invalid": {
+"owner": "alphalattice.control.product_host.composition",
+"message_id": "host.resident_invalid",
+"next_action": "SET_HOST_RESIDENT_TO_0_OR_1",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A Host launch accepts an absent setting or the exact string 0 or 1."
+},
 "local_web.serving_host_unverified": {
 "owner": "alphalattice.control.product_host.composition",
 "message_id": "host.reuse.unverified",
@@ -19059,7 +19383,7 @@
 },
 "message_id": "host.start.breakaway_denied",
 "next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
-"recovery": "terminal_routes are ordered and refer to the unchanged terminal_command; the agent chooses from its available tools, and legacy next_action remains compatible",
+"recovery": "Choose the first applicable terminal_routes entry. Apply terminal_environment when present before running terminal_command. The environment carries the selected root only for an unbound workspace.",
 "category": "FAILED_PRECONDITION",
 "classification_note": "web_launcher.py:208-212 starts a child then fails when Windows cannot prove the child escaped Job containment. This tests execution environment, not current caller authority. The admitted design explicitly uses unavailable Job breakaway as FAILED_PRECONDITION and warns that denied in the name does not imply permission. The PermissionError class does not change the tested condition.",
 "terminal_routes": [
@@ -19294,6 +19618,11 @@
 "owner": "local_web",
 "category": "INTERNAL",
 "classification_note": "Incident fallback when no specific registered reason is safe to show; retains the safe incident fingerprint. A specific registered reason wins. No retry authority."
+},
+"local_web.host_stop_unavailable": {
+"owner": "local_web",
+"category": "FAILED_PRECONDITION",
+"classification_note": "This serving Host has no process owner that accepts a stop request."
 },
 "local_application.request_refused": {
 "owner": "local_application",

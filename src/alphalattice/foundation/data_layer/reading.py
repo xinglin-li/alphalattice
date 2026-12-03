@@ -29,16 +29,20 @@ from typing import IO, Any
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
+from alphalattice.foundation.data_layer import sql_read
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.root import (
+    attach_catalog,
     catalog_matches,
     configure_read_cache,
     duckdb_session,
+    require_log_schema,
     sql_path,
     view_statements,
     world_table_ids,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import child_process, execution_port, interruptible
 from alphalattice.kernel.resources import worker_width
 
@@ -49,13 +53,19 @@ so its caller, which holds the history's lock, never waits on it for ever. The e
 of a 200,000-event log answers in 0.2 s after the reader starts."""
 
 
-def reading_session(root: Path, *, log: bool = True, owner: Any = None) -> Any | None:
+def reading_session(
+    root: Path, *, log: bool = True, owner: Any = None, owner_lifetime: bool = False
+) -> Any | None:
     """DuckDB with `root`'s log attached read-only and views.sql defined, in UTC; None when
     `duckdb_session` defers (READING_DEFERRED). The caller closes it. Without `log`, only the
     catalog and the views that read no log: a process that opens the log through Python's
     sqlite3 opens it with no second SQLite library, whose closing descriptor would release the
     process's locks on the file."""
-    connection = duckdb_session(root) if owner is None else owner.cursor()
+    connection = (
+        duckdb_session(root, owner_lifetime=owner_lifetime)
+        if owner is None
+        else storage.cursor(owner, owner_lifetime=owner_lifetime)
+    )
     if connection is None:
         return None
     try:
@@ -73,14 +83,13 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
     configure_read_cache(connection)
     connection.execute("SET TimeZone = 'UTC'").complete()
     if log:
-        path = sql_path(machine / "log.sqlite")
+        log_path = machine / "log.sqlite"
+        require_log_schema(log_path)
+        path = sql_path(log_path)
         connection.execute(f"ATTACH '{path}' AS log (TYPE SQLITE, READ_ONLY)").complete()
     lake = (machine / "catalog.sqlite").exists()
     if lake:
-        data, catalog = sql_path(root / "data"), sql_path(machine / "catalog.sqlite")
-        connection.execute(
-            f"ATTACH 'ducklake:sqlite:{catalog}' AS {alias} (DATA_PATH '{data}/', READ_ONLY)"
-        ).complete()
+        attach_catalog(connection, root, name=alias, read_only=True)
         catalog_matches(connection, name=alias)
     table_ids = {}
     if lake and log:
@@ -111,7 +120,7 @@ class CatalogReader:
     def cursor(self) -> Any:
         """Give a caller a separate short-lived cursor for an unprepared read."""
         with self._lock:
-            return self._connection.cursor()
+            return storage.cursor(self._connection)
 
     @contextmanager
     def projection(self, stage: str, query: str, parameters: Sequence[Any]) -> Iterator[Any]:
@@ -151,6 +160,7 @@ class LogReader:
         self._answers = execution_port().register_pool(
             ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="log-reader"),
             name="log-reader",
+            host_lifetime=True,
         )
 
     def start_ahead(self) -> None:
@@ -253,9 +263,11 @@ def _receive(stream: IO[bytes]) -> Any:
 def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
     """Answer each read `LogReader` sends, by name with its filters, from `reading_session` over
     `root` until the requests end. This process holds no HostLog, so its DuckDB is the only SQLite
-    library that opens the log here."""
+    library that opens the log here. An agent's own statement (`sql`) is answered from a locked
+    session of its own (`sql_read`)."""
     session = duckdb_session(root)
-    views_pending = session is not None
+    agent = None  # the agents' statements' own session (`sql_read`), opened at the first
+    pending = [] if session is None else [session]
     reads = {
         "experience": experience,
         "goal_notes": goal_notes,
@@ -265,19 +277,30 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
     }
     try:
         for name, filters in _requests(requests):
-            if views_pending:
-                # A first-use Task may create the catalog after the Host starts this child.
-                _configure_reading(session, root, log=True, shared=False)
-                views_pending = False
+            if name == "sql" and agent is None and (agent := duckdb_session(root)) is not None:
+                pending.append(agent)
+            # Attached at first use, as a first-use Task may create the catalog after the Host
+            # starts this child; the agents' session is locked before it answers anything.
+            for opened in pending:
+                _configure_reading(opened, root, log=True, shared=False)
+                if opened is agent:
+                    sql_read.lock(agent)
+            pending.clear()
             try:
-                _send(answers, (True, reads[name](session, **filters)))
+                if name != "sql":
+                    _send(answers, (True, reads[name](session, **filters)))
+                elif agent is None:
+                    raise DataError(READING_DEFERRED, code="data_layer.history_unavailable")
+                else:
+                    _send(answers, (True, sql_read.answer(agent, root=root, **filters)))
             except DataError as error:  # a read's own refusal, by its code
                 _send(answers, (False, (error.failure.code, str(error))))
             except Exception as error:  # the Host refuses it by name
                 _send(answers, (False, f"{type(error).__name__}: {error}"))
     finally:
-        if session is not None:
-            session.close()
+        for held in (session, agent):
+            if held is not None:
+                held.close()
 
 
 def experience(
@@ -528,7 +551,7 @@ def _class_now(con: Any, trial: str, width: str, known: int) -> None:
         " AND c.registered_seq <= $known",
         {"known": known, "trial": trial},
     )
-    if con.execute("SELECT count(*) FROM class_now").fetchone()[0] == 0:
+    if storage.first(con.execute("SELECT count(*) FROM class_now"))[0] == 0:
         con.execute("DROP TABLE class_now")
         raise DataError(
             f"trial {trial!r} is not in the Host's history as known then",
@@ -566,10 +589,12 @@ def _known(con: Any, cutoff_us: int | None) -> int:
     """The last event recorded by `cutoff_us` (every event when None): a known time read as a
     seq, so every join cuts by seq exactly."""
     return int(
-        con.execute(
-            "SELECT coalesce(max(seq), 0) FROM log.event WHERE ? IS NULL OR recorded_us <= ?",
-            [cutoff_us, cutoff_us],
-        ).fetchone()[0]
+        storage.first(
+            con.execute(
+                "SELECT coalesce(max(seq), 0) FROM log.event WHERE ? IS NULL OR recorded_us <= ?",
+                [cutoff_us, cutoff_us],
+            )
+        )[0]
     )
 
 

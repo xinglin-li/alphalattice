@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:50cf461e62564dec2f03ff4e1df2807fd03df1bc0b56111132b443bfab188e10",
+   "successor": "blake3:c11fc5a25deb042743c1e7c89e269c2b8156bbf841f32e5c979433a035398081",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:caadd1296a4e03c001258b8fa954962eca26404159fa880a0f32cc219a22870d",
+   "successor": "blake3:c947a30c23f30c0ea982ad04e465cbfc7f03d989b54ee2f990640f3c6201fad2",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f063d066219bd93a0ec84c34e446a0b10f56e64eef40828fe557f34ee6a462c0",
+   "successor": "blake3:701545d30ec97dee44da1657be315788fdb328f6bfeee2d37a563a3dd7b716a6",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:a0c3e51804849fefa95c103374b3189cb8c1d67aa945485c1d5fcd1da26b5424",
+   "successor": "blake3:65fbb84064d6aff6232543f75a3805eebfcba069e50852d53f714740aa1e6fe4",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a1d669343869f6e10125a1db57302a0a66226f5ae3e2d677c0deee0fcdf40624",
+   "successor": "blake3:48a5675b981a0f438a9e76600fa094b94979c3ed2bc9605f259c0cb50f48807f",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:b3524b717ecf194cb0fd64c340fbeb30cd2db0e1cee92cb3828b2fb6bafc0cd1",
+   "successor": "blake3:f3e3a15fcbc2bd4ebbb3c86cf63f20def60d28adea08a1751fdd8efc4b6b255b",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a96b8a03f7b2c1885905649cba72b04567dd4e56648e61d9338ce16a0dc94c4e",
+   "successor": "blake3:5e579704204b87e0a2115f10593a34d6efb619e7d58814c08757306b26b8182c",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a9004783dd5075e21a17dca2ea058b7661781d4df2f8fbc78551b229ee320c29",
+   "successor": "blake3:8c23b3db0863ff08ede6511f646ad4f3e83665fa465930450c914a2ea013556a",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:58fc0fba1c12e16afcb834906f1857938040baab7d3e0006518a3eb24e41f7f2",
+   "successor": "blake3:9f99e74dd55f245ed891bf75bd497fccc9e63ab0c835ede31ff2066b02539bcc",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:a25d861b48ec71b47c4b8bbf802e164d526d66d3b875a51d9c46ba3ab60b370b",
+   "successor": "blake3:1896c55134c6373cc6039557729a550b0a6b32b5cb2a9bdbcc57de85e04716fc",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:a25d861b48ec71b47c4b8bbf802e164d526d66d3b875a51d9c46ba3ab60b370b",
+   "successor": "blake3:1896c55134c6373cc6039557729a550b0a6b32b5cb2a9bdbcc57de85e04716fc",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:e84b29f41c85044ff3684ed1284e0cd554c46877724bead4ad6bfada2a0a225c",
+   "successor": "blake3:0f7c313f4c40f601e15601e0127ea72599af45f2166a94783a7dc106b8669112",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:a30fc0c37224d16a27e7b47fe07632ef3289bdc89a600552dc0779d2721587ef",
+   "successor": "blake3:ee9b78cfbdcf5267f04a7ae3303fa8088361febe190be7ce2587463ec6a82611",
+   "change": "Build a second research strategy from a promoted study's own model",
+   "reason": "A promoted study drafts its own strategy and the Risk request names each draft's window; the clean replay one commit earlier found every stored result equal, and the head adds only the identity successor record (carried across composition on 25614d85e5a8a39fdf9bcc15474c59623c80bbf7)"
+  }
+ ]
+}

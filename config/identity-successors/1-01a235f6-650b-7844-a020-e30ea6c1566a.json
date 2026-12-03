@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:0c0180739a777069f6e57f3067179c1cc6d1b35eae7aa5a8b0f2ed8954f49625",
+   "successor": "blake3:c8763ceac58dcbefea6a5928860a23febc5a7ac2bcac49df04d650e9be13d2fb",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:30eb381700469cc3b86fe233295d32c5102e7e0b33bb23fbb0531e4e6d963129",
+   "successor": "blake3:37a35b8cf23f31ae81700e4d8761ee2f5f290fc91da23133a9cb37818bfc40f9",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:dd358eddf11ca1c80ae1106004df63abc2f8f49855e3f21db06f6f5342ce2276",
+   "successor": "blake3:562c6c7792be8ab6d236ae62418d864c1da57f0e78fbee28c2d14e27bdc6587f",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e5389819c5730d1c48fc97bbb203a1e1b6c5ce0972c95fd2497c5b989ca7f55e",
+   "successor": "blake3:ac55d0865952f07fa69853a3c1afc3f64e8af5e82ebdad108250ba07d1f9b161",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:ee87b2508aa9cb116860b1d043c750a8bfec6e9fb83c2ed58a80e04b8c1c7dcf",
+   "successor": "blake3:da335ad7dc12f493fb377f11ddb13d1aded07e9e4b60223c186306ee482a7b27",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:a4b83f4a713b826e4c49eef55cda4b0a680b5f829e558fda731d1c1ba81a5484",
+   "successor": "blake3:89ec2258d8642bbb3833c806857dc2e2ea8137a4ce1f09fe752193530bd11032",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:201fa67ea100ff0ee43be7a18e01e2dc15c10449c708994e391ac908f530405e",
+   "successor": "blake3:c2071940f9506aab75fee3457b618df7c5de91192594695638bba47cb19c3ac1",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1c7f1f712943b0b6965e905d6a16425206b7310e08bd086d6bb645f22181aed0",
+   "successor": "blake3:af0f447ba5fc8b6b4bec1b05374713a044ed8ae40b6da436e5083d83eb5a54c3",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:6faefe9b12c4619ae0c5338ee8e3e79cbd11771c641b76a32a8c092e97fb48d6",
+   "successor": "blake3:399bf5d63373bed0177cac5cc3a432558a2180996be458d82dbf9dd554e9b224",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4445e4c9c1f164770f501a5bc2509f375205a2f98851fcfcc5a1d95c35dec1c3",
+   "successor": "blake3:3821ad1c1da2fc86f00e95fad233973a4d5cf9ae28869bd47c5766ef1aad592c",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:4db94f3f8527ba4bf42d29110c4010c341831bab582750ed7e01d782d19d054b",
+   "successor": "blake3:fee8e027470b5db24e4bae332ef7b18c55ed435cfa8bf9ca0e634a92d76b2123",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:4db94f3f8527ba4bf42d29110c4010c341831bab582750ed7e01d782d19d054b",
+   "successor": "blake3:fee8e027470b5db24e4bae332ef7b18c55ed435cfa8bf9ca0e634a92d76b2123",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:88b90cac7fcb32a3cf63036d555a9bda9c950086b5b5d98ac97023c1e7626da6",
+   "successor": "blake3:189b2acaa67d40076718459726f3aa364c861bbfb59c4efc5e6a5603f541c3f4",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:ff25b9c6ddab1cdabdb98790846e597ba66c3854e1e97cd94ea53861daa241a7",
+   "successor": "blake3:29c869ec7f79cd256a3100db5f20bbaafc929cab293e3f47539a33257ba04e47",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:90444f6637aa21117af0cdf6570a43ea1b09d006ff6dd145d32f1e4e9f776541",
+   "successor": "blake3:a5580af47ebee0d55f7abbdda2d9b68077bfa91ea88d9e78af269188006b2a1e",
+   "change": "Each stored file is kept once, also for a workspace on another drive",
+   "reason": "Equal values: each content is stored once, including across volumes, and removing a legacy copy reads each body only from the file set its verified backup generation holds. Fifteen roles take new implementation identities only because the storage modules are in their closures. A cross-volume clean replay at this head compared 47,370 records across 11 listing families, all equal, with the same first-use and next-day answers, and no stage is slower. (carried across composition on a01ce319513aa45d4f11c10b369d0a1781bd42d0)"
+  }
+ ]
+}

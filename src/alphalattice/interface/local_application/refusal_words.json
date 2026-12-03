@@ -55,7 +55,7 @@
  "upgrade.plan_changed": {"detail": "The upgrade plan named is not the one shown now. Read /api/upgrade again and acknowledge the plan it shows.", "next_action": "READ_THE_UPGRADE_PLAN"},
  "upgrade.backup_space": {"detail": "Writing this upgrade's backups would leave less free space than the floor, so nothing was written. Free space where the plan names, then start the Host again.", "next_action": "FREE_SPACE_AND_START_AGAIN"},
  "workspace_database.runtime_extension_refused": {"detail": "Workspace connections use the installed data dependencies. Runtime extension installation and loading through a workspace connection are unavailable.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
- "data_layer.extension_unavailable": {"detail": "An installed data extension could not load. Restore the engine-matched data dependencies with uv sync --locked --extra data.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
+ "data_layer.extension_unavailable": {"detail": "An installed data extension could not load. Reinstall the product the way it was installed, then retry.", "next_action": "RESTORE_LOCKED_DATA_DEPENDENCIES"},
  "data_layer.history_unavailable": {"detail": "The Host's history is unavailable, so this Portfolio result cannot be published. Restore the Host history and try again.", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "experience.trial_unknown": {"detail": "That trial is not in the Host's history.", "next_action": "NAME_A_TRIAL_FROM_AN_EXPERIENCE_READ"},
  "experience.class_width_unknown": {"detail": "A class's width is recipe, method_version or method.", "next_action": "NAME_THE_CLASS_WIDTH"},
@@ -65,6 +65,10 @@
  "experience.history_unavailable": {"detail": "The Host's research history is unavailable, so its trial experience could not be read.", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "experience.recall_models_missing": {"detail": "The retrieval models are not installed, so experiences cannot be recalled. Install the retrieval-store packs with scripts/install_retrieval_pack.py --install retrieval-store --network.", "next_action": "INSTALL_THE_RETRIEVAL_STORE_PACKS"},
  "experience.recall_query_invalid": {"detail": "A recall query is 1 to 512 characters and its limit 1 to 20.", "next_action": "GIVE_A_QUERY_AND_LIMIT_IN_RANGE"},
+ "experience.sql_invalid": {"detail": "One SELECT of 1 to 8,192 characters is read; any other statement, or more than one, is refused.", "next_action": "GIVE_ONE_SELECT"},
+ "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
+ "experience.sql_off_the_surface": {"detail": "The statement read past the history's views: it may name the views and their macros, its own CTEs and range, generate_series or unnest, and no engine setting or catalog function.", "next_action": "SELECT_FROM_THE_HISTORY_VIEWS"},
+ "experience.sql_refused": {"detail": "DuckDB refused or failed the statement; its kind is in statement_error, its words withheld.", "next_action": "CORRECT_THE_STATEMENT"},
  "experience.note_incomplete": {"detail": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence.", "next_action": "COMPLETE_THE_NOTE_AND_RECORD_AGAIN"},
  "experience.layer_unknown": {"detail": "A note reviews a trial, a Task or a goal.", "next_action": "NAME_WHAT_THE_NOTE_REVIEWS"},
  "experience.verdict_unknown": {"detail": "A verdict is success, failure or inconclusive.", "next_action": "NAME_THE_VERDICT"},
@@ -120,6 +124,11 @@
  "person_confirmation.question_words_differ": {
   "message_id": "person_confirmation.question_words_differ",
   "detail": "person_confirmation.question_words_differ",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.analyst_offer_changed": {
+  "message_id": "person_confirmation.analyst_offer_changed",
+  "detail": "person_confirmation.analyst_offer_changed",
   "next_action": "READ_THE_OFFERED_QUESTION"
  },
  "person_confirmation.question_code_required": {
@@ -248,6 +257,11 @@
   "detail": "The request breaks the named field rules in `reasons`. Restore the missing field from the original offer, or read the offered valid values, change the named field and send it again. `schema_command` reads the field's valid form. Never select the latest plan in place of the original. A schema read grants no permission.",
   "next_action": "CORRECT_THE_REQUEST"
  },
+ "local_application.wait_seconds_invalid": {
+  "message_id": "local_application.wait_seconds_invalid.detail",
+  "detail": "`--wait-seconds` is one Host read of up to 20 seconds. Follow this Task with the offered `--wait` command. Set `--max-wait` for a shorter deadline than one hour.",
+  "next_action": "SEND_THE_OFFERED_REQUEST"
+ },
  "native_bridge.accepted_answer_not_recorded": {
   "detail": "The answer is accepted, but its Team exchange could not be recorded. Retry the same accepted answer from its original bound session.",
   "next_action": "RETRY_FROM_THE_ORIGINAL_SESSION"
@@ -270,6 +284,11 @@
  },
  "alpha_research.development_work_budget_exceeded": {
   "detail": "The study's fit, prediction and metric work exceeds its admitted budget; declare fewer folds, candidates or parameter values, or a budget within its bound, and the preview shows the work before it runs.",
+  "next_action": "EDIT_DECLARATION_AND_PLAN"
+ },
+ "alpha_research.study_adapter_not_refittable": {
+  "message_id": "alpha_research.study_adapter_not_refittable.detail",
+  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
  "alpha_research.factor_decision_selection_required": {
@@ -562,6 +581,11 @@
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
  },
+ "goal.reference_operation_not_admitted": {
+  "message_id": "goal.reference_operation_not_admitted.detail",
+  "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+  "next_action": "READ_CAPABILITIES_SCHEMA"
+ },
  "goal.first_use_after_preparation": {
   "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
   "next_action": "OPEN_A_GOAL_OF_ANOTHER_KIND"
@@ -621,6 +645,17 @@
  "local_web.handler_failed": {
   "detail": "The Host failed on this request in a way it did not expect (`{subject}`; the same fingerprint means the same cause), and nothing it would have written was kept. Send the request once more; if it fails with the same fingerprint, report the request and the fingerprint, and go on with other work.",
   "next_action": "SEND_ONCE_MORE_THEN_REPORT_THE_FINGERPRINT"
+ },
+ "local_web.host_stop_unavailable": {
+  "message_id": "local_web.host_stop_unavailable",
+  "detail": "local_web.host_stop_unavailable",
+  "next_action": "STOP_THE_HOST_FROM_ITS_LAUNCHER"
+ },
+ "local_web_session.writer_still_live": {
+  "message_id": "local_web_session.writer_still_live",
+  "detail": "local_web_session.writer_still_live",
+  "next_action": "READ_TASKS_BEFORE_RETRYING_HOST_STOP",
+  "next_requests": {"tasks": {"operation": "TASKS"}}
  },
  "model_training.component_selection_invalid": {
   "message_id": "model_training.component_selection_invalid",
@@ -912,6 +947,16 @@
   "detail": "This release prepares strategies differently from the plan's, or the workspace's configuration changed since it, so nothing ran. Plan the strategy again.",
   "next_action": "PLAN_THE_STRATEGY_AGAIN"
  },
+ "research_strategy.drafted_strategy_active": {
+  "message_id": "research_strategy.drafted_strategy_active.detail",
+  "detail": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
+ },
+ "research_strategy.drafted_strategy_retired": {
+  "message_id": "research_strategy.drafted_strategy_retired.detail",
+  "detail": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
+  "next_action": "RESEARCH_STRATEGY_CONTROLS"
+ },
  "research_strategy.existing_installation_or_configuration_changed": {
   "detail": "The workspace's installed strategy or its configuration changed after this preparation was planned, so nothing was installed. Plan the strategy again.",
   "next_action": "PLAN_THE_STRATEGY_AGAIN"
@@ -933,8 +978,10 @@
   "next_action": "NAME_PARENTS_OF_ONE_INPUT"
  },
  "research_strategy.parent_kind_or_component_mismatch": {
-  "detail": "A strategy needs one Alpha lifecycle study for each component its controls require (`required_components`) and one Risk covariance study, and the studies named do not match. Read the strategy's controls (`alphalattice strategy controls`) for what each component needs.",
-  "next_action": "READ_THE_STRATEGY_CONTROLS"
+  "message_id": "research_strategy.parent_kind_or_component_mismatch.detail",
+  "detail": "Read `alphalattice strategy controls`. For one promoted Alpha development study, follow its `study_strategies` request through training and its Alpha lifecycle study. Plan with that lifecycle Task and a covering Risk covariance Task. The installed-component route needs one Alpha lifecycle Task per required component. Use Portfolio study controls for minimum-variance weighting or a score/Risk/cost policy with turnover regularization.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
  },
  "research_strategy.preview_required": {
   "detail": "A plan stays runnable for 60 minutes after its answer, across a Host restart; this one is past that or was never planned in this workspace, so nothing ran. Plan the strategy's preparation again (`alphalattice strategy plan`) from the same declaration, then run the plan hash the new answer names.",
@@ -996,6 +1043,20 @@
  "research_workspace.manifest_refused": {
   "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
+ },
+ "research_workspace.data_root_conflict": {
+   "message_id": "research_workspace.data_root_conflict.detail",
+   "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
+   "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
+ },
+ "research_workspace.data_root_missing": {
+   "message_id": "research_workspace.data_root_missing.detail",
+   "detail": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
+   "next_action": "CREATE_OR_RELOCATE_THE_DATA_ROOT"
+ },
+ "research_workspace.manifest_before_blake3": {
+  "detail": "This workspace uses the earlier format. Open it with the earlier release, or start a fresh data root and research workspace to use this release.",
+  "next_action": "START_A_NEW_WORKSPACE"
  },
  "research_workspace.manifest_unreadable": {
   "detail": "The directory holds no readable AlphaLattice workspace manifest; name the workspace's own directory (`--workspace`), or restore it from a backup.",
@@ -1142,6 +1203,21 @@
   "detail": "The workspace's data is not ready to score on ({subject}): a provider's deferral or a data case holds it, an update of it has not finished, or its features are being built. The Task that holds it goes on by its own way, a deferral once its retry time has passed; with none, a data update settles it (`alphalattice data-update plan`, then run its plan) and its read names any data case. Then plan again.",
   "next_action": "SETTLE_THE_WORKSPACE_DATA"
  },
+ "spawn.host_aborted": {
+  "message_id": "spawn.host_aborted.recovery",
+  "detail": "spawn.host_aborted.recovery",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
+ "spawn.tree_memory_limit": {
+  "message_id": "spawn.tree_memory_limit.recovery",
+  "detail": "spawn.tree_memory_limit.recovery",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
+ "task_control.child_stop_deadline": {
+  "message_id": "task_control.child_stop_deadline",
+  "detail": "task_control.child_stop_deadline",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
  "task_control.child_start_failed": {
   "detail": "The operating system could not start the Task's child process. Free system resources (including commit memory on Windows), then inspect this Task's recovery view and resume it there; its verified stages are kept.",
   "next_action": "FREE_SYSTEM_RESOURCES_AND_READ_TASK_RECOVERY"
@@ -1200,9 +1276,20 @@
   "detail": "The workspace's data update has no available binding. A fresh workspace gets that binding through its first preparation. Read `preparation show` and follow its next request; if no preparation has started, use `preparation plan`, which acquires nothing. Complete the preparation through its required confirmation before planning a data update.",
   "next_action": "WORKSPACE_PREPARE_READBACK"
  },
+ "workspace_data_update.installed_binding_mismatch": {
+  "message_id": "workspace_data_update.installed_binding_mismatch",
+  "detail": "workspace_data_update.installed_binding_mismatch",
+  "next_action": "DATA_UPDATE_READBACK"
+ },
  "workspace_data_update.panel_binding_mismatch": {
   "detail": "The current Panel does not match the data binding required for this update. Read the data update's current record and the input state it reports; resolve that condition before planning the update again.",
   "next_action": "DATA_UPDATE_READBACK"
+ },
+ "workspace_data_update.human_confirmation_required": {
+  "message_id": "workspace_data_update.human_confirmation_required",
+  "detail": "workspace_data_update.human_confirmation_required",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_THE_UPDATE_PLAN",
+  "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
  },
  "workspace_data_update.plan_required": {
   "detail": "A data update's plan stays runnable for 60 minutes after its answer, across a Host restart, and a change plan until its person confirms it; this one is past that or was never planned in this workspace, so nothing ran. Plan the update again (`alphalattice data-update plan`), then run the plan hash the new answer names.",
@@ -1241,6 +1328,11 @@
   "detail": "The preparation preview no longer fits the current session or the open first use's formation cutoff. Send the offered preparation plan again before confirming.",
   "next_action": "PLAN_THE_PREPARATION_AGAIN"
  },
+ "workspace_preparation.task_not_found": {
+  "message_id": "workspace_preparation.task_not_found",
+  "detail": "workspace_preparation.task_not_found",
+  "next_action": "READ_THE_TASK"
+ },
  "workspace_preparation.source_access_not_admitted": {
   "detail": "Preparing the workspace reads the market data provider over the network, which this workspace does not allow or has no source for; a person allows network access (`network set`), then confirm again.",
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
@@ -1252,6 +1344,11 @@
  "portfolio_application.pipeline_manifest_unreadable": {
   "detail": "The saved result index could not be verified. Its Task and result contents are unknown. Read workspace show and backup list; restore a generation that holds this index into a new directory, then read the result there.",
   "next_action": "INSPECT_WORKSPACE_AND_RESTORE_RESULT_INDEX"
+ },
+ "workspace_backup.generation_before_blake3": {
+  "detail": "This backup uses the earlier format. Restore it with the original release.",
+  "message_id": "workspace_backup.generation_before_blake3.detail",
+  "next_action": "RESTORE_WITH_THE_ORIGINAL_RELEASE"
  },
  "workspace_backup.generation_unreadable": {
   "detail": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash with alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>. Do not select an unverified filename prefix.",
@@ -1270,6 +1367,10 @@
   "next_action": "INSPECT_STORAGE_AND_RESTORE_THE_NAMED_EVIDENCE_ARTIFACT"
  },
  "alternative_evidence.artifact_tampered": {
+  "detail": "The named evidence artifact does not verify against its recorded identity. Inspect storage and backup list; restore a verified copy into a new directory before reading it there.",
+  "next_action": "INSPECT_STORAGE_AND_RESTORE_VERIFIED_EVIDENCE"
+ },
+ "alternative_evidence.source_commitment_corrupt": {
   "detail": "The named evidence artifact does not verify against its recorded identity. Inspect storage and backup list; restore a verified copy into a new directory before reading it there.",
   "next_action": "INSPECT_STORAGE_AND_RESTORE_VERIFIED_EVIDENCE"
  },
@@ -1336,6 +1437,11 @@
  "INVALID_MEDIA_TYPE": {
   "detail": "The source document has a media type the Evidence owner does not admit. Supply a document declared as `text/html`, `text/plain` or `text/markdown`, then prepare the source again.",
   "next_action": "SUPPLY_A_DOCUMENT_WITH_AN_ADMITTED_MEDIA_TYPE"
+ },
+ "data.conflicting_session_rows": {
+  "message_id": "data.conflicting_session_rows",
+  "detail": "data.conflicting_session_rows",
+  "next_action": "DATA_UPDATE_READBACK"
  },
  "data.empty_payload": {
   "detail": "The provider returned no daily price history for a listing in the requested period, so no bars were admitted. Read the data update's current record for the affected listing and period. Retry the same approved update later when the source history is available.",
@@ -1678,6 +1784,11 @@
   "detail": "The folder named for configure has no .venv, so it is not a source checkout. In a checkout, run `uv sync --locked --all-extras`, then `uv run python -m alphalattice.interface.local_application.native_setup configure --host <codex-or-claude-code>` from its root. A separate agent folder uses the release wheel: configure it with the tool's interpreter beneath `uv tool dir`, and `--project <agent-folder>`. Never a workspace or data folder; a configured project binds a workspace kept anywhere.",
   "next_action": "CONFIGURE_A_CHECKOUT_OR_AN_INSTALLED_AGENT_FOLDER"
  },
+ "execution.memory_allocation_refused": {
+  "message_id": "execution.memory_allocation_refused",
+  "detail": "execution.memory_allocation_refused",
+  "next_action": "READ_THE_RECOVERY_VIEW"
+ },
  "execution.memory_insufficient": {
   "detail": "This work is estimated to need more memory than the machine has available now, so it would fail partway and was not started. When other Tasks are running, wait for them to end; where a lower CPU budget lowers the need, the answer offers it. Then send the same run again, or resume a stopped Task from its recovery view. Freeing memory is the person's step only when neither applies.",
   "next_action": "WAIT_FOR_MEMORY_THEN_TRY_AGAIN"
@@ -1697,6 +1808,11 @@
  "feature.baseline_qualified_population_insufficient": {
   "detail": "Too few listings qualify for the research baseline at the preparation's session: it needs at least one, and five in each sector present. The Task's failure cause counts them and groups why the rest did not qualify. With no market observation at that session, the data source does not reach it yet: plan the preparation again once it does, with network access; a source that ends earlier cannot support a baseline there, so ask the person for one that reaches it.",
   "next_action": "READ_THE_SHORTFALL_THEN_REPLAN_OR_ASK_FOR_A_SOURCE"
+ },
+ "feature.catalog_binding_mismatch": {
+  "message_id": "feature.catalog.binding_mismatch",
+  "detail": "feature.catalog.binding_mismatch",
+  "next_action": "DATA_UPDATE_READBACK"
  },
  "feature.panel_coverage_not_ready": {
   "detail": "The Panel's coverage floor is not met at this session: too few of its members' rows are verified for research to read it, so the new Panel is not published and the one before it stays readable. A departing member's rows missing before it left count against the floor, and the update's record and the Data overview disclose them; with few members, one missing session can exceed the floor on its own. Read the Task's recovery view for the actions its owner permits.",
@@ -1791,7 +1907,7 @@
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "evidence_review.analyst_reads_human_only": {
-  "detail": "How a review's Analyst bundles are read is the person's decision: ask them the review's question and relay their answer with --person-said and --question-code review.analyst_reads. Nothing was changed.",
+  "detail": "How a review's Analyst bundles are read is the person's decision. Ask with the review's exact question and relay their answer using the offered command.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_ANSWER"
  },
  "committee.not_open": {
@@ -1926,6 +2042,11 @@
  "local_client.workspace_context_mismatch": {
   "detail": "This request names a bundle from another workspace, or this session's existing binding differs from the requested workspace. Nothing was submitted. Host locations and availability are shown in binding_context. Run the offered commands in this caller's session, then send the unchanged request again; never remove a parent's binding.",
   "next_action": "REBIND_THIS_SESSION_THEN_RETRY_THE_SAME_REQUEST"
+ },
+ "local_web.host_resident_invalid": {
+  "detail": "ALPHALATTICE_HOST_RESIDENT must be unset, 0, or 1. Use 1 to keep the Host resident.",
+  "message_id": "host.resident_invalid",
+  "next_action": "SET_HOST_RESIDENT_TO_0_OR_1"
  },
  "local_client.bundle_workspace_invalid": {
   "detail": "The bundle's workspace locator must be a JSON object containing one absolute workspace path. Ask the lead to prepare a fresh bundle in a new directory; do not guess a workspace or edit another session's binding.",

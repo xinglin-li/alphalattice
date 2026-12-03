@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from alphalattice.evidence.live_evidence.online_sources import not_carried_tables
 from alphalattice.kernel.execution import execution_port
-from alphalattice.kernel.identity import identity_sha256, integrity_sha256
+from alphalattice.kernel.identity import blake3_digest
 from alphalattice.kernel.resources import worker_width
 
 from ..documents.canonicalization import SecTableCarry
@@ -150,7 +150,7 @@ def passage_hash(text: str, start: int, end: int) -> str:
     so a sealed candidate is proved by it when a later session names the
     range again.
     """
-    return integrity_sha256(" ".join(text[start:end].split()).encode("utf-8")).hexdigest()
+    return blake3_digest(" ".join(text[start:end].split()).encode("utf-8"))
 
 
 OriginalReader = Callable[[str], tuple[bytes, str, str] | None]
@@ -165,15 +165,16 @@ class SpanCitation:
     exact character range, `chunk_id` (the SHA-256 of document, revision, body hash and range:
     the same range always reproduces it) and `chunk_hash` (`passage_hash` of the range). Its
     lines and UTF-8 byte offsets are derived from the body, read and verified against
-    `content_sha256` when the passage is read."""
+    `content_digest` when the passage is read."""
 
     document_id: str
     revision: int
-    content_sha256: str
+    content_digest: str
     character_start: int
     character_end: int
     chunk_id: str
     chunk_hash: str
+    context_range: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,21 +511,29 @@ class AlternativeEvidenceRetrievalSession:
             self._texts[document_id] = content.decode("utf-8")
         return self._revisions[document_id], self._texts[document_id]
 
-    def _citation(self, document_id: str, start: int, end: int) -> SpanCitation:
+    def _citation(
+        self,
+        document_id: str,
+        start: int,
+        end: int,
+        *,
+        context_range: tuple[int, int] | None = None,
+    ) -> SpanCitation:
         """The citation of an exact character range of a document of the open set."""
         revision, text = self._document(document_id)
         reference = self._references[document_id]
         return SpanCitation(
             document_id=document_id,
             revision=reference.workspace_revision,
-            content_sha256=revision.content_sha256,
+            content_digest=revision.content_digest,
             character_start=start,
             character_end=end,
-            chunk_id=identity_sha256(
-                f"{document_id}:{reference.workspace_revision}:{revision.content_sha256}"
+            chunk_id=blake3_digest(
+                f"{document_id}:{reference.workspace_revision}:{revision.content_digest}"
                 f":{start}:{end}".encode()
-            ).hexdigest(),
+            ),
             chunk_hash=passage_hash(text, start, end),
+            context_range=context_range,
         )
 
     def _structure_for(self, citation: Any, reference: Any) -> DocumentStructure:
@@ -537,7 +546,7 @@ class AlternativeEvidenceRetrievalSession:
         structure = self._structures.get(key)
         if structure is None:
             revision, content = self.library.read_revision(citation.document_id, citation.revision)
-            if revision.content_sha256 != citation.content_sha256:
+            if revision.content_digest != citation.content_digest:
                 raise ValueError("alternative_evidence.span_source_tampered")
             structure = DocumentStructure(
                 content.decode("utf-8"), document_type=reference.document_type
@@ -765,8 +774,8 @@ class AlternativeEvidenceRetrievalSession:
             return tuple(
                 "alternative_evidence.table_view_original_unavailable" for _ in placeholders
             )
-        content, content_sha256, _media_type = original
-        if integrity_sha256(content).hexdigest() != content_sha256:
+        content, content_digest, _media_type = original
+        if blake3_digest(content) != content_digest:
             raise ValueError("alternative_evidence.table_view_original_tampered")
         tables = not_carried_tables(
             content,
@@ -852,8 +861,8 @@ class AlternativeEvidenceRetrievalSession:
                     "alternative_evidence.table_view_original_unavailable: no retained "
                     f"original behind {reference.semantic_handle}"
                 )
-            content, content_sha256, media_type = original
-            if integrity_sha256(content).hexdigest() != content_sha256:
+            content, content_digest, media_type = original
+            if blake3_digest(content) != content_digest:
                 raise ValueError("alternative_evidence.table_view_original_tampered")
             if media_type != "text/html":
                 raise TableViewError(
@@ -862,7 +871,7 @@ class AlternativeEvidenceRetrievalSession:
                 )
             view = render_table_view(
                 content,
-                parent_source_content_hash=content_sha256,
+                parent_source_content_hash=content_digest,
                 policy=SecTableCarry(reference.document_type)
                 if reference.source_name == "SEC_EDGAR"
                 else None,
@@ -884,7 +893,7 @@ class AlternativeEvidenceRetrievalSession:
                         "table_view": TableViewBinding(
                             rules_id=view.rules_id,
                             parser_rules_id=view.parser_rules_id,
-                            parent_source_content_hash=content_sha256,
+                            parent_source_content_hash=content_digest,
                             parent_media_type=media_type,
                             table_ordinal=view.ordinal,
                             rows_total=view.rows_total,
@@ -1004,10 +1013,11 @@ class AlternativeEvidenceRetrievalSession:
             if reference is None or int(hit.version) != reference.workspace_revision:
                 raise ValueError("alternative_evidence.retrieval_document_lineage_invalid")
             _revision, text = self._document(hit.source_id)
+            windows = admitted.get(hit.source_id, ())
             bounds = (
                 tuple(
                     (max(first, hit.chunk.start), min(last, hit.chunk.end))
-                    for first, last in admitted.get(hit.source_id, ())
+                    for first, last in windows
                     if first < hit.chunk.end and hit.chunk.start < last
                 )
                 if scope
@@ -1019,7 +1029,15 @@ class AlternativeEvidenceRetrievalSession:
                 taken[reference.entity_id] = taken.get(reference.entity_id, 0) + 1
                 rank = len(hits) + 1
                 handle = f"SPAN-S{self.search_count:02d}-R{rank:02d}"
-                self._spans[handle] = (self._citation(hit.source_id, start, end), reference)
+                context_range = (
+                    next(window for window in windows if window[0] <= start < end <= window[1])
+                    if scope
+                    else None
+                )
+                self._spans[handle] = (
+                    self._citation(hit.source_id, start, end, context_range=context_range),
+                    reference,
+                )
                 hits.append(
                     AlternativeEvidenceSearchHit(
                         span_handle=handle,
@@ -1088,7 +1106,7 @@ class AlternativeEvidenceRetrievalSession:
                 citation.document_id,
                 citation.revision,
             )
-            if revision.content_sha256 != citation.content_sha256:
+            if revision.content_digest != citation.content_digest:
                 raise ValueError("alternative_evidence.span_source_tampered")
             text = content.decode("utf-8")
             # The citation's own range is verified against the source *before*
@@ -1101,6 +1119,7 @@ class AlternativeEvidenceRetrievalSession:
                 character_end=citation.character_end,
                 maximum_bytes=per_span_bytes,
                 context_budget=SPAN_CONTEXT_BUDGET if grow else 0,
+                context_range=citation.context_range,
             )
             utf8_byte_start = len(text[:character_start].encode("utf-8"))
             utf8_byte_end = utf8_byte_start + len(excerpt.encode("utf-8"))
@@ -1246,6 +1265,7 @@ def _matched_lines(
     that starts in the admitted ranges, clipped to the end of its range.
     """
     stems = {word[:5] for word in _QUERY_WORD.findall(query.casefold()) if len(word) > 3}
+    sizes = {len(stem) for stem in stems}
     lines: list[tuple[int, int, set[str]]] = []
     for start, end in bounds:
         line_start = start
@@ -1253,9 +1273,11 @@ def _matched_lines(
             first = line_start + len(line) - len(line.lstrip())
             last = line_start + len(line.rstrip())
             if first < last:
-                words = _QUERY_WORD.findall(line.casefold())
-                stated = {stem for stem in stems if any(word.startswith(stem) for word in words)}
-                lines.append((first, last, stated))
+                # a word starts with a stem when its own first letters, as many, are the stem
+                heads = {
+                    word[:size] for word in _QUERY_WORD.findall(line.casefold()) for size in sizes
+                }
+                lines.append((first, last, stems & heads))
             line_start += len(line) + 1
     if not lines:
         return []
@@ -1281,6 +1303,7 @@ def _readable_source_span(
     character_end: int,
     maximum_bytes: int,
     context_budget: int,
+    context_range: tuple[int, int] | None = None,
 ) -> tuple[str, int, int, bool]:
     """Return the matched range grown to whole sentences, within the ceiling.
 
@@ -1301,8 +1324,11 @@ def _readable_source_span(
         raise ValueError("alternative_evidence.span_character_range_invalid")
     if character_end > len(text):
         raise ValueError("alternative_evidence.span_character_range_invalid")
-    grown_start = _sentence_start(text, character_start, context_budget)
-    grown_end = _sentence_end(text, character_end, context_budget)
+    first, last = context_range or (0, len(text))
+    grown_start = _sentence_start(
+        text, character_start, min(context_budget, character_start - first)
+    )
+    grown_end = _sentence_end(text, character_end, min(context_budget, last - character_end))
     while (
         len(text[grown_start:grown_end].encode("utf-8")) > maximum_bytes
         and grown_end > character_end

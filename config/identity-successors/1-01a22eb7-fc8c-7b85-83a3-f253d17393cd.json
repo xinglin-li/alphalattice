@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:701545d30ec97dee44da1657be315788fdb328f6bfeee2d37a563a3dd7b716a6",
+   "successor": "blake3:655c376d4f8cc83e564b233913cf433b73fa9170878eacea8072e8a9b0e219c2",
+   "change": "Reuse verified inputs and saved plans in returning research sessions",
+   "reason": "Windows reads now check each file's native change time before trusting a stored digest; the clean replay at this head found every stored result equal, so the five roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:65fbb84064d6aff6232543f75a3805eebfcba069e50852d53f714740aa1e6fe4",
+   "successor": "blake3:80bcbe1e94f3e4007b989c74161777d464279fbaffb921278413a04afd6c5e8d",
+   "change": "Reuse verified inputs and saved plans in returning research sessions",
+   "reason": "Windows reads now check each file's native change time before trusting a stored digest; the clean replay at this head found every stored result equal, so the five roles move by source only"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:271eb2c453cd9a3c8f36db91d1a9c9f94918e22d9a836086ea4fed10fc600120",
+   "successor": "blake3:b5389eaf898e3cfb0b65e2cd19029db5e945bac27a1071c3756b357455ef60f9",
+   "change": "Reuse verified inputs and saved plans in returning research sessions",
+   "reason": "Windows reads now check each file's native change time before trusting a stored digest; the clean replay at this head found every stored result equal, so the five roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8c23b3db0863ff08ede6511f646ad4f3e83665fa465930450c914a2ea013556a",
+   "successor": "blake3:0f3387ba612fa2aaec324e64df6fe647f332a053c8049ed8e693c50a6a41dc0f",
+   "change": "Reuse verified inputs and saved plans in returning research sessions",
+   "reason": "Windows reads now check each file's native change time before trusting a stored digest; the clean replay at this head found every stored result equal, so the five roles move by source only"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:05189d1e0346406e680b208800bd7f28f87efaee11ef33893fecc2f4d80f8471",
+   "successor": "blake3:fc7f29ea9d82d707fe0be7687552700d819f881d30253b13a3047436e0e7b908",
+   "change": "Reuse verified inputs and saved plans in returning research sessions",
+   "reason": "Windows reads now check each file's native change time before trusting a stored digest; the clean replay at this head found every stored result equal, so the five roles move by source only"
+  }
+ ]
+}

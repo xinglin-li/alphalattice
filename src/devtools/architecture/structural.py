@@ -11,13 +11,13 @@ import re
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from enum import StrEnum
 from functools import partial
 from importlib.util import resolve_name
 from pathlib import Path
 from types import CodeType, FunctionType, ModuleType
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -261,12 +261,22 @@ class ImportHygiene(_Contract):
     legacy_lazy_imports: dict[str, Annotated[int, Field(strict=True, ge=1)]]
 
 
+class OwnerBypass(_Contract):
+    """A converged owner's bypass that stays, by its unit ``path::scope::kind``: how many sites
+    of the kind that scope holds and why each stays outside its owner."""
+
+    count: Annotated[int, Field(strict=True, ge=1)]
+    reason: str = Field(min_length=1)
+
+
 class PackageArchitectureRegistry(_Contract):
     schema_id: Literal["alphalattice.playpen.package-architecture"] = Field(alias="schema")
     note: str = ""
     packages: tuple[PackageArchitecture, ...] = Field(min_length=1)
     deferred_imports: dict[str, str] = Field(default_factory=dict)
     legacy_lazy_imports: dict[str, int] = Field(default_factory=dict)
+    owner_bypasses: dict[str, OwnerBypass] = Field(default_factory=dict)
+    """Each converged owner's bypass that stays (``_BYPASS_OWNERS``), named with its reason."""
     private_import_fences: dict[str, dict[str, str]] = Field(default_factory=dict)
     owned_product_imports: dict[str, str] = Field(default_factory=dict)
     """A backend's root module and the sole product package ID that may import it."""
@@ -801,6 +811,13 @@ def _persisting_call(node: ast.Call) -> str:
     if name in _PERSISTING_CALLS:
         return name
     owner = function.value if isinstance(function, ast.Attribute) else None
+    if isinstance(owner, ast.Name) and owner.id == "tantivy" and name == "Index":
+        path = (
+            node.args[1]
+            if len(node.args) > 1
+            else next((keyword.value for keyword in node.keywords if keyword.arg == "path"), None)
+        )
+        return "" if path is None or getattr(path, "value", path) is None else "tantivy.Index"
     if isinstance(owner, ast.Name) and name in _PERSISTING_MODULE_CALLS.get(owner.id, ()):
         target = node.args[0] if node.args else None
         if isinstance(target, ast.Constant) and target.value == ":memory:":
@@ -930,6 +947,124 @@ def _unmoded_duckdb_lines(data: bytes, filename: str) -> list[int]:
     return lines
 
 
+def duckdb_copied_result_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse a DuckDB ``execute()`` result taken as Arrow, polars or pandas.
+
+    DuckDB's guide (``guides/python/export_arrow.md``) says such a result is first fetched,
+    then converted: every row is copied once more, and its reader streams nothing. A relation
+    (``con.sql(query, params=...)``, a prepared relation or the relational API) is read
+    straight into Arrow, streamed by ``to_arrow_reader``.
+    """
+    violations: list[str] = []
+    this = sys.modules[__name__]
+    with kept_facts("duckdb-copied-results", this):  # each file's lines, kept by its bytes
+        for path in paths:
+            violations += [
+                f"{path.as_posix()}:{line}: an execute() result taken as a frame copies every "
+                "row; read it from the relation, con.sql(query, params=...)"
+                for line in kept_fact(
+                    this,
+                    "duckdb-copied-results",
+                    path.read_bytes(),
+                    partial(_copied_result_lines, filename=str(path)),
+                    _int_list,
+                )
+            ]
+    return tuple(violations)
+
+
+_FRAME_READS = frozenset(
+    {
+        "to_arrow_table",
+        "to_arrow_reader",
+        "fetch_arrow_table",
+        "fetch_record_batch",
+        "fetch_arrow_reader",
+        "arrow",
+        "pl",
+        "df",
+        "fetchdf",
+        "fetch_df",
+    }
+)
+"""The methods that make a DuckDB result Arrow, polars or pandas."""
+
+_DBAPI_DOORS = frozenset({"execute", "executemany"})
+
+
+def _copied_result_lines(data: bytes, filename: str) -> list[int]:
+    """The lines of one file that take a frame from an ``execute()`` result: chained on the call
+    (``con.execute(q)``, or a name bound to ``con.execute``), on the connection or cursor it ran
+    on (through that name too), or on a name it was bound to, annotated or not, in each scope's
+    source order; a new binding ends a name."""
+    tree = ast.parse(file_text(data), filename=filename)
+    lines: set[int] = set()
+    for scope in ast.walk(tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        steps: list[tuple[int, int, ast.AST]] = [
+            (
+                node.lineno,
+                -1 if isinstance(node, ast.Assign | ast.AnnAssign) else node.col_offset,
+                node,
+            )
+            for node in ast.walk(scope)
+            if isinstance(node, ast.Assign | ast.AnnAssign | ast.Call)
+        ]
+        doors: dict[str, str] = {}  # a name bound to a connection's execute, and that connection
+        executed: set[str] = set()  # receivers and names holding an execute() result
+        for _line, _column, node in sorted(steps, key=lambda step: step[:2]):
+            if isinstance(node, ast.Assign | ast.AnnAssign):
+                for target, value in _bindings(node):
+                    name = ast.unparse(target)
+                    doors.pop(name, None)
+                    executed.discard(name)
+                    if isinstance(value, ast.Attribute) and value.attr in _DBAPI_DOORS:
+                        doors[name] = ast.unparse(value.value)
+                    elif _runs(value, doors):
+                        executed.add(name)
+                continue
+            assert isinstance(node, ast.Call)
+            if isinstance(node.func, ast.Name) and node.func.id in doors:
+                executed.add(doors[node.func.id])
+            if not isinstance(node.func, ast.Attribute):
+                continue
+            receiver, name = node.func.value, node.func.attr
+            if name in _DBAPI_DOORS:
+                executed.add(ast.unparse(receiver))
+            elif name in _FRAME_READS and (
+                _runs(receiver, doors) or ast.unparse(receiver) in executed
+            ):
+                lines.add(node.lineno)
+    return sorted(lines)
+
+
+def _runs(node: ast.AST | None, doors: Mapping[str, str]) -> bool:
+    """Whether a call runs a statement through DB-API: ``x.execute(...)`` or a bound door's."""
+    return isinstance(node, ast.Call) and (
+        (isinstance(node.func, ast.Attribute) and node.func.attr in _DBAPI_DOORS)
+        or (isinstance(node.func, ast.Name) and node.func.id in doors)
+    )
+
+
+def _bindings(node: ast.Assign | ast.AnnAssign) -> list[tuple[ast.expr, ast.expr | None]]:
+    """Each target an assignment binds with the value it takes, a tuple unpacked in place; a bare
+    annotation binds nothing."""
+    if isinstance(node, ast.AnnAssign):
+        return [] if node.value is None else [(node.target, node.value)]
+    pairs: list[tuple[ast.expr, ast.expr | None]] = []
+    for target in node.targets:
+        if (
+            isinstance(target, ast.Tuple)
+            and isinstance(node.value, ast.Tuple)
+            and len(target.elts) == len(node.value.elts)
+        ):
+            pairs += zip(target.elts, node.value.elts, strict=True)
+        else:
+            pairs.append((target, node.value))
+    return pairs
+
+
 def _int_list(value: Any) -> bool:
     """A kept fact's shape: a list of line numbers."""
     return isinstance(value, list) and all(type(item) is int for item in value)
@@ -943,6 +1078,137 @@ def _is_duckdb_connect(node: ast.AST) -> bool:
         and node.func.value.id == "duckdb"
         and node.func.attr == "connect"
     )
+
+
+_POOL_CONSTRUCTORS = frozenset(
+    {
+        "concurrent.futures.ThreadPoolExecutor",
+        "concurrent.futures.thread.ThreadPoolExecutor",
+        "concurrent.futures.ProcessPoolExecutor",
+        "concurrent.futures.process.ProcessPoolExecutor",
+        "multiprocessing.Pool",
+        "multiprocessing.pool.Pool",
+        "joblib.Parallel",
+        "joblib.parallel.Parallel",
+        "joblib.externals.loky.ProcessPoolExecutor",
+        "joblib.externals.loky.process_executor.ProcessPoolExecutor",
+        "joblib.externals.loky.get_reusable_executor",
+        "loky.ProcessPoolExecutor",
+        "loky.process_executor.ProcessPoolExecutor",
+        "loky.get_reusable_executor",
+    }
+)
+_PROCESS_OPENERS = frozenset(
+    {"subprocess.Popen", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell"}
+)
+_RESOURCE_OPENERS = _POOL_CONSTRUCTORS | _PROCESS_OPENERS | {"duckdb.connect"}
+_EXECUTION_PORTS = frozenset(
+    {
+        "alphalattice.kernel.execution.execution_port",
+        "alphalattice.kernel.execution.pool.execution_port",
+    }
+)
+_SPAWN_OWNERS = (
+    "/alphalattice/kernel/execution/spawn.py",
+    "/alphalattice/kernel/execution/darwin_tree.py",
+    "/alphalattice/kernel/execution/linux_scope.py",
+)
+
+
+def _resource_call_names(data: bytes) -> list[list[Any]]:
+    """Read constructor names and their immediate registration through imported aliases."""
+    tree = ast.parse(file_text(data))
+    imports: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports.update(
+                (
+                    item.asname or item.name.split(".")[0],
+                    item.name if item.asname else item.name.split(".")[0],
+                )
+                for item in node.names
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.update(
+                (item.asname or item.name, f"{node.module}.{item.name}") for item in node.names
+            )
+
+    def qualified(function: ast.expr) -> str:
+        if isinstance(function, ast.Name):
+            return imports.get(function.id, function.id)
+        if isinstance(function, ast.Attribute):
+            base = function.value
+            if (
+                function.attr == "Pool"
+                and isinstance(base, ast.Call)
+                and qualified(base.func) == "multiprocessing.get_context"
+            ):
+                return "multiprocessing.Pool"
+            return f"{qualified(base)}.{function.attr}"
+        return ""
+
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    rows: list[list[Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = qualified(node.func)
+        if name not in _RESOURCE_OPENERS:
+            continue
+        parent = parents.get(node)
+        registered = (
+            isinstance(parent, ast.Call)
+            and bool(parent.args)
+            and parent.args[0] is node
+            and isinstance(parent.func, ast.Attribute)
+            and parent.func.attr == "register_pool"
+            and isinstance((receiver := parent.func.value), ast.Call)
+            and qualified(receiver.func) in _EXECUTION_PORTS
+        )
+        rows.append([node.lineno, name, registered])
+    return rows
+
+
+def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse engine and worker constructors that bypass their registered owners."""
+    violations: list[str] = []
+    this = sys.modules[__name__]
+    with kept_facts("task-resource-openers", this):
+        for path in sorted(paths):
+            filename = path.as_posix()
+            rows = kept_fact(
+                this,
+                "task-resource-openers",
+                path.read_bytes(),
+                _resource_call_names,
+                lambda rows: (
+                    isinstance(rows, list)
+                    and all(
+                        isinstance(row, list)
+                        and len(row) == 3
+                        and type(row[0]) is int
+                        and isinstance(row[1], str)
+                        and type(row[2]) is bool
+                        for row in rows
+                    )
+                ),
+            )
+            for line, name, registered in sorted(rows):
+                if name == "duckdb.connect":
+                    owned = filename.endswith(
+                        "/alphalattice/control/workspace_runtime/reader_threads.py"
+                    )
+                elif name in _PROCESS_OPENERS:
+                    owned = filename.endswith(_SPAWN_OWNERS)
+                elif name.startswith(("joblib.", "loky.")):
+                    owned = filename.endswith("/alphalattice/kernel/execution/pool.py")
+                else:
+                    owned = registered or filename.endswith(
+                        "/alphalattice/kernel/execution/pool.py"
+                    )
+                if not owned:
+                    violations.append(f"{filename}:{line}: host.resource_owner_required: {name}")
+    return tuple(violations)
 
 
 def gate_after_instance_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
@@ -1530,6 +1796,113 @@ def _imported_module(node: ast.AST, target: str, modules: set[str]) -> str:
     return target.rpartition(".")[0]
 
 
+_FILE_TRUST_ROOT = "alphalattice.kernel.identity"
+_FILE_TRUST_PRIMITIVES = frozenset(
+    {
+        "file_stamp",
+        "handle_stamp",
+        "integrity_blake3_path",
+        "integrity_blake3_stream",
+    }
+)
+_FILE_TRUST_TARGETS = {
+    f"{module}.{primitive}"
+    for module in (
+        _FILE_TRUST_ROOT,
+        f"{_FILE_TRUST_ROOT}.file_facts",
+        f"{_FILE_TRUST_ROOT}._digests",
+    )
+    for primitive in _FILE_TRUST_PRIMITIVES
+}
+_FILE_TRUST_OWNERS = {
+    _FILE_TRUST_ROOT,
+    f"{_FILE_TRUST_ROOT}.file_facts",
+    "alphalattice.control.workspace_runtime.verified_facts",
+}
+_IDENTITY_OWNERS = frozenset(
+    {_FILE_TRUST_ROOT, f"{_FILE_TRUST_ROOT}._digests", f"{_FILE_TRUST_ROOT}.file_facts"}
+)
+_TRANSACTION_OWNERS: Final = frozenset(
+    {
+        "alphalattice.kernel.storage.transactions",  # the one owner: storage.transaction
+        # A workspace connection's read-only guard, which a write transaction replaces.
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection.__init__",
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection._end_transaction",
+        "alphalattice.control.workspace_runtime.database::WorkspaceConnection._arm",
+        # The Host log's batched writer, its savepoints and its read snapshot.
+        "alphalattice.foundation.data_layer.log::HostLog.append",
+        "alphalattice.foundation.data_layer.log::HostLog.unit",
+        "alphalattice.foundation.data_layer.log::HostLog.lexical_reading",
+        # The catalog writer's block, which commits the admissions made before an error.
+        "alphalattice.foundation.data_layer.store::StorePort.admitting",
+        "alphalattice.foundation.data_layer.store::StorePort._close_block",
+        "alphalattice.foundation.data_layer.store::StorePort._rolled_back",
+    }
+)
+_TRANSACTION_BASELINE: Final = frozenset(
+    # A function another change still edits keeps its statements until that change lands; the
+    # owner takes them then, and this set only shrinks.
+    {"alphalattice.foundation.feature_engine.runtime.service::FeatureFoundationService.build"}
+)
+_RUNS_SQL = frozenset({"execute", "sql", "query"})
+_TRANSACTION_WORD = re.compile(r"\s*(BEGIN|COMMIT|ROLLBACK)\b", re.IGNORECASE)
+_BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
+    "transaction": _TRANSACTION_OWNERS | _TRANSACTION_BASELINE,
+    "connect": frozenset(
+        {
+            "alphalattice.control.workspace_runtime.reader_threads",  # the workspace DuckDB
+            "alphalattice.foundation.data_layer.log",  # the Host log
+            "alphalattice.foundation.data_layer.root",  # the data root's catalog
+            "alphalattice.foundation.data_layer.backup",  # the data root's copies
+            "alphalattice.kernel.door.decisions",  # the decisions door
+        }
+    ),
+    "digest-tag": _IDENTITY_OWNERS,
+    "canonical-json": _IDENTITY_OWNERS,
+    "file-verification": frozenset(_FILE_TRUST_OWNERS),
+    "unrecorded-seal": _IDENTITY_OWNERS,
+    "catalog-write": frozenset(  # StorePort's ordered writers, by module::function
+        f"alphalattice.foundation.data_layer.store::{writer}"
+        for writer in (
+            "StorePort._statements",
+            "StorePort._supersede",
+            "StorePort._derived",  # derive's insert, inside its BEGIN and commit message
+            "StorePort._collect",  # collect's delete of unrooted cache parts, one snapshot
+            "StorePort._carried",
+            "remove_bodies",
+        )
+    ),
+}
+"""Each converged owner's bypass kind and the only modules (or ``module::function`` units)
+credited with that form; every other site of the kind is refused by name unless
+``owner_bypasses`` names its unit and reason."""
+_BYPASS_REPAIRS: Final[Mapping[str, str]] = {
+    "connect": "open the database through its store's owner",
+    "digest-tag": "tag or match a digest through kernel.identity (tagged_blake3, is_blake3)",
+    "canonical-json": "hash a value through kernel.identity's canonical_hash",
+    "file-verification": "verify the file through verified_facts.verified_file_digest",
+    "unrecorded-seal": "record the placed file's digest with record_sealed",
+    "catalog-write": "write the catalog through StorePort's commit, publish or carry",
+    "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
+}
+_CATALOG_WRITES = frozenset({("INSERT", "INTO"), ("DELETE", "FROM"), ("MERGE", "INTO")})
+_BYTE_DIGESTS = frozenset(
+    {
+        "identity_blake3",
+        "integrity_blake3",
+        "change_blake3",
+        "blake3_digest",
+        "tagged_blake3",
+        "integrity_blake3_stream",
+        "integrity_blake3_path",
+        "whole_digest",
+    }
+)
+_SEAL_RECORDS = frozenset({"record_sealed", "record_sealed_file", "written"})
+"""The trust record's writer ports; ``verified_file_digest`` and ``record_file_fact`` record only
+when called with ``written``."""
+
+
 def import_contract_violations(
     sources: Mapping[str, str],
     *,
@@ -1551,6 +1924,7 @@ def import_contract_violations(
 
     out: list[str] = []
     retained = Counter(registry.legacy_lazy_imports)
+    owner_sites: dict[str, list[list[Any]]] = {}  # each product module's bypass sites
 
     this = sys.modules[__name__]
 
@@ -1573,11 +1947,21 @@ def import_contract_violations(
             partial(_import_sites, qualified=qualified),
             lambda value: isinstance(value, list) and all(len(row) == 8 for row in value),
         )
+        product = module.partition(".")[0] == "alphalattice"  # the package root included
+        check_owner_sites(qualified, source)  # the judge keeps the product's modules
         seen.clear()
         eager.clear()
         eager.update(imported_module(site[1], t) for site in sites if site[6] for t in site[7])
         for line, kind, scope, deferred, lazy, text, _top, targets in sites:
             located = f"{module}:{line}"
+            if product and module not in _FILE_TRUST_OWNERS:
+                out.extend(
+                    f"{located}: file-verification-owner-required {target}"
+                    for target in targets
+                    if target in _FILE_TRUST_TARGETS
+                )
+            if kind == "file-trust-reference":
+                continue
             if deferred and not lazy and not all(t.partition(".")[0] in backends for t in targets):
                 site = f"src/{qualified.replace('.', '/')}.py::{scope}::{text}"
                 if retained[site] < 1:
@@ -1590,6 +1974,15 @@ def import_contract_violations(
                 if kind == "call":
                     check_kernel_load(module, located, deferred, target)
                     check_owned_import(module, located, target)
+
+    def check_owner_sites(qualified: str, source: str) -> None:
+        owner_sites[qualified] = kept_fact(
+            this,
+            "owner-sites " + qualified,
+            source.encode("utf-8"),
+            _owner_sites,
+            lambda value: isinstance(value, list) and all(len(row) == 3 for row in value),
+        )
 
     def check_kernel_load(module: str, located: str, deferred: bool, target: str) -> None:
         # Import Linter sees statements. Apply the same boundaries to literal load calls
@@ -1665,7 +2058,58 @@ def import_contract_violations(
         for k, n in retained.items()
         if n > 0 and k.split("::", 1)[0][4:-3].replace("/", ".") in sources
     )
+    out.extend(owner_bypass_refusals(owner_sites, registry.owner_bypasses))
     return tuple(sorted(out))
+
+
+def owner_bypass_refusals(
+    sites: Mapping[str, Sequence[Sequence[Any]]], named: Mapping[str, OwnerBypass]
+) -> list[str]:
+    """Each product module's converged-owner bypass site (``_owner_sites``, by module; the
+    ``alphalattice`` package root included) its owner's modules and the units ``named`` do not
+    credit, refused by kind, scope and repair; and each named unit of these modules left with no
+    site, stale."""
+    left = Counter({key: row.count for key, row in named.items()})
+    out = []
+    for qualified, rows in sites.items():
+        module = qualified.removesuffix(".__init__")
+        if module.partition(".")[0] != "alphalattice":  # the package root is the product's too
+            continue
+        path = f"src/{qualified.replace('.', '/')}.py"
+        for line, kind, scope in rows:
+            if module in _BYPASS_OWNERS[kind] or f"{module}::{scope}" in _BYPASS_OWNERS[kind]:
+                continue
+            key = f"{path}::{scope}::{kind}"
+            if left[key] < 1:
+                out.append(f"{module}:{line}: owner-bypass {kind} {scope}; {_BYPASS_REPAIRS[kind]}")
+            left[key] -= 1
+    paths = {f"src/{qualified.replace('.', '/')}.py" for qualified in sites}
+    out.extend(
+        f"stale-owner-bypass {key}"
+        for key, count in left.items()
+        if count > 0 and key.split("::", 1)[0] in paths
+    )
+    return out
+
+
+def vacated_bypasses(named: Iterable[str], present: Collection[str]) -> list[str]:
+    """Each named unit whose file the tree no longer holds, stale: a deleted file's exemption
+    is never kept for a later file at its path, and a moved one is named again at its new path
+    (its parent's count carried by the move)."""
+    return [f"stale-owner-bypass {key}" for key in named if key.split("::", 1)[0] not in present]
+
+
+def grown_bypasses(
+    named: Mapping[str, Mapping[str, Any]], before: Mapping[str, int] | None
+) -> list[str]:
+    """Each named bypass above its parent's count (``before``, each unit's count, carried across
+    moves): a named bypass only shrinks, so a new unit or a higher count is a new bypass. A parent
+    that names none holds the first list."""
+    return [
+        f"owner-bypass: a named bypass grew {key}"
+        for key, row in named.items()
+        if before is not None and row["count"] > before.get(key, 0)
+    ]
 
 
 def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
@@ -1731,7 +2175,334 @@ def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
         sites.append(
             [line, kind, scope, deferred, lazy, ast.unparse(node), id(node) in top, targets]
         )
+    bindings: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom):
+            for alias, target in zip(node.names, targets_of(node), strict=True):
+                bindings[alias.asname or alias.name] = target
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.partition(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+    for node in nodes:
+        if not (isinstance(node, ast.Attribute) and node.attr in _FILE_TRUST_PRIMITIVES):
+            continue
+        head, _, rest = ast.unparse(node).partition(".")
+        target = f"{bindings.get(head, head)}.{rest}"
+        if target in _FILE_TRUST_TARGETS:
+            sites.append(
+                [node.lineno, "file-trust-reference", "", False, False, "", False, [target]]
+            )
     return sites
+
+
+def _owner_sites(data: bytes) -> list[list[Any]]:
+    """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
+    one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
+    name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
+    code (a tag, a prefix test or a pattern; a docstring is none). ``canonical-json``: a byte
+    digest taken of ``json.dumps`` text, directly or through a name the function assigned it to.
+    ``file-verification``: a byte digest compared in place, one taken of ``read_bytes()``, or an
+    ``update_mmap`` read. ``unrecorded-seal``: a function that takes a byte digest or a digest
+    filename and places a file (``os.replace``, a one-argument ``replace`` or ``rename``, or the
+    store's ``atomic_write``) without recording its seal. ``catalog-write``: an SQL text that
+    inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
+    ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
+    ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
+    conditional, or a module constant holding one."""
+    tree = ast.parse(data.decode("utf-8"))
+    nodes = list(ast.walk(tree))
+    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    bindings: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.partition(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            bindings.update({a.asname or a.name: f"{node.module}.{a.name}" for a in node.names})
+    docstrings = {
+        id(node.value)
+        for node in nodes
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+
+    def called(node: ast.AST) -> str | None:
+        func = node.func if isinstance(node, ast.Call) else None
+        return getattr(func, "attr", None) or getattr(func, "id", None)
+
+    def resolved(node: ast.Call) -> str:
+        head, _, rest = ast.unparse(node.func).partition(".")
+        bound = bindings.get(head, head)
+        return f"{bound}.{rest}" if rest else bound
+
+    def scope(node: ast.AST) -> str:
+        names = []
+        parent = parents.get(node)
+        while parent is not None:
+            if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                names.append(parent.name)
+            parent = parents.get(parent)
+        return ".".join(reversed(names)) or "<module>"
+
+    def operation(node: ast.AST) -> bool:  # a digest taken, or a file read by mapping
+        return isinstance(node, ast.Call) and called(node) in _DIGEST_OPERATIONS
+
+    def text(node: ast.AST) -> str | None:  # a string's text, a formatted part as {name}
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if not isinstance(node, ast.JoinedStr):
+            return None
+        return "".join(
+            str(part.value)
+            if isinstance(part, ast.Constant)
+            else "{" + ast.unparse(getattr(part, "value", part)) + "}"
+            for part in node.values
+        )
+
+    constants = {  # the module's string constants, by name
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+
+    def heads(node: ast.AST) -> list[str]:  # each literal text a statement can begin with
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.JoinedStr):
+            first = node.values[0] if node.values else None
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                return [first.value]
+            return []
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return heads(node.left)
+        if isinstance(node, ast.IfExp):
+            return heads(node.body) + heads(node.orelse)
+        if isinstance(node, ast.Name) and node.id in constants:
+            return [constants[node.id]]
+        return []
+
+    def transacts(node: ast.Call, local: Mapping[str, list[ast.AST]]) -> bool:
+        statements = [*node.args[:1], *(k.value for k in node.keywords if k.arg == "query")]
+        if not statements:
+            return False
+        func = node.func  # a method that runs its SQL: execute, and DuckDB's sql and query
+        executes = isinstance(func, ast.Attribute) and func.attr in _RUNS_SQL
+        if isinstance(func, ast.Name):  # a name bound to one of them (run = lake.execute)
+            executes = any(
+                isinstance(value, ast.Attribute) and value.attr in _RUNS_SQL
+                for value in local.get(func.id, ())
+            )
+        return executes and any(
+            _TRANSACTION_WORD.match(head) for statement in statements for head in heads(statement)
+        )
+
+    bodies: dict[str, list[ast.AST]] = {}  # each function's, class's or the module's own code
+    for node in nodes:
+        bodies.setdefault(scope(node), []).append(node)
+    sites: list[list[Any]] = []
+    for own, body in bodies.items():
+        values: dict[str, list[ast.AST]] = {}  # each local name's assigned values
+        for n in body:
+            pairs: list[tuple[ast.AST, ast.AST]] = []
+            if isinstance(n, ast.Assign):
+                pairs = [(target, n.value) for target in n.targets]
+            elif isinstance(n, ast.AnnAssign | ast.NamedExpr) and n.value is not None:
+                pairs = [(n.target, n.value)]
+            for target, value in pairs:
+                if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+                    pairs.extend(zip(target.elts, value.elts, strict=False))
+                elif isinstance(target, ast.Name):
+                    values.setdefault(target.id, []).append(value)
+
+        def carried(seed: Callable[[ast.AST], bool], names: dict[str, list[ast.AST]]) -> set[str]:
+            held: set[str] = set()
+            grew = True
+            while grew:  # a name bound to the form, or to a name already bound to it
+                grew = False
+                for name, assigned in names.items():
+                    if name not in held and any(
+                        seed(c) or (isinstance(c, ast.Name) and c.id in held)
+                        for value in assigned
+                        for c in ast.walk(value)
+                    ):
+                        held.add(name)
+                        grew = True
+            return held
+
+        def holds(node: ast.AST, seed: Callable[[ast.AST], bool], held: set[str]) -> bool:
+            return any(
+                seed(c) or (isinstance(c, ast.Name) and c.id in held) for c in ast.walk(node)
+            )
+
+        for n in body:
+            if isinstance(n, ast.Call) and resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
+                sites.append([n.lineno, "connect", own])
+            if isinstance(n, ast.Call) and transacts(n, values):
+                sites.append([n.lineno, "transaction", own])
+            spelled = text(n)
+            if spelled is None or id(n) in docstrings or not _inside_text(n, parents):
+                continue
+            if "blake3:" in spelled:
+                sites.append([_line(n), "digest-tag", own])
+            if _catalog_target(spelled, values, text):
+                sites.append([_line(n), "catalog-write", own])
+
+        def dumps(c: ast.AST) -> bool:
+            return isinstance(c, ast.Call) and resolved(c) == "json.dumps"
+
+        dumped = carried(dumps, values)
+        for n in body:
+            if (
+                isinstance(n, ast.Call)
+                and called(n) in _BYTE_DIGESTS
+                and not _within(n, parents, operation)  # the outermost digest, once
+                and any(holds(argument, dumps, dumped) for argument in n.args)
+            ):
+                sites.append([n.lineno, "canonical-json", own])
+
+        def read(c: ast.AST) -> bool:
+            return isinstance(c, ast.Call) and called(c) == "read_bytes"
+
+        reads = carried(read, values)
+        compared = [
+            side
+            for n in body
+            if isinstance(n, ast.Compare) and any(isinstance(o, ast.Eq | ast.NotEq) for o in n.ops)
+            for side in (n.left, *n.comparators)
+        ]
+        bound = {  # each name a compared side reads, and the names it only aliases
+            c.id for side in compared for c in ast.walk(side) if isinstance(c, ast.Name)
+        }
+        while grew := {
+            value.id
+            for name in bound
+            for value in values.get(name, [])
+            if isinstance(value, ast.Name) and value.id not in bound
+        }:
+            bound |= grew
+        for n in body:  # one site per digest operation: the outermost of a nested spelling
+            if not operation(n) or _within(n, parents, operation):
+                continue
+            inner = list(ast.walk(n))
+            verified = (
+                any(isinstance(c, ast.Call) and called(c) == "update_mmap" for c in inner)
+                or holds(n, read, reads)
+                or _within(n, parents, lambda p: isinstance(p, ast.Compare))
+                or any(
+                    name in bound and any(v is n for v in assigned)
+                    for name, assigned in values.items()
+                )
+            )
+            if verified:
+                sites.append([_line(n), "file-verification", own])
+        if not any(isinstance(n, ast.Call) and called(n) in _SEALS for n in body):
+            continue  # a function that takes no byte digest places no seal
+        open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
+        calls = sorted(
+            (n for n in body if isinstance(n, ast.Call)),
+            key=lambda c: (c.lineno, c.col_offset),  # write order
+        )
+        for n in calls:
+            destination = _placed(n, resolved)
+            if destination is not None:
+                open_.setdefault(ast.unparse(destination), []).append(n)
+            elif (path := _argument(n, 0, "path")) is not None and (
+                called(n) in _SEAL_RECORDS
+                or (
+                    called(n) in {"verified_file_digest", "record_file_fact"}
+                    and any(
+                        k.arg == "written"
+                        and isinstance(k.value, ast.Constant)
+                        and k.value.value is True
+                        for k in n.keywords
+                    )
+                )
+            ):
+                held = open_.get(ast.unparse(path))
+                if held:  # a record seals its own destination's latest placement, once
+                    held.pop()
+        sites.extend(
+            [_line(n), "unrecorded-seal", own] for placed in open_.values() for n in placed
+        )
+    return sorted(sites)
+
+
+_DIGEST_OPERATIONS = _BYTE_DIGESTS | {"hexdigest", "update_mmap"}
+_SEALS = _BYTE_DIGESTS | {"blake3_filename"}
+
+
+def _line(node: ast.AST) -> int:
+    return int(getattr(node, "lineno", 0))
+
+
+def _within(
+    node: ast.AST, parents: Mapping[ast.AST, ast.AST], test: Callable[[ast.AST], bool]
+) -> bool:
+    """Whether an enclosing node of the same statement passes ``test``."""
+    parent = parents.get(node)
+    while parent is not None and not isinstance(parent, ast.stmt):
+        if test(parent):
+            return True
+        parent = parents.get(parent)
+    return False
+
+
+def _inside_text(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    """A string that is not a part of a larger formatted string, which is read whole."""
+    return not isinstance(parents.get(node), ast.JoinedStr)
+
+
+def _catalog_target(
+    spelled: str,
+    values: Mapping[str, Sequence[ast.AST]],
+    text: Callable[[ast.AST], str | None],
+) -> bool:
+    """Whether SQL text inserts, updates, deletes or merges into a catalog table: one spelled
+    ``lake.``, in any case, or a formatted name the scope bound to such a table's text."""
+    words = spelled.split(maxsplit=3)
+    keywords = tuple(word.upper() for word in words[:2])
+    if keywords in _CATALOG_WRITES and len(words) > 2:
+        target = words[2]
+    elif words[:1] and words[0].upper() == "UPDATE" and len(words) > 1:
+        target = words[1]
+    else:
+        return False
+    if target.lower().startswith("lake."):
+        return True
+    name = target[1:-1] if target.startswith("{") and target.endswith("}") else None
+    return name is not None and any(
+        (bound := text(value)) is not None and bound.lower().startswith("lake.")
+        for value in values.get(name, ())
+    )
+
+
+def _argument(call: ast.Call, position: int, keyword: str) -> ast.AST | None:
+    if len(call.args) > position:
+        return call.args[position]
+    return next((k.value for k in call.keywords if k.arg == keyword), None)
+
+
+def _placed(call: ast.Call, resolved: Callable[[ast.Call], str]) -> ast.AST | None:
+    """The destination a call places a file at: ``os.replace``'s second argument, the store's
+    ``atomic_write`` path, or a one-argument path ``replace`` or ``rename``'s target."""
+    if resolved(call) == "os.replace":
+        return _argument(call, 1, "dst")
+    func = call.func
+    if (getattr(func, "attr", None) or getattr(func, "id", None)) == "atomic_write":
+        return _argument(call, 0, "path")
+    if (
+        isinstance(func, ast.Attribute)
+        and func.attr in {"replace", "rename"}
+        and len(call.args) == 1
+        and not call.keywords
+    ):
+        return call.args[0]
+    return None
 
 
 def physical_namespace_violations(
@@ -2109,6 +2880,7 @@ __all__ = [
     "package_dependency_components",
     "package_root_file_violations",
     "physical_namespace_violations",
+    "resource_owner_violations",
     "storage_registry_violations",
     "store_surface_violations",
 ]

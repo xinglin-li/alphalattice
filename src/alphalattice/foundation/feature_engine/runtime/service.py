@@ -7,18 +7,35 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from functools import partial
+from pathlib import Path
+from traceback import StackSummary, walk_tb
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    BoundedMemo,
+    open_stage_digests,
+    stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.sector_treatment import sector_treatment
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    SourceSyntaxProofs,
+    source_syntax_proofs,
+)
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.observation_runtime.telemetry.process_metrics import worker_processes
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildStartFailed, child_calls
+from alphalattice.control.task_control.child import (
+    ChildStartFailed,
+    child_calls,
+    stop_task_workers,
+    warm_task_workers,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     MARKET_DEPENDENT_FACTOR_IDS,
@@ -43,6 +60,7 @@ from alphalattice.foundation.feature_engine.contracts import (
     PanelTemporalRisk,
     TemporalKnowledgeBoundary,
     canonical_hash,
+    listing_set_digest,
 )
 from alphalattice.foundation.feature_engine.inputs.contracts import MaterializedFeatureQualification
 from alphalattice.foundation.feature_engine.inputs.quality import (
@@ -64,6 +82,10 @@ from alphalattice.foundation.feature_engine.panels.materialization_identity impo
     feature_source_values_hash,
 )
 from alphalattice.foundation.feature_engine.producers import cross_section
+from alphalattice.foundation.feature_engine.producers.arithmetic_identity import (
+    panel_preprocessing_source_proofs,
+    shipped_kernel_source_proofs,
+)
 from alphalattice.foundation.feature_engine.producers.base_materializer import (
     _REQUIRED_COLUMNS,
     BaseFeatureMaterializer,
@@ -138,18 +160,25 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import Trad
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.resources import (
     carry_resource_lease,
     cpu_width,
     current_resource_lease,
+    task_has_parallel_policy,
     worker_width,
 )
 
 if TYPE_CHECKING:
     import pandas as pd
+    import pyarrow as pa
 
 _PANEL_CONNECTION_SESSION_BUDGET = 630
+_FAILURE_TRACEBACK_MAX_FRAMES = 16
+# The sufficient development preparation has 17 candidates and two years of history.
+PREPARATION_HOST_LISTINGS = 17
+_PREPARATION_HOST_DAYS = 733
+
 _LISTING_ROWS = f"{__name__}:materialize_listing_rows"
 """A listing's computation, run in the Host's kept workers (W10)."""
 
@@ -199,28 +228,69 @@ def feature_source_frame(
     return frame
 
 
+def _preserve_unaffected_feature_values(
+    rows: pd.DataFrame,
+    target_factors: dict[date, tuple[str, ...]],
+    existing: pa.Table,
+    catalog: FeatureCatalog,
+) -> None:
+    """Merge the stored factor values and cutoffs the writer read for this listing."""
+    if not existing.num_rows:
+        return
+    existing_by_session = {
+        str(session): index
+        for index, session in enumerate(existing["session_date"].to_numpy(zero_copy_only=False))
+    }
+    cutoff_column = existing["input_cutoffs_json"].to_numpy(zero_copy_only=False)
+    retained = []
+    for row_index in rows.index:
+        session = cast(date, rows.at[row_index, "session_date"])
+        existing_index = existing_by_session.get(str(session))
+        if existing_index is None:
+            continue
+        selected = set(target_factors[session])
+        retained.append((row_index, existing_index, selected))
+        current_cutoffs = json.loads(str(rows.at[row_index, "input_cutoffs_json"]))
+        prior_cutoffs = json.loads(str(cutoff_column[existing_index]))
+        for factor_id in catalog.factor_ids:
+            if factor_id not in selected:
+                current_cutoffs[factor_id] = prior_cutoffs[factor_id]
+        rows.at[row_index, "input_cutoffs_json"] = json.dumps(
+            current_cutoffs, sort_keys=True, separators=(",", ":")
+        )
+    for factor_id in catalog.factor_ids:
+        kept = [
+            (row_index, existing_index)
+            for row_index, existing_index, selected in retained
+            if factor_id not in selected
+        ]
+        if kept:
+            targets, sources = zip(*kept, strict=True)
+            values = existing[factor_id].to_numpy(zero_copy_only=False)
+            rows.loc[list(targets), factor_id] = values[list(sources)]
+
+
 def materialize_listing_rows(
     *,
     catalog: FeatureCatalog,
     kernel_registry: FeatureKernelRegistry | None,
     kernel_capability: str,
+    kernel_capability_payload: dict[str, object] | None,
     listing_id: str,
     source: FeatureSourceInputs,
     source_sessions: tuple[date, ...] | None,
     market_bars: pd.DataFrame,
     sessions: tuple[date, ...],
-    identity_axis: tuple[str, tuple[str, ...]] | None,
+    preserved_rows: tuple[dict[date, tuple[str, ...]], pa.Table] | None,
     cancelled: Callable[[], bool],
-) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...] | None, str]:
+    kernel_source_proofs: SourceSyntaxProofs | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...], str]:
     """One listing's Feature rows for `sessions` and its ineligibility facts, in a Host worker.
 
-        The listing's computation, moved off the build's writer, which only reads, writes and
-        seals (W10): its input frame is projected here from the stored inputs the writer read
-    , and the frame's values hash is answered for the write's source window. Given an
-        `identity_axis` -- the catalog hash and factor axis, when the rows are written as computed
-        -- the rows' identities are derived here as well, by the derivation the closure
-        coordinator runs. The kernels are the shipped ones, rebuilt here and held to the
-        capability the build installed, unless the build sends its own.
+    The writer reads the listing inputs, including any stored factors that remain
+    unchanged. This call assembles the final rows and computes their identities
+    once. The shipped kernels are rebuilt in the worker and checked against the
+    capability the build installed unless the build sends its own registry.
     """
     projected_bars = feature_source_frame(source, sessions=source_sessions)
     with span("hash", "listing_inputs"):
@@ -230,8 +300,9 @@ def materialize_listing_rows(
         registry = _WORKER_KERNELS.get(kernel_capability)
         if registry is None:
             registry = default_extension_kernel_registry()
-            if registry.installed_capability_hash != kernel_capability:
-                raise ValueError("feature.worker_kernel_capability_mismatch")
+            with source_syntax_proofs(kernel_source_proofs):
+                if registry.capability_payload() != kernel_capability_payload:
+                    raise ValueError("feature.worker_kernel_capability_mismatch")
             _WORKER_KERNELS[kernel_capability] = registry
     with span("features", "listing_rows"):
         block = BaseFeatureMaterializer(catalog, kernel_registry=registry).materialize_listing(
@@ -241,14 +312,14 @@ def materialize_listing_rows(
             sessions=sessions,
         )
     rows = block.values
-    if identity_axis is None:
-        return rows, block.ineligibility, None, stock_input_hash
-    catalog_hash, factor_ids = identity_axis
+    if preserved_rows is not None:
+        target_factors, existing = preserved_rows
+        _preserve_unaffected_feature_values(rows, target_factors, existing, catalog)
     with span("hash", "row_identities"):
         identities = feature_row_identities(
             rows,
-            catalog_hash=catalog_hash,
-            factor_ids=factor_ids,
+            catalog_hash=catalog.binding.catalog_hash,
+            factor_ids=tuple(catalog.factor_ids),
             cutoff_sets=_WORKER_CUTOFF_SETS,
         )
     return rows, block.ineligibility, identities, stock_input_hash
@@ -310,11 +381,14 @@ class _ListingPlan(NamedTuple):
     input_start: date
 
 
+_PreparedFeatureRows = list[tuple[date, str | None]]
+
+
 class _HeldInputs(NamedTuple):
     """A listing's stored inputs and each held part's rows at its targets, from its chunk's read."""
 
     inputs: FeatureSourceInputs | None
-    rows: dict[str, list[dict[str, object]]]
+    rows: dict[str, _PreparedFeatureRows]
 
 
 _SET_READ_LISTINGS = 25
@@ -374,6 +448,8 @@ class FeatureFoundationService:
     (`worker_processes` of the cores the Host applied when the Task started, which its execution
     log records); the count a build used is returned beside its result and in its progress.
     """
+
+    prepare_in_host: bool = False
 
     def __post_init__(self) -> None:
         """Install the selected catalog and its Feature and Panel materializers."""
@@ -541,9 +617,14 @@ class FeatureFoundationService:
                 ),
                 name="feature-sector",
             )
-            sector_future = sector_executor.submit(
-                carry_resource_lease(partial(sector_stager.acquire, observed_at=now)),
-            )
+            sector_digests = open_stage_digests()
+            acquire = partial(sector_stager.acquire, observed_at=now)
+
+            def acquire_sector() -> SectorRefreshOutcome:
+                with stage_digests(sector_digests):
+                    return acquire()
+
+            sector_future = sector_executor.submit(carry_resource_lease(acquire_sector))
 
         def flush_feature_writes(base_connection, catalog_hash: str) -> None:
             writes = pending_writes[catalog_hash]
@@ -619,11 +700,13 @@ class FeatureFoundationService:
         # The Task's cores, as the Host applied its CPU budget when the Task started (B7);
         # outside a Task none is applied and the build takes one worker.
         lease = current_resource_lease()
-        workers = worker_width(
-            self.feature_workers
-            if self.feature_workers is not None
-            else worker_processes(cpu_width() if lease is not None else 1)
-        )
+        if self.feature_workers is not None:
+            workers = worker_width(self.feature_workers)
+        elif lease is None:
+            workers = 1
+        else:
+            budget = worker_width() if task_has_parallel_policy() else cpu_width()
+            workers = worker_width(worker_processes(budget))
         kernel_capability = self.base.kernel_registry.installed_capability_hash
         # The shipped kernels are rebuilt in the worker, since their functions do not
         # pickle; a registry this build was given crosses as itself.
@@ -632,7 +715,32 @@ class FeatureFoundationService:
             if kernel_capability == default_extension_kernel_registry().installed_capability_hash
             else self.base.kernel_registry
         )
+        kernel_payload = (
+            self.base.kernel_registry.capability_payload() if shipped_kernels is None else None
+        )
+        in_host = (
+            self.prepare_in_host
+            and lease is not None
+            and shipped_kernels is None
+            and not self.layer.columns
+            and len(axis_listings) <= PREPARATION_HOST_LISTINGS
+            and (request.as_of_session - request.history_start).days < _PREPARATION_HOST_DAYS
+        )
+        kernel_proof_argument = (
+            {
+                "kernel_source_proofs": (
+                    f"kernel-source-proofs:{kernel_capability}",
+                    shipped_kernel_source_proofs(kernel_payload),
+                )
+            }
+            if kernel_payload is not None and not in_host
+            else {}
+        )
+        if in_host:
+            workers = 1
         try:
+            if self.prepare_in_host and not in_host:
+                warm_task_workers()
             self._publish_progress(
                 operation_id=request.request_hash,
                 stage_id="base_feature_materialization",
@@ -643,13 +751,17 @@ class FeatureFoundationService:
             with (
                 self.mutation_gate.hold(),
                 self.feature_state.feature_build_connection() as base_connection,
-                child_calls(
-                    _LISTING_ROWS,
-                    workers=workers,
-                    preload_models=shipped_kernels is not None,
-                    opens=(),  # it computes on the inputs read here and opens no workspace file
-                ) as calls,
+                ExitStack() as listing_calls,
             ):
+                calls = listing_calls.enter_context(
+                    child_calls(
+                        _LISTING_ROWS,
+                        workers=workers,
+                        preload_models=shipped_kernels is not None,
+                        opens=(),  # it opens no workspace file
+                        in_host=in_host,
+                    )
+                )
                 self.feature_persistence.reconcile_pending(
                     self.catalog.binding.catalog_hash,
                     connection=base_connection,
@@ -877,27 +989,35 @@ class FeatureFoundationService:
                                     action_hash=source.action_hash,
                                 )
                             )
+                            preserved_rows = None
+                            if held.rows.get(
+                                part.binding.catalog_hash
+                            ) and not self._preserves_nothing(target_factors, part):
+                                with span("read", "preserve_unaffected"):
+                                    existing = self.feature_state.feature_rows(
+                                        listing_ids=(listing.listing_id,),
+                                        catalog_hash=part.binding.catalog_hash,
+                                        start=selected_sessions[0],
+                                        end=selected_sessions[-1],
+                                        _connection=base_connection,
+                                    )
+                                preserved_rows = (target_factors, existing)
                             calls.make(
                                 {
                                     "kernel_registry": shipped_kernels,
                                     "kernel_capability": kernel_capability,
+                                    "kernel_capability_payload": kernel_payload,
                                     "listing_id": listing.listing_id,
                                     "source": source,
                                     "source_sessions": self._source_sessions(
                                         calendar, narrowed_start
                                     ),
                                     "sessions": selected_sessions,
-                                    # The rows are written as computed unless an unaffected
-                                    # factor keeps its stored value; only then are their
-                                    # identities the worker's to derive.
-                                    "identity_axis": (
-                                        (part.binding.catalog_hash, tuple(part.factor_ids))
-                                        if self._preserves_nothing(target_factors, part)
-                                        else None
-                                    ),
+                                    "preserved_rows": preserved_rows,
                                 },
                                 # The same for every listing: each worker receives them once.
                                 shared={
+                                    **kernel_proof_argument,
                                     "catalog": (f"catalog:{part.binding.catalog_hash}", part),
                                     "market_bars": (
                                         f"market:{market_input_hashes[request.as_of_session]}",
@@ -913,10 +1033,12 @@ class FeatureFoundationService:
                 listings = planned_in_chunks()
                 queue: deque[_ListingWork] = deque()
                 computing = 0
-                while True:
+
+                def read_ahead() -> None:
                     # Read ahead while a worker is free: listings compute while the
                     # writer writes and seals the ones before them, and are still
                     # written one by one, in listing order.
+                    nonlocal computing
                     while computing < workers:
                         entry = next(listings, None)
                         if entry is None:
@@ -926,10 +1048,10 @@ class FeatureFoundationService:
                             planned_work if plan is None else read_listing(planned_work, plan, held)
                         )
                         computing += queue[-1].computed
-                    if not queue:
-                        break
+
+                read_ahead()
+                while queue:
                     work = queue.popleft()
-                    computing -= work.computed
                     listing = work.listing
                     current_listing_id = listing.listing_id
                     current_target_sessions = work.target_sessions
@@ -938,6 +1060,10 @@ class FeatureFoundationService:
                     for part_work in work.parts:
                         part_hash = part_work.catalog.binding.catalog_hash
                         rows, ineligibility, identities, stock_input_hash = calls.answer()
+                        computing -= 1
+                        if workers > 1:
+                            # Refill the freed place while the writer handles this listing.
+                            read_ahead()
                         source_window = FeatureSourceWindow(
                             first_output_session=part_work.first_output_session,
                             input_start=part_work.input_start,
@@ -945,26 +1071,15 @@ class FeatureFoundationService:
                             stock_input_hash=stock_input_hash,
                             market_input_hash=market_input_hashes[request.as_of_session],
                         )
-                        with span("read", "preserve_unaffected"):
-                            selected_rows = self._preserve_unaffected_feature_values(
-                                rows,
-                                part_work.target_factors,
-                                catalog=part_work.catalog,
-                                _connection=base_connection,
-                            )
-                        identity_by_session = (
-                            None
-                            if identities is None
-                            else {identity.session_date: identity for identity in identities}
-                        )
+                        identity_by_session = {
+                            identity.session_date: identity for identity in identities
+                        }
                         for scoped_factors, range_sessions in self._panel_work_groups(
                             work.calendar, part_work.target_factors
                         ):
                             first_session = range_sessions[0]
                             last_session = range_sessions[-1]
-                            range_rows = selected_rows.loc[
-                                selected_rows["session_date"].isin(range_sessions)
-                            ].copy()
+                            range_rows = rows.loc[rows["session_date"].isin(range_sessions)].copy()
                             range_session_set = set(range_sessions)
                             range_ineligibility = ineligibility.loc[
                                 ineligibility["session_date"].isin(range_session_set)
@@ -994,13 +1109,9 @@ class FeatureFoundationService:
                                     ),
                                     revision_reason="factor_session_delta",
                                     observed_at=now,
-                                    row_identities=(
-                                        None
-                                        if identity_by_session is None
-                                        else tuple(
-                                            identity_by_session[session]
-                                            for session in range_rows["session_date"]
-                                        )
+                                    row_identities=tuple(
+                                        identity_by_session[session]
+                                        for session in range_rows["session_date"]
                                     ),
                                 )
                             )
@@ -1019,6 +1130,12 @@ class FeatureFoundationService:
                             counters={"materialization_receipts": len(receipts)},
                         )
                     completed_listing_count = work.index
+                    if workers == 1:
+                        read_ahead()
+                # Final writes and closed-year seals need only the Host connection.
+                listing_calls.close()
+                if not in_host:
+                    stop_task_workers()
                 for catalog_hash in pending_writes:
                     flush_feature_writes(base_connection, catalog_hash)
                 with span("write", "feature_finalize"):
@@ -1043,7 +1160,7 @@ class FeatureFoundationService:
                     counters={"materialization_receipts": len(receipts), "workers": workers},
                     status="SUCCEEDED",
                 )
-        except (AssertionError, ChildStartFailed):
+        except (AssertionError, ChildStartFailed, ExecutionStopped, HostStopping):
             if sector_executor is not None:
                 sector_executor.shutdown(wait=True, cancel_futures=True)
             raise
@@ -1060,6 +1177,14 @@ class FeatureFoundationService:
                     current_target_sessions[-1].isoformat() if current_target_sessions else None
                 ),
                 "detail": " ".join(str(exc).split())[:500],
+                "traceback": tuple(
+                    f"{Path(frame.filename).name}:{frame.lineno} in {frame.name}"
+                    for frame in StackSummary.extract(
+                        walk_tb(exc.__traceback__),
+                        limit=-_FAILURE_TRACEBACK_MAX_FRAMES,
+                        lookup_lines=False,
+                    )
+                ),
             }
             # A closure file the ledger could not place on disk (a sharing
             # violation that outlasted its retry bound) is the same retryable
@@ -1150,7 +1275,7 @@ class FeatureFoundationService:
                 {
                     "materialized_listings": len(receipts),
                     "panel": "not_composed",
-                    "base_feature_workers": workers,
+                    "base_feature_workers": 0 if in_host else workers,
                 },
                 build_stage=self._durable_build_stage(),
             )
@@ -1253,9 +1378,6 @@ class FeatureFoundationService:
             if current_snapshot is not None
             else None
         )
-        # One Panel build materializes in session batches; the clipping receipt
-        # describes the build, so the batches are collected and merged once.
-        panel_batches: list[PanelMaterialization] = []
         composition = self.panel_artifacts.begin(
             operation_id=request.request_hash,
             binding=PanelCompositionBinding(
@@ -1372,14 +1494,26 @@ class FeatureFoundationService:
             total=panel_chunk_total,
             unit_name="chunks",
         )
-        implementation = self.panel.implementation.implementation_binding_hash
+        preprocessing = self.panel.implementation
+        implementation = preprocessing.implementation_binding_hash
+        shared_proofs = (
+            {
+                "preprocessing_source_proofs": (
+                    f"panel-source-proofs:{implementation}",
+                    panel_preprocessing_source_proofs(preprocessing.implementation_owners),
+                )
+            }
+            if panel_groups and not in_host
+            else {}
+        )
+        axis_listing_ids_hash = listing_set_digest(axis_listing_ids) if panel_groups else None
         # A connection block's chunks compute in the Host's kept workers while the writer
         # reads the next chunk's Feature rows; the writer then stages, publishes and
         # records them in chunk order, as it did one by one (W10). A chunk a Sector
         # reclassification falls inside is one call per run of sessions that read one
         # map.
         with child_calls(  # it computes on the rows sent and opens no workspace file
-            _PANEL_CHUNK, workers=workers, preload_models=False, opens=()
+            _PANEL_CHUNK, workers=workers, preload_models=False, opens=(), in_host=in_host
         ) as panel_calls:
             for factor_ids, grouped_sessions in panel_groups:
                 for connection_start in range(
@@ -1412,10 +1546,10 @@ class FeatureFoundationService:
                                         end=run_sessions[-1],
                                         factor_ids=factor_ids,
                                         include_lineage=False,
-                                        as_frame=True,
                                         _connection=panel_connection,
-                                    ),
+                                    ).to_pandas(),
                                     "active_listing_ids": axis_listing_ids,
+                                    "active_listing_ids_hash": axis_listing_ids_hash,
                                     "manifest_revision": self.manifest.revision_sha256,
                                     "sector_revision": sector_revision,
                                     "sector_by_listing_id": {
@@ -1435,11 +1569,11 @@ class FeatureFoundationService:
                                         if membership.source_exclusions
                                         else None
                                     ),
-                                }
+                                },
+                                shared=shared_proofs,
                             )
                         for chunk_sessions, run_sessions, _run_sectors in block:
                             panel = cast(PanelMaterialization, panel_calls.answer())
-                            panel_batches.append(panel)
                             with span("write", "panel_patch"):
                                 composition.stage_patch(
                                     rows=panel.rows,
@@ -1456,7 +1590,7 @@ class FeatureFoundationService:
                                 payload=record.model_dump(mode="json"),
                                 receipt_hash=record.receipt_hash,
                             )
-                            with self.mutation_gate.hold():
+                            with self.mutation_gate.hold(), span("write", "panel_availability"):
                                 panel_connection.execute("BEGIN TRANSACTION")
                                 try:
                                     availability_repository.upsert(
@@ -1505,10 +1639,25 @@ class FeatureFoundationService:
             start=request.as_of_session,
             end=request.as_of_session,
         )
+        import pyarrow.compute as pc  # lazy: build the as-of factor admission after materialization
+
+        # Admission consumes the single as-of record per factor.
+        fields = ("session_date", "factor_id", "status", "reason", "small_sector_warning")
+        admission_rows = (
+            [
+                dict(zip(fields, values, strict=True))
+                for values in zip(
+                    *(as_of_availability[name].to_numpy(zero_copy_only=False) for name in fields),
+                    strict=True,
+                )
+            ]
+            if as_of_availability.num_rows
+            else []
+        )
         admission = PanelAdmissionSummary.evaluate(
             as_of_session=request.as_of_session,
             factor_ids=self.catalog.factor_ids,
-            availability=as_of_availability,
+            availability=admission_rows,
             sector_distribution=sector.sector_distribution,
         )
         panel_elapsed = time.perf_counter() - panel_started
@@ -1534,7 +1683,7 @@ class FeatureFoundationService:
         coverage = {
             "base_receipts": len(receipts),
             "base_feature_elapsed_seconds": base_elapsed,
-            "base_feature_workers": workers,
+            "base_feature_workers": 0 if in_host else workers,
             "panel_elapsed_seconds": panel_elapsed,
             "panel_complete_at_as_of": admission.research_admissible,
             "panel_admission": asdict(admission),
@@ -1550,8 +1699,12 @@ class FeatureFoundationService:
             "membership": membership.summary_payload(),
             "temporal_risk": asdict(risk),
             "unavailable_factors_at_as_of": tuple(
-                item["factor_id"] for item in as_of_availability if item["status"] != "available"
-            ),
+                as_of_availability["factor_id"]
+                .filter(pc.fill_null(pc.not_equal(as_of_availability["status"], "available"), True))
+                .to_numpy(zero_copy_only=False)
+            )
+            if as_of_availability.num_rows
+            else (),
             "base_ineligibility_runs_at_as_of": len(
                 self.ineligibility.find_runs(
                     listing_ids=active_listing_ids,
@@ -1604,7 +1757,7 @@ class FeatureFoundationService:
                 panel_binding_hash=panel_binding.panel_binding_hash,
                 sessions=panel_calendar,
             )
-            if panel_batches
+            if clip_records
             else None
         )
         preprocessing_binding = (
@@ -1801,7 +1954,7 @@ class FeatureFoundationService:
         parts_holding_rows: frozenset[str],
         through: date,
         connection: Any,
-    ) -> tuple[dict[str, FeatureSourceInputs], dict[tuple[str, str], list[dict[str, object]]]]:
+    ) -> tuple[dict[str, FeatureSourceInputs], dict[tuple[str, str], _PreparedFeatureRows]]:
         """The planned listings' stored inputs, and each held part's rows at its targets, read
         once for these listings, each from its own input start.
 
@@ -1819,7 +1972,7 @@ class FeatureFoundationService:
             as_traded=catalog_reads_as_traded(self.catalog),
             _connection=connection,
         )
-        rows: dict[tuple[str, str], list[dict[str, object]]] = {}
+        rows: dict[tuple[str, str], _PreparedFeatureRows] = {}
         for part_hash in parts_holding_rows:
             selected = {
                 listing: tuple(sorted(targets))
@@ -1835,9 +1988,10 @@ class FeatureFoundationService:
 
     def _prepared_rows(
         self, selected: Mapping[str, tuple[date, ...]], *, catalog_hash: str, connection: Any
-    ) -> dict[str, list[dict[str, object]]]:
+    ) -> dict[str, _PreparedFeatureRows]:
         """Each listing's stored rows at its selected sessions, as a held part's reuse reads."""
         prepared = self.feature_state.feature_rows(
+            stream=True,
             listing_ids=tuple(selected),
             catalog_hash=catalog_hash,
             start=min(sessions[0] for sessions in selected.values()),
@@ -1847,13 +2001,17 @@ class FeatureFoundationService:
             include_verification=True,
             _connection=connection,
         )
-        assert isinstance(prepared, list)
         wanted = {listing: set(sessions) for listing, sessions in selected.items()}
-        out: dict[str, list[dict[str, object]]] = {listing: [] for listing in selected}
-        for row in prepared:
-            listing = str(row["listing_id"])
-            if row["session_date"] in wanted[listing]:
-                out[listing].append(row)
+        out: dict[str, _PreparedFeatureRows] = {listing: [] for listing in selected}
+        for batch in prepared:
+            for listing, day, receipt in zip(
+                batch["listing_id"].to_numpy(zero_copy_only=False),
+                batch["session_date"].to_numpy(zero_copy_only=False).astype(object),
+                batch["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
+                strict=True,
+            ):
+                if day in wanted[listing]:
+                    out[listing].append((day, receipt))
         return out
 
     def _source_sessions(self, calendar: Sequence[date], start: date) -> tuple[date, ...] | None:
@@ -1868,7 +2026,7 @@ class FeatureFoundationService:
         *,
         listing_id: str,
         catalog_hash: str,
-        prepared: list[dict[str, object]],
+        prepared: _PreparedFeatureRows,
         frame: pd.DataFrame,
         market_frame: pd.DataFrame,
         calendar: Sequence[date],
@@ -1877,15 +2035,7 @@ class FeatureFoundationService:
         market_input_hashes: dict[date, str],
     ) -> set[date]:
         """Reuse a computed row only under the same verified numerical inputs."""
-        identities = tuple(
-            sorted(
-                {
-                    str(row["source_verification_receipt_hash"])
-                    for row in prepared
-                    if row.get("source_verification_receipt_hash") is not None
-                }
-            )
-        )
+        identities = tuple(sorted({receipt for _, receipt in prepared if receipt is not None}))
         windows = self.feature_state.materialization_source_windows(
             listing_id=listing_id,
             catalog_hash=catalog_hash,
@@ -1904,15 +2054,10 @@ class FeatureFoundationService:
             ):
                 verified.add(identity)
         result: set[date] = set()
-        for row in prepared:
-            identity = row.get("source_verification_receipt_hash")
-            if identity is None or str(identity) not in verified:
+        for day, identity in prepared:
+            if identity is None or identity not in verified:
                 continue
-            day = row["session_date"]
-            if (
-                not isinstance(day, date)
-                or not windows[str(identity)][1] <= day <= windows[str(identity)][2]
-            ):
+            if not isinstance(day, date) or not windows[identity][1] <= day <= windows[identity][2]:
                 raise ValueError("feature.source_verification_row_outside_receipt")
             result.add(day)
         return result
@@ -1991,8 +2136,6 @@ class FeatureFoundationService:
         row before reusing it and the judgement after the build sees the
         recomputed ones.
         """
-        import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
         catalog_hash = self.catalog.binding.catalog_hash
         rows = self.feature_state.feature_rows(
             listing_ids=listing_ids,
@@ -2002,7 +2145,6 @@ class FeatureFoundationService:
             end=as_of_session,
             include_verification=require_current_source,
         )
-        assert isinstance(rows, list)
         runs = self.ineligibility.find_runs(
             listing_ids=listing_ids,
             factor_ids=factor_ids,
@@ -2010,13 +2152,13 @@ class FeatureFoundationService:
             end=as_of_session,
         )
 
-        def judged(admitted_rows: list[dict[str, object]]) -> MaterializedFeatureQualification:
+        def judged(selected: pa.Table) -> MaterializedFeatureQualification:
             return qualify_materialized_features(
                 session=as_of_session,
                 catalog_hash=catalog_hash,
                 factor_ids=factor_ids,
                 listing_ids=listing_ids,
-                rows=admitted_rows,
+                rows=selected,
                 ineligibility=runs,
                 factor_catalogs=self.layer.factor_parts() if self.layer.layered else None,
             )
@@ -2024,7 +2166,16 @@ class FeatureFoundationService:
         qualification = judged(rows)
         if not require_current_source or not qualification.exclusions:
             return qualification
-        rows_by_listing = {str(row["listing_id"]): row for row in rows}
+
+        import pandas as pd  # lazy: only source verification needs the market frame
+
+        receipts = dict(
+            zip(
+                rows["listing_id"].to_numpy(zero_copy_only=False),
+                rows["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
+                strict=True,
+            )
+        )
         observed = self.market_data.raw_bar_sessions_by_listing(
             [listing_id for listing_id, _reasons in qualification.exclusions],
             through=as_of_session,
@@ -2040,7 +2191,7 @@ class FeatureFoundationService:
                 market_frame = pd.DataFrame(payload)
             if not self._exclusion_source_current(
                 listing_id=listing_id,
-                row=rows_by_listing[listing_id],
+                receipt_hash=receipts[listing_id],
                 missing_factor_ids=tuple(factor for factor, _reason in reasons),
                 runs=runs,
                 as_of_session=as_of_session,
@@ -2051,13 +2202,18 @@ class FeatureFoundationService:
                 unproven.append(listing_id)
         if not unproven:
             return qualification
-        return judged([row for row in rows if str(row["listing_id"]) not in unproven])
+        import pyarrow as pa  # lazy: only the filtered rejudgement needs a lookup set
+        import pyarrow.compute as pc  # lazy: filter only when an exclusion becomes pending
+
+        return judged(
+            rows.filter(pc.invert(pc.is_in(rows["listing_id"], value_set=pa.array(unproven))))
+        )
 
     def _exclusion_source_current(
         self,
         *,
         listing_id: str,
-        row: Mapping[str, object],
+        receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
         runs: Sequence[FeatureIneligibilityRun],
         as_of_session: date,
@@ -2077,7 +2233,7 @@ class FeatureFoundationService:
             return self._exclusion_proved(
                 listing_id=listing_id,
                 catalog_hash=self.catalog.binding.catalog_hash,
-                row=row,
+                receipt_hash=receipt_hash,
                 missing_factor_ids=missing_factor_ids,
                 runs=runs,
                 as_of_session=as_of_session,
@@ -2096,11 +2252,10 @@ class FeatureFoundationService:
                 include_lineage=False,
                 include_verification=True,
             )
-            assert isinstance(part_rows, list)
-            if len(part_rows) != 1 or not self._exclusion_proved(
+            if part_rows.num_rows != 1 or not self._exclusion_proved(
                 listing_id=listing_id,
                 catalog_hash=part_hash,
-                row=part_rows[0],
+                receipt_hash=part_rows["source_verification_receipt_hash"][0].as_py(),
                 missing_factor_ids=tuple(
                     factor_id for factor_id in missing_factor_ids if owners[factor_id] == part_hash
                 ),
@@ -2118,7 +2273,7 @@ class FeatureFoundationService:
         *,
         listing_id: str,
         catalog_hash: str,
-        row: Mapping[str, object],
+        receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
         runs: Sequence[FeatureIneligibilityRun],
         as_of_session: date,
@@ -2128,10 +2283,8 @@ class FeatureFoundationService:
     ) -> bool:
         """Whether the materialization that computed one catalog's row still applies, given the
         listing's observed sessions through ``as_of_session``."""
-        receipt = row.get("source_verification_receipt_hash")
-        if receipt is None:
+        if receipt_hash is None:
             return False
-        receipt_hash = str(receipt)
         if any(
             run.materialization_receipt_hash != receipt_hash
             for run in runs
@@ -2231,18 +2384,22 @@ class FeatureFoundationService:
         )
         cells_by_year: dict[int, int] = {}
         receipts_by_year: dict[int, set[str]] = {}
-        for item in rows:
-            session = date.fromisoformat(str(item["session_date"]))
-            if session in pending or str(item["factor_id"]) not in held_factors:
-                continue
-            year = session.year
-            cells_by_year[year] = cells_by_year.get(year, 0) + 1
-            binding_hash = item.get("panel_binding_hash")
-            receipt = item.get("materialization_receipt_hash")
-            if not binding_hash or not receipt or str(binding_hash) not in known_bindings:
-                forced_years.add(year)
-                continue
-            receipts_by_year.setdefault(year, set()).add(str(receipt))
+        for batch in rows.to_batches():
+            for session, factor, binding_hash, receipt in zip(
+                batch.column("session_date").to_numpy(zero_copy_only=False).astype(object),
+                batch.column("factor_id").to_numpy(zero_copy_only=False),
+                batch.column("panel_binding_hash").to_numpy(zero_copy_only=False),
+                batch.column("materialization_receipt_hash").to_numpy(zero_copy_only=False),
+                strict=True,
+            ):
+                if session in pending or str(factor) not in held_factors:
+                    continue
+                year = session.year
+                cells_by_year[year] = cells_by_year.get(year, 0) + 1
+                if not binding_hash or not receipt or str(binding_hash) not in known_bindings:
+                    forced_years.add(year)
+                    continue
+                receipts_by_year.setdefault(year, set()).add(str(receipt))
         sessions_by_year: dict[int, int] = {}
         for session in calendar:
             if session <= request.as_of_session and session not in pending:
@@ -2267,7 +2424,7 @@ class FeatureFoundationService:
 
     def _clipping_evidence(
         self,
-        availability: Sequence[dict[str, object]],
+        availability: pa.Table,
         records: dict[str, PanelClipObservationRecord],
         *,
         panel_binding_hash: str,
@@ -2281,14 +2438,32 @@ class FeatureFoundationService:
         one was forced into this build's plan). The fold owner joins each
         cell of the Panel's calendar to the record that observed it.
         """
-        owned: dict[tuple[str, str], set[str]] = {}
-        for item in availability:
-            receipt = item.get("materialization_receipt_hash")
-            if not receipt:
+        import numpy as np  # lazy: group the encoded receipt and factor positions
+        import pyarrow.compute as pc  # lazy: format the dated cells before grouping
+
+        owned: dict[tuple[str, str], frozenset[str]] = {}
+        if availability.num_rows:
+            receipts = availability["materialization_receipt_hash"]
+            if receipts.null_count or pc.any(pc.equal(receipts, "")).as_py():
                 raise ValueError("feature.panel_clip_observation_missing")
-            owned.setdefault((str(receipt), str(item["factor_id"])), set()).add(
-                date.fromisoformat(str(item["session_date"])).isoformat()
+            receipt_keys = pc.dictionary_encode(receipts).combine_chunks()
+            factor_keys = pc.dictionary_encode(availability["factor_id"]).combine_chunks()
+            receipt_axis = receipt_keys.dictionary.to_numpy(zero_copy_only=False)
+            factor_axis = factor_keys.dictionary.to_numpy(zero_copy_only=False)
+            width = len(factor_axis)
+            keys = (
+                receipt_keys.indices.to_numpy().astype(np.int64) * width
+                + factor_keys.indices.to_numpy()
             )
+            layout = np.argsort(keys, kind="stable")
+            ordered = keys[layout]
+            days = pc.cast(availability["session_date"], "string").to_numpy()[layout]
+            boundaries = np.flatnonzero(ordered[1:] != ordered[:-1]) + 1
+            start = 0
+            for stop in (*boundaries, len(layout)):
+                receipt, factor = divmod(int(ordered[start]), width)
+                owned[(receipt_axis[receipt], factor_axis[factor])] = frozenset(days[start:stop])
+                start = stop
         resolver = self.panel_artifacts.resolver
         for receipt, _factor_id in owned:
             if receipt in records:
@@ -2300,7 +2475,7 @@ class FeatureFoundationService:
         return self.panel.clipping_evidence_from_records(
             tuple(records.values()),
             panel_binding_hash=panel_binding_hash,
-            owned={key: frozenset(value) for key, value in owned.items()},
+            owned=owned,
             sessions=tuple(session.isoformat() for session in sessions),
         )
 
@@ -2660,48 +2835,6 @@ class FeatureFoundationService:
             if scoped or not invalidations:
                 planned[part_hash] = tuple(scoped)
         return planned
-
-    def _preserve_unaffected_feature_values(
-        self,
-        rows: pd.DataFrame,
-        target_factors: dict[date, tuple[str, ...]],
-        *,
-        catalog: FeatureCatalog,
-        _connection=None,
-    ) -> pd.DataFrame:
-        if rows.empty or self._preserves_nothing(target_factors, catalog):
-            return rows
-        listing_id = str(rows.iloc[0]["listing_id"])
-        start = min(rows["session_date"])
-        end = max(rows["session_date"])
-        existing_by_session = {
-            str(item["session_date"]): item
-            for item in self.feature_state.feature_rows(
-                listing_ids=(listing_id,),
-                catalog_hash=catalog.binding.catalog_hash,
-                start=start,
-                end=end,
-                _connection=_connection,
-            )
-        }
-        for row_index in rows.index:
-            session = rows.at[row_index, "session_date"]
-            existing = existing_by_session.get(str(session))
-            if existing is None:
-                continue
-            selected = set(target_factors[session])
-            for factor_id in catalog.factor_ids:
-                if factor_id not in selected:
-                    rows.at[row_index, factor_id] = existing[factor_id]
-            current_cutoffs = json.loads(str(rows.at[row_index, "input_cutoffs_json"]))
-            prior_cutoffs = json.loads(str(existing["input_cutoffs_json"]))
-            for factor_id in catalog.factor_ids:
-                if factor_id not in selected:
-                    current_cutoffs[factor_id] = prior_cutoffs[factor_id]
-            rows.at[row_index, "input_cutoffs_json"] = json.dumps(
-                current_cutoffs, sort_keys=True, separators=(",", ":")
-            )
-        return rows
 
     @staticmethod
     def _bounded_input_start(

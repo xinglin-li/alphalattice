@@ -39,10 +39,23 @@ from alphalattice.evidence.alternative_evidence.sources.contracts import (
     AcquiredEvidenceSourceSet,
     parse_source_set,
 )
+from alphalattice.kernel.identity import blake3_filename, blake3_from_filename, is_blake3
 
 
 class AlternativeEvidencePublicationError(ValueError):
     """Stable fail-closed publication boundary error."""
+
+
+SOURCE_COMMITMENT_CORRUPT = "alternative_evidence.source_commitment_corrupt"
+
+
+def commitment_failure_code(error: OSError | ValueError) -> str:
+    """The public item refusal for one unreadable commitment."""
+    if isinstance(error, FileNotFoundError):
+        return "alternative_evidence.artifact_missing"
+    if isinstance(error, OSError):
+        return "alternative_evidence.artifact_unavailable"
+    return "alternative_evidence.artifact_tampered"
 
 
 _VERIFIED_RECORDS: ContextVar[dict[tuple[str, ...], BaseModel] | None] = ContextVar(
@@ -227,19 +240,43 @@ class AlternativeEvidenceArtifactStore:
 
     def values[ModelT: BaseModel](self, category: str, model: type[ModelT]) -> tuple[ModelT, ...]:
         """Load every verified artifact in a category."""
+        return tuple(self.iter_values(category, model))
+
+    def iter_values[ModelT: BaseModel](
+        self, category: str, model: type[ModelT]
+    ) -> Iterator[ModelT]:
+        """Verify listed artifacts in order, naming any unreadable record."""
         directory = self.root / category
         if category not in _CATEGORIES or not directory.is_dir():
-            return ()
-        return tuple(
-            self.load(category, path.stem, model) for path in sorted(directory.glob("*.json"))
-        )
+            return
+        for path in sorted(directory.glob("*.json")):
+            identity = path.name
+            try:
+                identity = self.file_identity(path)
+                value = self.load(category, identity, model)
+            except (ValueError, OSError) as error:
+                raise AlternativeEvidencePublicationError(
+                    f"{commitment_failure_code(error)}: {category}/{identity}. "
+                    "Restore the verified sealed record from a workspace backup."
+                ) from error
+            yield value
 
-    def _path(self, category: str, identity: str) -> Path:
-        if not _is_hash(identity) or category not in _CATEGORIES:
+    @staticmethod
+    def file_identity(path: Path) -> str:
+        """Read the digest from an artifact's registered filename."""
+        identity = blake3_from_filename(path.stem)
+        if identity is None:
             raise AlternativeEvidencePublicationError(
                 "alternative_evidence.artifact_reference_invalid"
             )
-        return self.root / category / f"{identity}.json"
+        return identity
+
+    def _path(self, category: str, identity: str) -> Path:
+        if not is_blake3(identity) or category not in _CATEGORIES:
+            raise AlternativeEvidencePublicationError(
+                "alternative_evidence.artifact_reference_invalid"
+            )
+        return self.root / category / f"{blake3_filename(identity)}.json"
 
     @staticmethod
     def _atomic_write(target: Path, content: bytes) -> None:
@@ -325,10 +362,6 @@ def _identity_field(model: type[BaseModel]) -> str:
     matches = [name for name in model.model_fields if name.endswith("_hash")]
     # Every stored model has exactly one self-identity as its final hash field.
     return str(matches[-1])
-
-
-def _is_hash(value: str) -> bool:
-    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
 
 
 def _serialized(model: BaseModel) -> bytes:

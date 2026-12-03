@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -50,7 +50,7 @@ In the investment committee, members refer to figures by the aliases the floor s
 
 **Judgment is argued, not averaged.** The committee is built so that disagreement surfaces instead of blending away:
 - the first round is blind: each member's stance stays hidden until all four are in, or the stance window ends with the portfolio manager's in, so no one anchors on another;
-- after its stance, each specialist takes one turn, speaking or passing, with three challenges or replies in all, so they go to what matters most and the floor settles once every member has spoken or passed;
+- after its stance, each specialist takes one turn, speaking or passing, with up to three challenges or replies per specialist before close, so they go to what matters most and the floor can settle once every member has spoken or passed;
 - the portfolio manager rules on every challenge, adopting it, rejecting it or handing it to the person, whose own words are relayed;
 - one short discussion round follows the reveal; a specialist silent past it has passed, and the verdict never waits on silence;
 - the chief risk officer's standing dissent goes into the delivery report in its own words, beside the verdict.
@@ -77,7 +77,7 @@ A host agent does excellent work in the moment and leaves its outputs wherever t
 Every product is recorded under an identity, kept where its kind belongs, and found again by asking for it, not by remembering a path. That covers an input version, a study, a book, published positions, an Evidence review, a committee message and a report. A Task, its Goal and the request that started it tie the work to why it was done. Cleanup is the person's decision, and a pin keeps what they want kept.
 
 **Why there are hashes everywhere.** They are the price of one promise: every number can be traced to exactly what made it, and anyone can check that without trusting the agent, the maintainer or anyone's memory.
-- **An identity is a hash of meaning:** the declared method and parameters, the inputs read, and the computing code followed through its imports. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
+- **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests in 0.2.10 use tagged BLAKE3. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
 - **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed. A request naming a stale artifact is refused by name.
 - **A seal makes a result final.** A reuse or a publication checks its digest and refuses a mismatch. Nothing edits a sealed record; a correction is a new record beside it.
 - **A running Task checks its own code** at every stage boundary, so one result never mixes two versions.
@@ -222,7 +222,7 @@ The first-use data rule retains an isolated verified move with its caveat or set
 
 ## 18. What agents have learned keeps working
 
-Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. A retirement is announced as deprecated, with its replacement, before removal. A stable contract lets research continue across upgrades.
+Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. A retirement is announced as deprecated, with its replacement, before removal. That policy covers commands and answer shapes. The [0.2.10 storage change](upgrading.md#start-with-fresh-data-on-0210) requires a fresh data root and research workspace.
 
 A command being retired names its replacement while the old form still works. Guidance and release notes carry the change together, so the next session can follow it deliberately.
 

@@ -13,6 +13,7 @@ from typing import Any, Protocol
 import pyarrow as pa
 from pydantic import TypeAdapter
 
+from alphalattice.capabilities.data.calendar import next_us_session_day_start
 from alphalattice.control.data_platform.contracts import (
     DataRemediationActorError,
     DataRemediationActorSubmission,
@@ -226,6 +227,7 @@ def _feature_failure_cause(coverage_summary: Mapping[str, object]) -> dict[str, 
         "unit": failure.get("listing_id"),
         "first_session": failure.get("first_target_session"),
         "last_session": failure.get("last_target_session"),
+        "traceback": failure.get("traceback"),
     }
 
 
@@ -266,7 +268,6 @@ class WorkspaceMaintenanceRecords(Protocol):
         status: MaintenanceStatus,
         observed_at: datetime,
         change_set: MarketDataChangeSet | None = None,
-        child_task_refs: tuple[str, ...] | None = None,
         effect_receipts: tuple[str, ...] | None = None,
         retry_after_at: datetime | None = None,
         failure_code: str | None = None,
@@ -466,7 +467,6 @@ class WorkspaceMaintenanceCoordinator:
                     if cycle.market_data_change_set
                     else None
                 ),
-                child_task_refs=cycle.child_task_refs,
             )
         if (
             cycle.status is MaintenanceStatus.DEFERRED
@@ -482,7 +482,6 @@ class WorkspaceMaintenanceCoordinator:
                     if cycle.market_data_change_set
                     else None
                 ),
-                child_task_refs=cycle.child_task_refs,
                 retry_after_at=cycle.retry_after_at,
                 failure_code=cycle.failure_code,
             )
@@ -627,6 +626,7 @@ class WorkspaceMaintenanceCoordinator:
         if (
             working is not None
             and self.manifest.revision_sha256 != working.revision_sha256
+            and self.registry.working_manifest(cycle.cycle_id) != self.manifest.revision_sha256
             and not self.panel_state.admits_feature_candidate_subset(
                 candidate_revision=working.revision_sha256,
                 result_revision=self.manifest.revision_sha256,
@@ -654,6 +654,7 @@ class WorkspaceMaintenanceCoordinator:
             now,
             resuming_quality_deferred=resuming_quality_deferred,
             maintenance_work_budget=maintenance_work_budget,
+            recheck_manifest=working,
             hold=hold,
         )
 
@@ -665,6 +666,7 @@ class WorkspaceMaintenanceCoordinator:
         *,
         resuming_quality_deferred: bool,
         maintenance_work_budget: int | None,
+        recheck_manifest: UniverseManifest | None,
         hold: _CycleHold,
     ) -> WorkspaceMaintenanceOutcome:
         # After U0 the request must bind exact active membership. Initialization
@@ -1091,12 +1093,12 @@ class WorkspaceMaintenanceCoordinator:
             requested = self.market_data.load_universe_manifest_revision(
                 request.membership_revision
             )
-            # A saved candidate can fail qualification without ever joining the
-            # Panel's axis. Historical members keep their owed source work;
-            # unknown names remain for the Feature owner's refusal.
-            never_admitted = {item.listing_id for item in requested.listings} - {
-                item.listing_id for item in axis
-            }
+            # The plan and the proved recheck parent delimit candidate work.
+            # Historical members still owe source work on the calculation axis.
+            candidates = {item.listing_id for item in requested.listings}
+            if recheck_manifest is not None:
+                candidates.update(item.listing_id for item in recheck_manifest.listings)
+            never_admitted = candidates - {item.listing_id for item in axis}
             invalidations = tuple(
                 item
                 for item in invalidations
@@ -1734,6 +1736,7 @@ class WorkspaceMaintenanceCoordinator:
             universe_point_in_time_qualified=False,
             sector_point_in_time_qualified=False,
         )
+        recheck_at = next_us_session_day_start(observed_at)
         quarantines = tuple(
             ListingQuarantine.create(
                 listing_id=listing_id,
@@ -1749,7 +1752,7 @@ class WorkspaceMaintenanceCoordinator:
                         listing_id,
                     ]
                 ),
-                recheck_after_at=observed_at + timedelta(days=1),
+                recheck_after_at=recheck_at,
             )
             for listing_id in excluded_ids
         )
@@ -1784,11 +1787,7 @@ class WorkspaceMaintenanceCoordinator:
                         if item.listing_id == listing.listing_id
                     )
                 ),
-                valid_until=(
-                    None
-                    if listing.listing_id in observation_by_id
-                    else observed_at + timedelta(days=1)
-                ),
+                valid_until=(None if listing.listing_id in observation_by_id else recheck_at),
                 requalification_conditions=(
                     ()
                     if listing.listing_id in observation_by_id
@@ -3396,7 +3395,6 @@ class WorkspaceMaintenanceCoordinator:
         status: MaintenanceStatus,
         observed_at: datetime,
         change_set: MarketDataChangeSet | None = None,
-        child_task_refs: tuple[str, ...] | None = None,
         effect_receipts: tuple[str, ...] | None = None,
         retry_after_at: datetime | None = None,
         failure_code: str | None = None,
@@ -3423,7 +3421,6 @@ class WorkspaceMaintenanceCoordinator:
             status=status,
             observed_at=observed_at,
             change_set=change_set,
-            child_task_refs=child_task_refs,
             effect_receipts=effect_receipts,
             retry_after_at=retry_after_at,
             failure_code=failure_code,
@@ -3434,11 +3431,6 @@ class WorkspaceMaintenanceCoordinator:
             status=status,
             phase=phase,
             change_set_hash=change_set.change_set_hash if change_set else None,
-            child_task_refs=(
-                child_task_refs
-                if child_task_refs is not None
-                else self.registry.cycle(cycle_id).child_task_refs
-            ),
             retry_after_at=retry_after_at,
             failure_code=failure_code,
             failure_cause=failure_cause,

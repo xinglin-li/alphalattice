@@ -15,6 +15,7 @@ from alphalattice.foundation.data_layer.root import (
     schema_text,
     statements,
 )
+from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.store import StorePort
@@ -66,10 +67,12 @@ def _sector_result_rows(connection: Any, table: str, artifact: str) -> Any:
 
 def _ensure_sector_evaluation_table(port: StorePort) -> None:
     """Add the Sector-owned table to a catalog created before this family."""
-    if port.lake.execute(
-        "SELECT 1 FROM duckdb_tables() WHERE database_name = 'lake'"
-        " AND schema_name = 'results' AND table_name = 'sector_evaluation'"
-    ).fetchone():
+    if storage.first(
+        port.lake.execute(
+            "SELECT 1 FROM duckdb_tables() WHERE database_name = 'lake'"
+            " AND schema_name = 'results' AND table_name = 'sector_evaluation'"
+        )
+    ):
         return
     ddl = next(
         sql

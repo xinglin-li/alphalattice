@@ -6,7 +6,7 @@ import json
 import math
 import os
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -16,6 +16,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
+from pyarrow import compute as pc
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
@@ -25,14 +26,20 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     record_sealed_file,
     sealed_file_holds,
 )
-from alphalattice.foundation.causal_outcomes.execution.compile import execution_session_status
-from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.foundation.causal_outcomes.execution.compile import (
+    ExecutionOpen,
+    execution_session_status,
+)
+from alphalattice.foundation.causal_outcomes.execution.contracts import CapturedMarketBar
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.identity import (
+    blake3_filename,
     canonical_hash,
     canonical_json,
-    identity_sha256,
-    integrity_sha256,
+    identity_blake3,
+    integrity_blake3,
+    is_blake3,
+    tagged_blake3,
 )
 
 from .contracts import (
@@ -52,31 +59,7 @@ _DECISION_SCHEMA_ID = "decision-tradability-snapshot"
 _EXECUTION_SCHEMA_ID = "execution-availability-observation"
 
 
-def _read_raw_bar_table(
-    store: MarketDataRepository,
-    listing_ids: tuple[str, ...],
-    *,
-    start: date,
-    through: date,
-) -> pa.Table:
-    """Read one bounded OHLCV block, through the store's market reads, without growing the
-    central store API."""
-    if not listing_ids or listing_ids != tuple(sorted(set(listing_ids))):
-        raise TradabilitySurfaceError("data_tradability.listing_axis_invalid")
-    if start > through:
-        raise TradabilitySurfaceError("data_tradability.source_range_invalid")
-    with store.market_reads(listings=listing_ids) as (connection, tables):
-        block: pa.Table = connection.execute(
-            f"""
-            SELECT listing_id, provider, session_date, open, high, low, close, volume
-            FROM {tables["bars"]}
-            WHERE listing_id IN (SELECT unnest(?))
-              AND session_date BETWEEN ? AND ?
-            ORDER BY session_date, listing_id
-            """,
-            [list(listing_ids), start, through],
-        ).to_arrow_table()
-    return block
+_ADV20_SESSIONS = 20
 
 
 def _decision_schema() -> pa.Schema:
@@ -229,7 +212,7 @@ class TradabilityArtifactStore:
 
     @staticmethod
     def _require_hash(value: str) -> None:
-        if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
+        if not is_blake3(value):
             raise TradabilitySurfaceError("data_tradability.artifact_identity_invalid")
 
     @staticmethod
@@ -242,7 +225,7 @@ class TradabilityArtifactStore:
 
     def _path(self, category: str, content_hash: str, suffix: str) -> Path:
         self._require_hash(content_hash)
-        return self.root / category / f"{content_hash}.{suffix}"
+        return self.root / category / f"{blake3_filename(content_hash)}.{suffix}"
 
     def publish_chunk(
         self,
@@ -286,36 +269,36 @@ class TradabilityArtifactStore:
         buffer = pa.BufferOutputStream()
         pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
         content = buffer.getvalue().to_pybytes()
-        payload_sha256 = integrity_sha256(content).hexdigest()
+        payload_digest = tagged_blake3(integrity_blake3(content))
         serialized_metadata = json.dumps(
             {key.decode(): value.decode() for key, value in sorted(metadata.items())},
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
-        metadata_hash = integrity_sha256(serialized_metadata).hexdigest()
+        metadata_hash = tagged_blake3(integrity_blake3(serialized_metadata))
         content_hash = canonical_hash(
             tradability_chunk_identity(
                 surface_kind=surface_kind,
                 formation_sessions=sessions,
                 row_count=ordered.num_rows,
-                payload_sha256=payload_sha256,
+                payload_digest=payload_digest,
                 metadata_hash=metadata_hash,
             )
         )
         target = self._path(f"{surface_kind.lower()}/chunks", content_hash, "parquet")
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
-            if not sealed_file_holds(target, payload_sha256):
+            if not sealed_file_holds(target, payload_digest):
                 raise TradabilitySurfaceError("data_tradability.chunk_identity_reused")
         else:
             self._capacity(len(content))
             self._atomic_write(target, content)
-            record_sealed_file(target, payload_sha256)  # checked once; reads take it by its stat
+            record_sealed_file(target, payload_digest)  # checked once; reads take it by its stat
         return TradabilitySurfaceChunk(
             surface_kind=surface_kind,
             formation_sessions=sessions,
             row_count=ordered.num_rows,
-            payload_sha256=payload_sha256,
+            payload_digest=payload_digest,
             metadata_hash=metadata_hash,
             content_hash=content_hash,
             uri=self.uri(f"{surface_kind.lower()}/chunks", content_hash),
@@ -340,7 +323,7 @@ class TradabilityArtifactStore:
         if chunk.uri != self.uri(category, chunk.content_hash):
             raise TradabilitySurfaceError("data_tradability.chunk_uri_invalid")
         path = self._path(category, chunk.content_hash, "parquet")
-        if not sealed_file_holds(path, chunk.payload_sha256):
+        if not sealed_file_holds(path, chunk.payload_digest):
             raise TradabilitySurfaceError("data_tradability.chunk_tampered")
         parquet = pq.ParquetFile(path)
         metadata = parquet.schema_arrow.metadata or {}
@@ -349,7 +332,7 @@ class TradabilityArtifactStore:
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
-        if integrity_sha256(serialized).hexdigest() != chunk.metadata_hash:
+        if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
             raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
         if parquet.metadata.num_rows != chunk.row_count:
             raise TradabilitySurfaceError("data_tradability.chunk_row_count_invalid")
@@ -391,7 +374,7 @@ class TradabilityArtifactStore:
         return ArtifactDescriptor(
             kind=f"data-tradability-{category.replace('/', '-')}",
             content_hash=content_hash,
-            metadata_hash=integrity_sha256(content).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(content)),
             uri=self.uri(category, content_hash),
         )
 
@@ -519,39 +502,29 @@ class HistoricalTradabilityBuilder:
         decision_counts: Counter[str] = Counter()
         execution_counts: Counter[str] = Counter()
         chunks = tuple(formations[index : index + 21] for index in range(0, len(formations), 21))
-        # The whole build's source in one bounded read: the first formation's
-        # ADV20 history through the last formation's execution session. Read
-        # per chunk, the same bars were queried again for every overlapping
-        # window and each source scan was paid once per chunk; the surfaces
-        # are the same rows either way, since every row reads only the bars
-        # of its own formation, history and execution session.
-        raw = _read_raw_bar_table(
-            self.market_store,
-            listing_ids,
-            start=available[positions[formations[0]] - 19],
-            through=available[positions[formations[-1]] + 1],
-        )
-        bars = _bar_map(raw, listing_ids)
-        del raw
-        # A bar's source fragment is the same in every history window it
-        # appears in; encoded once here rather than twenty times per formation.
-        fragments: dict[tuple[date, str], str] = {}
+        if not listing_ids:
+            raise TradabilitySurfaceError("data_tradability.listing_axis_invalid")
+        first = positions[formations[0]] + 1 - _ADV20_SESSIONS
+        last_execution = positions[formations[-1]] + 1
+        axis = available[first : last_execution + 1]
+        dates = pa.array(axis, type=pa.date32())
+        bars = {
+            listing: _TradabilityColumns(table, dates)
+            for listing, table in self.market_store.raw_bar_tables(
+                dict.fromkeys(listing_ids, axis[0]), through=axis[-1]
+            ).items()
+        }
         for chunk_index, chunk_formations in enumerate(chunks, start=1):
             if should_cancel is not None and should_cancel():
                 raise TradabilityBuildCancelled
             decision_cells: list[tuple[object, ...]] = []
             execution_cells: list[tuple[object, ...]] = []
             for formation in chunk_formations:
-                formation_position = positions[formation]
-                execution_session = available[formation_position + 1]
-                history = available[formation_position - 19 : formation_position + 1]
+                index = positions[formation] - first
+                execution_session = axis[index + 1]
                 for listing_id in listing_ids:
-                    status, reason, adv20, history_bars = _decision_cell(
-                        listing_id=listing_id,
-                        formation_session=formation,
-                        history=history,
-                        bars=bars,
-                    )
+                    columns = bars[listing_id]
+                    status, reason, adv20 = columns.decision(index)
                     decision_cells.append(
                         (
                             formation,
@@ -561,11 +534,11 @@ class HistoricalTradabilityBuilder:
                             reason.value,
                             adv20,
                             formation,
-                            _history_identity(history_bars, fragments),
+                            columns.history_identity(axis, index),
                         )
                     )
                     decision_counts[status.value] += 1
-                    bar = bars.get((execution_session, listing_id))
+                    bar = columns.execution(index + 1)
                     execution_status, method = _execution_cell(bar)
                     execution_cells.append(
                         (
@@ -759,41 +732,102 @@ class HistoricalTradabilityBuilder:
             )
 
 
-def _bar_map(table: pa.Table, listing_ids: tuple[str, ...]) -> dict[tuple[date, str], RawDailyBar]:
-    allowed = set(listing_ids)
-    result: dict[tuple[date, str], RawDailyBar] = {}
-    # Column by column rather than ``to_pylist``: the rows are only ever read
-    # positionally here, and a dict per bar was most of what building this map cost.
-    names = ("listing_id", "provider", "session_date", "open", "high", "low", "close", "volume")
-    columns = [table.column(name).to_pylist() for name in names]
-    for listing, provider, session_date, open_, high, low, close, volume in zip(
-        *columns, strict=True
-    ):
-        listing_id = str(listing)
-        if listing_id not in allowed:
-            raise TradabilitySurfaceError("data_tradability.source_axis_mismatch")
-        bar = RawDailyBar(
-            listing_id=listing_id,
-            provider=str(provider),
-            session_date=session_date,
-            open=float(open_),
-            high=float(high),
-            low=float(low),
-            close=float(close),
-            volume=int(volume),
-        )
-        key = (bar.session_date, listing_id)
-        if key in result:
+class _TradabilityColumns:
+    """One listing's market values aligned to the admitted calendar."""
+
+    def __init__(self, table: pa.Table, dates: pa.Array) -> None:
+        sessions = table.column("session_date")
+        if pc.count_distinct(sessions).as_py() != len(sessions):
             raise TradabilitySurfaceError("data_tradability.source_duplicate")
-        result[key] = bar
-    return result
+        self.rows = pc.fill_null(pc.index_in(dates, value_set=sessions), -1).to_numpy()
+        self.open = table.column("open").to_numpy()
+        self.close = table.column("close").to_numpy()
+        self.volume = table.column("volume").to_numpy()
+        self.provider = table.column("provider").to_numpy()
+        held = self.rows >= 0
+        valid = (
+            np.isfinite(self.open)
+            & (self.open > 0)
+            & np.isfinite(self.close)
+            & (self.close > 0)
+            & (self.volume > 0)
+        )
+        self.valid = held.copy()
+        self.valid[held] = valid[self.rows[held]]
+        self.invalid_prefix: NDArray[np.int64] = np.empty(len(dates) + 1, dtype=np.int64)
+        self.invalid_prefix[0] = 0
+        np.cumsum(~self.valid, dtype=np.int64, out=self.invalid_prefix[1:])
+        self.turnover: NDArray[np.float64] = np.zeros(len(dates), dtype=np.float64)
+        valid_rows = self.rows[self.valid]
+        self.turnover[self.valid] = self.close[valid_rows] * self.volume[valid_rows]
+        self.fragments = ["null"] * len(dates)
+        self.encoded_through = 0
+
+    def decision(self, index: int) -> _DecisionValues:
+        stop = index + 1
+        start = stop - _ADV20_SESSIONS
+        return _decision_values(
+            bool(self.valid[index]),
+            bool(self.invalid_prefix[start] == self.invalid_prefix[stop]),
+            self.turnover[start:stop].tolist(),
+        )
+
+    def execution(self, index: int) -> ExecutionOpen | None:
+        row = self.rows[index]
+        if row < 0:
+            return None
+        return ExecutionOpen(float(self.open[row]), int(self.volume[row]))
+
+    def history_identity(self, axis: tuple[date, ...], index: int) -> str:
+        """Encode each newly reached observation once as the formations advance."""
+        stop = index + 1
+        start = stop - _ADV20_SESSIONS
+        for position in range(max(start, self.encoded_through), stop):
+            row = self.rows[position]
+            if row >= 0:
+                self.fragments[position] = canonical_json(
+                    (
+                        axis[position],
+                        float(self.open[row]),
+                        float(self.close[row]),
+                        int(self.volume[row]),
+                        str(self.provider[row]),
+                    )
+                )
+        self.encoded_through = stop
+        return _source_identity(self.fragments[start:stop])
 
 
-def _valid_formation_bar(bar: RawDailyBar | None) -> bool:
+def _valid_formation_bar(bar: CapturedMarketBar | None) -> bool:
     return bool(
         bar is not None
         and all(math.isfinite(value) and value > 0.0 for value in (bar.open, bar.close))
         and bar.volume > 0
+    )
+
+
+_DecisionValues = tuple[DecisionTradabilityStatus, DecisionTradabilityReason, float | None]
+
+
+def _decision_values(
+    formation_valid: bool, history_complete: bool, dollar_volumes: Iterable[float]
+) -> _DecisionValues:
+    if not formation_valid:
+        return (
+            DecisionTradabilityStatus.PLANNED_ORDER_UNAVAILABLE,
+            DecisionTradabilityReason.FORMATION_MARKET_DATA_UNAVAILABLE,
+            None,
+        )
+    if not history_complete:
+        return (
+            DecisionTradabilityStatus.PLANNED_ORDER_UNAVAILABLE,
+            DecisionTradabilityReason.ADV20_HISTORY_INCOMPLETE,
+            None,
+        )
+    return (
+        DecisionTradabilityStatus.PLANNED_ORDER_ELIGIBLE,
+        DecisionTradabilityReason.CAUSAL_MARKET_DATA_COMPLETE,
+        sum(dollar_volumes) / _ADV20_SESSIONS,
     )
 
 
@@ -802,65 +836,42 @@ def _decision_cell(
     listing_id: str,
     formation_session: date,
     history: tuple[date, ...],
-    bars: Mapping[tuple[date, str], RawDailyBar],
+    bars: Mapping[tuple[date, str], CapturedMarketBar],
 ) -> tuple[
     DecisionTradabilityStatus,
     DecisionTradabilityReason,
     float | None,
-    tuple[RawDailyBar | None, ...],
+    tuple[CapturedMarketBar | None, ...],
 ]:
     """The decision rule for one ``(formation, listing)`` cell, and the bars it read."""
     formation_bar = bars.get((formation_session, listing_id))
     history_bars = tuple(bars.get((session, listing_id)) for session in history)
-    if not _valid_formation_bar(formation_bar):
-        return (
-            DecisionTradabilityStatus.PLANNED_ORDER_UNAVAILABLE,
-            DecisionTradabilityReason.FORMATION_MARKET_DATA_UNAVAILABLE,
-            None,
-            history_bars,
-        )
-    if len(history) != 20 or not all(_valid_formation_bar(bar) for bar in history_bars):
-        return (
-            DecisionTradabilityStatus.PLANNED_ORDER_UNAVAILABLE,
-            DecisionTradabilityReason.ADV20_HISTORY_INCOMPLETE,
-            None,
-            history_bars,
-        )
-    dollar_volumes = (
-        cast(RawDailyBar, bar).close * cast(RawDailyBar, bar).volume for bar in history_bars
+    values = _decision_values(
+        _valid_formation_bar(formation_bar),
+        len(history) == _ADV20_SESSIONS and all(_valid_formation_bar(bar) for bar in history_bars),
+        (
+            cast(CapturedMarketBar, bar).close * cast(CapturedMarketBar, bar).volume
+            for bar in history_bars
+        ),
     )
-    return (
-        DecisionTradabilityStatus.PLANNED_ORDER_ELIGIBLE,
-        DecisionTradabilityReason.CAUSAL_MARKET_DATA_COMPLETE,
-        sum(dollar_volumes) / 20.0,
-        history_bars,
-    )
+    return *values, history_bars
 
 
 def _history_identity(
-    history_bars: tuple[RawDailyBar | None, ...],
-    fragments: dict[tuple[date, str], str] | None = None,
+    history_bars: tuple[CapturedMarketBar | None, ...],
 ) -> str:
-    """``canonical_hash`` of a decision row's source: its history bars, or null where absent.
+    """Hash the history rows, writing null where a session is absent."""
+    return _source_identity(
+        "null"
+        if bar is None
+        else canonical_json((bar.session_date, bar.open, bar.close, bar.volume, bar.provider))
+        for bar in history_bars
+    )
 
-    The canonical encoder writes a sequence as its members' encodings joined by
-    ``,`` between ``[`` and ``]``, so encoding each bar's member once and
-    joining is the same document it would write for the whole tuple; a build
-    keeps the encodings in ``fragments`` across the windows a bar appears in.
-    """
-    parts: list[str] = []
-    for bar in history_bars:
-        if bar is None:
-            parts.append("null")
-            continue
-        key = (bar.session_date, bar.listing_id)
-        text = None if fragments is None else fragments.get(key)
-        if text is None:
-            text = canonical_json((bar.session_date, bar.open, bar.close, bar.volume, bar.provider))
-            if fragments is not None:
-                fragments[key] = text
-        parts.append(text)
-    return identity_sha256(("[" + ",".join(parts) + "]").encode("utf-8")).hexdigest()
+
+def _source_identity(parts: Iterable[str]) -> str:
+    """Hash the canonical sequence of already encoded history observations."""
+    return tagged_blake3(identity_blake3(("[" + ",".join(parts) + "]").encode("utf-8")))
 
 
 def _decision_row(
@@ -869,7 +880,7 @@ def _decision_row(
     formation_session: date,
     intended_execution_session: date | None,
     history: tuple[date, ...],
-    bars: Mapping[tuple[date, str], RawDailyBar],
+    bars: Mapping[tuple[date, str], CapturedMarketBar],
 ) -> dict[str, object]:
     status, reason, adv20, history_bars = _decision_cell(
         listing_id=listing_id, formation_session=formation_session, history=history, bars=bars
@@ -944,7 +955,7 @@ def decision_eligible_at_close(
     listing_id: str,
     formation_session: date,
     history: tuple[date, ...],
-    bars: Mapping[tuple[date, str], RawDailyBar],
+    bars: Mapping[tuple[date, str], CapturedMarketBar],
 ) -> bool:
     """Decision-only qualification; no future open or fill observation is read.
 
@@ -964,7 +975,7 @@ def decision_eligible_at_closes(
     formation_sessions: tuple[date, ...],
     listing_ids: tuple[str, ...],
     sessions: tuple[date, ...],
-    bars: Mapping[tuple[date, str], RawDailyBar],
+    bars: Mapping[tuple[date, str], CapturedMarketBar],
 ) -> NDArray[np.bool_]:
     """The same decision-only qualification over one admitted calendar axis.
 
@@ -1003,7 +1014,7 @@ def decision_eligible_at_closes(
 
 
 def _execution_cell(
-    bar: RawDailyBar | None,
+    bar: CapturedMarketBar | ExecutionOpen | None,
 ) -> tuple[ExecutionSessionStatus, ExecutionObservationMethod]:
     """The execution rule for one observed (or unobserved) entry session bar."""
     return execution_session_status(bar), (
@@ -1018,7 +1029,7 @@ def _execution_row(
     listing_id: str,
     formation_session: date,
     intended_execution_session: date,
-    bar: RawDailyBar | None,
+    bar: CapturedMarketBar | None,
 ) -> dict[str, object]:
     status, method = _execution_cell(bar)
     source = {

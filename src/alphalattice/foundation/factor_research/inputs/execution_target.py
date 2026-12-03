@@ -22,6 +22,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ExecutionOutcomeMethodBinding,
     ExecutionOutcomeMethodError,
+    ExecutionOutcomeMethodRecipe,
     ExecutionOutcomeMethodSeal,
     ExecutionOutcomeMethodSealMarker,
     build_installed_execution_outcome_method_catalog,
@@ -30,7 +31,7 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     verify_execution_outcome_method_seal_marker,
 )
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import BLAKE3_PATTERN, integrity_blake3, tagged_blake3
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -121,6 +122,7 @@ class FactorTargetPolicy(_Contract):
     exit_timing: Literal[
         "FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
         "FIFTH_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
+        "TWENTY_FIRST_FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN",
     ] = "FOLLOWING_COMMON_SESSION_OFFICIAL_OPEN"
     """Widened to the union of installed exit timings, never respelled: the
     frozen value keeps its exact string and its position as the default, so the
@@ -133,7 +135,7 @@ class FactorTargetPolicy(_Contract):
     source_action_semantics: Literal["provider-split-adjusted-open-and-period-dividend"] = (
         "provider-split-adjusted-open-and-period-dividend"
     )
-    policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    policy_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> FactorTargetPolicy:
@@ -190,8 +192,8 @@ class FactorTargetQualityReport(_Contract):
     """
 
     kind: Literal["FactorTargetQualityReport"] = "FactorTargetQualityReport"
-    source_outcome_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
+    policy_hash: str = Field(pattern=BLAKE3_PATTERN)
     row_count: int = Field(ge=1)
     formation_count: int = Field(ge=1)
     listing_count: int = Field(ge=1)
@@ -204,7 +206,7 @@ class FactorTargetQualityReport(_Contract):
     formula_mismatch_count: Literal[0] = 0
     duplicate_key_count: Literal[0] = 0
     nonpositive_gross_return_count: Literal[0] = 0
-    quality_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    quality_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_report(self) -> FactorTargetQualityReport:
@@ -250,17 +252,17 @@ class FactorTargetSurfaceManifest(_Contract):
     """
 
     kind: Literal["FactorTargetSurfaceManifest"] = "FactorTargetSurfaceManifest"
-    source_outcome_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     source_outcome_manifest_ref: str = Field(min_length=1)
-    policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    quality_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    policy_hash: str = Field(pattern=BLAKE3_PATTERN)
+    quality_hash: str = Field(pattern=BLAKE3_PATTERN)
     first_formation_session: date
     last_formation_session: date
     formation_count: int = Field(ge=1)
     listing_count: int = Field(ge=1)
     row_count: int = Field(ge=1)
-    table_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    surface_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    table_content_hash: str = Field(pattern=BLAKE3_PATTERN)
+    surface_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_manifest(self) -> FactorTargetSurfaceManifest:
@@ -305,7 +307,7 @@ def build_factor_target_policy() -> FactorTargetPolicy:
 
 
 def build_factor_target_policy_for_method(
-    binding: ExecutionOutcomeMethodBinding,
+    binding: ExecutionOutcomeMethodBinding | ExecutionOutcomeMethodRecipe,
 ) -> FactorTargetPolicy:
     """The projection policy for one resolved outcome method, derived not spelled.
 
@@ -346,7 +348,7 @@ def _table_content_hash(table: pa.Table) -> str:
     sink = pa.BufferOutputStream()
     with pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table.combine_chunks())
-    return integrity_sha256(sink.getvalue().to_pybytes()).hexdigest()
+    return tagged_blake3(integrity_blake3(sink.getvalue().to_pybytes()))
 
 
 def _ordered_source(source: pa.Table) -> pa.Table:
@@ -444,7 +446,7 @@ def _resolve_outcome_method(
         binding = ExecutionOutcomeMethodBinding.model_validate(
             outcome_method.binding.model_dump(mode="json")
         )
-        catalog = build_installed_execution_outcome_method_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(binding.recipe_id)
         try:
             recipe = verify_execution_outcome_method_seal_marker(
                 seal_marker=seal_marker,
@@ -456,7 +458,9 @@ def _resolve_outcome_method(
                 binding_ref=seal_marker.binding_ref,
                 catalog=catalog,
                 expected_catalog_hash=catalog.binding.catalog_hash,
-                policies=build_installed_execution_outcome_publication_policy_catalog(),
+                policies=build_installed_execution_outcome_publication_policy_catalog(
+                    binding.recipe_id
+                ),
             )
         except ExecutionOutcomeMethodError as error:
             raise FactorTargetBoundaryError(

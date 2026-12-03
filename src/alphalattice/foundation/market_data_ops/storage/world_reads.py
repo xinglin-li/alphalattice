@@ -34,8 +34,10 @@ from alphalattice.control.workspace_runtime.database import release_workspace_da
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
 from alphalattice.foundation.data_layer.root import sql_path
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import blake3_from_filename, blake3_hex
 
-from . import world
+from . import market_snapshots, world
 from .world import DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
 WORKSPACE: Final = {
@@ -96,9 +98,9 @@ def _serves(cursor: Any, database: Path) -> bool:
     this machine's log records a market publish of it (world.published). The Host publishes its
     own workspace at its open; another, one no Host here has opened, holds its rows only in its
     own tables."""
-    found = cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
-    (catalog,) = found.fetchone()
-    found.complete()  # the cursor's next statement needs its result finished
+    (catalog,) = storage.first(
+        cursor.execute("SELECT path FROM duckdb_databases() WHERE database_name = 'lake'")
+    )
     key = (catalog, str(database.resolve()))
     if key not in _served:
         owner = workspace(database)
@@ -106,6 +108,16 @@ def _serves(cursor: Any, database: Path) -> bool:
             return False
         _served.add(key)
     return True
+
+
+def writes_to_world(database: Path) -> bool:
+    """Whether this database is the open Host's own workspace with a live StorePort."""
+    host = history.opened_log()
+    return (
+        host is not None
+        and history.store() is not None
+        and _folder(host[1]) == database.parent.resolve()
+    )
 
 
 @contextmanager
@@ -144,7 +156,7 @@ def binding(database: Path) -> str | None:
     name = source.parent.name
     if source.name != "source" or source.parent.parent.name != "research-inputs":
         return None
-    return name if len(name) == 64 and set(name) <= set("0123456789abcdef") else None
+    return blake3_from_filename(name)
 
 
 def _copy_workspace(database: Path) -> Path | None:
@@ -175,6 +187,17 @@ def selected(database: Path) -> int | None:
         if workspace and folder and Path(folder).is_dir() and os.path.samefile(folder, workspace):
             return int(cutoff)
     return None
+
+
+def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
+    """A binding's market selection and catalog snapshot must be recorded together."""
+    return bool(
+        _log_rows(
+            "SELECT 1 FROM selection WHERE selection_id = ?"
+            " AND json_extract(spec, '$.market_catalog_snapshot') = ?",
+            (selection, catalog_snapshot),
+        )
+    )
 
 
 def map_cutoff(map_hash: str) -> int | None:
@@ -227,17 +250,39 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
         if cursor is None:
             return False
         _log_tables(cursor)
-        alias = f"bound_{binding(database) or 'database'}"
+        bound = binding(database)
+        alias = f"bound_{blake3_hex(bound)}" if bound else "bound_database"
         release_workspace_database(database)  # an instance of the file this process keeps open
         cursor.execute(f"ATTACH '{sql_path(database)}' AS {alias} (READ_ONLY)").fetchall()
         try:
+            has_index = storage.first(
+                cursor.execute(
+                    "SELECT 1 FROM duckdb_tables() WHERE database_name = ? AND table_name = ?",
+                    [alias, market_snapshots.VERSIONS],
+                )
+            )
+            committed = (
+                market_snapshots.version_relations(
+                    f"{alias}.main.{market_snapshots.VERSIONS}", "lake"
+                )
+                if has_index
+                else {}
+            )
             for name, (table, rows, columns) in COMPARED.items():
-                own = f"SELECT {columns} FROM {alias}.{table}{rows}"
+                pending = f"{alias}.main.{table}"
+                source = pending
+                if committed and table in market_snapshots.OVERLAYS:
+                    view, key = market_snapshots.OVERLAYS[table]
+                    projected = market_snapshots.overlay(pending, f"({committed[view]})", key)
+                    source = f"({projected})"
+                own = f"SELECT {columns} FROM {source}{rows}"
                 held = f"SELECT {columns} FROM {named[name]}"
-                differ = cursor.execute(
-                    f"SELECT EXISTS (({held}) EXCEPT ALL ({own}))"
-                    f" OR EXISTS (({own}) EXCEPT ALL ({held}))"
-                ).fetchone()[0]
+                differ = storage.first(
+                    cursor.execute(
+                        f"SELECT EXISTS (({held}) EXCEPT ALL ({own}))"
+                        f" OR EXISTS (({own}) EXCEPT ALL ({held}))"
+                    )
+                )[0]
                 if differ:
                     return False
             return True
@@ -379,7 +424,8 @@ def _asof(table: str, cutoff_us: int, held_us: int | None, *, versions: bool = F
     if versions:
         return (
             f"(SELECT r.*, s.superseded_asof AS visible_to FROM lake.world.{table} r"
-            f" LEFT JOIN ({held}) s ON s.version_id = r.version_id)"
+            f" LEFT JOIN ({held}) s ON s.version_id = r.version_id"
+            " WHERE s.superseded_asof IS DISTINCT FROM TIMESTAMPTZ '-infinity')"
         )
     at = f"make_timestamptz({cutoff_us})"
     return (

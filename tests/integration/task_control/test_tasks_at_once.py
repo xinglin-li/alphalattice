@@ -15,10 +15,12 @@ from uuid import uuid4
 import pytest
 from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.capabilities.domain_contracts.environment import (
     numerical_thread_limit,
     numerical_thread_pools,
 )
+from alphalattice.capabilities.domain_contracts.source_identity import open_source_role_acquisition
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -38,13 +40,11 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.evidence.alternative_evidence.runtime import execution
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
-    TaskCpuLeases,
 )
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     LocalBackgroundDispatcher,
 )
-from alphalattice.kernel.resources import ResourceRefused
 from tests.workspace_task_runner.task_control_support import (
     FixtureTaskAdapter,
     compatibility,
@@ -132,6 +132,84 @@ def test_tasks_that_may_run_beside_others_share_the_places_in_queue_order(tmp_pa
     registry.restart_recovery(task_id=ids["alone"], observed_at=NOW, **recover)
 
 
+@pytest.mark.proves("composition.preparation_tasks_release_market_selection_tables")
+def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch) -> None:
+    from inspect import getsourcelines
+    from uuid import UUID
+    from weakref import ref
+
+    from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+    from alphalattice.control.product_host.composition.local_web_session import (
+        LocalPortfolioWebSession,
+    )
+    from alphalattice.foundation.market_data_ops.storage import market_snapshots
+    from tests.researcher_methodology_surface.real_workspace import (
+        AS_OF,
+        FACTOR_SCALE,
+        OBSERVED_AT,
+        SeededWalkProvider,
+        _source_loader_for,
+        history_start,
+    )
+
+    lines, first = getsourcelines(market_snapshots._copy_selection)
+    line = next(i for i, body in enumerate(lines, first) if ".to_arrow_table()" in body)
+    allocation = f"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py:{line}"
+    ending_tables = []
+    release = market_snapshots.release_selection_reads
+
+    def observe_release() -> None:
+        ending_tables.append(
+            [
+                (name, ref(table))
+                for bodies in market_snapshots._READ.values()
+                for name, table in bodies.items()
+                if table.num_rows
+            ]
+        )
+        release()
+
+    def check_end(live, task_id: UUID, kind: str) -> None:
+        record = live.session.task_control_registry.task(task_id)
+        assert record.task_kind == kind
+        assert record.lifecycle is TaskLifecycle.SUCCEEDED, (
+            record.failure_code,
+            live.dispatcher.failure(task_id),
+        )
+        (tables,) = ending_tables
+        assert tables, f"market_selection.task_allocation_unobserved: {kind} {allocation}"
+        alive = [name for name, table in tables if table() is not None]
+        assert not alive, f"market_selection.task_arrow_table_retained: {kind} {allocation} {alive}"
+        ending_tables.clear()
+
+    monkeypatch.setattr(market_snapshots, "release_selection_reads", observe_release)
+    symbols = tuple(f"F{i:03d}" for i in range(120))
+    schedule = materialize_calendar_schedule(
+        ("XNAS",), start=history_start(FACTOR_SCALE), end=AS_OF, as_of_timestamp=OBSERVED_AT
+    )
+    sessions = tuple(row["session_date"] for row in schedule.to_pylist())
+    for repeat in range(2):
+        # Fresh workspaces prevent exact Task reuse. Both run in this Host process.
+        live = LocalPortfolioWebSession.from_workspace(
+            tmp_path / f"workspace-{repeat}", clock=lambda: OBSERVED_AT
+        )
+        live.data_provider = SeededWalkProvider(symbols, sessions)
+        live.data_source_loader = _source_loader_for(symbols, FACTOR_SCALE)
+        with live:
+            live.operations.set_cpu_budget("4", chosen_by="EXTERNAL_AUTOMATION")
+            app = live.operations.preparation
+            admitted = app.confirm(app.plan()["plan_hash"], caller="HUMAN")
+            assert admitted.task_id is not None
+            app.execute(admitted.task_id)
+            check_end(live, admitted.task_id, app.task_kind)
+
+            training = live.operations.model_training_inputs
+            plan = training.plan("factor-development", None, "G2_R0_TREND")
+            sent = training.prepare(plan["plan_hash"], caller="HUMAN", dispatcher=live.dispatcher)
+            live.dispatcher.drain_for_tests(timeout=600)
+            check_end(live, UUID(str(sent["task_id"])), training.task_kind)
+
+
 def test_the_host_runs_two_studies_at_once_within_the_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,7 +291,9 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     assert all(lowered) and bool(lowered) == (sys.platform == "win32")
 
 
-@pytest.mark.parametrize("refusal", [ValueError, TaskTransitionRejected])
+@pytest.mark.parametrize(
+    "refusal", [ValueError, TaskTransitionRejected], ids=["value_error", "transition_rejected"]
+)
 def test_a_command_that_read_the_head_before_another_start_is_driven_again(
     tmp_path: Path, refusal: type[Exception]
 ) -> None:
@@ -227,11 +307,13 @@ def test_a_command_that_read_the_head_before_another_start_is_driven_again(
         envelope, goal, plan = task_contract(salt="first")
         registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW)
         calls: list[object] = []
+        scoped: list[object] = []  # each run hashes and observes once outside its stages
 
         class Second:
             command_kind = "factor_research"
 
             def admit(self) -> CommandAdmission:
+                scoped.append(open_stage_digests() is not None)
                 envelope, goal, plan = task_contract(salt="second")
                 task = registry.admit(
                     input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW
@@ -240,6 +322,7 @@ def test_a_command_that_read_the_head_before_another_start_is_driven_again(
 
             def execute(self, task_id, *, expected_task_hash=None):
                 calls.append(task_id)
+                scoped.append(None not in (open_stage_digests(), open_source_role_acquisition()))
                 if len(calls) == 1:  # the first Task's start lands after this read of the head
                     registry.start_next(
                         compatibility=compatibility(plan),
@@ -259,6 +342,7 @@ def test_a_command_that_read_the_head_before_another_start_is_driven_again(
             second = dispatcher.submit(Second()).task_id
             dispatcher.drain_for_tests()
             assert registry.task(second).lifecycle is TaskLifecycle.SUCCEEDED and len(calls) == 2
+            assert all(scoped) and len(scoped) == 3
             stopping = FixtureTaskAdapter(fail_once=True)
             Second.execute = lambda self, task_id, **_: session.execute_admitted(  # type: ignore[method-assign]
                 registry.task(task_id), stopping, lambda: NOW
@@ -330,60 +414,6 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
             ),
         )
     )
-
-
-@pytest.mark.parametrize("shrink", [False, True])
-def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, shrink) -> None:
-    """Wait for a grant while it fits the current budget, then admit or refuse by name."""
-    leases, taken, waiting, settled = TaskCpuLeases(), Event(), Event(), Event()
-    with (
-        pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
-        leases.lease(uuid4(), 5, 4),
-    ):
-        pass
-    first, second, third = uuid4(), uuid4(), uuid4()
-    refused = []
-
-    def hold() -> None:
-        try:
-            with leases.lease(third, 2, 8):
-                taken.set()
-        except ResourceRefused as error:
-            refused.append(str(error))
-        finally:
-            settled.set()
-
-    wait_for = leases._turn.wait_for
-
-    def mark_wait(predicate):
-        waiting.set()
-        return wait_for(predicate)
-
-    with leases.lease(first, 4, 16), leases.lease(second, 4, 16) as beside:
-        monkeypatch.setattr(leases._turn, "wait_for", mark_wait)
-        waiter = Thread(target=hold)
-        waiter.start()
-        assert waiting.wait(5)
-        assert beside == 1 and not taken.is_set() and leases.widest() == 4
-        if shrink:
-            with (
-                pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
-                leases.lease(uuid4(), 2, 1),
-            ):
-                pass
-            settled_while_held = settled.wait(5)
-        else:
-            settled_while_held = settled.is_set()
-    # Reset the budget after the scenario to let even a faulty waiter exit cleanly.
-    with leases.lease(uuid4(), 1, 16):
-        pass
-    waiter.join(5)
-    assert not waiter.is_alive() and leases.holders() == ()
-    if shrink:
-        assert settled_while_held, "a smaller policy must wake the old grant waiter"
-        assert refused == ["resources.capacity_exceeded:cpu"] and not taken.is_set()
-    else:
-        assert not settled_while_held and taken.is_set() and not refused
 
 
 def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited() -> None:

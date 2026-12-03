@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d85e55d0165f301879dc3f7359f07932212e3a367ed6787393ecb0467ebd2036",
+   "successor": "blake3:de0553041d2d54c71b03f20104901fc30ec44f101197bcfc0e6c1cf4edeae2ce",
+   "change": "A Strategy Book runs faster, most on Windows",
+   "reason": "Risk surfaces are admitted in groups with one commit each; the clean replay at this head and the strategy-book Risk tables on pc1 and mac1 read every stored result equal, so the public path role moves by source only"
+  }
+ ]
+}

@@ -3,20 +3,30 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
+import sys
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from contextvars import copy_context
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from threading import Timer
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import numpy as np
+import pyarrow as pa
 import pytest
+import yaml
 
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.data_decision_rule import ADJUSTED_PRECISION
 from alphalattice.control.product_host.composition import (
@@ -34,6 +44,7 @@ from alphalattice.control.product_host.composition.evidence_review_delivery impo
     EvidenceReviewDelivery,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -44,6 +55,7 @@ from alphalattice.control.product_host.composition.research_delivery import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     ResearchWorkspaceManifest,
+    publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -66,6 +78,7 @@ from alphalattice.interface.local_application.portfolio_research import Committe
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -75,8 +88,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     portfolio_update_positions,
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
+from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
+from tests._support.identity_fixtures import fixture_digest
+from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 from tests.portfolio_strategy_lab.synthetic_numerical import (
     HASH,
@@ -105,20 +121,22 @@ def readback() -> dict[str, Any]:
     return {
         "task_id": TASK,
         "strategy_package_id": n.checkpoint.package.strategy_id,
-        "labels": Label(
-            kind="strategy",
-            id=n.checkpoint.package.strategy_id,
-            title="Synthetic test book",
-            summary="Synthetic committee presentation fixture.",
-            title_zh="合成测试组合",
-            summary_zh="委员会展示使用的合成测试样例。",
-        ).model_dump(),
+        "labels": asdict(
+            Label(
+                kind="strategy",
+                id=n.checkpoint.package.strategy_id,
+                title="Synthetic test book",
+                summary="Synthetic committee presentation fixture.",
+                title_zh="合成测试组合",
+                summary_zh="委员会展示使用的合成测试样例。",
+            )
+        ),
         "publication": value.model_dump(mode="json"),
         "history": [],
         "listing_labels": {listing: f"N{i}" for i, listing in enumerate(listings)},
         "review_selector": {
             "update_task_id": TASK,
-            "update_publication_hash": value.content_hash,
+            "update_publication_hash": value.review_name,
             "position_basis": "CONDITIONAL_ESTIMATE",
         },
         "html": "<html><body><h1>Positions</h1></body></html>",
@@ -131,8 +149,6 @@ EVIDENCE = {"state": "EVIDENCE_AUTHORITY_NOT_ADMITTED", "evidence_as_of": None}
 def _registered(listings: tuple[str, ...]) -> None:
     """The fixture's listings registered in world, as a market admission registers them: the
     catalog keeps Risk only over listings it holds."""
-    import pyarrow as pa
-
     from alphalattice.foundation.data_layer.chain import canonical
     from alphalattice.foundation.data_layer.store import stage
     from alphalattice.foundation.market_data_ops.storage.world import world_listing
@@ -170,22 +186,26 @@ def risk_source(
     rows = {d: i for i, d in enumerate(days)}
     state = SimpleNamespace(positions=positions, k=days.index(session), days=days, table=table)
     state.sessions, state.bars, state.listings = days, set(listings), listings
+    surface_hash = fixture_digest("committee Risk surface")
+    manifest_revision = fixture_digest("committee universe")
     authority = SimpleNamespace(
-        authority_hash=uuid4().hex * 2,
-        risk_return_surface_hash=uuid4().hex * 2,
-        sector_map_hash="b" * 64,
+        authority_hash=fixture_digest(uuid4().hex),
+        risk_return_surface_hash=surface_hash,
+        sector_map_hash=fixture_digest("committee sector map"),
     )
     classification = SimpleNamespace(
-        map_hash="b" * 64,
-        sector_revision="d" * 64,
-        manifest_revision="e" * 64,
+        map_hash=authority.sector_map_hash,
+        sector_revision=fixture_digest("committee sector revision"),
+        manifest_revision=manifest_revision,
         entries=[
             SimpleNamespace(listing_id=v, sector_name=v[-1], sector_key=None) for v in listings
         ],
     )
     surface = SimpleNamespace(
-        surface_hash="c" * 64,
-        epoch=SimpleNamespace(ordered_listing_ids=listings, universe_manifest_revision="u"),
+        surface_hash=surface_hash,
+        epoch=SimpleNamespace(
+            ordered_listing_ids=listings, universe_manifest_revision=manifest_revision
+        ),
     )
 
     def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
@@ -203,7 +223,7 @@ def risk_source(
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda _revision: "universe",
         listing_scope=lambda _u, listing_ids: [SimpleNamespace(listing_id=v) for v in listing_ids],
-        raw_bars_by_listing=lambda ids, **_bounds: dict.fromkeys(ids, ()),
+        raw_bar_tables=lambda starts, **_bounds: dict.fromkeys(starts, pa.table({})),
         actions_by_listing=lambda ids: dict.fromkeys(ids, ()),
     )
     reader = SimpleNamespace(
@@ -212,7 +232,10 @@ def risk_source(
     )
     history = SimpleNamespace(reclassifications=(), current={v: v[-1] for v in listings})
     stores = SimpleNamespace(load_manifest=lambda _hash: surface)
-    relative_path = f"artifacts/portfolio-strategy-lab/{context.CATEGORY}/{'a' * 64}.json"
+    relative_path = (
+        f"artifacts/portfolio-strategy-lab/{context.CATEGORY}/"
+        f"{blake3_filename(authority.authority_hash)}.json"
+    )
     monkeypatch.setattr(context.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority)
     monkeypatch.setattr(
         context.PanelClosureArtifactStore, "load_model", lambda *_a, **_k: classification
@@ -227,7 +250,8 @@ def risk_source(
     manifest = SimpleNamespace(
         strategy_artifacts=(
             SimpleNamespace(artifact_key=context.ARTIFACT_KEY, relative_path=relative_path),
-        )
+        ),
+        research_strategies=None,
     )
     state.producer = context.RiskSurfaceProducer()
     monkeypatch.setattr(context, "RiskSurfaceProducer", lambda: state.producer)
@@ -249,13 +273,15 @@ def test_each_saved_books_listing_axis_keeps_its_own_sector_labels(tmp_path, mon
     request.addfinalizer(context.configure_projection_memos)
     body = {
         "portfolio_source": {
-            "input_binding_hash": uuid4().hex * 2,
-            "panel_snapshot_hash": "b" * 64,
-            "universe_revision": "c" * 64,
+            "input_binding_hash": fixture_digest(uuid4().hex),
+            "panel_snapshot_hash": fixture_digest("saved book panel"),
+            "universe_revision": fixture_digest("saved book universe"),
         },
         "position": {"session": "2024-01-03"},
     }
-    history = SectorHistory("d" * 64, {"one": "Technology", "two": "Energy"})
+    history = SectorHistory(
+        fixture_digest("saved book sector history"), {"one": "Technology", "two": "Energy"}
+    )
     monkeypatch.setattr(context, "factor_input_paths", lambda *_: (tmp_path, tmp_path))
     monkeypatch.setattr(
         context.MarketDataRepository,
@@ -265,7 +291,11 @@ def test_each_saved_books_listing_axis_keeps_its_own_sector_labels(tmp_path, mon
     monkeypatch.setattr(
         context.ArtifactResolver,
         "load_feature_panel_manifest",
-        lambda *_: {"safe_summary": {"lineage": {"manifest_revision": "c" * 64}}},
+        lambda *_: {
+            "safe_summary": {
+                "lineage": {"manifest_revision": fixture_digest("saved book universe")}
+            }
+        },
     )
     monkeypatch.setattr(
         execution,
@@ -573,6 +603,11 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
         )
         refused = send(given)
         assert refused["failure_code"] == "committee.message_refused:AGENDA"
+        if "positions" in fields:
+            assert "committee_message.positions" in refused["detail"]
+            assert all(
+                example in refused["detail"] for example in ("T<number>", "H<number>", "S<number>")
+            )
         if "text" in fields:  # nothing the Host can correct, so it names the points (0.2.1)
             assert refused["author_revision_fields"] == ["committee_message.text"]
             assert set(refused["next_requests"]) == {"floor", "schema"}, refused
@@ -672,7 +707,9 @@ def test_a_small_floor_and_its_report_stay_exact_under_the_agenda_rule(
     store, now = _floor(tmp_path, readback)
     unchanged = committee.floor_of(store, TASK)
     assert "agenda" not in unchanged.opened
-    assert "each tension point" in committee.route("ALPHA", unchanged, now[0])[0]
+    assert (
+        "each tension point" in committee.route("ALPHA", unchanged, now[0], workspace=tmp_path)[0]
+    )
     other, _ = _floor(tmp_path / "other", readback)
     task = str(UUID(int=13))
     arguments = {"session": ("claude-code", "s-1"), "now": now[0]}
@@ -741,9 +778,15 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     every stance is in; then each member's wait wakes on all the others' stances."""
     store, now = _floor(tmp_path, readback)
     _say(store, now, "PM", "STANCE")
-    _say(store, now, "ALPHA", "STANCE", positions={"T1": "OBJECT"})
+    target = _read(store, now, None, 0)["tension_points"][0]["alias"]
+    prose = "Keep the 5% cap."
+    _say(store, now, "ALPHA", "STANCE", text=prose, positions=[[target, "OBJECT"]])
     alpha = _read(store, now, "ALPHA", 0)
     assert alpha["stage"] == "STANCES" and [m["role"] for m in alpha["messages"]] == ["ALPHA"]
+    assert (alpha["messages"][0]["positions"], alpha["messages"][0]["text"]) == (
+        {target: "OBJECT"},
+        prose,
+    )
     assert (alpha["seen"], alpha["for_you"]) == (0, [])  # its own M2 never passes the PM's M1
     person = _read(store, now, None, 0)
     assert (person["message_count"], person["member_count"], person["stances_in"]) == (0, 4, 2)
@@ -758,6 +801,62 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert revealed["stage"] == "DEBATE" and revealed["for_you"] == ["M1", "M3", "M4"]
     assert _read(store, now, None, 0)["for_you"] == []
     assert "(N" in revealed["messages"][0]["text"]  # the Host renders H1 with its name
+
+
+@pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
+@pytest.mark.parametrize("news", ["row", "moment", "crossed", "turn"])
+def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
+    tmp_path: Path, readback: dict[str, Any], news: str
+) -> None:
+    """requirement: a floor read with wait_seconds answers on the next row filed under its goal
+    (the last stance) or at the floor's next moment on the clock (the stance window's close,
+    read at once when it passed after the projection), never at its bound."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    window = datetime.fromisoformat(floor.opened["stances_close_at"])
+    began = time.monotonic()
+    start = {"row": NOW, "turn": NOW, "moment": window - timedelta(seconds=0.3)}.get(news, window)
+    projections: list[datetime] = []
+
+    def clock() -> datetime:
+        if news == "crossed" and not projections:  # the first projection, a moment before
+            return window - timedelta(milliseconds=1)
+        return start + timedelta(seconds=time.monotonic() - began)
+
+    member = {"committee_role": "ALPHA", "committee_key": floor.key("ALPHA")}
+    request = Request(
+        operation="COMMITTEE_READ",
+        update_task_id=UUID(TASK),
+        committee_seen=4 if news == "turn" else 0,
+        **member,
+    )
+
+    def read(at: datetime) -> dict[str, object]:
+        projections.append(at)
+        return committee.operate(
+            store, request, at, provenance=None, dated=lambda: None, file_floor=lambda: None
+        )
+
+    if news == "turn":
+        _stances(store, now)
+    else:
+        for role in ("PM", "ALPHA", "RISK") if news == "row" else ("PM",):
+            _say(store, now, role, "STANCE")
+        assert not committee.addressed(read(window - timedelta(seconds=1)))
+    projections.clear()
+    timer = Timer(0.2, _say, (store, now, "CRO", "STANCE")) if news == "row" else None
+    if timer:
+        timer.start()
+    body = committee.read_addressed(store, TASK, read, 0.1 if news == "turn" else 10.0, clock)
+    if timer:
+        timer.join(5)
+    assert committee.addressed(body) and body["stage"] == "DEBATE", body.get("stage")
+    if news == "turn":
+        assert body["next_action"] == "TAKE_YOUR_DISCUSSION_TURN"
+        assert not body["for_you"] and len(projections) == 1
+    else:
+        assert body["for_you"] and time.monotonic() - began < 5
 
 
 def test_the_committee_windows_name_the_hosts_local_moments(tmp_path, readback, host_local_clock):
@@ -815,21 +914,19 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     other = ask("COMMITTEE_OPEN", session="s-2")  # whose route it is, and the floor's read
     assert not {"pm_key", "pm_route"} & set(other) and other["detail"] == committee.OPENER_WORDS
     assert other["next_requests"]["read"] == {"operation": "COMMITTEE_READ", "update_task_id": TASK}
-    plain, typed = (CommitteeMessage(kind="STANCE", text=t) for t in ("Hold H1.", "Hold 5%."))
-    sent = [(floor.key("CRO"), plain), (floor.key("PM"), typed)]  # a submit needs its key field
+    plain = CommitteeMessage(kind="STANCE", text="Hold H1.")
     codes = [
-        ask("COMMITTEE_SUBMIT", committee_role="PM", committee_key=k, committee_message=m)
-        for k, m in sent
-    ] + [ask("COMMITTEE_READ", committee_role="ALPHA", committee_key=k) for k in (None, "0" * 32)]
-    assert [c["failure_code"].rsplit(":")[-1] for c in codes] == ["KEY", "NUMBER", "KEY", "KEY"]
+        ask(
+            "COMMITTEE_SUBMIT",
+            committee_role="PM",
+            committee_key=floor.key("CRO"),
+            committee_message=plain,
+        ),
+        *(ask("COMMITTEE_READ", committee_role="ALPHA", committee_key=k) for k in (None, "0" * 32)),
+    ]
+    assert [c["failure_code"].rsplit(":")[-1] for c in codes] == ["KEY", "KEY", "KEY"]
     assert all(c["rule"] in c["failure_code"] and c["next_requests"]["floor"] for c in codes)
     assert "committee_key" not in codes[0]["next_requests"]["floor"]
-    codes[1] = worded_refusal(codes[1])
-    assert {"resubmit", "same", "message", "figure", "reference", "alias"} <= set(
-        codes[1]["detail"].split()
-    )
-    assert codes[1]["next_action"] == "READ_THE_FLOOR"
-    assert {"H1", "T1"} <= set(codes[1]["aliases"])  # NUMBER lists what may be named (#6)
     stance = ask(
         "COMMITTEE_SUBMIT",
         committee_role="PM",
@@ -852,10 +949,11 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
 
 
 def test_a_review_member_answers_its_own_bundle_on_its_thread(
-    tmp_path: Path, readback: dict[str, Any]
+    tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keyed review corrections and acceptance preserve the author and keyless receipt reread."""
     store, now = _floor(tmp_path, readback)
+    _assert_readme_routes(tmp_path, readback, monkeypatch, store, now[0])
     directory = str(tmp_path / "analyst-u01")
     lead = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
     token = REQUEST_PROVENANCE.set(lead)
@@ -865,7 +963,10 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
         filed.append(thread)
 
     try:
-        route = committee.bundle_parts("ANALYST", None, store, now[0], directory)[1] or ()
+        route = (
+            committee.bundle_parts("ANALYST", None, store, now[0], directory, workspace=tmp_path)[1]
+            or ()
+        )
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -945,6 +1046,194 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
     assert rows[-1]["subject"]["answer_reference"] == "a" * 64 and len(filed) == 3
 
 
+def _assert_readme_routes(
+    tmp_path: Path,
+    readback: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    store: GoalStore,
+    now: datetime,
+) -> None:
+    """The copied line names the Host, its workspace and the applicable goal on its own."""
+    from alphalattice.interface.local_application import native_setup, request_offers
+
+    quoting = "powershell" if os.name == "nt" else "posix"
+    monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
+    wheel = tmp_path / "Research #1" / "alphalattice-0.2.10-py3-none-any.whl"
+    uvx = ("uvx", "--isolated", "--python", "3.14", "--from", str(wheel), "alphalattice")
+    tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    launchers = tmp_path / "launcher fixtures"
+    launchers.mkdir()
+    adapter = launchers / "uvx_fixture.py"
+    adapter.write_text(
+        "import sys\n"
+        "from alphalattice.control.product_host.composition.entry import main\n"
+        f"assert tuple(sys.argv[1:{len(uvx)}]) == {uvx[1:]!r}\n"
+        f"del sys.argv[1:{len(uvx)}]\n"
+        "raise SystemExit(main())\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        (launchers / "uvx.cmd").write_text(
+            f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
+        )
+    else:
+        executable = launchers / "uvx"
+        executable.write_text(
+            f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
+            encoding="utf-8",
+        )
+        executable.chmod(0o755)
+    project = Path(__file__).resolve().parents[3]
+    role_cards = project / ".claude" / "agents"
+    data_root, workspace = tmp_path / "machine data", tmp_path / "served-workspace"
+    elsewhere = tmp_path / "fresh shell"
+    workspace.mkdir()
+    elsewhere.mkdir()
+    default_root = tmp_path / "unused default"
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith("ALPHALATTICE_")
+        and name not in {"PYTHONPATH", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
+    }
+    environment.update(
+        PATH=os.pathsep.join((str(launchers), str(tool.parent), environment.get("PATH", ""))),
+        XDG_DATA_HOME=str(default_root),
+        LOCALAPPDATA=str(default_root),
+        CODEX_THREAD_ID=str(uuid4()),
+    )
+    received: list[tuple[str, str | None, str | None]] = []
+    execute = PortfolioResearchOperations.execute
+
+    def record(operations, request, **kwargs):
+        if request.operation in {"AGENT_ANSWER_SUBMIT", "COMMITTEE_SUBMIT"}:
+            caller = REQUEST_PROVENANCE.get()
+            received.append(
+                (request.operation, getattr(caller, "goal_id", None), request.committee_key)
+            )
+            return {"status": "ACCEPTED"}
+        return execute(operations, request, **kwargs)
+
+    monkeypatch.setattr(PortfolioResearchOperations, "execute", record)
+
+    def prepare_bundle(_bundles, *, directory, route, **_fields):
+        assert route is not None, directory
+        (Path(directory) / "README.md").write_text("\n\n".join(route), encoding="utf-8")
+        return {"status": "AGENT_BUNDLE_READY"}
+
+    monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
+    preparation = SimpleNamespace(
+        review=object(),
+        dispatcher=SimpleNamespace(clock=lambda: now),
+        goals=SimpleNamespace(store=store),
+        workspace_session=SimpleNamespace(workspace=workspace),
+        _dated=lambda _: (readback, EVIDENCE),
+        _file_floor=lambda *_: None,
+    )
+    manifest = _manifest(f"qa-bundle-route-{uuid4().hex[:12]}").model_copy(
+        update={"data_root": str(data_root.resolve())}
+    )
+    publish_research_workspace_manifest(workspace, manifest)
+    host = LocalPortfolioWebSession(
+        workspace=workspace,
+        workspace_manifest=manifest,
+        resolver=_Resolver(_resolved()),
+    )
+    goal = str(UUID(int=7))
+    cases = (
+        ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+        ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
+        ("source", "CRO", None, None, "AGENT_ANSWER_SUBMIT"),
+        ("pinned", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+        ("source", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
+    )
+    with data_history.own_root(data_root), host:
+        for mode, role, task_id, goal_id, operation in cases:
+            installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
+            launch = uvx if mode == "uvx" else installed
+            monkeypatch.setattr(
+                project_layout,
+                "own_launch",
+                lambda captured=mode: uvx if captured == "uvx" else None,
+            )
+            monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
+            directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
+            directory.mkdir()
+            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
+            try:
+                review_operations.execute(
+                    preparation,
+                    Request(
+                        operation="AGENT_BUNDLE_PREPARE",
+                        agent_role=role,
+                        bundle_directory=str(directory),
+                        task_id=task_id,
+                    ),
+                    caller="EXTERNAL_AUTOMATION",
+                    read_files=None,
+                    agent_run=None,
+                    accepted_bundle=None,
+                )
+            finally:
+                REQUEST_PROVENANCE.reset(scope)
+            readme = (directory / "README.md").read_text(encoding="utf-8")
+            offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
+            assert offered is not None, role
+            line = offered[1]
+            assert "--data-root" not in line
+            card = role_cards / f"{committee.REVIEWERS[role]}.md"
+            render = native_setup._guidance_renderer(installed, "claude-code")
+            permissions = render(card.read_bytes(), card.relative_to(project).as_posix())
+            frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
+            tools = yaml.safe_load(frontmatter)["tools"]
+            allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
+            action = ("committee", "submit") if task_id else ("bundle", "submit")
+            assert line.startswith(join([*launch, *action], quoting) + " "), (mode, role)
+            projected = {
+                value
+                for value in allowed
+                if value.endswith((" bundle submit", " committee submit", " committee wait"))
+            }
+            actions = [("bundle", "submit")]
+            if role == "CRO":
+                actions.extend((("committee", "submit"), ("committee", "wait")))
+            assert projected == {join([*launch, *verb], "posix") for verb in actions}
+            assert join([*installed, "session", "unbind"], "posix") in allowed
+            if task_id:
+                wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
+                assert join([*launch, "committee", "wait"], "posix") in allowed
+                assert wait is not None and wait[1].startswith(
+                    join([*launch, "committee", "wait"], quoting) + " "
+                )
+            if quoting == "powershell":
+                command = [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    line + "\nexit $LASTEXITCODE",
+                ]
+            else:
+                command = ["sh", "-c", line]
+            result = spawn.run(
+                command,
+                cwd=elsewhere,
+                env=environment,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            assert result.returncode == 0, (role, result.stdout, result.stderr)
+            key = re.search(r"--key ([0-9a-f]{32})", line)
+            assert received[-1] == (operation, goal_id, key[1] if key else None)
+            assert (key is not None) == (goal_id is not None)
+    assert len(received) == len(cases)
+
+
 ACCEPTED_BODY = {"status": "ACCEPTED", "answer_reference": "a" * 64, "task_id": "T-2"}
 
 
@@ -962,7 +1251,7 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """requirement (the committee): a specialist sends three challenges or replies after its
-    stance, names numbers only by alias, and only the PM rules."""
+    stance, replies can retain numeric prose, and only the PM rules."""
     store, now = _floor(tmp_path, readback)
     _stances(store, now)
     with pytest.raises(ValueError, match=r"message_refused:ROLE"):
@@ -973,8 +1262,19 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
     assert challenge in _read(store, now, "PM", 4)["for_you"]
     # Resent as it stands, it answers with its first admission and spends none of the three.
     assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",)) == challenge
-    for said in ("Agreed.", "Still so."):  # distinct replies; a resend spends nothing
-        _say(store, now, "CRO", "REPLY", reply_to=challenge, text=said)
+    reply = "Keep the 5% cap."
+    _say(
+        store,
+        now,
+        "CRO",
+        "REPLY",
+        reply_to=challenge,
+        text=reply,
+        positions=[{"target": "H1", "position": "OBJECT"}],
+    )
+    kept = _read(store, now, "CRO", 0)["messages"][-1]
+    assert (kept["positions"], kept["text"]) == ({"H1": "OBJECT"}, reply)
+    _say(store, now, "CRO", "REPLY", reply_to=challenge, text="Still so.")
     with pytest.raises(ValueError, match=r"message_refused:CAP"):
         _say(store, now, "CRO", "REPLY", reply_to=challenge, text="Once more.")
     with pytest.raises(ValueError, match=r"message_refused:SHAPE"):
@@ -1332,10 +1632,12 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     from alphalattice.interface.local_application.questions import person_question
 
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 1)  # one: nothing to choose
-    asked = reads.analyst_reads_answer(tmp_path, 14)
+    asked = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
     question = person_question("review.analyst_reads")
     assert (asked["analyst_reads"], asked["next_requests"]) == ("UNANSWERED", {})  # no default
-    assert asked["person_questions"] == [question] and question["words"] in asked["ask_now"]
+    displayed = asked["person_questions"][0]
+    assert displayed["catalog_hash"] == question["catalog_hash"]
+    assert displayed["words"] in asked["ask_now"]
     assert set(question["choices"]) == {"SUBAGENTS", "IN_SESSION"}
     assert "--bundles 14 " in asked["ask_now"][-1]
     assert asked["ask_now"][-1].endswith("--question-code review.analyst_reads")
@@ -1343,15 +1645,15 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     choice["analyst_reads_bundles"] = 14
     code, decided = "review.analyst_reads", decision_hash(choice)
     coded = confirmation.model_copy(
-        update={"question": question["words"], "question_code": code, "decision_hash": decided}
+        update={"question": displayed["words"], "question_code": code, "decision_hash": decided}
     )
     assert relayed_decision(choice, coded) == coded.decision_hash
     with pytest.raises(ValueError, match=r"question_code_required:review\.analyst_reads"):
         relayed_decision(choice, coded.model_copy(update={"question_code": None}))
     kept = reads.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=14, relayed_by="c:s-1")
     assert (kept["analyst_reads"], kept["answered_for"]) == ("IN_SESSION", 14)
-    assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14)  # kept within its count
-    again = reads.analyst_reads_answer(tmp_path, 15)  # a larger cost never rides on an old answer
+    assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
+    again = reads.analyst_reads_answer(tmp_path, 15, bundle_bytes=150_000)
     assert again["analyst_reads"] == "IN_SESSION" and "--bundles 15 " in again["ask_now"][-1]
     (tmp_path / reads.ANALYST_READS_PATH).write_text('{"mode": "SUBAGENTS"}', "utf-8")
     assert reads.analyst_reads_answer(tmp_path, 2)["analyst_reads"] == "UNANSWERED"  # not its own
@@ -1373,6 +1675,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     selector = dict(floor.opened["selector"])
 
     first: list[Any] = [None]  # the workspace's first-use goal, once one is opened
+    has_open_goal = True
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
@@ -1382,7 +1685,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
                 store=store,
                 clock=lambda: now[0],
                 first_use=lambda: first[0],
-                attributed_goal=lambda _: store.head(UUID(int=7)),  # the Session's own goal
+                attributed_goal=lambda _: store.head(UUID(int=7)) if has_open_goal else None,
             ),
             workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
         )
@@ -1404,7 +1707,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert [opened["next_action"], ended["next_action"], earlier["next_action"]] == [
         "CONVENE_THE_COMMITTEE",
         "REPORT_THE_COMMITTEE",
-        "GIVE_THE_PM_VIEW",  # no floor on this publication, a daily date, the setting unanswered
+        "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
     ]
     # requirement (COMMITTEE-DAILY-SETTING): off, the PM's view with the committee offered; the
     # person's yes, or the first use's own date, convenes it.
@@ -1414,11 +1717,19 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     viewed = offered(other)
-    assert viewed["next_action"] == "GIVE_THE_PM_VIEW"
+    assert viewed["next_action"] == "COMPLETE_THE_GOAL"
+    assert "PM's view" in viewed["detail"] and "final message" in viewed["detail"]
+    assert "committee is optional" in viewed["detail"]
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
     assert viewed["next_requests"]["goal"] == read
+    has_open_goal = False
+    without_goal = offered(other)
+    assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
+    assert "goal" not in without_goal["next_requests"]
+    assert "committee is optional" in without_goal["detail"]
+    has_open_goal = True
     goals = SimpleNamespace(
         store=store, first_use=lambda: None, attributed_goal=lambda _: store.head(UUID(int=7))
     )
@@ -1473,7 +1784,9 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     tasks = SimpleNamespace(task=lambda _: SimpleNamespace(task_kind=ADVANCEMENT_TASK_KIND))
     host = SimpleNamespace(
         review=None,
-        research_updates=SimpleNamespace(publication_task={"p" * 64: UUID(TASK)}.get),
+        research_updates=SimpleNamespace(
+            produced=lambda task, name: (task, name) == (UUID(TASK), "p" * 64)
+        ),
         goals=SimpleNamespace(
             store=GoalStore(tmp_path, "workspace"), clock=lambda: NOW, first_use=lambda: None
         ),
@@ -1646,14 +1959,16 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     )
     said = next(line for line in reviewed or [] if "now: reviewed" in line)
     assert at in said and f"CRO route {committee.status_word(route)}" in said
-    way = committee.route("CRO", floor, NOW) or ()
+    way = committee.route("CRO", floor, NOW, workspace=tmp_path) or ()
     assert f"--role CRO --key {floor.key('CRO')}" in way[1] and "only final action" in way[-1]
     assert "general subagent" not in way[-1].lower()
-    assert committee.route("CRO", None, NOW) is None  # no floor: the answer file stands
+    assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
     for role in committee.ROLES[1:]:
-        offered = committee.bundle_parts(role, (readback, EVIDENCE), store, NOW, str(directory))[1]
-        assert f'--file "{(directory / "message.yaml").as_posix()}"' in offered[1]
+        offered = committee.bundle_parts(
+            role, (readback, EVIDENCE), store, NOW, str(directory), workspace=tmp_path
+        )[1]
+        assert join(["--file", (directory / "message.yaml").as_posix()], shell()) in offered[1]
         assert "<message.yaml>" not in offered[1]
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
@@ -1673,7 +1988,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         "review_selector": {
             **readback["review_selector"],
             "update_task_id": str(later),
-            "update_publication_hash": later_publication.content_hash,
+            "update_publication_hash": later_publication.review_name,
         },
     }
     later_store, _ = _floor(tmp_path / "advanced", later_book)
@@ -1694,6 +2009,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         _date_risk=lambda *_: {},
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(
+            workspace=tmp_path,
             task_control_registry=SimpleNamespace(
                 task=lambda task_id: SimpleNamespace(
                     task_kind=ADVANCEMENT_TASK_KIND,
@@ -1724,7 +2040,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     def current_standing(_, selector, *, read_update):
         exact = selector.update_publication_hash
         origin = read_update(selector.update_task_id, exact)
-        assert origin["publication"]["content_hash"] == exact, label
+        assert PortfolioUpdatePublication.model_validate(origin["publication"]).names(exact), label
         standing_reads.append((selector.update_task_id, status))
         return status
 
@@ -1738,7 +2054,10 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     caller = {"caller": "HUMAN", "read_files": None, "agent_run": None, "accepted_bundle": None}
     rebuilt = {**EVIDENCE, "explanation": "Read the rebuilt generation's Evidence gaps."}
     generations = {"original": EVIDENCE, "rebuilt": rebuilt}
-    generation_reads, standing_reads = [], []
+    generation_reads, standing_reads, binding_reads = [], [], []
+    app._session_binding = lambda *session: binding_reads.append(session)
+    specialist = copy_context()
+    specialist.run(REQUEST_PROVENANCE.set, RequestProvenance(vendor="codex", session="child-risk"))
     readings = {}
     with (
         patch.object(EvidenceReviewDelivery, "review_standing", current_standing),
@@ -1765,7 +2084,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
                 agent_role=role,
                 bundle_directory=str(directory),
             )
-            actual = review_operations.execute(app, request, **caller)
+            actual = specialist.run(review_operations.execute, app, request, **caller)
             assert len(verified) == read_count, label
             assert len(standing_reads) == len(generation_reads) == index, label
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
@@ -1773,6 +2092,14 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             readings[label] = actual["view"]
     assert any(at in line for line in readings["review re-ask"] or ())
     assert readings["new generation"] != readings["review re-ask"]
+    assert not binding_reads
+    from alphalattice.control.product_host.composition.review_updates import bundle_update
+
+    held = len(verified)  # the bundle's held book answers a review's name and its store's alike
+    with bundle_update(later):
+        for name in (later_publication.review_name, later_publication.content_hash):
+            app._advancement_readback(later, publication_hash=name)
+    assert len(verified) == held
 
 
 def test_the_risk_member_reads_the_dates_predicted_risk(tmp_path: Path, readback: dict) -> None:
@@ -1886,6 +2213,39 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     page = delivered["html"]  # the person's page names the kept rows and blocks
     assert all(text in page for text in ("Observations kept as stored", snapshot, "2016-01-04"))
     assert delivered["committee_context"] == context
+    # Through the Host's read path, a closed floor: either name exports the same sealed report.
+    host, publication = PortfolioResearchOperations, readback["publication"]
+    registry = SimpleNamespace(
+        task=lambda task_id: SimpleNamespace(
+            task_kind=ADVANCEMENT_TASK_KIND,
+            lifecycle=TaskLifecycle.SUCCEEDED,
+            record_hash=canonical_hash(str(task_id)),
+            input=SimpleNamespace(input_schema_id=SCHEMA, payload={"plan": {}}),
+        ),
+        work_items=lambda _: (),
+    )
+    app = SimpleNamespace(
+        readbacks=VerifiedReadbacks(),
+        review=None,
+        updates=object(),
+        research_updates=SimpleNamespace(readback=lambda *_, **__: {**readback, **facts}),
+        dispatcher=SimpleNamespace(clock=lambda: now[0]),
+        goals=SimpleNamespace(store=store),
+        data_issues=SimpleNamespace(rule_decisions=read),
+        _date_risk=lambda *_: facts["date_risk"],
+        _file_floor=lambda *_: None,
+        workspace_session=SimpleNamespace(workspace=tmp_path, task_control_registry=registry),
+    )
+    for name in ("_read_review_update", "_advancement_readback", "_positions"):
+        setattr(app, name, partial(getattr(host, name), app))
+    names = (publication.get("publication_hash"), publication["content_hash"])
+    assert names[0] == request.update_publication_hash and names[1] != names[0]
+    with patch.object(committee, "daily_asked", lambda _w, _g, _t, answer: answer):
+        exports = [
+            host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
+            for name in names
+        ]
+    assert exports[0] == exports[1] and exports[0]["commentary"] == said
     with pytest.raises(AuthoringError, match=r"^research_delivery\.update_subject_mismatch$"):
         export_update_delivery(
             request=replace(request, position_basis="OBSERVED_RESEARCH_ENTRY"),

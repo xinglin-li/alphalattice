@@ -505,12 +505,13 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
 
 @pytest.mark.parametrize("format", ["json", "yaml"])
 def test_a_retry_replaces_only_a_saved_refusal(
-    tmp_path: Path, capsys: Any, fake_host: Any, format: str
+    tmp_path: Path, capsys: Any, fake_host: Any, format: str, monkeypatch: Any
 ) -> None:
     """A saved refusal permits retry; accepted work and unrelated files remain protected."""
     saved = tmp_path / ("answer." + format)
     options = ["--output", str(saved), "--format", format]
-    arguments = ["--workspace", str(tmp_path), "task", "list", *options]
+    arguments = ["--workspace", str(tmp_path), "task", "list", "--view", "summary", *options]
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "data"))
     fake_host.answer = refusal = {"status": "REFUSED", "failure_code": "task_control.queue_full"}
     assert cli.main(arguments, serve=lambda _: 99) == 2
     capsys.readouterr()
@@ -532,7 +533,9 @@ def test_a_retry_replaces_only_a_saved_refusal(
         refused = json.loads(capsys.readouterr().out)
         assert refused["failure_code"] == "local_client.output_exists_choose_another_path"
         assert saved.read_text("utf-8") == held and len(fake_host.sent) == 2
-    assert cli.main(shlex.split(refused["next_commands"][0])[1:], serve=lambda _: 99) == 0
+    retry = shlex.split(refused["next_commands"][0])[1:]
+    assert "--data-root" not in retry
+    assert cli.main(retry, serve=lambda _: 99) == 0
     retried = json.loads(capsys.readouterr().out)
     assert Path(retried["output_file"]).read_text("utf-8") and retried["output_file"] != str(saved)
     assert saved.read_text("utf-8") == held and fake_host.sent[-1] == {"operation": "TASKS"}

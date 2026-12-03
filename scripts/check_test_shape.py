@@ -34,9 +34,12 @@ from devtools.architecture.git_inputs import staged_changes, staged_moves, uniqu
 from devtools.testing import os_marks
 from devtools.testing.layout import (
     REGISTRIES,
+    SEAM_SUITES,
+    collected_test_file,
     import_violations,
     new_data_file_problems,
     new_test_file_problems,
+    seam_problems,
 )
 from devtools.testing.requirements import PROVES_LINE, file_holders
 from devtools.testing.requirements import parse as parse_requirements
@@ -1039,23 +1042,50 @@ SCANNER_TEMP_LIMIT = 64
 past about 80 characters they cross the 260-character path limit and it exits 2 (1114-T1-13)."""
 
 
-def scanner_temp(default: str, environ: dict[str, str], *, windows: bool) -> str | None:
+def scanner_temp(default: str, profile: str | None, *, windows: bool) -> str | None:
     """Where semgrep's scratch and its TEMP go: the default (None), unless on Windows it is longer
-    than SCANNER_TEMP_LIMIT, as a stage's run-allocated TEMP is; then the user's own temp folder."""
-    if not windows or len(default) <= SCANNER_TEMP_LIMIT or not environ.get("LOCALAPPDATA"):
+    than SCANNER_TEMP_LIMIT, as a stage's run-allocated TEMP is; then the temp folder of the
+    account's own profile."""
+    if not windows or len(default) <= SCANNER_TEMP_LIMIT or not profile:
         return None
-    return str(Path(environ["LOCALAPPDATA"]) / "Temp")
+    return str(Path(profile) / "AppData" / "Local" / "Temp")
+
+
+@lru_cache(maxsize=1)
+def _account_profile() -> str | None:
+    """The profile folder Windows holds for this process's account. USERPROFILE and LOCALAPPDATA
+    cannot answer: a test process points them at a home of its own, deep in the run's TEMP and
+    with no Temp folder, and the scan's short TEMP must exist."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    open_token = ctypes.WinDLL("advapi32").OpenProcessToken
+    profile_of = ctypes.WinDLL("userenv").GetUserProfileDirectoryW
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    open_token.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    profile_of.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    token, size = wintypes.HANDLE(), wintypes.DWORD(1024)
+    if not open_token(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        return None
+    folder = ctypes.create_unicode_buffer(size.value)
+    try:
+        return folder.value if profile_of(token, folder, ctypes.byref(size)) else None
+    finally:
+        kernel.CloseHandle(token)
 
 
 def _scanner_folder(prefix: str) -> tempfile.TemporaryDirectory[str]:
     return tempfile.TemporaryDirectory(
         prefix=prefix,
-        dir=scanner_temp(tempfile.gettempdir(), dict(os.environ), windows=os.name == "nt"),
+        dir=scanner_temp(tempfile.gettempdir(), _account_profile(), windows=os.name == "nt"),
     )
 
 
 def _semgrep_environment(root: Path) -> dict[str, str]:
-    short = scanner_temp(tempfile.gettempdir(), dict(os.environ), windows=os.name == "nt")
+    short = scanner_temp(tempfile.gettempdir(), _account_profile(), windows=os.name == "nt")
     return {
         **os.environ,
         **({"TEMP": short, "TMP": short} if short else {}),
@@ -1431,7 +1461,9 @@ def _sql(node: ast.AST, values: dict[str, str]) -> str:
     return ""
 
 
-def _lint(path: str, tree: ast.Module) -> set[str]:
+def _lint(path: str, tree: ast.Module, judged_with: ast.Module | None = None) -> set[str]:
+    """Static findings in `tree`; its debt is read with the connection factories `judged_with`,
+    the changed tree, declares, so a newly typed factory reveals old writes, not added ones."""
     imports = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -1461,7 +1493,8 @@ def _lint(path: str, tree: ast.Module) -> set[str]:
     definitions = list(_definitions(tree))
     factories = {
         node.name
-        for _name, node in definitions
+        for source in ((tree,) if judged_with is None else (tree, judged_with))
+        for _name, node in _definitions(source)
         if called(getattr(node, "returns", None)) == "duckdb.DuckDBPyConnection"
     }
     for _name, unit in [("", tree), *definitions]:
@@ -2052,7 +2085,7 @@ def problems(
         if path.endswith(".py"):
             found += undocumented(path, old, new, docstrings)
             before, after = _tree(old or ""), _tree(new)
-            debt = Counter(line.split(": ", 1)[1] for line in _lint(path, before))
+            debt = Counter(line.split(": ", 1)[1] for line in _lint(path, before, after))
             current = sorted(_lint(path, after))
             counts = Counter(line.split(": ", 1)[1] for line in current)
             found += [
@@ -2422,6 +2455,26 @@ def main(argv: list[str] | None = None) -> int:
         print("TEST-LAYOUT test listing unreadable; restore the Git index", file=sys.stderr)
         return 1
     found += unpackaged_test_dirs(staged, tracked.stdout.split("\0"))
+    removed = (  # a suite's deletion or rename source leaves its seam to be checked again
+        _git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", parents[0], "HEAD")
+        if args.base
+        else _git("diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D")
+    )
+    if removed.returncode:
+        print("TEST-SEAM removed files unreadable; restore the Git index", file=sys.stderr)
+        return 1
+    changed = [*staged, *removed.stdout.split("\0")]
+    if any(p == "pyproject.toml" or p.startswith(SEAM_SUITES) for p in changed):
+        suites = [
+            p
+            for p in tracked.stdout.split("\0")
+            if p.startswith(SEAM_SUITES) and collected_test_file(p)
+        ]
+        seams = _blobs([head + "pyproject.toml"] + [head + p for p in suites])
+        found += seam_problems(
+            seams.get(head + "pyproject.toml", ""),
+            {p: seams[head + p] for p in suites if head + p in seams},
+        )
     added = [p for p in candidates if all(parent + ":" + p not in texts for parent in parents)]
     if added:
         try:

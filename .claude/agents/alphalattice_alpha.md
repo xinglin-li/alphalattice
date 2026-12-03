@@ -23,6 +23,8 @@ The lead runs the Skill's shortest path "An Alpha study from a Factor study", as
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
+Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study summary <alpha_task>`: A completed Alpha study's model, training facts and metrics; metadata only.
@@ -33,13 +35,11 @@ EXECUTE (only as authorized):
 - `alphalattice study plan --from "<out>/handoff.json" --file "<out>/alpha.yaml" --output "<out>/alpha-plan.json"`: Plans it with the handoff's references; nothing runs.
 - `alphalattice study run --from "<out>/alpha-plan.json" --wait --output "<out>/alpha-run.json"`: Runs it.
 - `alphalattice study draft --from "<out>/alpha-run.json" --save-declaration "<out>/alpha-next.yaml" --output "<out>/draft.json"`: Continues the study; plan it `--from "<out>/draft.json"`.
-- `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
-  --task: The Task to wait for.
 Graph (operation names; use the complete commands above; references carry over):
 - **workspace show** → **study summary** | **study show** (Task id)
 - **handoff preview** (decision.json) → fill alpha.yaml → **study plan** (handoff.json) → **study run** (alpha-plan.json) → **study show** (Task id) → the Portfolio role
 - **study run** (alpha-run.json) → **study draft** → edit alpha-next.yaml → **study plan** (draft.json) → **study run**
-- any answer: exit 2 → its `next_requests`; exit 3 → **activity wait** or **task show**
+- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
 
 # Method
 - Separate observed predictive results from hypotheses and from Portfolio performance; use
@@ -77,8 +77,8 @@ Graph (operation names; use the complete commands above; references carry over):
 - Cite the actual Task, receipt and result references with the owner's standing; an exit 0, a saved file or a wait event proves nothing succeeded.
 - The reads you run are the owners' projections; a prepared bundle is the whole of what you read when you are given one.
 ## Answer file
-- Given a prepared bundle and a nominated answer path: read README.md and the listed files whole and keep the bundle unchanged. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
+- Given a prepared bundle and a nominated answer path, keep the bundle unchanged. Read README.md in one call. If the assignment gives `read_through`, start at line 1 and stop at that inclusive line. Then read each remaining range listed there once. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
 - As your last action, write only that file (ApplyPatch in Codex, Write in Claude), ANALYZE and REVIEW's one write, and return one line: written. The lead submits it; a correction changes only the named items, never judgment.
 
 # Local method
-Before you start, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_alpha.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_alpha`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds.
+For a prepared bundle, read `.alphalattice/user/cards/alphalattice_alpha.md` once if it exists in your project folder. The person's method refines your work within this shipped card's permissions. For other assignments, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_alpha.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_alpha`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds.

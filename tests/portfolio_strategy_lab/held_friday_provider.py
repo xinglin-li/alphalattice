@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import asdict
 from datetime import UTC, datetime, time
-from hashlib import sha256
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.preflight import resolve_trading_session_authority
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
@@ -88,7 +87,7 @@ def prepare_friday_sector(provider, market, manifest, now, gate):
         manifest=manifest,
         provider=provider,
         artifact_root=market.workspace / "staging" / "sector-reference",
-        staging_id="fixture-friday-" + manifest.revision_sha256,
+        staging_id=canonical_hash(["fixture-friday", manifest.revision_sha256]),
         activation_coordinator=coordinator,
     )
     assert stager.acquire(observed_at=now).status == "completed"
@@ -136,7 +135,7 @@ def append_friday(provider, market, manifest, target):
                 provider_symbol=listing.provider_symbol,
                 sector_name=example.sector_name,
                 sector_key=example.sector_key,
-                payload_hash=sha256(("fixture-sector:" + listing.listing_id).encode()).hexdigest(),
+                payload_hash=canonical_hash(["fixture-sector", listing.listing_id]),
             )
 
     def sector(*, provider_symbol):
@@ -145,34 +144,27 @@ def append_friday(provider, market, manifest, target):
     provider.fetch_current_sector = sector
     for index, listing in enumerate(listings):
         # Preserve the complete held name/key/payload and provider-symbol identity.
-        held = market.raw_bars(listing.listing_id, through=target)
-        assert held and held[-1].session_date < target
-        values = [
-            {
-                key: value
-                for key, value in asdict(bar).items()
-                if key not in {"listing_id", "provider"}
-            }
-            for bar in held
-        ]
+        held = market.raw_bar_tables({listing.listing_id: None}, through=target)[listing.listing_id]
+        values = held.drop_columns(["listing_id", "provider"]).to_pylist()
+        assert values and values[-1]["session_date"] < target
         # An asymmetric, nonconstant new observation, with no action or restatement.
         ratio = 1.0005 + (index % 7) * 0.0001
-        last = held[-1]
+        last = values[-1]
         values.append(
             {
                 "session_date": target,
-                "open": last.close * ratio * 0.999,
-                "high": last.close * ratio * 1.002,
-                "low": last.close * ratio * 0.998,
-                "close": last.close * ratio,
-                "volume": last.volume + index + 1,
+                "open": last["close"] * ratio * 0.999,
+                "high": last["close"] * ratio * 1.002,
+                "low": last["close"] * ratio * 0.998,
+                "close": last["close"] * ratio,
+                "volume": last["volume"] + index + 1,
             }
         )
         bars[listing.provider_symbol] = values
         listing_bars[listing.listing_id] = values
         actions[listing.listing_id] = market.actions(listing.listing_id)
         prior = market.provider_adjusted_closes(listing.listing_id, through=target)
-        assert prior and prior[-1].session_date == last.session_date
+        assert prior and prior[-1].session_date == last["session_date"]
         adjusted[listing.listing_id] = (
             *prior,
             ProviderAdjustedClosePoint(

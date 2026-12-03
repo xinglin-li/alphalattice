@@ -10,22 +10,23 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
-    provider_adjusted_ratio_diagnostics,
+    FeatureAdmissionBlocked,
+    adjusted_ratio_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 
@@ -37,6 +38,11 @@ ADJUSTMENT_SEGMENTS = "adjustment_segments"
 
 class ActionAuditScopeInsufficient(ValueError):
     """A rolling action audit needs a wider provider observation to reconcile safely."""
+
+
+def projection_refusal_listing(error: ValueError) -> str | None:
+    """Return the refused listing when the audit's projection established it."""
+    return error.audit_listing_id if isinstance(error, FeatureAdmissionBlocked) else None
 
 
 @dataclass(frozen=True)
@@ -103,25 +109,34 @@ def receipt_payload(
     item: ActionAuditObservation,
     *,
     active: tuple[CorporateActionEvent, ...],
-    bars: tuple[RawDailyBar, ...],
+    sessions: np.ndarray,
+    closes: np.ndarray,
     mapping_revision: str,
     raw_digest: str,
     action_evidence: str,
     action_set_digest: str,
     adjusted_digest: str,
 ) -> dict[str, object]:
-    """One observation's receipt payload over bars that cover its adjusted closes exactly."""
-    diagnostics = provider_adjusted_ratio_diagnostics(
-        bars,
-        tuple(
-            event
-            for event in active
-            if item.history_start <= event.effective_date <= item.history_end
-        ),
-        item.adjusted_closes,
-        daily_price_basis=manifest.profile.daily_price_basis,
-    )
-    mismatches = tuple(entry for entry in diagnostics if entry.difference_bps > 5.0)
+    """One observation's receipt payload over bars that cover its adjusted closes exactly,
+    given as columns: their distinct sessions (``datetime64[D]``) and closes."""
+    try:
+        _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_columns(
+            item.listing_id,
+            item.provider,
+            sessions,
+            closes,
+            tuple(
+                event
+                for event in active
+                if item.history_start <= event.effective_date <= item.history_end
+            ),
+            item.adjusted_closes,
+            daily_price_basis=manifest.profile.daily_price_basis,
+        )
+    except FeatureAdmissionBlocked as error:
+        error.audit_listing_id = item.listing_id
+        raise
+    mismatches = compared[difference_bps > 5.0]
     return {
         "listing_id": item.listing_id,
         "provider": item.provider,
@@ -134,12 +149,12 @@ def receipt_payload(
         "action_set_hash": action_set_digest,
         "action_evidence_hash": action_evidence,
         "provider_adjusted_close_evidence_hash": adjusted_digest,
-        "max_adjusted_close_difference_bps": max(
-            (entry.difference_bps for entry in diagnostics), default=0.0
+        "max_adjusted_close_difference_bps": (
+            float(difference_bps.max()) if len(difference_bps) else 0.0
         ),
         "adjusted_close_mismatch_count": len(mismatches),
         "first_adjusted_close_mismatch_session": (
-            mismatches[0].session_date if mismatches else None
+            mismatches[0].astype(object) if len(mismatches) else None
         ),
         "diagnostic_policy_hash": ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
         "observed_at": item.observed_at,
@@ -295,52 +310,67 @@ def adjusted_stage(
     provider: str,
     closes: Mapping[date, float],
     observed_at: datetime,
-    digest: Callable[[object], str],
 ) -> pa.Table:
-    """These adjusted closes of the listing as rows to write, each with its payload hash."""
-    return pa.Table.from_pylist(
-        [
-            {
-                "listing_id": listing_id,
-                "provider": provider,
-                "session_date": day,
-                "adjusted_close": value,
-                "payload_hash": digest([listing_id, provider, day.isoformat(), value]),
-                "updated_at": observed_at,
-            }
-            for day, value in sorted(closes.items())
-        ]
+    """These adjusted closes of the listing as columns to write, in session order; each row's
+    payload hash is the engine's (``adjusted_close_hash_sql``)."""
+    sessions = sorted(closes)
+    return pa.table(
+        {
+            "listing_id": pa.array([listing_id] * len(sessions), pa.string()),
+            "provider": pa.array([provider] * len(sessions), pa.string()),
+            "session_date": pa.array(sessions, pa.date32()),
+            "adjusted_close": pa.array([closes[day] for day in sessions], pa.float64()),
+            "updated_at": pa.array([observed_at] * len(sessions), pa.timestamp("us")),
+        }
     )
 
 
-def record_revision(connection: Any, revision: Any, observed_at: datetime) -> None:
-    """Keep a refresh's adjusted-series revision, once by its receipt."""
+def record_series_revisions(
+    connection: Any, revisions: Sequence[Any], observed_at: datetime
+) -> None:
+    """Keep refreshes' adjusted-series revisions, observed at `observed_at`, each once by its
+    receipt, in one statement."""
+    if not revisions:
+        return
+    columns = list(
+        zip(
+            *(
+                (
+                    revision.receipt_hash,
+                    revision.listing_id,
+                    revision.provider,
+                    revision.prior_series_hash,
+                    revision.next_series_hash,
+                    revision.scope_start,
+                    revision.scope_end,
+                    revision.full_history,
+                    revision.changed_value_count,
+                    json.dumps(
+                        [item.isoformat() for item in revision.changed_return_sessions],
+                        separators=(",", ":"),
+                    ),
+                    revision.session_set_changed,
+                    revision.uniform_rescale,
+                    revision.source_receipt_hash,
+                    observed_at,
+                    json.dumps(revision.disclosed, sort_keys=True) if revision.disclosed else None,
+                )
+                for revision in revisions
+            ),
+            strict=True,
+        )
+    )
     connection.execute(
         """
-        INSERT INTO provider_adjusted_series_revision VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        ) ON CONFLICT (receipt_hash) DO NOTHING
+        INSERT INTO provider_adjusted_series_revision
+        SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
+               unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::DATE[]), unnest(?::DATE[]),
+               unnest(?::BOOLEAN[]), unnest(?::BIGINT[]), unnest(?::VARCHAR[]),
+               unnest(?::BOOLEAN[]), unnest(?::BOOLEAN[]), unnest(?::VARCHAR[]),
+               unnest(?::TIMESTAMP[]), unnest(?::VARCHAR[])
+        ON CONFLICT (receipt_hash) DO NOTHING
         """,
-        [
-            revision.receipt_hash,
-            revision.listing_id,
-            revision.provider,
-            revision.prior_series_hash,
-            revision.next_series_hash,
-            revision.scope_start,
-            revision.scope_end,
-            revision.full_history,
-            revision.changed_value_count,
-            json.dumps(
-                [item.isoformat() for item in revision.changed_return_sessions],
-                separators=(",", ":"),
-            ),
-            revision.session_set_changed,
-            revision.uniform_rescale,
-            revision.source_receipt_hash,
-            observed_at,
-            json.dumps(revision.disclosed, sort_keys=True) if revision.disclosed else None,
-        ],
+        [list(column) for column in columns],
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -23,7 +24,11 @@ from alphalattice.capabilities.domain_contracts.domain.errors import (
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
-from alphalattice.capabilities.domain_contracts.sealing import seal_model
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_model,
+    seal_payload_digest,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
 from alphalattice.control.data_platform.contracts import DataRemediationExecutionReceipt
 from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
@@ -61,15 +66,6 @@ from alphalattice.control.product_host.composition.research_workspace import (
     update_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
-from alphalattice.control.product_host.data_preparation.host import (
-    PreFactorWorkspaceHost,
-    ProductWorkspacePaths,
-)
-from alphalattice.control.product_host.data_preparation.remediation import (
-    WorkspaceDataIssueApplication,
-    preparation_replan_refusal,
-    superseded_preparations,
-)
 from alphalattice.control.product_host.maintenance.data_update import (
     PROFILE,
     PreparationInputAfterDate,
@@ -83,20 +79,13 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     publish_prepared_factor_inputs,
     read_factor_bundle,
 )
-from alphalattice.control.product_host.research_authoring.feature_activations import (
-    workspace_feature_catalog,
-)
-from alphalattice.control.product_host.storage.contracts import (
-    StorageBudgetResolution,
-    storage_input_estimate,
-)
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.plan_previews import (
     PLAN_PREVIEWS_DIRECTORY,
     PreviewRegistry,
 )
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
-from alphalattice.control.task_control.child import ChildStartFailed
+from alphalattice.control.task_control.child import ChildStartFailed, stop_task_workers
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -118,6 +107,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.feature_engine.inputs.gateway import FeatureInputPolicy
+from alphalattice.foundation.feature_engine.runtime.service import PREPARATION_HOST_LISTINGS
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
     CurrentUniverseOnboardingOutcome,
@@ -137,10 +127,15 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
+from alphalattice.kernel.execution import EVENTS, ExecutionStopped
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 TASK_KIND = "workspace_preparation"
 STAGES = ("freeze_sources", "prepare_data", "prepare_features", "publish_inputs", "verify_inputs")
 PUBLISHING = "publishing"
+ONBOARDING = "onboarding"
+"""The onboarding a preparation's data stage runs, recorded once as it starts; its preview reads
+that onboarding alone."""
 """Each manifest a preparation is about to publish, recorded under the mutation gate before the
 write, so a request in between finds the Host's own manifest owned (the stage record follows)."""
 
@@ -239,7 +234,7 @@ class ListingActivitySnapshot(BaseModel):  # type: ignore[misc]
     written_at: AwareDatetime
     counts: ListingActivityCounts
     rows: tuple[ListingActivityRow, ...]
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_bounds(self) -> ListingActivitySnapshot:
@@ -327,6 +322,7 @@ class _ListingActivityDelivery:
         # the counts by what this listing left and what it entered: a retained listing
         # whose audit fails while it is still PENDING adds a failure and revokes nothing;
         # one that fails after its quality admission gives that admission back.
+
         prior = self.states.get(observation.listing_id, observation.run_start_state)
         state = observation.state
         self.states[observation.listing_id] = state
@@ -385,6 +381,7 @@ class _ListingActivityDelivery:
     def _attempt(self, now: datetime) -> None:
         # The coalescing budget restarts at every attempt, refused or not: a refusal costs
         # one bounded wait per budget, never one per unit.
+
         self.pending = 0
         self.attempted_at = now
         data: dict[str, Any] = {
@@ -471,6 +468,7 @@ class WorkspacePreparationPlan(BaseModel):  # type: ignore[misc]
         Raises:
             pydantic.ValidationError: Fields or declared consistency violate the concrete model.
         """
+
         return seal_model(cls, values, field="plan_hash")
 
     def target_changed(self, latest: date) -> bool:
@@ -559,6 +557,7 @@ class WorkspacePreparationApplication:
         )
 
     def _gate(self) -> WorkspaceReadinessGate:
+
         return build_workspace_readiness(
             MarketDataRepository(self.session.workspace),
             profile_path=PROFILE,
@@ -590,6 +589,7 @@ class WorkspacePreparationApplication:
 
     def task_subject(self, task: TaskRecord) -> dict[str, object]:
         """Read the admitted date from this owner's canonical Task, without delegation IO."""
+
         try:
             if task.task_kind != TASK_KIND:
                 raise ValueError("workspace_preparation.task_not_admitted")
@@ -602,6 +602,8 @@ class WorkspacePreparationApplication:
         self, latest: TaskRecord | None, successor: TaskRecord | None, inputs: object
     ) -> tuple[dict[str, object], bool]:
         """Read data once when a prepared input discloses it or a stopped Task owes a choice."""
+        from .remediation import WorkspaceDataIssueApplication  # lazy: not at start
+
         stopped = bool(
             latest
             and successor is None
@@ -620,6 +622,7 @@ class WorkspacePreparationApplication:
 
     def binding_current(self, task: TaskRecord) -> bool:
         """The preparation owner alone decides whether a sealed implementation can continue."""
+
         return is_current(
             IMPLEMENTATION_ROLE, self._stored_plan(task).implementation_hash, _implementation()
         )
@@ -631,6 +634,7 @@ class WorkspacePreparationApplication:
         wrong-kind selections refuse by name. A bare read discovers the latest preparation,
         or the workspace's verified inputs when no preparation exists.
         """
+
         manifest = read_research_workspace_manifest(self.session.workspace)
         tasks = self.tasks()
         latest = tasks[-1] if tasks else None
@@ -652,7 +656,12 @@ class WorkspacePreparationApplication:
                 }
             latest = selected
         workspace_inputs = [v.model_dump(mode="json") for v in manifest.experiment_inputs or ()]
-        published = self._load(latest.task_id, STAGES[4], optional=True) if latest else None
+        # Task Control records success with the final verification receipt.
+        published = (
+            self._load(latest.task_id, STAGES[4], optional=True)
+            if latest is not None and latest.lifecycle is TaskLifecycle.SUCCEEDED
+            else None
+        )
         inputs = (
             [v for v in workspace_inputs if v["binding_hash"] == published["binding_hash"]]
             if published is not None
@@ -772,6 +781,94 @@ class WorkspacePreparationApplication:
             **self.activity_readback(latest),
         }
 
+    def preview(self, task_id: UUID | None = None) -> dict[str, Any]:
+        """PREPARATION_PREVIEW: what a person can see while a preparation runs, read-only.
+
+        Once its sources are frozen, the universe it prepares; once its data stage has loaded
+        listings, a preliminary market view over them (`onboarding_preview`, bound to the
+        onboarding this Task's data stage ran, its ONBOARDING record): each loaded listing's recent
+        moves, and the loaded set's breadth. A preparation that reused the workspace's qualified
+        data loads nothing and says so (PREVIEW_UNAVAILABLE). `state` says in one sentence what
+        the view is. Nothing is written or sealed, and no stage, study or review reads it.
+        """
+        tasks = self.tasks()
+        task = (
+            next((t for t in tasks if t.task_id == task_id), None)
+            if task_id is not None
+            else (tasks[-1] if tasks else None)
+        )
+        if task is None:
+            return {"status": "REFUSED", "failure_code": "workspace_preparation.task_not_found"}
+        body: dict[str, Any] = {
+            "task_id": str(task.task_id),
+            "lifecycle": task.lifecycle.value,
+            "current_stage": task.active_work_item_id,
+        }
+        sources = self._load(task.task_id, STAGES[0], optional=True)
+        if sources is None:
+            return {
+                "status": "PREVIEW_WAITING",
+                **body,
+                "state": "The universe is shown once the preparation has frozen its sources.",
+            }
+        candidate = sources.get("candidate")
+        if candidate is None:  # stage 1 reused the workspace's qualified data: nothing loads
+            return {
+                "status": "PREVIEW_UNAVAILABLE",
+                **body,
+                "source_mode": sources.get("source_mode"),
+                "state": "This preparation reuses the workspace's qualified local data, so no "
+                "listings load and there is no preliminary view; its inputs are read when it ends.",
+            }
+        names = {
+            str(item["symbol"]): str(item["source_memberships"][0]["company_name"])
+            for item in candidate["candidates"]
+            if item["source_memberships"]
+        }
+        indexes: dict[str, int] = {}
+        for item in candidate["candidates"]:
+            for index in {str(m["index"]) for m in item["source_memberships"]}:
+                indexes[index] = indexes.get(index, 0) + 1
+        universe = {
+            "listings": len(candidate["candidates"]),
+            "by_index": dict(sorted(indexes.items())),
+            "as_of": candidate["as_of_timestamp"],
+        }
+        owned = self._load(task.task_id, ONBOARDING, optional=True)
+        market = (
+            MarketDataRepository(self.session.workspace).onboarding_preview(
+                str(owned["onboarding_id"])
+            )
+            if owned is not None and (self.session.workspace / "market-data.duckdb").is_file()
+            else None
+        )
+        ready = task.lifecycle is TaskLifecycle.SUCCEEDED
+        loaded, total = (market["loaded"], market["candidates"]) if market else (0, len(names))
+        if market:
+            rows = market["listings"]
+            for row in rows:
+                row["name"] = names.get(str(row.get("symbol")))
+            moves = sorted(r["return_1m"] for r in rows if r.get("return_1m") is not None)
+            market["breadth"] = {
+                "listings_with_a_month": len(moves),
+                "share_up_1m": round(sum(m > 0 for m in moves) / len(moves), 4) if moves else None,
+                "median_return_1m": moves[len(moves) // 2] if moves else None,
+            }
+        return {
+            "status": "PREVIEW",
+            **body,
+            "preliminary": not ready,
+            "state": "Research inputs ready; this view is over the listings the preparation loaded."
+            if ready
+            else f"{loaded} of {total} listings loaded; preliminary, not research inputs, "
+            "and it changes as listings load.",
+            "universe": universe,
+            "market": market,
+            "hydration": (self._load(task.task_id, "progress", optional=True) or {}).get(
+                "hydration"
+            ),
+        }
+
     def activity_readback(self, task: TaskRecord | None) -> dict[str, Any]:
         """Read task-bound work once, keeping its sample and actual work clocks separate."""
         work = self.telemetry.work_progress(task) if task else None
@@ -803,6 +900,8 @@ class WorkspacePreparationApplication:
         Returns:
             The refusal code that names why, or None when a plan resumes it.
         """
+        from .remediation import preparation_replan_refusal  # lazy: not at start
+
         refused: str | None = preparation_replan_refusal(
             self.session.task_control_registry, self.session.workspace, task
         )
@@ -832,6 +931,7 @@ class WorkspacePreparationApplication:
     def _resume_progress(self, task: TaskRecord) -> dict[str, Any]:
         """A stopped preparation's progress, its confirm refused by name where no resume can make
         progress, by the rule its readback offers the confirm by."""
+
         if task.lifecycle is TaskLifecycle.BLOCKED and (refused := self.replan_refusal(task)):
             raise ValueError(refused)
         progress: dict[str, Any] = self._load(task.task_id, "progress", optional=True) or {}
@@ -846,6 +946,7 @@ class WorkspacePreparationApplication:
         now: datetime,
     ) -> WorkspacePreparationPlan | dict[str, Any]:
         """Admit exact local/predecessor coverage or bind new acquisition to the date's cutoff."""
+
         existing_inputs, predecessor = None, None
         if resume is not None:
             task = self.session.task_control_registry.task(resume)
@@ -907,6 +1008,8 @@ class WorkspacePreparationApplication:
         requested_information_cutoff_at: datetime | None = None,
     ) -> dict[str, Any]:
         """Preview preparation or exact recovery within its retained date and authority."""
+        from .remediation import superseded_preparations  # lazy: not at start
+
         recovery = (
             self.session.task_control_registry.task(recovery_task_id)
             if recovery_task_id is not None
@@ -1243,6 +1346,7 @@ class WorkspacePreparationApplication:
         self, plan_hash: str, formation: date | None, cutoff: datetime | None
     ) -> None:
         """A retained Task or runnable preview cannot cross the workspace's dated boundary."""
+
         if formation is None:
             return
         retained = next(
@@ -1282,6 +1386,7 @@ class WorkspacePreparationApplication:
             ValueError: Caller, retry time, preview/source/predecessor scope is invalid or another
                 task must finish or recover.
         """
+
         with self.session.mutation_gate.hold():
             # Revocation and admission share the mutation gate: a check made before
             # acquiring it cannot authorize work after a concurrent revocation.
@@ -1309,6 +1414,7 @@ class WorkspacePreparationApplication:
             plan = self._planned(plan_hash)
             if plan is None:
                 raise ValueError("workspace_preparation.preview_required")
+            require_no_pending_cleanup(self.session.workspace)
             resume = plan.predecessor_task_id
             if plan.existing_inputs is None:
                 self._sources_allowed()
@@ -1376,6 +1482,7 @@ class WorkspacePreparationApplication:
             return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
 
     def _require(self, plan: WorkspacePreparationPlan) -> None:
+
         through = cutoff.date() if (cutoff := plan.information_cutoff_at) else None
         current = read_research_workspace_manifest(self.session.workspace)
         restored = current.with_bindings(
@@ -1462,14 +1569,19 @@ class WorkspacePreparationApplication:
         return self.telemetry.path(task_id, name)
 
     def _load(self, task_id: UUID, name: str, *, optional: bool = False) -> dict[str, Any] | None:
+
+        from ..storage.contracts import StorageBudgetResolution  # lazy: not at start
+
         path = self._path(task_id, name)
         if not path.exists() and optional:
             return None
         data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("workspace_preparation.stage_tampered")
-        if data["content_hash"] != canonical_hash(
-            {k: v for k, v in data.items() if k != "content_hash"}
+        content_hash = data["content_hash"]
+        content = {key: value for key, value in data.items() if key != "content_hash"}
+        if content_hash != scoped_payload_digest(
+            content, "content_hash", content_hash, digest=canonical_hash
         ):
             raise ValueError("workspace_preparation.stage_tampered")
         if data["task_id"] != str(task_id) or data["stage"] != name:
@@ -1501,13 +1613,14 @@ class WorkspacePreparationApplication:
     def _save(
         self, task: TaskRecord, name: str, values: dict[str, Any], *, progress: bool = False
     ) -> dict[str, Any]:
+
         data = {
             "task_id": str(task.task_id),
             "input_hash": task.input.input_hash,
             "stage": name,
             **values,
         }
-        data["content_hash"] = canonical_hash(data)
+        data["content_hash"] = seal_payload_digest("content_hash", data, digest=canonical_hash)
         existing = self._load(task.task_id, name, optional=True)
         if existing is not None and not progress:
             if existing != data:
@@ -1515,6 +1628,18 @@ class WorkspacePreparationApplication:
             return existing
         self.telemetry.replace_json(self._path(task.task_id, name), data)
         return data
+
+    def _listings_progress(self, task: TaskRecord, values: dict[str, Any]) -> None:
+        """Keep the data stage's listing counts, the "0 of N" and then each chunk's, and tell a
+        STATUS follow on this Task, which reads them back (`listings_loaded`)."""
+        self._save(task, "progress", values, progress=True)
+        EVENTS.publish(("task", str(task.task_id)))
+
+    def listings_loaded(self, task_id: UUID) -> int | None:
+        """The listings this preparation's data stage has loaded so far, from its progress
+        record; None outside that stage's counts. A STATUS follow wakes on its change."""
+        loaded = (self._load(task_id, "progress", optional=True) or {}).get("raw_ready")
+        return None if loaded is None else int(loaded)
 
     def _bound_progress_sink(
         self,
@@ -1649,7 +1774,17 @@ class WorkspacePreparationApplication:
             expected_task_hash: Optional optimistic task identity.
         """
         task = self.session.task_control_registry.task(task_id)
-        self.session.execute_admitted(task, self, self.clock, expected_task_hash)
+        self.session.execute_admitted(
+            task, self, self.clock, expected_task_hash, warm_workers=self._warm_feature_workers
+        )
+
+    def _warm_feature_workers(self, task: TaskRecord) -> bool | None:
+        """Start the larger preparation's workers once its source size is known."""
+        frozen = self._load(task.task_id, STAGES[0], optional=True)
+        if frozen is None:
+            return None
+        listings = frozen.get("input_estimate", {}).get("active_listing_count")
+        return not (type(listings) is int and 0 < listings <= PREPARATION_HOST_LISTINGS)
 
     def owns_published_manifest(self, manifest_hash: str) -> bool:
         """Check retained preparation publication records for one exact manifest identity.
@@ -1705,6 +1840,7 @@ class WorkspacePreparationApplication:
         Returns:
             Ready checkpoint evidence or a bounded named storage/runtime/validation refusal.
         """
+
         try:
             plan = self._of(task)
             stage = work_item.stage_id
@@ -1732,17 +1868,32 @@ class WorkspacePreparationApplication:
                     ),
                 ),
             )
-        except ChildStartFailed:
+        except (ChildStartFailed, ExecutionStopped):
             raise
         except (ValueError, OSError, RuntimeError) as error:
-            return StageExecutionResult(
-                StageDisposition.BLOCKED,
-                failure_code=(
-                    error.failure.code
-                    if isinstance(error, WorkspaceConflictError)
-                    else str(getattr(error, "failure_code", str(error)))[:120]
-                ),
+            return self._blocked_preparation(error)
+
+    @staticmethod
+    def _blocked_preparation(error: ValueError | OSError | RuntimeError) -> StageExecutionResult:
+        """A stage's refusal by its code; a file another program held past the shared retry
+        also keeps that file's whole path, its message as written, as the cause."""
+        held = isinstance(error, WorkspaceConflictError) and (
+            error.failure.code == "catalog.replace_blocked"
+        )
+        return StageExecutionResult(
+            StageDisposition.BLOCKED,
+            failure_code=(
+                error.failure.code
+                if isinstance(error, WorkspaceConflictError)
+                else str(getattr(error, "failure_code", str(error)))[:120]
+            ),
+            failure_cause=StageFailureCause(
+                exception_type=type(error.__cause__ or error).__name__[:120],
+                detail=str(error)[:400],
             )
+            if held
+            else None,
+        )
 
     def _perform(
         self,
@@ -1751,6 +1902,9 @@ class WorkspacePreparationApplication:
         stage: str,
         execution: TaskExecution,
     ) -> dict[str, Any] | StageExecutionResult:
+
+        from ..storage.contracts import storage_input_estimate  # lazy: not at start
+
         root = self.session.workspace
 
         def cancelled() -> bool:
@@ -1854,6 +2008,10 @@ class WorkspacePreparationApplication:
             # The runner announces each listing unit it records; kept beside this
             # Task bound to this execution and stage, bounded and coalesced, with the
             # counts seeded from the units the store already holds.
+            # The onboarding this preparation runs, which its preview reads, never a later one
+            # sharing its candidate manifest (a maintenance retry of its failed candidates).
+            self._save(task, ONBOARDING, {"onboarding_id": onboarding.runner.onboarding_id})
+            onboarding.runner.hydration_workers = 4
             retained = onboarding.runner.retained_progress()
             activity = self._bound_listing_observer(task, execution, stage, retained)
             onboarding.runner.listing_observer = activity.observe
@@ -1861,10 +2019,15 @@ class WorkspacePreparationApplication:
                 # The denominator is known once the sources are captured and the
                 # units admitted: say "0 of N" (or a continuation's retained counts)
                 # before the first chunk returns, not after it.
-                self._save(task, "progress", self._progress_values(stage, retained), progress=True)
+                self._listings_progress(task, self._progress_values(stage, retained))
             minimum_target_listings = FeatureInputPolicy().minimum_sector_size
             deferred: StageExecutionResult | None = None
-            while True:
+            outcome = None
+            # This execution's hydration rate, in the stage's per-chunk progress record: the
+            # listings it loaded over the seconds it has run, measured on the monotonic clock.
+            # Telemetry, never authority.
+            began, loaded_before = time.monotonic(), retained.raw_ready
+            while outcome is None or outcome.status is CurrentUniverseOnboardingStatus.RUNNING:
                 if cancelled():
                     return StageExecutionResult(StageDisposition.CANCELLED)
                 self._capacity(task)
@@ -1888,11 +2051,14 @@ class WorkspacePreparationApplication:
                         failure_cause=StageFailureCause.from_facts(error.cause),
                     )
                 activity.flush(outcome)
-                self._save(task, "progress", self._progress_values(stage, outcome), progress=True)
+                seconds = round(time.monotonic() - began, 3)
+                loaded = outcome.raw_ready - loaded_before
+                rate = round(loaded / seconds, 3) if seconds > 0 else None
+                hydration = {"seconds": seconds, "listings": loaded, "listings_per_second": rate}
+                values = {**self._progress_values(stage, outcome), "hydration": hydration}
+                self._listings_progress(task, values)
                 if deferred is not None:
                     return deferred
-                if outcome.status is not CurrentUniverseOnboardingStatus.RUNNING:
-                    break
             if outcome.status is not CurrentUniverseOnboardingStatus.COMPLETED:
                 return StageExecutionResult(
                     StageDisposition.DEFERRED
@@ -1909,6 +2075,9 @@ class WorkspacePreparationApplication:
             self._capacity(task)
             feature = self._load(task.task_id, STAGES[2])
             assert feature is not None
+            # Feature assembly has finished. The Host publishes its prepared facts
+            # without keeping the listing workers' inputs resident.
+            stop_task_workers()
             binding = publish_prepared_factor_inputs(
                 self.session,
                 task.task_id,
@@ -1923,17 +2092,6 @@ class WorkspacePreparationApplication:
         if stage == STAGES[4]:
             inputs = self._load(task.task_id, STAGES[3])
             assert inputs is not None
-            bundle = read_factor_bundle(root, inputs["binding_hash"])
-            binding = next(
-                v
-                for v in read_research_workspace_manifest(root).experiment_inputs or ()
-                if v.binding_hash == bundle.binding_hash
-            )
-            factor_workflow(
-                workspace=root,
-                binding_hash=bundle.binding_hash,
-                document=normalize_factor_document(factor_template(bundle), binding, bundle),
-            )
             return {"binding_hash": inputs["binding_hash"], "status": "RESEARCH_INPUTS_READY"}
         raise ValueError("workspace_preparation.stage_unknown")
 
@@ -1945,6 +2103,10 @@ class WorkspacePreparationApplication:
         gate: WorkspaceReadinessGate,
     ) -> tuple[WorkspaceRuntime, UniverseManifest]:
         """Bind Feature work to its active membership, catalog and retained progress sink."""
+        from ..research_authoring.feature_activations import (  # lazy: not at start
+            workspace_feature_catalog,
+        )
+
         root, stage = self.session.workspace, STAGES[2]
         data = self._load(task.task_id, STAGES[1])
         assert data is not None
@@ -1974,6 +2136,7 @@ class WorkspacePreparationApplication:
         # panel years computed) through the runtime's progress sink; bound
         # here to this Task, execution and stage so the page can show it for
         # the selected Task.
+        runtime.feature_foundation.prepare_in_host = not self._warm_feature_workers(task)
         runtime.feature_foundation.progress_sink = self._bound_progress_sink(
             task, execution, stage, runtime.progress_publisher
         )
@@ -1988,6 +2151,8 @@ class WorkspacePreparationApplication:
         cancelled: Callable[[], bool],
     ) -> dict[str, Any] | StageExecutionResult:
         """Qualify the bound Feature closure, then admit only its rechecked data truth."""
+        from .host import PreFactorWorkspaceHost, ProductWorkspacePaths  # lazy: not at start
+
         root, stage = self.session.workspace, STAGES[2]
         self._sources_allowed()
         runtime, manifest = self._feature_runtime(task, plan, execution, gate)
@@ -2022,7 +2187,8 @@ class WorkspacePreparationApplication:
                     }
                 ),
             )
-            while True:
+            outcome = None
+            while outcome is None or outcome.status is MaintenanceStatus.RUNNING:
                 if cancelled():
                     return StageExecutionResult(StageDisposition.CANCELLED)
                 self._capacity(task)
@@ -2062,8 +2228,6 @@ class WorkspacePreparationApplication:
                     },
                     progress=True,
                 )
-                if outcome.status is not MaintenanceStatus.RUNNING:
-                    break
             if outcome.status not in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}:
                 return StageExecutionResult(
                     StageDisposition.DEFERRED
@@ -2110,8 +2274,8 @@ class WorkspacePreparationApplication:
         execution: TaskExecution,
         work_item: WorkItemDefinition,
         evidence: tuple[TaskEvidence, ...],
-    ) -> tuple[TaskEvidence, ...]:
-        """Require task-bound checkpoint evidence and verify the final factor bundle.
+    ) -> tuple[TaskEvidence, ...] | StageExecutionResult:
+        """Require task-bound checkpoint evidence and verify the final Factor workflow.
 
         Args:
             task: Exact retained preparation task.
@@ -2120,11 +2284,12 @@ class WorkspacePreparationApplication:
             evidence: Declared single-content stage evidence.
 
         Returns:
-            Unchanged verified evidence.
+            Unchanged verified evidence, or the domain block if Factor inputs cannot run.
 
         Raises:
             ValueError: Retained checkpoint input/content differs from the task or evidence.
         """
+
         self._of(task)
         record = self._load(task.task_id, work_item.stage_id)
         if (
@@ -2135,7 +2300,27 @@ class WorkspacePreparationApplication:
         ):
             raise ValueError("workspace_preparation.evidence_mismatch")
         if work_item.stage_id == STAGES[-1]:
-            read_factor_bundle(self.session.workspace, record["binding_hash"])
+            root = self.session.workspace
+            try:
+                with WorkspaceDatabase(root).hold():
+                    bundle = read_factor_bundle(root, record["binding_hash"])
+                    binding = next(
+                        v
+                        for v in read_research_workspace_manifest(root).experiment_inputs or ()
+                        if v.binding_hash == bundle.binding_hash
+                    )
+                    factor_workflow(
+                        workspace=root,
+                        binding_hash=bundle.binding_hash,
+                        document=normalize_factor_document(
+                            factor_template(bundle), binding, bundle
+                        ),
+                        bundle=bundle,
+                    )
+            except ChildStartFailed:
+                raise
+            except (ValueError, OSError, RuntimeError) as error:
+                return self._blocked_preparation(error)
         return evidence
 
 

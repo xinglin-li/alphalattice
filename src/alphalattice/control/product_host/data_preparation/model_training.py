@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -29,14 +29,8 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
-from alphalattice.control.product_host.research_authoring.input_revisions import (
-    ResearchInputRevisions,
-)
-from alphalattice.control.product_host.research_authoring.model_training import (
-    FROZEN_TRAINING_FACTOR_AXIS_HASH,
-    ComponentTrainingPreparationReceipt,
-    model_lifecycle_disclosure,
-    prepare_component_training_inputs,
+from alphalattice.control.product_host.research_authoring.study_components import (
+    resolve_component,
 )
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.plan_previews import (
@@ -44,6 +38,7 @@ from alphalattice.control.product_host.storage.plan_previews import (
     PreviewRegistry,
 )
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
+from alphalattice.control.task_control.child import ChildInterrupted
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -68,7 +63,7 @@ from alphalattice.interface.local_application.dispatcher import (
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
-    INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    HeterogeneousAlphaComponentRecipe,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import read_lifecycle_admission
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
@@ -76,6 +71,12 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
     ModelLifecycle,
 )
+from alphalattice.kernel.execution import ExecutionStopped
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.research_authoring.model_training import (
+        ComponentTrainingPreparationReceipt,
+    )
 
 PLAN_FIELDS = ("experiment_inputs",)
 """The manifest fields a plan reads: the research input it selects its binding from; its own
@@ -246,14 +247,23 @@ class ModelTrainingInputApplication:
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
 
-    def __init__(self, session: WorkspaceApplicationSession, *, clock: Callable[[], datetime]):
+    def __init__(
+        self,
+        session: WorkspaceApplicationSession,
+        *,
+        clock: Callable[[], datetime],
+        list_experiments: Callable[[], dict[str, Any]] | None = None,
+    ):
         """Wire retained task session, exact Alpha store and bounded input-plan previews.
 
         Args:
             session: Retained workspace writer/task session.
             clock: Explicit observed-time source.
+            list_experiments: The retained study listing, which names the promoted studies whose
+                own model a component id may select; without it only installed ones are.
         """
         self.session, self.clock = session, clock
+        self._list_experiments = list_experiments
         self.store = AlphaCurrentArtifactStore(session.workspace / "artifacts")
         # Every plan an answer named, by its hash, sealed on disk until it expires: a run
         # from any of them, after a restart too, reopens it and checks it again.
@@ -286,8 +296,16 @@ class ModelTrainingInputApplication:
         Raises:
             ValueError: Component selection, cleanup state or admitted input is invalid.
         """
-        if component_id not in {"G2_R0_TREND", "G6_R0_FAST_REBOUND"}:
-            raise ValueError("model_training.component_selection_invalid")
+
+        from ..research_authoring.input_revisions import (  # lazy: not at start
+            ResearchInputRevisions,
+        )
+        from ..research_authoring.model_training import (  # lazy: not at start
+            FROZEN_TRAINING_FACTOR_AXIS_HASH,
+            model_lifecycle_disclosure,
+        )
+
+        component = self.component(component_id)
         require_no_pending_cleanup(self.session.workspace)
         binding = ResearchInputRevisions(self.session).select(input_id, binding_hash)
         manifest = read_research_workspace_manifest(self.session.workspace)
@@ -311,9 +329,7 @@ class ModelTrainingInputApplication:
             model_lifecycle=model_lifecycle,
         )
         self._plans.remember(plan)
-        rule = AlphaModelLifecycleRecipe.named(
-            INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(component_id), model_lifecycle
-        )
+        rule = AlphaModelLifecycleRecipe.named(component, model_lifecycle)
         return {
             "status": "PLANNED",
             "plan_hash": plan.plan_hash,
@@ -334,6 +350,22 @@ class ModelTrainingInputApplication:
                 }
             },
         }
+
+    def component(self, component_id: str) -> HeterogeneousAlphaComponentRecipe:
+        """The component an id selects: an installed trained one, or a promoted study's own.
+
+        Raises:
+            ValueError: The id names neither, or the study's model cannot be refit.
+        """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            frozen_training_factor_ids,
+        )
+
+        return resolve_component(
+            component_id,
+            list_experiments=self._list_experiments,
+            training_factor_ids=frozen_training_factor_ids,
+        )
 
     def _of(self, task: TaskRecord) -> ModelTrainingInputPlan:
         plan: ModelTrainingInputPlan = ModelTrainingInputPlan.model_validate(
@@ -370,6 +402,7 @@ class ModelTrainingInputApplication:
         }
 
     def _require(self, plan: ModelTrainingInputPlan) -> None:
+
         current = read_research_workspace_manifest(self.session.workspace)
         if plan.workspace_id != current.workspace_id or not is_current(
             IMPLEMENTATION_ROLE, plan.implementation_hash, _implementation()
@@ -382,9 +415,9 @@ class ModelTrainingInputApplication:
 
     def _publication(self, plan_hash: str) -> ModelTrainingInputPublication | None:
         matches = []
-        for path in (self.store.root / "current" / PUBLICATIONS).glob("*.json"):
+        for digest in self.store.development_category_identities(PUBLICATIONS):
             value = self.store._load(
-                PUBLICATIONS, path.stem, "publication_hash", ModelTrainingInputPublication
+                PUBLICATIONS, digest, "publication_hash", ModelTrainingInputPublication
             )
             if value.plan_hash == plan_hash:
                 matches.append(value)
@@ -403,10 +436,10 @@ class ModelTrainingInputApplication:
         """
         return any(
             self.store._load(
-                PUBLICATIONS, path.stem, "publication_hash", ModelTrainingInputPublication
+                PUBLICATIONS, digest, "publication_hash", ModelTrainingInputPublication
             ).result_manifest_hash
             == identity
-            for path in (self.store.root / "current" / PUBLICATIONS).glob("*.json")
+            for digest in self.store.development_category_identities(PUBLICATIONS)
         )
 
     def replan_requests(self, plan_hash: str) -> dict[str, object]:
@@ -552,6 +585,10 @@ class ModelTrainingInputApplication:
         Returns:
             Deterministic execution compatibility declaration.
         """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            FROZEN_TRAINING_FACTOR_AXIS_HASH,
+        )
+
         plan = self._of(task)
         self._require(plan)
         return TaskExecutionCompatibility.create(
@@ -573,6 +610,10 @@ class ModelTrainingInputApplication:
         self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def _preparation(self, task: TaskRecord) -> ComponentTrainingPreparationReceipt:
+        from ..research_authoring.model_training import (  # lazy: not at start
+            ComponentTrainingPreparationReceipt,
+        )
+
         item = next(
             v
             for v in self.session.task_control_registry.work_items(task.task_id)
@@ -605,6 +646,10 @@ class ModelTrainingInputApplication:
             Ready exact receipt/publication evidence, safe-checkpoint cancellation or bounded named
             refusal.
         """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            prepare_component_training_inputs,
+        )
+
         del execution
         plan = self._of(task)
         try:
@@ -613,7 +658,7 @@ class ModelTrainingInputApplication:
                 receipt = prepare_component_training_inputs(
                     workspace=self.session.workspace,
                     input_binding_hash=plan.input_binding_hash,
-                    component_ids=plan.component_ids,
+                    components=tuple(self.component(name) for name in plan.component_ids),
                     observed_at=self.clock(),
                     cancelled=lambda: (
                         self.session.task_control_registry.task(task.task_id).lifecycle
@@ -671,6 +716,8 @@ class ModelTrainingInputApplication:
                     ),
                 ),
             )
+        except (ChildInterrupted, ExecutionStopped):
+            raise
         except (ValueError, OSError, RuntimeError) as error:
             if str(error) == "model_training.cancelled_at_safe_checkpoint":
                 return StageExecutionResult(StageDisposition.CANCELLED)
@@ -702,6 +749,10 @@ class ModelTrainingInputApplication:
             ValueError: Stage, source/component receipt, publication identity or current manifest
                 binding differs.
         """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            ComponentTrainingPreparationReceipt,
+        )
+
         del execution
         plan = self._of(task)
         if len(evidence) != 1:
@@ -758,6 +809,10 @@ class ModelTrainingInputApplication:
         Raises:
             ValueError: A succeeded task lacks its exact publication.
         """
+        from ..research_authoring.model_training import (  # lazy: not at start
+            ComponentTrainingPreparationReceipt,
+        )
+
         task = self.session.task_control_registry.task(task_id)
         plan = self._of(task)
         publication = self._publication(plan.plan_hash)

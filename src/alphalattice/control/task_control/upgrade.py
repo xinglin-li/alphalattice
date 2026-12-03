@@ -26,8 +26,10 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
 from alphalattice.foundation.data_layer.log import attach, uuid7
 from alphalattice.foundation.data_layer.project import registry_us
+from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import blake3_filename
 
 from .contracts import (
     TaskExecution,
@@ -75,24 +77,35 @@ class _Registry(Protocol):
 
 
 @contextmanager
-def log_of(database_path: Path, root: Path | None = None) -> Iterator[tuple[Any, str | None]]:
-    """The log's connection and the id it knows `database_path`'s workspace by (None when it
-    knows none), read without taking a data root: the held log's in its holder, a read-only
-    attach elsewhere or of the data root `root` names, nothing when there is no log."""
-    folder = str(database_path.resolve().parent.parent)
-    query = "SELECT workspace_id FROM workspace WHERE folder = ?"
-    log = holding() if root is None else None
+def _log(root: Path | None) -> Iterator[Any]:
+    """The log's connection, read without taking a data root: the held log's in its holder (when
+    `root` is unnamed or the held one), a read-only attach elsewhere or of the data root `root`
+    names, None when there is no log."""
+    log = holding() if root is None or root.resolve() == data_root().resolve() else None
     if log is not None:
         with log.reading() as connection:
-            row = connection.execute(query, [folder]).fetchone()
-            yield connection, None if row is None else str(row[0])
+            yield connection
         return
     root = data_root() if root is None else root
     if not (root / "machine" / "log.sqlite").is_file():
-        yield None, None
+        yield None
         return
     with closing(attach(root)) as connection:
-        row = connection.execute(query, [folder]).fetchone()
+        yield connection
+
+
+@contextmanager
+def log_of(database_path: Path, root: Path | None = None) -> Iterator[tuple[Any, str | None]]:
+    """The log's connection (`_log`) and the id it knows `database_path`'s workspace by (None
+    when it knows none, or there is no log)."""
+    folder = str(database_path.resolve().parent.parent)
+    with _log(root) as connection:
+        if connection is None:
+            yield None, None
+            return
+        row = connection.execute(
+            "SELECT workspace_id FROM workspace WHERE folder = ?", [folder]
+        ).fetchone()
         yield connection, None if row is None else str(row[0])
 
 
@@ -225,6 +238,17 @@ def task_rows(database_path: Path, root: Path | None = None) -> dict[str, list[d
         return found
 
 
+def logged_tasks(workspace_id: str, root: Path | None = None) -> list[str]:
+    """The Tasks the log (`root`'s when named) holds under `workspace_id`, the id a restored
+    workspace opens as: its first open keeps each as the log holds it."""
+    with _log(root) as connection:
+        if connection is None:
+            return []
+        query = "SELECT json_group_array(task_id) FROM workspace_task WHERE workspace_id = ?"
+        found = connection.execute(query, [workspace_id]).fetchone()
+    return [str(task) for task in json.loads(found[0])]
+
+
 def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
     """Write the Tasks the log (`root`'s when named) holds for `workspace` into its copy `copy`,
     with their frozen requests, as the store a 0.2.7 workspace kept: the copy's first open moves
@@ -253,7 +277,7 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
         name = canonical_hash(
             TaskAdmissionRequest.model_validate_json(text).model_dump(mode="json")
         )
-        (requests / f"{name}.json").write_bytes(text.encode("utf-8"))
+        (requests / f"{blake3_filename(name)}.json").write_bytes(text.encode("utf-8"))
     # Everything the store's Tasks bring goes first; the store is published last, filled under
     # another name and moved into place whole: a kill leaves no store, never a partial one or one
     # without its telemetry, and the next carry completes what is missing.
@@ -629,27 +653,89 @@ HEARTBEAT_LEASE_SECONDS = 30.0
 
 
 def read_heartbeat(path: Path, execution_id: object) -> TaskHeartbeatSignal | None:
-    """The latest signal for this runner and execution, from its wait projection, read-only."""
+    """Read the runner's latest working signal or its retained wait evidence."""
+    key = str(path.resolve()), str(execution_id)
     with log_of(path) as (connection, _):
         if connection is None:
             return None
+        if _heartbeat_table_exists(connection):
+            row = connection.execute(
+                "SELECT signal_json FROM workspace_task_heartbeat"
+                " WHERE source = ? AND execution_id = ?",
+                key,
+            ).fetchone()
+            if row is not None:
+                return TaskHeartbeatSignal.model_validate_json(row[0])
         row = connection.execute(
             "SELECT match_attrs FROM wait WHERE purpose = 'task.heartbeat'"
             " AND json_extract(match_attrs, '$.source') = ?"
             " AND json_extract(match_attrs, '$.signal.execution_id') = ?"
             " ORDER BY started_seq DESC LIMIT 1",
-            [str(path.resolve()), str(execution_id)],
+            key,
         ).fetchone()
     return None if row is None else TaskHeartbeatSignal.model_validate(json.loads(row[0])["signal"])
 
 
-def write_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
-    """Renew a step's time wait in the held log's unit; the sealed signal is its match data.
+def _heartbeat_table_exists(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'workspace_task_heartbeat'"
+        ).fetchone()
+        is not None
+    )
 
-    The latest signal remains readable after the wait resolves. Expiry readers retain their
-    existing business/operational max and caller threshold, including the strict greater-than
-    boundary. This deadline records that default; it does not create a scheduler or a new clock.
-    """
+
+def prepare_heartbeats(connection: sqlite3.Connection) -> None:
+    """Give older logs the same operational heartbeat table as newly created logs."""
+    if not _heartbeat_table_exists(connection):
+        connection.execute(
+            next(
+                statement
+                for statement in statements(schema_text("log.sql"))
+                if statement.startswith("CREATE TABLE workspace_task_heartbeat (")
+            )
+        )
+
+
+def write_heartbeat(
+    path: Path, signal: TaskHeartbeatSignal, *, stopped: Callable[[], bool] | None = None
+) -> bool:
+    """Renew the current execution in the same log unit that orders its settlement."""
+    task_id, execution_id = str(signal.task_id), str(signal.execution_id)
+    with held().unit() as connection:
+        if stopped is not None and stopped():
+            return False
+        renewed = connection.execute(
+            "INSERT INTO workspace_task_heartbeat"
+            " SELECT ?, ?, ? FROM task t JOIN task_workspace w USING (task_id)"
+            " JOIN workspace_task_execution e ON e.task_id = t.task_id"
+            " WHERE t.task_id = ? AND t.lifecycle IN ('RUNNING', 'CANCEL_REQUESTED')"
+            " AND json_extract(t.record_json, '$.latest_execution_id') = e.execution_id"
+            " AND e.execution_id = ? AND e.worker_instance_id = ?"
+            " ON CONFLICT (source, execution_id) DO UPDATE SET signal_json = excluded.signal_json",
+            (
+                str(path.resolve()),
+                execution_id,
+                signal.model_dump_json(),
+                task_id,
+                execution_id,
+                str(signal.worker_instance_id),
+            ),
+        ).rowcount
+        if renewed:
+            return True
+        if (
+            connection.execute(
+                "SELECT 1 FROM task_workspace WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            is None
+        ):
+            raise ValueError(f"task_control.heartbeat_task_unbound:{signal.task_id}")
+        return False
+
+
+def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
+    """Keep old sidecar evidence as a sealed wait once, including on import retry."""
     log = held()
     with log.unit() as connection:
         row = connection.execute(
@@ -717,7 +803,7 @@ def _heartbeat_step(path: Path) -> None:
             if row[0] in ("RUNNING", "CANCEL_REQUESTED"):
                 raise ValueError(f"task_control.live_lease_present:{signal.execution_id}")
         for signal in signals:
-            write_heartbeat(path, signal)
+            _record_imported_heartbeat(path, signal)
 
 
 def _heartbeat_verify(path: Path, _runner: object = None) -> bool:

@@ -19,7 +19,7 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
 
 from .decomposition import (
     INSTALLED_RISK_DECOMPOSITION_RECIPE,
@@ -36,11 +36,12 @@ RISK_PRODUCER_ID: Final = "SECTOR_DEGARCH_504_EXACT_CLOSURE"
 
 
 def _array_hash(values: npt.NDArray[np.generic], *, dtype: npt.DTypeLike) -> str:
-    return identity_sha256(np.ascontiguousarray(values, dtype=dtype).tobytes()).hexdigest()
+    contiguous = np.ascontiguousarray(values, dtype=dtype)
+    return tagged_blake3(identity_blake3(memoryview(contiguous).cast("B")))
 
 
 def _require_hash(value: str, *, code: str) -> None:
-    if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+    if not is_blake3(value):
         raise RiskDecompositionError(code)
 
 
@@ -143,7 +144,6 @@ def _ewma_clock(
     imputation choice.
     """
 
-    clean = np.nan_to_num(returns, nan=0.0)
     seen = np.isfinite(returns)
     with np.errstate(invalid="ignore"):
         state = np.nanvar(
@@ -151,12 +151,20 @@ def _ewma_clock(
             axis=0,
             ddof=1,
         )
+        steps = np.square(returns[initialization_sessions:])
     state = np.where(np.isfinite(state), state, 1e-8)
-    history = np.full(returns.shape, np.nan, dtype=np.float64)
-    for index in range(initialization_sessions, returns.shape[0]):
-        history[index] = np.sqrt(np.maximum(state, variance_floor))
-        step = np.square(clean[index])
-        state = np.where(seen[index], decay * state + (1.0 - decay) * step, state)
+    history = np.empty(returns.shape, dtype=np.float64)
+    history[:initialization_sessions] = np.nan
+    tail = history[initialization_sessions:]
+    active = seen[initialization_sessions:]
+    steps *= 1.0 - decay
+    advance = np.empty_like(state)
+    for past, step, valid in zip(tail, steps, active, strict=True):
+        past[:] = state
+        np.multiply(decay, state, out=advance)
+        np.add(advance, step, out=state, where=valid)
+    np.maximum(tail, variance_floor, out=tail)
+    np.sqrt(tail, out=tail)
     today = np.sqrt(np.maximum(state, variance_floor))
     return history, np.asarray(today, dtype=np.float64)
 
@@ -166,7 +174,7 @@ def _classification_design(
     ordered_listing_ids: tuple[str, ...],
     classification: SectorRevisionMap,
     formation_sectors: Mapping[str, str] | None = None,
-) -> tuple[tuple[str, ...], FloatArray]:
+) -> tuple[tuple[str, ...], FloatArray, list[int]]:
     entries = {entry.listing_id: entry for entry in classification.entries}
     # A reclassified listing's earlier Sector, by its key where the map names one.
     keys = {entry.sector_name: entry.sector_key or entry.sector_name for entry in entries.values()}
@@ -182,7 +190,7 @@ def _classification_design(
     design: FloatArray = np.zeros((len(ordered_listing_ids), len(factor_ids)), dtype=np.float64)
     factor_positions = [positions[value] for value in factor_by_listing]
     design[np.arange(len(ordered_listing_ids)), factor_positions] = 1.0
-    return factor_ids, design
+    return factor_ids, design, factor_positions
 
 
 class FactorSurfaceStore(Protocol):
@@ -277,17 +285,15 @@ class RiskSurfaceProducer:
             volatility = history_volatility[-fit_rows:]
             if not np.isfinite(volatility).all():
                 raise RiskDecompositionError("risk_research.producer_volatility_history_incomplete")
-            standardized = np.nan_to_num(
-                block / np.maximum(volatility, 1e-12),
-                nan=0.0,
-            )
-            standardized = np.minimum(
-                np.maximum(standardized, -self.recipe.residual_clip_bound),
-                self.recipe.residual_clip_bound,
-            )
-            standardized = standardized - standardized.mean(axis=0)
+            np.maximum(volatility, 1e-12, out=volatility)
+            standardized = block / volatility
+            bound = self.recipe.residual_clip_bound
+            np.maximum(standardized, -bound, out=standardized)
+            np.minimum(standardized, bound, out=standardized)
+            np.copyto(standardized, 0.0, where=np.isnan(standardized))
+            standardized -= standardized.mean(axis=0)
 
-            factor_ids, exposures = _classification_design(
+            factor_ids, exposures, factor_positions = _classification_design(
                 ordered_listing_ids=inputs.ordered_listing_ids,
                 classification=inputs.classification,
                 formation_sectors=inputs.formation_sectors,
@@ -296,13 +302,15 @@ class RiskSurfaceProducer:
             if np.any(counts <= 0.0):
                 raise RiskDecompositionError("risk_research.producer_factor_empty")
             factor_returns = (standardized @ exposures) / counts
-            specific_returns = standardized - factor_returns @ exposures.T
+            # Each listing has exactly one sector exposure of 1.0.
+            standardized -= np.take(factor_returns, factor_positions, axis=1)
+            np.square(standardized, out=standardized)
             factor_covariance = np.atleast_2d(np.cov(factor_returns, rowvar=False, ddof=1)).astype(
                 np.float64, copy=False
             )
             denominator = max(fit_rows - len(factor_ids), 1)
             idiosyncratic_variance = np.maximum(
-                np.square(specific_returns).sum(axis=0) / denominator,
+                standardized.sum(axis=0) / denominator,
                 self.recipe.variance_floor,
             )
             surface = FactorIdiosyncraticRiskSurface.create(

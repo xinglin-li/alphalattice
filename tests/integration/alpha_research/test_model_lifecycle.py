@@ -6,7 +6,6 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier, Lock, get_ident
@@ -30,6 +29,7 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
     AlphaModelLifecycleAdmission,
     AlphaRefitBudget,
     admit_component_inference,
+    admit_component_inferences,
     fit_alpha_refit_child,
     prepare_alpha_refit,
     publish_training_observations,
@@ -42,12 +42,14 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     resolve_alpha_refit_plan,
 )
 from alphalattice.investment.alpha_research.scores.product_replay import live_vintages
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 
 COMPONENT = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
 
 
 @pytest.mark.parametrize("interval", (1, 3, 12))
-def test_declared_periods_resolve_training_without_changing_the_executor(interval):
+def test_declared_periods_resolve_training_without_changing_the_executor(interval, monkeypatch):
     frozen = AlphaModelLifecycleRecipe.from_component(COMPONENT)
     values = frozen.model_dump(exclude={"content_hash"})
     values.update(month_interval=interval, training_window_sessions=20)
@@ -59,7 +61,7 @@ def test_declared_periods_resolve_training_without_changing_the_executor(interva
         vintage=vintage,
         sessions=days,
         component_recipe_hash=COMPONENT.recipe_hash,
-        source_binding_hash="a" * 64,
+        source_binding_hash=fixture_digest("a"),
         ordered_listing_ids=("a", "b"),
         ordered_feature_ids=COMPONENT.ordered_feature_ids,
     )
@@ -70,6 +72,32 @@ def test_declared_periods_resolve_training_without_changing_the_executor(interva
     assert rule.content_hash != frozen.content_hash
     with pytest.raises(ValueError, match="identity_invalid"):
         AlphaModelLifecycleRecipe.model_validate({**rule.model_dump(), "purge_sessions": 0})
+    _assert_staged_refit_plan_identity(plan, monkeypatch)
+
+
+def _assert_staged_refit_plan_identity(plan, monkeypatch):
+    """An immutable plan can be handed to multiple readers; a changed plan is proved again."""
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.investment.alpha_research.scores import product_lifecycle
+
+    seen = []
+
+    def count(payload):
+        if "source_binding_hash" in payload:
+            seen.append(payload["source_binding_hash"])
+        return canonical_hash(payload)
+
+    monkeypatch.setattr(product_lifecycle, "canonical_hash", count)
+    with stage_digests():
+        sealed = type(plan).create(**plan.model_dump(exclude={"content_hash"}))
+        assert sealed == plan
+        assert plan.verify_identity() is plan
+        reread = type(plan).model_validate_json(plan.model_dump_json())
+        assert reread == plan and reread is not plan
+        modified = plan.model_copy(update={"source_binding_hash": fixture_digest("b")})
+        with pytest.raises(ValueError, match="model_lifecycle_identity_invalid"):
+            modified.verify_identity()
+    assert seen == [fixture_digest("a"), fixture_digest("b")]
 
 
 def _source(day_count=250):
@@ -88,7 +116,7 @@ def _source(day_count=250):
         volume=rng.uniform(1000, 2000, close.shape),
         market_context_values=rng.normal(size=(len(days), 3)),
         sector_trend_values=rng.normal(size=(len(days), 1)),
-        source_binding_hash="b" * 64,
+        source_binding_hash=fixture_digest("b"),
     )
 
 
@@ -106,8 +134,10 @@ def retained_lifecycle_admission(tmp_path):
         targets=np.log(source.close / source.open),
         eligible=np.ones(source.close.shape, dtype=np.bool_),
     )
-    old = publish_training_observations(store, **args, target_authority_hash="c" * 64)
-    current = publish_training_observations(store, **args, target_authority_hash="d" * 64)
+    old = publish_training_observations(store, **args, target_authority_hash=fixture_digest("c"))
+    current = publish_training_observations(
+        store, **args, target_authority_hash=fixture_digest("d")
+    )
     assert old.content_hash != current.content_hash
     assert old.array_file_hash == current.array_file_hash
     rule = AlphaModelLifecycleRecipe.create(
@@ -146,7 +176,7 @@ def retained_lifecycle_admission(tmp_path):
         formation_start=date(2025, 10, 1),
         formation_end=date(2025, 10, 1),
         maximum_fit_attempts=0,
-        environment_hash="e" * 64,
+        environment_hash=fixture_digest("e"),
     )
     root = tmp_path / "admission"
     root.mkdir()
@@ -159,8 +189,19 @@ def retained_lifecycle_admission(tmp_path):
 def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
     retained_lifecycle_admission, monkeypatch
 ):
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.investment.alpha_research.scores import product_lifecycle
 
     store, root, authority, observations = retained_lifecycle_admission
+    prepared_digests = Counter()
+
+    def counted_digest(payload):
+        digest = canonical_hash(payload)
+        if isinstance(payload, dict) and "market_scale" in payload and "row_axis_hash" in payload:
+            prepared_digests[digest] += 1
+        return digest
+
+    monkeypatch.setattr(product_lifecycle, "canonical_hash", counted_digest)
     snapshot = store.load_frozen_observation_snapshot(observations[0].observation_hash)
     hashes = {
         *snapshot.array_files,
@@ -219,17 +260,32 @@ def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
                 active -= 1
 
     def counted_load(stream, *args, **kwargs):
+        identity = blake3_digest(stream.read())
+        stream.seek(0)
         archive = load(stream, *args, **kwargs)
-        identity = sha256(stream.getvalue()).hexdigest()
         return checked_archive(archive, identity) if identity in hashes else archive
 
     monkeypatch.setattr(Path, "open", counted_open)
     monkeypatch.setattr(np, "load", counted_load)
     # Full proof, as at an install or an activation: every retained array is read and checked.
-    with full_content_proof():
-        admitted = admit_component_inference(
-            root, store=store, expected_hash=authority.content_hash
+    sibling = root.with_name("sibling-authority")
+    sibling.mkdir()
+    (sibling / "model-lifecycle-admission.json").write_bytes(
+        (root / "model-lifecycle-admission.json").read_bytes()
+    )
+    with stage_digests(), full_content_proof():
+        admitted, second = admit_component_inferences(
+            ((root, authority.content_hash), (sibling, authority.content_hash)), store=store
         )
+        assert isinstance(admitted.authority, AlphaModelLifecycleAdmission)
+        assert second.authority == admitted.authority
+        assert second is not admitted
+        prepared = authority.prepared[0]
+        changed = prepared.model_dump() | {"row_count": prepared.row_count + 1}
+        with pytest.raises(ValueError, match=r"alpha_research\.model_lifecycle_identity_invalid"):
+            type(prepared).model_validate(changed)
+    expected = Counter({item.content_hash: 1 for item in authority.prepared})
+    assert Counter({digest: prepared_digests[digest] for digest in expected}) == expected
     assert admitted.authority == authority
     assert admitted.fit_calls == 0
     assert reads == checks == Counter({identity: 1 for identity in hashes})
@@ -270,9 +326,9 @@ def test_admission_refuses_array_tamper_before_reading_initial_children(
         lifecycle_hash=authority.lifecycle.content_hash,
         vintage=prepared.plan.vintage,
         seed=1729,
-        estimator_hash="f" * 64,
-        payload_hash="f" * 64,
-        source_index_hash="f" * 64,
+        estimator_hash=fixture_digest("f"),
+        payload_hash=fixture_digest("f"),
+        source_index_hash=fixture_digest("f"),
         environment_hash=authority.environment_hash,
     )
     authority = AlphaModelLifecycleAdmission.create(
@@ -300,7 +356,7 @@ def test_admission_refuses_array_tamper_before_reading_initial_children(
     before = path.stat()
     payload = bytearray(history.read_alpha_part(identity, "current/" + category))
     payload[len(payload) // 2] ^= 1
-    path.write_bytes(arrays._packed_body(bytes(payload)))
+    path.write_bytes(arrays.describe_packed(bytes(payload)).body())
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     reads, checks, completed = [], Counter(), Counter()
     rendezvous, lock = Barrier(2), Lock()
@@ -343,8 +399,9 @@ def test_admission_refuses_array_tamper_before_reading_initial_children(
                 active -= 1
 
     def counted_load(stream, *args, **kwargs):
+        identity = blake3_digest(stream.read())
+        stream.seek(0)
         archive = load(stream, *args, **kwargs)
-        identity = sha256(stream.getvalue()).hexdigest()
         return checked_archive(archive, identity) if identity in hashes else archive
 
     monkeypatch.setattr(Path, "open", counted_open)
@@ -374,7 +431,7 @@ def test_admission_decodes_every_npz_member_without_pickle(
     stream = BytesIO()
     np.savez(stream, features=np.zeros((1, 1)), untrusted=np.array([{}], dtype=object))
     payload = stream.getvalue()
-    identity = sha256(payload).hexdigest()
+    identity = blake3_digest(payload)
     assert (
         store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload)
         == identity
@@ -389,9 +446,11 @@ def test_admission_decodes_every_npz_member_without_pickle(
             "array_file_hash": identity,
         }
     )
-    (store.root / "current/lifecycle-prepared-refits" / f"{prepared.content_hash}.json").write_text(
-        prepared.model_dump_json(), encoding="utf-8", newline="\n"
-    )
+    (
+        store.root
+        / "current/lifecycle-prepared-refits"
+        / f"{blake3_filename(prepared.content_hash)}.json"
+    ).write_text(prepared.model_dump_json(), encoding="utf-8", newline="\n")
     authority = AlphaModelLifecycleAdmission.create(
         **{
             **{
@@ -465,7 +524,7 @@ def _training_inputs(store, source, eligible):
         store,
         observation_hash=obs.snapshot_hash,
         target_method_id=COMPONENT.target_recipe,
-        target_authority_hash="c" * 64,
+        target_authority_hash=fixture_digest("c"),
         label_available_sessions=tuple(
             day + timedelta(days=1) for day in source.formation_sessions
         ),
@@ -492,7 +551,7 @@ def test_maturity_and_budget_refuse_before_fit(tmp_path: Path, monkeypatch, temp
                 store,
                 observation_hash=obs.snapshot_hash,
                 target_method_id=COMPONENT.target_recipe,
-                target_authority_hash="c" * 64,
+                target_authority_hash=fixture_digest("c"),
                 label_available_sessions=labels.label_available_sessions,
                 targets=targets,
                 eligible=np.ones(targets.shape, dtype=np.bool_),
@@ -539,16 +598,37 @@ def test_maturity_and_budget_refuse_before_fit(tmp_path: Path, monkeypatch, temp
         prepare_alpha_refit(store, plan=late_plan, observations=late, component=COMPONENT)
 
 
+def _study_component(source):
+    """A promoted study's own model over two base factors of the source, as a component."""
+    from alphalattice.investment.alpha_research.scores.product_recipe import (
+        PRODUCT_ESTIMATOR_POINT,
+    )
+    from alphalattice.investment.alpha_research.scores.study_component import study_component
+
+    factors = tuple(sorted(source.formula_values))
+    return study_component(
+        plan_hash=fixture_digest("study"),
+        model_adapter_id="dynamic_panel_lightgbm",
+        model_parameters=PRODUCT_ESTIMATOR_POINT.model_dump(exclude={"kind", "adapter_id"}),
+        base_factor_ids=factors,
+        target_recipe_id="CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+        training_factor_ids=factors,
+    )
+
+
 @pytest.mark.parametrize("temporal", (False, True), ids=["fixed", "temporal"])
+@pytest.mark.parametrize("own", (False, True), ids=["installed", "study"])
 def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
-    tmp_path, monkeypatch, temporal, kept_here
+    tmp_path, monkeypatch, temporal, own, kept_here
 ):
-    """Control: Monthly yaml runs and replays through existing workflow."""
+    """Control: Monthly yaml runs and replays through existing workflow, for an installed
+    component and for a promoted study's own model."""
     from alphalattice.control.research_program.authoring.dispatcher import (
         ResearchExperimentDispatcher,
     )
     from alphalattice.control.research_program.authoring.document import load_authoring_document
     from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
+    from alphalattice.control.task_control.child import child_calls
     from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
         AlphaLifecycleExperiment,
     )
@@ -561,20 +641,32 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         AlphaModelLifecycleAdmission,
     )
+    from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
+    from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
     from alphalattice.protocols.actor_execution.contracts import ActorKind
     from alphalattice.protocols.research_authoring.contracts import ResolvedResearchAuthority
 
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
     source = _source()
+    component = COMPONENT
+    if own:
+        rng = np.random.default_rng(31415)
+        source = replace(
+            source,
+            formula_values={
+                name: rng.normal(size=source.close.shape) for name in ("mom_21", "vol_63")
+            },
+        )
+        component = _study_component(source)
     store = AlphaCurrentArtifactStore(tmp_path / "source")
     eligible = np.ones(source.close.shape, dtype=np.bool_)
     if temporal:
         eligible[:190, -1] = False
         source = replace(source, reference_eligible=eligible)
     obs, _targets, labels = _training_inputs(store, source, eligible)
-    base = AlphaModelLifecycleRecipe.from_component(COMPONENT)
+    base = AlphaModelLifecycleRecipe.from_component(component)
     admission = AlphaModelLifecycleAdmission.create(
-        component=COMPONENT,
+        component=component,
         lifecycle=base,
         observations_hash=labels.content_hash,
         prepared=(),
@@ -584,26 +676,27 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
         maximum_fit_attempts=6,
         fit_vintages=("2025-07",),
         environment_hash=AlphaRuntimeHeterogeneousPredictionOwner(
-            component_ids=(COMPONENT.component_id,)
+            component_ids=(component.component_id,), studies=(component,) if own else ()
         ).environment_hash,
     )
     method = AlphaLifecycleExperiment(store, admission)
-    document = load_authoring_document("""
+    seeds = [1729, 2718] if own else [1729]
+    document = load_authoring_document(f"""
 experiment:
   kind: alpha.model-development
   schema_id: research-experiment-envelope
-  data_snapshot_handle: component-training.g6_r0_fast_rebound
+  data_snapshot_handle: component-training.{component.component_id.lower()}
   universe_handle: us-current-index-research
-  sessions: {start: 2025-07-02, end: 2025-07-02,
-             as_of: {session: 2025-07-02, phase: OFFICIAL_CLOSE}}
-  budget: {maximum_candidates: 20, maximum_numerical_calls: 100}
-  determinism: {seed: 1729, thread_limit: 1, network_disabled: true}
+  sessions: {{start: 2025-07-02, end: 2025-07-02,
+             as_of: {{session: 2025-07-02, phase: OFFICIAL_CLOSE}}}}
+  budget: {{maximum_candidates: 20, maximum_numerical_calls: 100}}
+  determinism: {{seed: 1729, thread_limit: 1, network_disabled: true}}
   output_workspace: output
 alpha:
   methodology_id: MODEL_LIFECYCLE_REPLAY
-  component_recipe_id: G6_R0_FAST_REBOUND
-  lifecycle: {month_interval: 1, training_window_sessions: 50, seeds: [1729],
-              vintage_weights: [1]}
+  component_recipe_id: {component.component_id}
+  lifecycle: {{month_interval: 1, training_window_sessions: 50, seeds: {seeds},
+              vintage_weights: [1]}}
 """)
 
     class Authority:
@@ -658,10 +751,24 @@ alpha:
         return open_file(file, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", counted_open)
-    evidence, _ = workflow.run_sealed(document, **actor)
+    grant = ResourceLease("monthly-lifecycle", ResourceAmounts(cpu=3, workers=2))
+    kept_call_widths = []
+
+    def observed_child_calls(target, *, workers, **kwargs):
+        kept_call_widths.append(workers)
+        return child_calls(target, workers=workers, **kwargs)
+
+    # Supply the fixture's admission at the port and run the actual kept children.
+    worker_admission = (
+        KeptWorkerAdmission(grant.amounts.workers, observed_child_calls) if own else None
+    )
+    with monkeypatch.context() as patch, use_resource_lease(grant):
+        patch.setattr(execution_port(), "kept_worker_admission", lambda: worker_admission)
+        evidence, _ = workflow.run_sealed(document, **actor)
+    assert set(kept_call_widths) == ({2} if own else set())
     assert evidence.program_hash == sealed.program_hash
-    # One fit plus one score; this child's fit stores no training-error prediction.
-    assert evidence.numerical_call_count == 2
+    # One fit and one score per seed. The promoted study exercises both workers.
+    assert evidence.numerical_call_count == 2 * len(seeds)
     assert written  # The counter observed the producer before checking replay.
     written.clear()
     replay, _ = workflow.replay(document, **actor)
@@ -729,25 +836,25 @@ def test_legacy_panel_and_package_component_identities_do_not_rotate():
     payload = {
         "data_snapshot_handle": "current",
         "universe_handle": "us-current-index-research",
-        "panel_snapshot_hash": "1" * 64,
+        "panel_snapshot_hash": fixture_digest("1"),
         "panel_manifest_ref": "playpen://panel/fixture",
-        "universe_revision_sha256": "2" * 64,
+        "universe_revision_sha256": fixture_digest("2"),
         "ordered_listing_ids": ["one", "two"],
         "sessions": ["2026-07-01"],
-        "source_watermark_hash": "3" * 64,
+        "source_watermark_hash": fixture_digest("3"),
     }
     legacy = ResolvedResearchAuthority(**payload, authority_hash=canonical_hash(payload))
     assert legacy.model_dump(mode="json", exclude={"authority_hash"}) == payload
     with pytest.raises(ValueError, match="source_authority_shape_invalid"):
         ResolvedResearchAuthority.create(
-            **payload, training_snapshot_hash="4" * 64, training_manifest_ref="training"
+            **payload, training_snapshot_hash=fixture_digest("4"), training_manifest_ref="training"
         )
     component = {
         "kind": "ComponentPlanEntry",
         "component_id": "component",
         "allocation_basis_points": 10000,
         "family_id": "family",
-        "recipe_hash": "1" * 64,
+        "recipe_hash": fixture_digest("1"),
         "target_recipe": "target",
         "objective": "objective",
     }
@@ -780,6 +887,12 @@ def test_formula_snapshot_roundtrip_is_bound_without_changing_legacy_shape(tmp_p
     np.testing.assert_array_equal(reopened.nominal_member_count, enriched.nominal_member_count)
     assert not reopened.reference_eligible.flags.writeable
     assert not reopened.nominal_member_count.flags.writeable
+    snapshot, projected = store.load_frozen_observation(new.snapshot_hash, formula_ids=frozenset())
+    assert snapshot == new
+    assert projected.source_binding_hash == reopened.source_binding_hash
+    assert projected.formula_values == {}
+    assert projected.close.tobytes() == reopened.close.tobytes()
+    assert projected.reference_eligible.tobytes() == reopened.reference_eligible.tobytes()
     all_members = replace(enriched, reference_eligible=np.ones(reference.shape, dtype=np.bool_))
     assert (
         store.publish_frozen_observations(
@@ -798,6 +911,8 @@ def test_formula_snapshot_roundtrip_is_bound_without_changing_legacy_shape(tmp_p
     path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
     with full_content_proof(), pytest.raises(ValueError, match="frozen_input_content_invalid"):
         store.load_frozen_observations(new.snapshot_hash)
+    with full_content_proof(), pytest.raises(ValueError, match="frozen_input_content_invalid"):
+        store.load_frozen_observations(new.snapshot_hash, formula_ids=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -845,7 +960,7 @@ def test_component_target_maturity_does_not_consume_unobserved_exits(method, hor
         )
 
 
-def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_path):
+def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_path, monkeypatch):
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         AlphaModelLifecycleAdmission,
         renew_lifecycle_admission,
@@ -859,7 +974,7 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
     args = dict(
         observation_hash=snapshot.snapshot_hash,
         target_method_id=COMPONENT.target_recipe,
-        target_authority_hash="a" * 64,
+        target_authority_hash=fixture_digest("lifecycle target authority"),
         label_available_sessions=tuple(
             day + timedelta(days=1) for day in source.formation_sessions
         ),
@@ -896,12 +1011,13 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
         formation_start=date(2025, 7, 1),
         formation_end=date(2025, 7, 1),
         maximum_fit_attempts=0,
-        environment_hash="b" * 64,
+        environment_hash=fixture_digest("lifecycle environment"),
         fit_vintages=("2025-07", "2025-10"),
         training_factor_ids=("fixture",),
         renewal_through=date(2025, 12, 1),
     )
-    newer = publish_training_observations(store, **args, training_support_hash="c" * 64)
+    support_hash = fixture_digest("renewed training support")
+    newer = publish_training_observations(store, **args, training_support_hash=support_hash)
     updated = renew_lifecycle_admission(
         store, previous=base, observations=newer, through=date(2025, 7, 2)
     )
@@ -917,6 +1033,7 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
     assert next_quarter.budget_binding == base.budget_binding
     assert next_quarter.maximum_fit_attempts == 0
     verify_lifecycle_successor(store, ancestor=base, successor=next_quarter)
+    _verify_captured_successors(store, tmp_path, snapshot, base, updated, next_quarter, monkeypatch)
     bad = type(updated).create(
         **{**updated.model_dump(exclude={"content_hash"}), "maximum_fit_attempts": 1}
     )
@@ -925,7 +1042,7 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
     changed = targets.copy()
     changed[180] += 1
     correction = publish_training_observations(
-        store, **{**args, "targets": changed}, training_support_hash="c" * 64
+        store, **{**args, "targets": changed}, training_support_hash=support_hash
     )
     with pytest.raises(ValueError, match="correction_not_admitted"):
         renew_lifecycle_admission(
@@ -949,6 +1066,47 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
     )
     assert revised.budget_binding == base.budget_binding
     verify_lifecycle_successor(store, ancestor=base, successor=revised)
+
+
+def _verify_captured_successors(
+    store, workspace, snapshot, base, updated, next_quarter, monkeypatch
+):
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceScoreInput,
+    )
+    from alphalattice.control.product_host.composition.strategy_scoring import (
+        StrategyScoringApplication,
+    )
+    from alphalattice.kernel.identity import FileDigestTrust
+
+    owner = object.__new__(StrategyScoringApplication)
+    owner.session = SimpleNamespace(workspace=workspace)
+    owner.store = store
+    installed = store._path("current/lifecycle-admissions", base.content_hash, "json")
+    binding = ResearchWorkspaceScoreInput(
+        strategy_package_id="synthetic",
+        strategy_package_hash=fixture_digest("captured successor package"),
+        authority_relative_path=installed.relative_to(workspace).as_posix(),
+        authority_hash=base.content_hash,
+        source_kind="RECORDED_INPUT_SNAPSHOT",
+        observation_snapshot_hash=snapshot.snapshot_hash,
+    )
+    original = FileDigestTrust.identity
+    block = store._packed_source_path("frozen-observation-arrays", snapshot.array_files[0])
+    seen = []
+
+    def observe(path):
+        if path == block:
+            seen.append(path)
+        return original(path)
+
+    with monkeypatch.context() as fixture:
+        fixture.setattr(FileDigestTrust, "identity", staticmethod(observe))
+        captured = owner._captured_authorities(
+            ((binding, updated.content_hash), (binding, next_quarter.content_hash))
+        )
+    assert tuple(value.authority for value in captured) == (updated, next_quarter)
+    assert seen == [block]
 
 
 @pytest.mark.parametrize("temporal", (False, True))
@@ -1026,9 +1184,9 @@ def test_context_history_uses_each_dates_reference_not_the_latest_roster(monkeyp
                 holding_end_sessions=ends,
                 listing_ids=ids,
                 raw_log_returns=raw,
-                target_evidence_hash="a" * 64,
+                target_evidence_hash=fixture_digest("a"),
                 sector_by_listing_id=sectors,
-                sector_revision="b" * 64,
+                sector_revision=fixture_digest("b"),
                 reference_eligible=mask,
             )
         work = {row["detail"]: row["count"] for row in readout(ledger)["spans"]}
@@ -1133,7 +1291,7 @@ def test_context_history_uses_each_dates_reference_not_the_latest_roster(monkeyp
             raw_simple_execution_returns=matrices[2],
             sector_context_values=contexts[1],
             market_context_values=contexts[2],
-            source_identity_hashes=MappingProxyType({"fixture": "c" * 64}),
+            source_identity_hashes=MappingProxyType({"fixture": fixture_digest("c")}),
             reference_eligible=reference,
         )
         plan = preflight_panel_feature_plan(
@@ -1152,7 +1310,7 @@ def test_context_history_uses_each_dates_reference_not_the_latest_roster(monkeyp
         result = materialize_panel_feature_projection(
             plan=plan,
             method_id="RELATIVE_CONTROL",
-            program_hash="d" * 64,
+            program_hash=fixture_digest("d"),
             fold_index=0,
             boundary_id="OUTER",
             training_sessions=days[100:200],

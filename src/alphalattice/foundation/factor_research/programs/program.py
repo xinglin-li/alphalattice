@@ -1,4 +1,4 @@
-"""Deterministic one-session Factor Research program composition."""
+"""Deterministic Factor Research program composition."""
 
 from __future__ import annotations
 
@@ -14,12 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
+    DevelopmentOnlyExecutionOutcomeManifest,
 )
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ExecutionOutcomeMethodSeal,
-)
-from alphalattice.foundation.causal_outcomes.execution.readers import (
-    CausalExecutionOutcomeDevelopmentReader,
 )
 from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorEvidencePolicy,
@@ -47,6 +45,7 @@ from alphalattice.foundation.factor_research.programs.walk_forward import (
 )
 from alphalattice.foundation.feature_engine.contracts import panel_member_counts
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReadRequest
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 
 class FactorResearchProgramBoundaryError(ValueError):
@@ -60,7 +59,11 @@ class _FeatureReader(Protocol):
 
 
 class _OutcomeReader(Protocol):
-    def load_manifest(self, snapshot_hash: str) -> CausalExecutionOutcomeManifest: ...
+    def load_manifest(
+        self, snapshot_hash: str
+    ) -> CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest: ...
+
+    def resolve_method_seal(self, snapshot_hash: str) -> ExecutionOutcomeMethodSeal: ...
 
     def read_development_sessions(
         self, manifest_ref: str, sessions: tuple[date, ...]
@@ -93,9 +96,9 @@ class FactorResearchProgramSpec(_Contract):
     """
 
     kind: Literal["FactorResearchProgramSpec"] = "FactorResearchProgramSpec"
-    feature_panel_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    feature_panel_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     feature_panel_manifest_ref: str = Field(min_length=1)
-    causal_outcome_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    causal_outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     causal_outcome_manifest_ref: str = Field(min_length=1)
     factor_ids: tuple[str, ...] = Field(min_length=1)
     frozen_at: datetime
@@ -111,7 +114,7 @@ class FactorResearchProgramSpec(_Contract):
     whole Panel. The targets stay the whole cross-section's, so a
     sample changes which names are ranked, not what a name's target is. Absent from the
     identity of a whole-Panel program, so every program sealed before it keeps its hash."""
-    program_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    program_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_spec(self) -> FactorResearchProgramSpec:
@@ -132,6 +135,12 @@ class FactorResearchProgramSpec(_Contract):
             raise ValueError("Factor Research program listing sample is invalid")
         if self.frozen_at.tzinfo is None or self.frozen_at.utcoffset() is None:
             raise ValueError("Factor Research program clock is invalid")
+        if not (
+            self.target_policy.prediction_horizon_sessions
+            == self.walk_forward_policy.prediction_horizon_sessions
+            == self.evidence_policy.prediction_horizon_sessions
+        ):
+            raise FactorResearchProgramBoundaryError("factor_research.program_horizon_mismatch")
         expected = canonical_hash(self.model_dump(mode="json", exclude={"program_hash"}))
         if self.program_hash != expected:
             raise ValueError("Factor Research program hash is invalid")
@@ -183,8 +192,8 @@ class FactorResearchDeterministicEvidence(_Contract):
     feature_batch_count: int = Field(ge=1)
     feature_row_count: int = Field(ge=1)
     target_row_count: int = Field(ge=1)
-    execution_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    checkpoint_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    execution_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
+    checkpoint_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_checkpoint(self) -> FactorResearchDeterministicEvidence:
@@ -199,6 +208,11 @@ class FactorResearchDeterministicEvidence(_Contract):
         """
         if self.target_surface_manifest.quality_hash != self.target_quality.quality_hash:
             raise ValueError("Factor deterministic checkpoint target lineage is invalid")
+        if (
+            self.evidence_report.prediction_horizon_sessions
+            != self.program.evidence_policy.prediction_horizon_sessions
+        ):
+            raise FactorResearchProgramBoundaryError("factor_research.program_horizon_mismatch")
         if self.evidence_report.factor_ids != self.program.factor_ids:
             raise ValueError("Factor deterministic checkpoint evidence axis is invalid")
         if self.redundancy_structure.factor_ids != self.program.factor_ids:
@@ -439,7 +453,7 @@ __all__ = [
 
 
 def _resolved_outcome_seal(
-    outcome_reader: CausalExecutionOutcomeDevelopmentReader,
+    outcome_reader: _OutcomeReader,
     snapshot_hash: str,
 ) -> ExecutionOutcomeMethodSeal | None:
     """Resolve the snapshot's method authority, or ``None`` for legacy evidence.

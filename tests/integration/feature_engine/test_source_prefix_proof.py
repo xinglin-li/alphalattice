@@ -6,13 +6,14 @@ import json
 import struct
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 
 import duckdb
 import pyarrow as pa
 import pytest
+from blake3 import blake3
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     live_workspace_connections,
@@ -127,11 +128,11 @@ def _batch_proofs(
 
 
 def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, factor_ids):
-    """Frozen pre-batch values hash, in the year-sealed envelope of a prefix in one year.
+    """Pre-batch value framing in the year-sealed envelope of a prefix in one year.
 
-    This oracle queries each bound directly and normalizes its Arrow IPC; it does not call the
-    batch/scalar implementation or a private production hash helper. It retains the original SQL
-    column order, null bits, IEEE values and UTF-8 request envelope, including empty results. A
+    This oracle queries each bound directly and hashes its rows with the Arrow identity owner; it
+    does not call the batch/scalar implementation. It retains the original SQL column order, null
+    bits, IEEE values and UTF-8 request envelope, including empty results. A
     prefix within its cutoff's year holds no closed year, so the envelope binds just these values.
     """
     assert start.year == end.year
@@ -149,7 +150,7 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
         f'COALESCE("{factor}", 0::DOUBLE) AS value_{index}, "{factor}" IS NULL AS null_{index}'
         for index, factor in enumerate(factors)
     )
-    rows = connection.execute(
+    rows = connection.sql(
         f"""
         SELECT listing_id, session_date, catalog_hash,
                COALESCE(raw_input_hash, '') AS raw_input_hash,
@@ -168,13 +169,9 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
           AND session_date BETWEEN ? AND ?
         ORDER BY session_date, listing_id
         """,
-        [scope, catalog_hash, start, end],
+        params=[scope, catalog_hash, start, end],
     ).to_arrow_table()
-    normalized = rows.replace_schema_metadata(None).combine_chunks()
-    sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, normalized.schema) as writer:
-        writer.write_table(normalized)
-    values_hash = sha256(sink.getvalue()).hexdigest()
+    values_hash = arrow_table_content_hash(rows)
     payload = {
         "kind": "FeatureSourcePrefixProofV2",
         "listing_ids": scope,
@@ -185,11 +182,10 @@ def _original_v1_proof(connection, *, listing_ids, catalog_hash, start, end, fac
         "closed_years": [],
         "open_values": values_hash,
     }
-    return sha256(
-        json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
-    ).hexdigest()
+    encoded = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+    ).encode("utf-8")
+    return f"blake3:{blake3(encoded).hexdigest()}"
 
 
 def _assert_batch_matches_original(feature, catalog, **request):
@@ -229,32 +225,29 @@ def _assert_batch_matches_original(feature, catalog, **request):
 def test_feature_prefix_detects_value_tamper_without_row_hash_or_revision_change(feature_source):
     feature, catalog = feature_source
     before = _proof(feature, catalog)
-    rows = feature.feature_rows(
+    selection = dict(
         listing_ids=SCOPE,
         catalog_hash=catalog.binding.catalog_hash,
         start=DAYS[0],
         end=DAYS[1],
         include_values=False,
     )
+    rows = feature.feature_rows(**selection)
+    assert isinstance(rows, pa.Table)
     revisions = tuple(feature.feature_revision_count(listing) for listing in SCOPE)
     with feature.database.read_transaction() as connection:
         assert _proof(feature, catalog, connection=connection) == before
+        held = pa.Table.from_batches(
+            feature.feature_rows(stream=True, **selection, _connection=connection)
+        )
+        assert held.equals(rows)
     factor = catalog.factor_ids[0]
     with feature.database.connect(read_only=False) as connection:
         connection.execute(
             f'UPDATE feature_daily_current SET "{factor}" = "{factor}" + 1 WHERE session_date = ?',
             [DAYS[0]],
         )
-    assert (
-        feature.feature_rows(
-            listing_ids=SCOPE,
-            catalog_hash=catalog.binding.catalog_hash,
-            start=DAYS[0],
-            end=DAYS[1],
-            include_values=False,
-        )
-        == rows
-    )
+    assert feature.feature_rows(**selection).equals(rows)
     assert tuple(feature.feature_revision_count(listing) for listing in SCOPE) == revisions
     assert _proof(feature, catalog) != before
 
@@ -278,7 +271,7 @@ def test_feature_prefix_binds_actual_source_and_verification_lineage(feature_sou
         end=DAYS[1],
         factor_ids=catalog.factor_ids[:3],
         include_lineage=False,
-    )
+    ).to_pylist()
     with feature.database.connect(read_only=False) as connection:
         connection.execute(f"UPDATE feature_daily_current SET {column} = ?", ["f" * 64])
     assert (
@@ -289,7 +282,7 @@ def test_feature_prefix_binds_actual_source_and_verification_lineage(feature_sou
             end=DAYS[1],
             factor_ids=catalog.factor_ids[:3],
             include_lineage=False,
-        )
+        ).to_pylist()
         == values
     )
     assert _proof(feature, catalog) != before
@@ -372,7 +365,7 @@ def test_feature_prefix_keeps_null_nan_negative_zero_and_absent_rows_distinct(fe
             start=DAYS[0],
             end=DAYS[0],
             factor_ids=(factors[0],),
-        )[0][factors[0]]
+        ).to_pylist()[0][factors[0]]
         assert struct.pack("!d", actual) == struct.pack("!d", value)
         if stage == "positive":
             positive_zero = _proof(feature, catalog)
@@ -637,11 +630,11 @@ def test_feature_prefix_batch_refuses_invalid_requests(feature_source, case):
     assert str(seen.value) == "feature.source_prefix_request_invalid"
 
 
-def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_source):
+def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_source, monkeypatch):
     feature, catalog = feature_source
     with pytest.raises(ValueError, match="feature row projection contains an unknown factor"):
         _batch_proofs(feature, catalog, factors=("unadmitted-factor",))
-    with pytest.raises(ValueError, match="feature catalog hash does not match the active binding"):
+    with pytest.raises(ValueError, match=r"feature\.catalog_binding_mismatch"):
         feature.feature_source_prefix_proofs(
             listing_ids=SCOPE,
             catalog_hash="a" * 64,
@@ -649,6 +642,13 @@ def test_feature_prefix_batch_refuses_unadmitted_factors_and_catalog(feature_sou
             ends=DAYS,
             factor_ids=catalog.factor_ids[:3],
         )
+    catalog_hash = catalog.binding.catalog_hash
+    monkeypatch.setitem(feature._feature_factor_ids_by_catalog, catalog_hash, ())
+    with (
+        feature.database.read_transaction() as connection,
+        pytest.raises(ValueError, match=r"^feature\.source_prefix_catalog_empty$"),
+    ):
+        feature._feature_year_digest(connection, catalog_hash, DAYS[0].year)
 
 
 @pytest.mark.parametrize("writable_retention", (False, True))
@@ -809,6 +809,11 @@ def test_a_closed_year_answers_by_its_seal_as_its_values_would(feature_source):
             if "FROM feature_daily_runtime" in str(query):
                 starts.append(parameters[-2])
             return inner.execute(query, parameters)
+
+        def sql(self, query, *, params=()):
+            if "FROM feature_daily_runtime" in str(query):
+                starts.append(params[-2])
+            return inner.sql(query, params=params)
 
         def __getattr__(self, name):
             return getattr(inner, name)

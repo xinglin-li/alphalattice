@@ -10,7 +10,6 @@ One table holds the register's inputs, each run against the product as it is:
 
 from __future__ import annotations
 
-import ast
 import json
 from pathlib import Path
 
@@ -19,15 +18,15 @@ import pytest
 
 from alphalattice.kernel.resources import cache_bound, cache_register
 from devtools.architecture.registries import CACHES_REGISTRY, _unbounded_cache
+from devtools.pipeline.facets import CacheBound, cache_holdings
 
 TEST_SOURCE = "src/alphalattice/kernel/resources/caches.py"
 ROOT = Path(__file__).resolve().parents[3]
-_FUNCTOOLS = {"cache", "lru_cache"}
-_HAND = {"OrderedDict", "WeakKeyDictionary", "WeakValueDictionary"}
-_MAPS = {"BoundedMemo", "dict", "Dict", *_HAND}
 _WEAK_OWNER_DIRECTORIES = {
     # Callers retain the pools. The weak keys only track the names of live owners.
     "src/alphalattice/kernel/execution/pool.py::_POOLS",
+    "src/alphalattice/control/task_control/child.py::_STARTS",  # each live worker's start
+    "src/alphalattice/control/task_control/child.py::_PHASES",  # each live worker's phase
 }
 # Module-level context state that holds a mapping but caches nothing: the scan reads past it.
 _CONTEXT_STATE = {
@@ -36,144 +35,91 @@ _CONTEXT_STATE = {
     "src/alphalattice/interface/local_application/call_span.py::_REPLACED",  # span names
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::_UPDATES",  # callbacks
     "src/alphalattice/foundation/data_layer/history_alpha_arrays.py::_ALPHA_PARTS",  # parts
+    # the registered _VERIFIED_ARRAY_SCOPE a source check runs for, handed to its checks
+    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_CHECK_OWNER",
+}
+_MODULE_STATE = {
+    # Module maps a function writes that hold live state, not a derived value: each entry is the
+    # state itself (a worker, an open instance, a count), so it caches nothing.
+    "src/alphalattice/control/task_control/child.py::_TASK_WORKERS": "a Task's live workers",
+    "src/alphalattice/control/task_control/child.py::_BUSY": "each worker pool's running calls",
+    "src/alphalattice/control/task_control/child.py::_IDLE": "each idle worker pool's retire time",
+    "src/alphalattice/control/task_control/child.py::_SPARES": "the Host's live spare workers",
+    "src/alphalattice/control/task_control/child.py::_RETIRING": "spares whose exit is awaited",
+    "src/alphalattice/control/task_control/child.py::_MEMORY_METER": "the Host's bound meter",
+    "src/alphalattice/control/task_control/scratch.py::_OPEN_SCOPES": (
+        "open Task scratch and its unsettled users"
+    ),
+    "src/alphalattice/control/workspace_runtime/database.py::_INSTANCES": "open DuckDB instances",
+    "src/alphalattice/control/workspace_runtime/database.py::_IDLE": "instances kept idle",
+    "src/alphalattice/control/workspace_runtime/database.py::_CLOSING": "closes in flight",
+    "src/alphalattice/control/workspace_runtime/database.py::_HANDOFFS": "handed-off opens",
+    "src/alphalattice/control/workspace_runtime/database.py::_HOLDS": "scopes holding a file",
+    "src/alphalattice/control/workspace_runtime/database.py::_RETENTIONS": "held retentions",
+    "src/alphalattice/control/workspace_runtime/database.py::_REVISIONS": "schema revisions",
+    "src/alphalattice/control/workspace_runtime/database.py::_WRITERS_WAITING": "waiting writers",
+    "src/alphalattice/control/workspace_runtime/database.py::_WRITES": "declared writers",
+    "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_SOURCE_BUILDS": (
+        "builds in flight, each removed when it completes"
+    ),
+    "src/alphalattice/control/workspace_runtime/content_store.py::_REQUEST_BUILDS": (
+        "a request scope's builds in flight, each removed when it completes"
+    ),
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::_TRUST_LINES": (
+        "each kept workspace's trust journal line count"
+    ),
+    "src/alphalattice/foundation/data_layer/arrays.py::_unplaced": "bodies awaiting their batch",
+    "src/alphalattice/foundation/data_layer/history_runtime.py::_calls": "live CLI calls",
+    "src/alphalattice/foundation/data_layer/history_runtime.py::_conversations": "last calls",
+    "src/alphalattice/foundation/data_layer/history_runtime.py::_open": "the open data root's log",
+    "src/alphalattice/foundation/data_layer/history_runtime.py::_catalog_surfaces": (
+        "the one catalog session held per data root"
+    ),
+    "src/alphalattice/foundation/data_layer/recall.py::_held": "the open log's loaded models",
+    "src/alphalattice/foundation/data_layer/project.py::HANDLERS": "the projection registry",
+    "src/alphalattice/kernel/execution/cancel.py::_RUNNING": "running cancellable calls",
+}
+_NAMED_MEMOS = {
+    # Memos outside the register, each named with why it stays: its key domain bounds it.
+    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_CANONICAL": (
+        "one template per source module, bounded by the installed source tree"
+    ),
+    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_DIGESTS": (
+        "one digest per source module, bounded by the installed source tree"
+    ),
+    "src/alphalattice/capabilities/alpha_modeling/runtime/lightgbm_threads.py::_INHERITED": (
+        "one entry per installed LightGBM version"
+    ),
+    "src/alphalattice/capabilities/knowledge/model_store.py::_verified": (
+        "one entry per installed model pack"
+    ),
+    "src/alphalattice/investment/portfolio_strategy_lab/publication/artifacts.py::_AUTHORITY": (
+        "one entry per workspace a process opens, cleared at a move"
+    ),
 }
 
-# What a cache's source holds its size to: a count, an owner's capacity it does not spell as a
-# number ("capacity"), a hand-written eviction the scan cannot read ("hand"), or None for none.
-type Declared = int | str | None
+type Declared = CacheBound
 
 
 def _entries() -> dict[str, dict[str, object]]:
     return json.loads((ROOT / CACHES_REGISTRY).read_text(encoding="utf-8"))["entries"]
 
 
-def _named(node: ast.expr) -> str | None:
-    target = node.func if isinstance(node, ast.Call) else node
-    return getattr(target, "id", None) or getattr(target, "attr", None)
-
-
-def _count(node: ast.expr, constants: dict[str, int | None]) -> Declared:
-    """The size an argument spells: a positive literal or module constant, or BoundedMemo's own
-    default capacity. Anything else, a None, an imported name or a computed value, is no bound
-    the scan can prove, so a row that names one over it is refused."""
-    if isinstance(node, ast.Constant):
-        return node.value if isinstance(node.value, int) and node.value > 0 else None
-    if isinstance(node, ast.Name):
-        return constants.get(node.id)
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "default_capacity"
-        and _named(node.func.value) == "BoundedMemo"
-    ):
-        return "capacity"
-    return None
-
-
-def _functools_bound(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, constants: dict[str, int | None]
-) -> Declared | bool:
-    """The bound a functools decorator declares, or False for a function that caches nothing."""
-    for decorator in function.decorator_list:
-        if _named(decorator) == "cache":
-            arguments = function.args
-            keyed = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-            return 1 if not keyed and not arguments.vararg and not arguments.kwarg else None
-        if _named(decorator) == "lru_cache":
-            if not isinstance(decorator, ast.Call):
-                return 128
-            given = [*decorator.args, *(k.value for k in decorator.keywords if k.arg == "maxsize")]
-            if given:
-                return None if isinstance(given[0], ast.Starred) else _count(given[0], constants)
-            # The default holds only for a call that gives no maximum: an unpacked one is unread.
-            return None if any(k.arg is None for k in decorator.keywords) else 128
-    return False
-
-
-def _stored_types(node: ast.expr) -> set[str]:
-    """Read the value's type and union members without descending into type arguments."""
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return _stored_types(node.left) | _stored_types(node.right)
-    if isinstance(node, ast.Subscript):
-        if _named(node.value) in {"Optional", "Union"}:
-            members = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-            return set().union(*(_stored_types(member) for member in members))
-        node = node.value
-    return {name} if (name := _named(node)) else set()
-
-
-def _context_held(
-    names: list[str], annotation: ast.expr, aliases: dict[str, ast.expr]
-) -> dict[str, Declared]:
-    """A context variable that holds a mapping, with the bound its mapping's type declares."""
-    if not isinstance(annotation, ast.Subscript):
-        return {}
-    spelled = _stored_types(annotation.slice)
-    for alias in spelled & aliases.keys():
-        spelled |= _stored_types(aliases[alias])
-    if not spelled & _MAPS:
-        return {}
-    bound: Declared = (
-        "capacity" if "BoundedMemo" in spelled else "hand" if spelled & _HAND else None
-    )
-    return {name: bound for name in names if name not in _CONTEXT_STATE}
-
-
 def _held(relative: str, source: str) -> dict[str, Declared]:
     """Each cache a module holds, named as the registry's ``defined_by`` names it, with the bound
-    its source declares: functools caches by their dotted scope, and module-level stateful maps
-    and the context variables that hold one by their name."""
-    tree = ast.parse(source)
-    constants = {
-        target.id: _count(node.value, {})
-        for node in tree.body
-        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Name)
+    its source declares (the census's own facet, ``cache_holdings``), less an owner's weak pool
+    directory while it stays a WeakKeyDictionary, the context and module state that caches
+    nothing, and the memos named with their reason."""
+    exempt = {
+        "WeakKeyDictionary": _WEAK_OWNER_DIRECTORIES,
+        "ContextVar": _CONTEXT_STATE,
+        "dict": _MODULE_STATE.keys() | _NAMED_MEMOS.keys(),
     }
-    held: dict[str, Declared] = {}
-    scope: list[str] = []
-
-    def visit(node: ast.AST) -> None:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            bound = _functools_bound(node, constants)
-            if bound is not False:
-                held[f"{relative}::{'.'.join([*scope, node.name])}"] = bound
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            scope.append(node.name)
-            for child in ast.iter_child_nodes(node):
-                visit(child)
-            scope.pop()
-            return
-        for child in ast.iter_child_nodes(node):
-            visit(child)
-
-    visit(tree)
-    aliases: dict[str, ast.expr] = {}
-    for node in tree.body:
-        if isinstance(node, ast.TypeAlias) and isinstance(node.name, ast.Name):
-            aliases[node.name.id] = node.value
-        elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-            aliases[node.targets[0].id] = node.value
-    for node in tree.body:
-        value = node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
-        targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
-        names = [f"{relative}::{t.id}" for t in targets if isinstance(t, ast.Name)]
-        if not isinstance(value, ast.Call):
-            continue
-        kind = _named(value)
-        if kind == "BoundedMemo":
-            capacity = [k.value for k in value.keywords if k.arg == "capacity"]
-            # BoundedMemo always holds a capacity: one it cannot read is its default or the owner's.
-            bound = (_count(capacity[0], constants) if capacity else None) or "capacity"
-            held.update(dict.fromkeys(names, bound))
-        elif kind in _HAND:
-            for name in names:
-                if kind != "WeakKeyDictionary" or name not in _WEAK_OWNER_DIRECTORIES:
-                    held[name] = "hand"
-        elif kind == "ContextVar" and isinstance(node, ast.AnnAssign):
-            held.update(_context_held(names, node.annotation, aliases))
-    return held
+    return {
+        f"{relative}::{name}": bound
+        for name, bound, kind in cache_holdings(source)
+        if f"{relative}::{name}" not in exempt.get(kind, ())
+    }
 
 
 def _unregistered(held: dict[str, Declared]) -> list[str]:
@@ -302,15 +248,62 @@ def starred(key):
 _SCOPE: ContextVar[dict[str, object] | None] = ContextVar("scope", default=None)
 _CALLBACK: ContextVar[Callable[[dict[str, str]], None] | None] = ContextVar("callback")
 _WEAK_CACHE = WeakKeyDictionary()
+_VIEW: ContextVar[Mapping[str, object] | None] = ContextVar("view", default=None)
+_MEMO: dict[str, str] = {}
+_KEPT = dict()
+_TABLE = {"constant": 1}
+
+
+def memoized(key):
+    _MEMO[key] = key
+    _KEPT.setdefault(key, key)
+    return _TABLE[key]
+
+
+_WARNED = {}
+_EVICTED = {}
+
+
+def warned(key):
+    if len(_WARNED) > 64:  # its size only logged: no eviction, no bound
+        log.warning("large")
+    _WARNED[key] = key
+    if len(_EVICTED) >= 64:  # evicted at its bound: held by hand
+        _EVICTED.clear()
+    _EVICTED[key] = key
+    if len(_BELOW) < 64:  # cleared below its limit only: no bound
+        _BELOW.clear()
+    _BELOW[key] = key
+    if len(_ELSE) < 64:
+        pass
+    else:  # evicted once the limit is reached: held by hand
+        _ELSE.popitem()
+    _ELSE[key] = key
+
+
+_BELOW = {}
+_ELSE = {}
 """
 
 
 def _refused() -> None:
     assert _unbounded_cache(CACHES_REGISTRY, "entries:new", {"size_bound": "unbounded"})
     assert _unbounded_cache(CACHES_REGISTRY, "entries:new", {})
+    pools = (
+        "src/alphalattice/kernel/execution/pool.py"  # its weak directory turned strong is a cache
+    )
+    assert _held(pools, "_POOLS = WeakKeyDictionary()") == {}
+    assert _held(pools, "_POOLS = OrderedDict()") == {f"{pools}::_POOLS": "hand"}
     held = _held(_NEW_MODULE, _NEW_SOURCE)
     names = [
+        "_BELOW",
+        "_ELSE",
+        "_EVICTED",
+        "_KEPT",
+        "_MEMO",
         "_SCOPE",
+        "_VIEW",
+        "_WARNED",
         "_WEAK_CACHE",
         "keyed",
         "sized",
@@ -326,7 +319,12 @@ def _refused() -> None:
         for name in names
     }
     assert _unreconciled(held, rows) == [
+        "_BELOW: names '64 entries', but its source holds no bound",
+        "_KEPT: names '64 entries', but its source holds no bound",
+        "_MEMO: names '64 entries', but its source holds no bound",
         "_SCOPE: names '64 entries', but its source holds no bound",
+        "_VIEW: names '64 entries', but its source holds no bound",
+        "_WARNED: names '64 entries', but its source holds no bound",
         "keyed: names '64 entries', but its source holds no bound",
         "sized: names 64, but its source holds 32",
         "starred: names '64 entries', but its source holds no bound",

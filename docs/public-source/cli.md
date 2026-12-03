@@ -1,11 +1,20 @@
 # Use the CLI
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
 operations need the workspace's Host; an agent session binds itself by working
 on that workspace. A command that needs the Host starts an initialized
-workspace's Host when none answers; later commands reuse it. [Getting started](getting-started.md) covers installation;
+workspace's Host when none answers; later commands reuse it. Global
+`--data-root <dir>` names the data root for one command and the Host it starts,
+in place of `ALPHALATTICE_DATA_ROOT`. The last `--data-root` wins if repeated.
+Give an absolute folder without leading or trailing whitespace. Empty, padded
+or relative values are refused before the command runs. An existing workspace
+supplies its recorded data root when you use `--workspace` alone. If an explicit
+`--data-root` conflicts, remove it and retry. Offered commands use your safe launch prefix.
+A uvx line that carries a
+credential, such as a signed package URL, is never repeated: its offers name
+the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
 the [agent guide](../../AGENTS.md) owns procedures and person decisions.
 
 ```powershell
@@ -18,6 +27,38 @@ Returned commands are complete requests; templates still need their `choose`
 fields. Help and `operation list` describe installed operations and grant no
 permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
+
+For all registered commands by help group, see the [Command reference](commands.md).
+
+If a Host stops at its memory limit or aborts, the next Host keeps the interrupted
+Task available through `recovery show`. When `recovery run` hands the Task back
+to its worker, `previous_stop` gives the earlier failure code and its cause.
+
+If reading back an already published activation runs out of memory, its reply
+stays `ACTIVATED` and the first update answers separately. The
+`manifest_readback` or `date_readback` field names the allocation refusal.
+
+## Background Host residency
+
+In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
+To keep a Host resident for one launch, run:
+
+```powershell
+alphalattice serve --detach --resident
+```
+
+Set `ALPHALATTICE_HOST_RESIDENT=1` in the environment for future launches,
+including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
+`--no-resident` to use idle shutdown for one launch. Any other value is refused
+when the Host starts. These choices apply when a new Host starts. Use
+`alphalattice host stop` to stop a running Host. While the Host stops, its
+reply names the Tasks that are still settling. If its shutdown deadline expires,
+the Host retains its workspace lease until the live work can be settled.
+
+A resident Host releases its database connections and writer lease after two
+idle minutes and reopens them on the next request. After thirty idle minutes
+or under memory pressure it also unloads models and retires extra workers.
+Terminal-attached Hosts also trim by default and continue serving.
 
 ## Answers and refusals
 
@@ -36,6 +77,8 @@ references and follow that continuation.
 | `REFUSED` | 2 | Read the allowed continuation or person decision. |
 | `PENDING` | 3 | Follow admitted work or its decision. |
 | `NO_HOST` | 4 | No Host answers and none could start; follow the named connection route. |
+
+Analyst and committee bundle READMEs use the installation's launch command, including its safe uvx prefix when present. The managed role's permission matches the bundle command.
 
 An accepted `bundle submit` exits `OK` (0). Its `task_lifecycle` and offered Task
 read report the review's continuing work; `--wait` can follow that Task.
@@ -92,13 +135,16 @@ bound fields stay fixed. `--list-next` lists actions; `--choices choices.yaml`
 supplies missing values. Partly filled objects remain templates.
 
 Compact view shortens issued references to twelve characters, resolved by the
-workspace; ambiguity or an unknown reference is refused with candidates.
+workspace. A tagged BLAKE3 reference keeps its `blake3:` prefix and twelve hex
+characters. Ambiguous or unknown references are refused with candidates.
 Authored identifiers, paths and commands stay whole. `--view full`, `--output`
 and `--from` retain whole references. Run returned PowerShell commands as printed,
 including quoting and the call operator; requests with double quotes use JSON
 through stdin to `request --file -`.
 
 ## Goal time profiles
+
+Use `goal profile <goal>` to read a goal's recorded timings and coverage.
 
 A Goal's profile reports recorded requests, Task stages, interval overlap and
 coverage gaps. Follow the Goal's profile read and use `--output` for the complete
@@ -115,7 +161,10 @@ within 32 KiB, with whole offers and a `full_answer` pointer; full stdout from
 `alphalattice task show <task> --section storage` shows the data root's
 allocated bytes by category and how many bytes the current workspace can
 reclaim. It also reports which Task scratch directories the Host removed at
-startup and which it kept because it could not prove their ownership or removal.
+startup and which it kept because it could not prove their ownership or removal. With
+`--wait`, storage is read from the answering Host when the follow ends within its
+wait budget. If the wait reaches its cap or loses the Host, read the storage
+section separately when the Host is available.
 
 Run `alphalattice storage reclaim` in a terminal to review the workspace's
 exact cleanup plan and confirm it once. In a non-interactive session, save the
@@ -124,7 +173,7 @@ person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
 words. The Host checks that the plan is still eligible before removing
-anything. See [storage and workspace care](data-and-care.md#storage).
+anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
 
@@ -140,19 +189,35 @@ For the one daily-network question, the agent relays the person's yes through `n
 
 ## The daily committee
 
-The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off: a daily update's published review then answers `GIVE_THE_PM_VIEW`, so the agent gives the portfolio manager's view of the reviewed positions, and the committee for that date stays offered. `alphalattice workspace show` reads the setting as `committee_daily`.
+The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. The committee for that date stays optional. `alphalattice workspace show` reads the setting as `committee_daily`.
+
+## Installed capabilities
+
+Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
+
+`alphalattice plugin list` lists each installed capability with its plugin, effect, state and input schema, read from its manifest; no plugin code runs. `alphalattice plugin run factor.session_dollar_volume --params @params.json` runs one capability and answers its receipt. The command also takes each string, integer, number or boolean parameter of the capability's input schema, or array of them, as an option of its own, which its `--help` lists; any other parameter goes in the `--params` object, inline JSON or `@` and a file. The Host refuses by name, before anything runs, a capability it does not list, parameters the schema refuses (a missing or mistyped one, or one it does not declare), a capability that writes the ledger, and workspace plugins. Workspace custom factors run through research after the person approves recording their results. The Workbench's Plugins page shows the same list and a run form made from the schema.
 
 ## How a review's Analysts are read
 
-A review that hands out more than one Evidence Analyst bundle asks the person once (`ask_now`, code `review.analyst_reads`) whether each bundle is read by its own subagent or by the lead session itself, one after another. The agent relays their answer with `alphalattice analyst-reads set --mode SUBAGENTS` or `--mode IN_SESSION`, with `--bundles` as the review names it, `--person-said` and `--question-code review.analyst_reads`. The answer stands for later reviews with no more bundles than it covers; a review with more asks again. Nothing is chosen until the person answers. `alphalattice analyst-reads show` reads the setting.
+When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. If a review continues while that choice is pending, `review continue` returns the same question and relay command. Relay an answer already given before continuing. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
 
 ## Waits, document limits and units
 
 `--wait` follows the named Task until completion, decision, deferral, incident or
 `--max-wait`, which leaves work running. Pending work exits `PENDING`;
 blocked or cancelled work exits `REFUSED`; completed non-refused work exits `OK`.
-A deferred Task offers its retry time and resume. After disconnect or timeout,
-read the existing Task before resubmitting.
+A deferred Task offers its retry time and resume. If a follow loses a foreground
+Host, it ends with the current Task's read command. For a detached Host, the follow
+allows the launcher's ready window to reconnect. A shorter `--max-wait` still ends
+at its cap. If the reconnect window ends first, restart the Host as needed and run
+the offered command to read the same Task before resubmitting.
+
+`--request-timeout` bounds one HTTP exchange from connection through the reply.
+An interrupted exchange reports a recorded abort or memory stop for the Host
+it addressed. When the receipt cannot identify that Host, the
+answer marks delivery as uncertain. Read the offered Task or task list before
+resending work. Agent verbs spend their `--max-wait` allowance on each request,
+including the Activity read for `--notify codex-queue`.
 
 The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
 `review continue` follow each Task they start to its end. On Claude Code, run a

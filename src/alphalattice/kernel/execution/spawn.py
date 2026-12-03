@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import codecs
 import ctypes
+import errno
+import json
 import logging
 import math
 import multiprocessing
@@ -24,7 +26,12 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
+from functools import partial
+from pathlib import Path
+from sys import _getframe
 from typing import Any, Protocol, Self
+
+from alphalattice.kernel.resources import TaskResource, register_task_resource
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -33,14 +40,18 @@ from .linux_pool import GuardedWorker, start_guarded_worker
 from .linux_scope import LinuxScope, enable_child_subreaper, is_host_observer
 from .linux_scope import attach as attach_linux_scope
 from .linux_scope import available as linux_scope_available
+from .linux_scope import own_group as linux_scope_group
+from .linux_scope import release_limit as release_linux_limit
 from .linux_scope import start as start_linux_scope
 from .linux_scope import worker_scope as linux_worker_scope
 
 if sys.platform == "win32":
     import _winapi
+    import msvcrt
 
 DEFAULT_TIMEOUT = 300.0
 REAP_TIMEOUT = 5.0
+_OBSERVER_READY_SECONDS = 2 * REAP_TIMEOUT + 1
 _CREATE_SUSPENDED = 0x4
 _LOG = logging.getLogger(__name__)
 
@@ -49,6 +60,11 @@ class TreeMemoryLimit(RuntimeError):
     """The tree reached its memory budget and was stopped."""
 
     failure_class = "spawn.tree_memory_limit"
+
+
+TREE_MEMORY_EXIT_CODE = 137
+"""The exit code of a Windows tree its memory budget ended, as a POSIX shell reports a tree ended
+by SIGKILL: an ended Host never exits 0."""
 
 
 class TreeMemory:
@@ -61,11 +77,20 @@ class TreeMemory:
         self.mode = mode
         self.peak_bytes = 0
         self.breached = False
+        self.unproved: str | None = None
+        self.ended: tuple[Path, dict[str, str]] | None = None
+        """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
+        a tree that holds its own process (the Host's) can answer nothing once ended."""
 
     @property
     def enforce(self) -> bool:
         """A tree with no declared budget only observes, regardless of mode."""
         return self.mode == "enforce" and self.budget_bytes is not None
+
+    def unprove(self, reason: str) -> None:
+        """Observe a budget whose native enforcement could not be proved, naming why."""
+        self.mode, self.unproved = "observe", reason
+        _LOG.warning("spawn.memory_observed: kind=%s reason=%s", self.kind, reason)
 
     def _details(self) -> str:
         budget = "undeclared" if self.budget_bytes is None else self.budget_bytes
@@ -81,7 +106,27 @@ class TreeMemory:
         if not self.breached:
             self.breached = True
             _LOG.warning("spawn.tree_memory_limit: %s", self._details())
+            if self.enforce:
+                self._record_end()
         return self.enforce
+
+    def _record_end(self) -> None:
+        """Write the breach where `ended` names, whole or not at all; a failed write never
+        delays the end."""
+        if self.ended is None:
+            return
+        with suppress(OSError, MemoryError):
+            path, fields = self.ended
+            body = {
+                "failure_code": TreeMemoryLimit.failure_class,
+                "kind": self.kind,
+                "budget_bytes": self.budget_bytes,
+                "peak_bytes": self.peak_bytes,
+                **fields,
+            }
+            temporary = path.with_name(f"{path.name}.{os.getpid()}.partial")
+            temporary.write_text(json.dumps(body), encoding="utf-8")
+            os.replace(temporary, path)
 
     def finish(self) -> None:
         """Record the measured peak and policy at the tree's end."""
@@ -94,13 +139,58 @@ class TreeMemory:
 
 
 def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
-    """Start a quiet binary request/reply service with the caller's environment."""
+    """Start the Host log reader's single service, returned by its Host owner."""
     return subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+
+
+@contextmanager
+def below_normal_thread() -> Iterator[bool]:
+    """Run the block on this thread at below-normal priority (Windows); elsewhere as it is.
+
+    Yields whether the priority was lowered.
+    """
+    if sys.platform != "win32":
+        yield False
+        return
+    # Its own prototypes: an untyped call truncates the thread's pseudo-handle and fails.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentThread.restype = wintypes.HANDLE
+    kernel.GetThreadPriority.argtypes = (wintypes.HANDLE,)
+    kernel.SetThreadPriority.argtypes = (wintypes.HANDLE, ctypes.c_int)
+    thread = kernel.GetCurrentThread()
+    before = kernel.GetThreadPriority(thread)
+    lowered = bool(kernel.SetThreadPriority(thread, -1))  # THREAD_PRIORITY_BELOW_NORMAL
+    try:
+        yield lowered
+    finally:
+        if lowered:
+            kernel.SetThreadPriority(thread, before)
+
+
+def lower_worker_priority() -> None:
+    """Keep a parallel worker below the person's foreground processes."""
+    if sys.platform == "win32":
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.GetPriorityClass.argtypes = (wintypes.HANDLE,)
+        kernel.GetPriorityClass.restype = wintypes.DWORD
+        kernel.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.SetPriorityClass.restype = wintypes.BOOL
+        process = kernel.GetCurrentProcess()
+        if kernel.GetPriorityClass(process) not in (
+            subprocess.IDLE_PRIORITY_CLASS,
+            subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+        ) and not kernel.SetPriorityClass(process, subprocess.BELOW_NORMAL_PRIORITY_CLASS):
+            raise ctypes.WinError(ctypes.get_last_error())
+    else:
+        current = os.nice(0)
+        if current < 5:
+            os.nice(5 - current)
 
 
 def watch_parent() -> None:
@@ -161,10 +251,9 @@ def attached(
     job_factory: Any,
     processes: ProcessObservations,
     default_environment: Callable[[], dict[str, str]],
-    timeout: float = DEFAULT_TIMEOUT,
     memory: TreeMemory | None = None,
 ) -> int:
-    """Run an interactive child with its caller's streams and owned lifetime."""
+    """Serve an attached Host until its process exits, with bounded exit checks."""
     args = _command(args)
     if sys.platform != "win32":
         return run(
@@ -173,7 +262,7 @@ def attached(
             args,
             env=env,
             stdin=sys.stdin,
-            timeout=timeout,
+            _attached_lifetime=True,
             memory=memory,
         ).returncode
     with (
@@ -211,8 +300,10 @@ def attached(
         )
         try:
             job.assign_and_resume(process, thread)
-            if _winapi.WaitForSingleObject(process, int(timeout * 1000)) == _winapi.WAIT_TIMEOUT:
-                raise subprocess.TimeoutExpired(args, timeout)
+            wait_ms = int(DEFAULT_TIMEOUT * 1000)
+            while _winapi.WaitForSingleObject(process, wait_ms) == _winapi.WAIT_TIMEOUT:
+                if (reason := stop_reason()) is not None:
+                    raise ExecutionStopped(reason)
             result = int(_winapi.GetExitCodeProcess(process))
         except BaseException:
             stop_tree(pid, processes=processes)
@@ -242,12 +333,37 @@ def ambient_job_probe(
     )
 
 
+def descriptor_name(descriptor: int) -> str:
+    """How a child started with ``inherit=descriptor`` names it: its handle on Windows, where a
+    child inherits handles, and its number elsewhere."""
+    if sys.platform == "win32":
+        return str(msvcrt.get_osfhandle(descriptor))
+    return str(descriptor)
+
+
+def inherited(name: str, flags: int) -> int:
+    """The descriptor a parent handed this process by `descriptor_name`, opened with ``flags``
+    and kept from this process's own children."""
+    if sys.platform == "win32":
+        descriptor = msvcrt.open_osfhandle(int(name), flags)
+    else:
+        descriptor = int(name)
+    os.set_inheritable(descriptor, False)
+    return descriptor
+
+
 def detached(
-    args: list[str], *, log: Any, env: dict[str, str], processes: ProcessObservations
+    args: list[str],
+    *,
+    log: Any,
+    env: dict[str, str],
+    processes: ProcessObservations,
+    inherit: int | None = None,
 ) -> subprocess.Popen[bytes]:
-    """Start a workspace-owned Host outside the launching turn's process group."""
+    """Start a workspace-owned Host outside the launching turn's process group; it inherits the
+    one descriptor ``inherit`` names besides its standard streams."""
     args = _command(args)
-    common = {
+    common: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": log,
         "stderr": log,
@@ -258,6 +374,7 @@ def detached(
             args,
             start_new_session=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            pass_fds=() if inherit is None else (inherit,),
             **common,
         )
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -273,25 +390,82 @@ def detached(
         | subprocess.CREATE_BREAKAWAY_FROM_JOB
     )
     common["stdin"] = subprocess.PIPE
-    child = subprocess.Popen(args, creationflags=flags, **common)
-    native: Any = child
-    proved = kernel32.IsProcessInJob(
-        ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
-    )
-    error_code = ctypes.get_last_error() if not proved else 0
-    if not proved or in_job.value:
-        stop_tree(child.pid, processes=processes)
-        child.wait(timeout=REAP_TIMEOUT)
-        error = PermissionError("local_web.detached_breakaway_denied")
-        error.winerror = error_code
-        raise error
-    if child.stdin is not None:
-        child.stdin.close()  # Release a detached Host only after ambient breakaway is proved.
+    handle = None if inherit is None else int(descriptor_name(inherit))
+    inheritable = False if handle is None else os.get_handle_inheritable(handle)
+    if handle is not None:
+        common["startupinfo"] = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]})
+        if not inheritable:
+            os.set_handle_inheritable(handle, True)
+    child = None
+    try:
+        try:
+            child = subprocess.Popen(args, creationflags=flags, **common)
+        except BaseException as error:
+            if handle is not None and not inheritable:
+                try:
+                    os.set_handle_inheritable(handle, False)
+                except OSError as cleanup:
+                    error.add_note(f"Restoring the inherited descriptor: {cleanup}")
+            raise
+        if handle is not None and not inheritable:
+            os.set_handle_inheritable(handle, False)
+        native: Any = child
+        proved = kernel32.IsProcessInJob(
+            ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
+        )
+        if not proved or in_job.value:
+            denied = PermissionError("local_web.detached_breakaway_denied")
+            denied.winerror = ctypes.get_last_error() if not proved else 0
+            raise denied
+        if child.stdin is not None:
+            if handle is not None:
+                # A Host with a ready descriptor needs an affirmative release. EOF alone can
+                # also come from a refused launch whose process stop could not be confirmed.
+                os.write(child.stdin.fileno(), b"1")
+            child.stdin.close()
+    except BaseException as error:
+        if child is not None:
+            _close_refused_detached(child, processes, error)
+        raise
     return child
 
 
+def _close_refused_detached(
+    child: subprocess.Popen[bytes], processes: ProcessObservations, failure: BaseException
+) -> None:
+    """Keep the original admission failure while settling the gated child and its pipe."""
+    try:
+        if child.poll() is None:
+            stop_tree(child.pid, processes=processes, stop_root=child.kill)
+    except BaseException as error:
+        failure.add_note(f"Stopping the refused child tree: {error}")
+    reaped = False
+    try:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=REAP_TIMEOUT)
+        reaped = True
+    except BaseException as error:
+        failure.add_note(f"Reaping the refused child: {error}")
+    try:
+        if child.stdin is not None:
+            child.stdin.close()
+    except BaseException as error:
+        failure.add_note(f"Closing the refused child's input: {error}")
+    if reaped:
+        native: Any = child
+        try:
+            native._handle.Close()
+        except BaseException as error:
+            failure.add_note(f"Closing the refused process handle: {error}")
+
+
 def stop_tree(
-    pid: int, *, processes: ProcessObservations, stop_root: Callable[[], object] | None = None
+    pid: int,
+    *,
+    processes: ProcessObservations,
+    stop_root: Callable[[], object] | None = None,
+    deadline: float | None = None,
 ) -> None:
     """Stop a process and its descendants, children first."""
     try:
@@ -308,20 +482,49 @@ def stop_tree(
         # multiprocessing has the root's wait handle and reaps it itself.
         with suppress(ProcessLookupError):
             stop_root()
-    _, alive = processes.wait_procs(members, timeout=REAP_TIMEOUT)
+    _, alive = processes.wait_procs(members, timeout=_reap_time(deadline))
     if alive:
         raise TreeNotStopped(f"spawn.tree_not_stopped: {[p.pid for p in alive]}")
 
 
-def stop_pool(pool: Any, *, processes: ProcessObservations) -> None:
+def _reap_time(deadline: float | None) -> float:
+    return REAP_TIMEOUT if deadline is None else max(0.0, deadline - time.monotonic())
+
+
+def _join_pool_worker(child: Any, deadline: float) -> None:
+    child.join(timeout=_reap_time(deadline))
+    # Its sentinel, not its exit code, proves the exit: a broken pool's manager thread joins the
+    # same worker, and when its reap wins, this join's own reads no exit code.
+    exited = child.exitcode is not None or multiprocessing.connection.wait([child.sentinel], 0)
+    if not exited or time.monotonic() > deadline:
+        raise TreeNotStopped(f"spawn.tree_not_stopped: worker {child.pid} exceeded its stop bound")
+
+
+def pool_workers_alive(pool: Any) -> bool:
+    """Observe the pool's actual worker handles independently of its owning registry."""
+    return not getattr(pool, "_broken", False) and any(
+        child.pid is not None and child.exitcode is None
+        for child in list((getattr(pool, "_processes", None) or {}).values())
+    )
+
+
+def pool_trees_stopped(pool: Any) -> bool:
+    """Whether all retained POSIX tree owners have confirmed a stop."""
+    owners = getattr(pool, "_owned_process_trees", ())
+    return bool(owners) and all(owner._stopped for owner in owners)
+
+
+def stop_pool(pool: Any, *, processes: ProcessObservations, deadline: float | None = None) -> None:
     """Stop each exact pool root and its descendants without taking the manager's wait."""
     if (owners := getattr(pool, "_owned_process_trees", None)) is not None:
         for owner in owners.copy():
-            owner._stop()
+            owner._stop(deadline)
         return
     for child in list((getattr(pool, "_processes", None) or {}).values()):
         if child.pid is not None and child.exitcode is None:
-            stop_tree(child.pid, processes=processes, stop_root=child.kill)
+            stop_tree(child.pid, processes=processes, stop_root=child.kill, deadline=deadline)
+        if deadline is not None and child.pid is not None:
+            _join_pool_worker(child, deadline)
 
 
 @contextmanager
@@ -470,14 +673,27 @@ class _PosixMemoryWatch:
         self._ending = threading.Event()
         self._stopped = False
         self._lock = threading.RLock()
+        self._closing = threading.RLock()
         self._members: list[Any] = []
         self._failure: BaseException | None = None
         self._wake = os.pipe() if scope is not None and scope.events is not None else None
         if self._wake is None:
             with suppress(processes.NoSuchProcess):
                 self._members.append(processes.Process(pid))
-        self._thread = threading.Thread(target=self._watch, name="spawn-tree-memory", daemon=True)
-        self._thread.start()
+        try:
+            self._thread = threading.Thread(
+                target=self._watch, name="spawn-tree-memory", daemon=True
+            )
+            self._thread.start()
+        except BaseException as error:
+            if self._wake is not None:
+                for descriptor in self._wake:
+                    try:
+                        os.close(descriptor)
+                    except OSError as cleanup:
+                        error.add_note(f"Closing the memory watch pipe: {cleanup}")
+                self._wake = None
+            raise
 
     def _sample(self) -> int:
         with self._lock:
@@ -489,9 +705,13 @@ class _PosixMemoryWatch:
             for member in self._members
             if member.is_running() and _running(member, self.processes)
         ]
+        scanned = []
         for ancestor in live.copy():
+            if ancestor in scanned:
+                continue  # An earlier recursive scan already covered this subtree.
             with suppress(self.processes.NoSuchProcess):
                 for member in ancestor.children(recursive=True):
+                    scanned.append(member)
                     if member not in live:
                         live.append(member)
         self._members = live
@@ -503,15 +723,17 @@ class _PosixMemoryWatch:
         used = 0
         if self.memory is not None:
             for member in live:
-                with suppress(self.processes.NoSuchProcess):
-                    used += int(member.memory_info().rss)
+                with suppress(self.processes.NoSuchProcess, ProcessLookupError):
+                    used += (
+                        self.lineage.physical_footprint(member.pid)
+                        if self.lineage is not None
+                        else int(member.memory_full_info().uss)
+                    )
         return used
 
     def _watch(self) -> None:
         try:
-            while True:
-                if self._ending.is_set():
-                    return
+            while not self._ending.is_set():
                 amount, reached = (
                     self.scope.sample()
                     if self.scope is not None and self._wake is not None
@@ -523,6 +745,8 @@ class _PosixMemoryWatch:
                     self.scope.wait(self._wake[0])
                 else:
                     self._ending.wait(1.0)
+            else:  # _ending is set: leave without the enforcement below
+                return
         except Exception as error:
             self._failure = error
         if (
@@ -535,14 +759,16 @@ class _PosixMemoryWatch:
             except Exception as error:
                 self._failure = error
 
-    def _stop(self) -> None:
-        with self._lock:
+    def _stop(self, deadline: float | None = None) -> None:
+        if not self._lock.acquire(timeout=-1 if deadline is None else _reap_time(deadline)):
+            raise TreeNotStopped(f"spawn.tree_not_stopped: owner for {self.pid} is still busy")
+        try:
             if self._stopped:
                 return
             if self.scope is not None:
-                self.scope.stop()
+                self.scope.stop(deadline=deadline)
             elif self._pool_child is not None:
-                self._stop_pool_child()
+                self._stop_pool_child(deadline)
             elif self.current:
                 members = self._members
                 if self.lineage is not None:
@@ -552,7 +778,9 @@ class _PosixMemoryWatch:
                     if member.pid != self.pid:
                         with suppress(self.processes.NoSuchProcess):
                             member.kill()
-                os._exit(1)
+                os._exit(
+                    TREE_MEMORY_EXIT_CODE if self.memory is not None and self.memory.breached else 1
+                )
             else:
                 _stop_group(
                     self.pid,
@@ -560,11 +788,15 @@ class _PosixMemoryWatch:
                     observed=(member for member in self._members if member.pid != self.pid),
                     lineage=self.lineage,
                 )
+            if deadline is not None:
+                _join_pool_worker(self._pool_child, deadline)
             self._stopped = True
+        finally:
+            self._lock.release()
 
-    def _stop_pool_child(self) -> None:
+    def _stop_pool_child(self, deadline: float | None) -> None:
         if isinstance(self._pool_child, GuardedWorker):
-            self._pool_child.stop()
+            self._pool_child.stop(deadline=deadline)
             return
         self._sample()
         if self._pool_child.exitcode is None:
@@ -575,41 +807,75 @@ class _PosixMemoryWatch:
                 with suppress(self.processes.NoSuchProcess):
                     member.kill()
         _, alive = self.processes.wait_procs(
-            [member for member in self._members if member.pid != self.pid], timeout=REAP_TIMEOUT
+            [member for member in self._members if member.pid != self.pid],
+            timeout=_reap_time(deadline),
         )
         if live := [member.pid for member in alive if _running(member, self.processes)]:
             raise TreeNotStopped(f"spawn.tree_not_stopped: {live}")
 
     def close(self, *, finish_host_report: bool = False) -> None:
         """End the scope and keep the observed peak before handing back its result."""
+        with self._closing:
+            self._close(finish_host_report=finish_host_report)
+
+    def _close(self, *, finish_host_report: bool) -> None:
+        failure: BaseException | None = None
+
+        def attempt(release: Callable[[], object], resource: str) -> bool:
+            nonlocal failure
+            try:
+                release()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Closing {resource}: {error}")
+                return False
+            return True
+
         self._ending.set()
-        if self._wake is not None:
-            os.write(self._wake[1], b"1")
-        try:
-            self._thread.join(timeout=REAP_TIMEOUT + 1.0)
-            if not self.current:
-                if finish_host_report and not self._stopped:
+        if (wake := self._wake) is not None:
+            attempt(lambda: os.write(wake[1], b"1"), "memory watch signal")
+        attempt(lambda: self._thread.join(timeout=REAP_TIMEOUT + 1.0), "memory watch thread")
+        if self._thread.is_alive():
+            raise failure or TreeNotStopped("spawn.tree_not_stopped: memory watch unconfirmed")
+
+        if not self.current and not self._stopped:
+            if finish_host_report:
+
+                def finish_report() -> None:
                     reporters = [
                         member
                         for member in self.processes.process_iter()
                         if _in_group(member, self.pid) and is_host_observer(member.pid)
                     ]
                     self.processes.wait_procs(reporters, timeout=REAP_TIMEOUT + 1.0)
-                self._stop()
-            if self.memory is not None:
-                self.memory.finish()
-            if self._thread.is_alive() or self._failure is not None:
-                raise TreeNotStopped("spawn.tree_not_stopped: memory watch unconfirmed") from (
-                    self._failure
-                )
-        finally:
-            if self.scope is not None:
-                self.scope.close()
-            if isinstance(self._pool_child, GuardedWorker):
-                self._pool_child.close_control()
-            if self._wake is not None:
-                for descriptor in self._wake:
-                    os.close(descriptor)
+
+                attempt(finish_report, "Host memory report")
+            attempt(self._stop, "process tree")
+        if wake is not None:
+            self._wake = None  # a closed descriptor number may immediately belong to another owner
+            for descriptor in wake:
+                attempt(partial(os.close, descriptor), "memory watch pipe")
+
+        if self.current or self._stopped:
+            if self.scope is not None and attempt(self.scope.close, "memory scope"):
+                self.scope = None
+            if isinstance(self._pool_child, GuardedWorker) and attempt(
+                self._pool_child.close_control, "worker guardian channel"
+            ):
+                self._pool_child = None
+            if self.memory is not None and attempt(self.memory.finish, "memory report"):
+                self.memory = None
+            watch_failure, self._failure = self._failure, None
+            if watch_failure is not None:
+                if failure is None:
+                    raise TreeNotStopped(
+                        "spawn.tree_not_stopped: memory watch unconfirmed"
+                    ) from watch_failure
+                failure.add_note(f"Reading tree memory: {watch_failure}")
+        if failure is not None:
+            raise failure
 
 
 def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory) -> None:
@@ -633,7 +899,7 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
         )
 
     def start() -> None:
-        has_linux_scope = memory.mode == "enforce" and linux_scope_available()
+        has_linux_scope = memory.mode == "enforce" and _cgroup_admits()
         if sys.platform == "linux" and not has_linux_scope:
             observe(start_guarded_worker(pool, launch, arguments))
             return
@@ -654,10 +920,21 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
 
 def close_pool_trees(pool: Any) -> None:
     """Collect the retained POSIX trees after their executor joined the workers."""
-    for owner in getattr(pool, "_owned_process_trees", ()):
-        owner.close()
-    if hasattr(pool, "_owned_process_trees"):
-        pool._owned_process_trees.clear()
+    if not (owners := getattr(pool, "_owned_process_trees", None)):
+        return
+    failure: BaseException | None = None
+    for owner in owners.copy():
+        try:
+            owner.close()
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Closing a pool worker tree: {error}")
+        else:
+            owners.remove(owner)
+    if failure is not None:
+        raise failure
 
 
 def _start_posix(
@@ -667,14 +944,14 @@ def _start_posix(
     lineage = None
     if sys.platform == "darwin":
         process, lineage = start_darwin(args, options=options)
-    elif (
-        memory is not None
-        and memory.enforce
-        and not options.get("shell")
-        and linux_scope_available()
-    ):
-        process, scope = start_linux_scope(args, limit=memory.budget_bytes, options=options)
-    else:
+    elif memory is not None and memory.enforce and not options.get("shell") and _cgroup_admits():
+        try:  # its own copy: a refused launch leaves the options whole for the start below
+            process, scope = start_linux_scope(args, limit=memory.budget_bytes, options={**options})
+        except OSError as error:
+            if not str(error).startswith("spawn.cgroup_admission_unproved"):
+                raise
+            memory.unprove(str(error))  # as a Host does; the refused launch never released it
+    if sys.platform != "darwin" and scope is None:
         process = subprocess.Popen(
             args,
             creationflags=options.pop("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0)),
@@ -700,49 +977,73 @@ def _start_posix(
     return process, watch
 
 
+_HELD: list[TreeMemory] = []
+"""The tree this process serves in, while current_tree holds it."""
+
+
+def held_memory() -> dict[str, object] | None:
+    """The serving tree's memory policy: its mode, and why it observes a budget set to enforce."""
+    return {"mode": _HELD[-1].mode, "unproved": _HELD[-1].unproved} if _HELD else None
+
+
+def _cgroup_admits() -> bool:
+    """A new tree takes the cgroup path only while its Host did not fail to prove one."""
+    return not (_HELD and _HELD[-1].unproved) and linux_scope_available()
+
+
 @contextmanager
 def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator[None]:
     """Own a real serving process throughout its operating-system lifetime."""
-    if sys.platform == "win32":
-        job = ChildJob(memory=memory)
-        try:
-            job.assign(_winapi.GetCurrentProcess())
-        except BaseException:
-            job.close()
+    _HELD.append(memory)
+    try:
+        if sys.platform == "win32":
+            job = ChildJob(memory=memory)
+            try:
+                job.assign(_winapi.GetCurrentProcess())
+            except BaseException:
+                job.close()
+                raise
+            try:
+                yield
+            finally:
+                job.finish_memory()
+                # The serving process is in its own Job. Windows releases its last
+                # handle, and kills any remaining member, when this process ends.
+        elif sys.platform == "linux" and memory.enforce:
+            with _supervised_linux_host(processes, memory):
+                yield
+        else:
+            with _observed_host(processes, memory):
+                yield
+    finally:
+        _HELD.remove(memory)
+
+
+@contextmanager
+def _observed_host(processes: ProcessObservations, memory: TreeMemory) -> Iterator[None]:
+    """Observe a POSIX Host in place. Only enforce can move it into a cgroup since an attach
+    must finish before the serving code starts children."""
+    optional = sys.platform == "linux" and memory.mode == "observe"
+    lineage = DarwinTree(os.getpid()) if sys.platform == "darwin" else None
+    try:
+        watch = _PosixMemoryWatch(
+            os.getpid(), processes, memory, None, current=True, lineage=lineage
+        )
+    except (OSError, RuntimeError):
+        if not optional:
             raise
+        _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=start", memory.kind)
+        yield
+        return
+    try:
+        yield
+    finally:
         try:
-            yield
-        finally:
-            job.finish_memory()
-            # The serving process is in its own Job. Windows releases its last
-            # handle, and kills any remaining member, when this process ends.
-    elif memory.enforce and linux_scope_available():
-        with _supervised_linux_host(memory):
-            yield
-    else:
-        # Observe a Linux Host in place. Only enforce can move it into a cgroup
-        # since an attach must finish before the serving code starts children.
-        optional = sys.platform == "linux" and memory.mode == "observe"
-        lineage = DarwinTree(os.getpid()) if sys.platform == "darwin" else None
-        try:
-            watch = _PosixMemoryWatch(
-                os.getpid(), processes, memory, None, current=True, lineage=lineage
-            )
-        except (OSError, RuntimeError):
+            watch.close()
+        except TreeNotStopped:
             if not optional:
                 raise
-            _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=start", memory.kind)
-            yield
-            return
-        try:
-            yield
-        finally:
-            try:
-                watch.close()
-            except TreeNotStopped:
-                if not optional:
-                    raise
-                _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=finish", memory.kind)
+            _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=finish", memory.kind)
 
 
 def _observe_linux_host(
@@ -750,10 +1051,14 @@ def _observe_linux_host(
 ) -> None:
     """Report a hard-limit event from outside the serving process's cgroup."""
     with host, ExitStack() as resources:
-        departure = vars(os)["pidfd_open"](pid)
-        resources.callback(os.close, departure)
         limit = memory.budget_bytes if memory.enforce else None
-        scope = attach_linux_scope(pid, limit, supervisor=True)
+        try:
+            departure = vars(os)["pidfd_open"](pid)
+            resources.callback(os.close, departure)
+            scope = attach_linux_scope(pid, limit, supervisor=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            host.send_bytes(f"refused {type(error).__name__}: {error}"[:500].encode())
+            return
         stopped = False
         try:
             host.send_bytes(b"ready")
@@ -777,34 +1082,66 @@ def _observe_linux_host(
 
 
 @contextmanager
-def _supervised_linux_host(memory: TreeMemory) -> Iterator[None]:
-    """Keep the native hard limit's reporter alive if its Host is killed by the kernel."""
-    context = multiprocessing.get_context("spawn")
-    owner, channel = context.Pipe()
-    observer = context.Process(target=_observe_linux_host, args=(os.getpid(), memory, channel))
-    with owner, channel:
-        observer.start()
-        channel.close()
-        admitted = False
-        try:
+def _supervised_linux_host(processes: ProcessObservations, memory: TreeMemory) -> Iterator[None]:
+    """Keep the native hard limit's reporter alive if its Host is killed by the kernel. A Host
+    whose admission is unproved observes its budget in place instead, and names why."""
+    reason = "spawn.cgroup_admission_unproved: no user cgroup manager"
+    if linux_scope_available():
+        context = multiprocessing.get_context("spawn")
+        owner, channel = context.Pipe()
+        observer = context.Process(target=_observe_linux_host, args=(os.getpid(), memory, channel))
+        before = linux_scope_group()  # the cgroup this admission may move the Host out of
+        with owner, channel:
+            observer.start()
+            channel.close()
+            answer = b""
             with suppress(EOFError):
-                admitted = owner.poll(2 * REAP_TIMEOUT + 1) and owner.recv_bytes() == b"ready"
-            if not admitted:
-                raise OSError("spawn.cgroup_admission_unproved: missing Host observer")
-            yield
-        finally:
-            with suppress(BrokenPipeError, ConnectionResetError):
-                owner.send_bytes(b"done")
-            owner.close()
-            observer.join(timeout=2 * REAP_TIMEOUT)
-            if observer.is_alive():
-                observer.kill()
-                observer.join(timeout=REAP_TIMEOUT)
-                raise TreeNotStopped("spawn.tree_not_stopped: Host observer did not retire")
-            exit_code = observer.exitcode
-            observer.close()
-            if admitted and exit_code != 0:
-                raise TreeNotStopped("spawn.tree_not_stopped: Host observer failed")
+                if owner.poll(_OBSERVER_READY_SECONDS):
+                    answer = owner.recv_bytes()
+            if answer == b"ready":
+                try:
+                    yield
+                finally:
+                    with suppress(BrokenPipeError, ConnectionResetError):
+                        owner.send_bytes(b"done")
+                    owner.close()
+                    observer.join(timeout=2 * REAP_TIMEOUT)
+                    if observer.is_alive():
+                        observer.kill()
+                        observer.join(timeout=REAP_TIMEOUT)
+                        raise TreeNotStopped("spawn.tree_not_stopped: Host observer did not retire")
+                    exit_code = observer.exitcode
+                    observer.close()
+                    if exit_code != 0:
+                        raise TreeNotStopped("spawn.tree_not_stopped: Host observer failed")
+                return
+            reason = _retire_unready(observer, answer)
+        release_linux_limit(before)  # its attach may have moved and capped the Host
+    memory.unprove(reason)
+    with _observed_host(processes, memory):
+        yield
+
+
+def _retire_unready(observer: Any, answer: bytes) -> str:
+    """End an observer that did not prove admission: why it failed."""
+    late = observer.is_alive()
+    if late:
+        observer.kill()
+    observer.join(timeout=REAP_TIMEOUT)
+    if observer.is_alive():
+        raise TreeNotStopped("spawn.tree_not_stopped: Host observer did not retire")
+    code = observer.exitcode
+    observer.close()
+    if answer.startswith(b"refused "):
+        return "spawn.cgroup_admission_unproved: " + answer.removeprefix(b"refused ").decode(
+            errors="replace"
+        )
+    if late:
+        return (
+            "spawn.cgroup_admission_unproved: "
+            f"Host observer not ready in {_OBSERVER_READY_SECONDS:g} s"
+        )
+    return f"spawn.cgroup_admission_unproved: Host observer exited with code {code}"
 
 
 class JobProcess(subprocess.Popen[Any]):
@@ -939,6 +1276,8 @@ def run(
     default_environment: Callable[[], dict[str, str]],
     /,
     args: Any,
+    *,
+    _attached_lifetime: bool = False,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Run one child until it exits or its finite deadline ends its tree."""
@@ -950,6 +1289,7 @@ def run(
     capture_output = kwargs.pop("capture_output", False)
     check = kwargs.pop("check", False)
     memory = kwargs.pop("memory", None)
+    active_processes = kwargs.pop("active_processes", None)
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, int | float)
@@ -990,7 +1330,11 @@ def run(
         if "stdout" in kwargs or "stderr" in kwargs:
             raise ValueError("stdout and stderr arguments may not be used with capture_output")
         kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    job = ChildJob(memory=memory) if sys.platform == "win32" else None
+    job = (
+        ChildJob(memory=memory, active_processes=active_processes)
+        if sys.platform == "win32"
+        else None
+    )
     if job is None:
         kwargs["start_new_session"] = True
     watch = None
@@ -1003,9 +1347,12 @@ def run(
             process = JobProcess(
                 job, default_environment, args, creationflags=creationflags, **kwargs
             )
-    except BaseException:
+    except BaseException as error:
         if job is not None:
-            job.close()
+            try:
+                job.close()
+            except BaseException as cleanup:
+                error.add_note(f"Closing the failed child start: {cleanup}")
         raise
 
     group_stopped = False
@@ -1034,26 +1381,73 @@ def run(
         else:
             stop_group()
 
+    def close_streams() -> None:
+        failure: BaseException | None = None
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except BaseException as error:
+                    if failure is None:
+                        failure = error
+                    else:
+                        failure.add_note(f"Closing a child stream: {error}")
+        if failure is not None:
+            raise failure
+
+    def close_abandoned_child() -> None:
+        try:
+            request_stop()
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=REAP_TIMEOUT)
+        finally:
+            try:
+                end_owned_tree(finish_host_report=False)
+            finally:
+                close_streams()
+
+    caller = _getframe(1)
+    resource = register_task_resource(
+        "child", close_abandoned_child, opener=(caller.f_code.co_filename, caller.f_lineno)
+    )
     ended_normally = False
+    failure: BaseException | None = None
     try:
         with interruptible(request_stop):
             if (reason := stop_reason()) is not None:
                 raise ExecutionStopped(reason)
-            stdout, stderr = process.communicate(input=input, timeout=timeout)
+            if _attached_lifetime:
+                while process.poll() is None:
+                    try:
+                        process.wait(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        if (reason := stop_reason()) is not None:
+                            raise ExecutionStopped(reason) from None
+                stdout = stderr = None
+            else:
+                stdout, stderr = process.communicate(input=input, timeout=timeout)
         if (reason := stop_reason()) is not None:
             raise ExecutionStopped(reason)
         ended_normally = True
     except BaseException as error:
+        failure = error
         try:
             request_stop()
-        finally:
+        except BaseException as cleanup:
+            error.add_note(f"Stopping the child tree: {cleanup}")
+        try:
             if process.poll() is None:
                 process.kill()
             stdout, stderr = process.communicate(timeout=REAP_TIMEOUT)
-        if isinstance(error, subprocess.TimeoutExpired):
-            error.output, error.stderr = stdout, stderr
+        except BaseException as cleanup:
+            error.add_note(f"Reaping the child and draining its streams: {cleanup}")
+        else:
+            if isinstance(error, subprocess.TimeoutExpired):
+                error.output, error.stderr = stdout, stderr
         raise
     finally:
+        cleanup_failure: BaseException | None = None
         try:
             end_owned_tree(
                 finish_host_report=(
@@ -1063,10 +1457,23 @@ def run(
                     and memory.kind == "attached_retrieval_host_child"
                 )
             )
-        finally:
-            for stream in (process.stdin, process.stdout, process.stderr):
-                if stream is not None:
-                    stream.close()
+        except BaseException as error:
+            cleanup_failure = error
+        try:
+            close_streams()
+        except BaseException as error:
+            if cleanup_failure is None:
+                cleanup_failure = error
+            else:
+                cleanup_failure.add_note(f"Closing child streams: {error}")
+        if cleanup_failure is not None:
+            if failure is None:
+                raise cleanup_failure
+            failure.add_note(f"Closing the owned child: {cleanup_failure}")
+            for note in getattr(cleanup_failure, "__notes__", ()):
+                failure.add_note(note)
+        elif resource is not None and process.poll() is not None:
+            resource.release()
     result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
     if memory is not None:
         memory.check()
@@ -1115,6 +1522,7 @@ class InteractiveSession:
         self._lock = threading.Lock()
         self._finished = threading.Event()
         self._interrupts = ExitStack()
+        self._resource: TaskResource | None = None
         self._generation = 0
 
     def start(self, args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
@@ -1179,6 +1587,10 @@ class InteractiveSession:
                 self.child.kill()
                 self.child.wait(timeout=REAP_TIMEOUT)
             raise
+        caller = _getframe(1)
+        self._resource = register_task_resource(
+            "child", self._close, opener=(caller.f_code.co_filename, caller.f_lineno)
+        )
         self._arm()
         self._interrupts.enter_context(interruptible(self.stop))
         if (reason := stop_reason()) is not None:
@@ -1209,6 +1621,8 @@ class InteractiveSession:
 
     def check(self) -> None:
         """Report an expired deadline or an unproved stop to the caller."""
+        if self._resource is not None:
+            self._resource.check_owner()
         if self.failure is not None:
             raise TreeNotStopped("spawn.session_stop_unconfirmed") from self.failure
         if self.memory is not None:
@@ -1229,9 +1643,18 @@ class InteractiveSession:
         self._arm()
 
     def close_input(self) -> None:
-        """Send EOF when no further turns will be supplied."""
-        if self.child is not None and self.child.stdin is not None:
-            self.child.stdin.close()
+        """Send EOF, accepting a pipe already broken by an exited child."""
+        child = self.child
+        if child is None or (pipe := child.stdin) is None or pipe.closed:
+            return
+        try:
+            pipe.close()
+        except OSError as error:
+            broken_pipe = isinstance(error, BrokenPipeError) or (
+                sys.platform == "win32" and error.errno in {errno.EINVAL, errno.EPIPE}
+            )
+            if not broken_pipe or child.poll() is None:
+                raise
 
     def stop(self) -> None:
         """Stop the owned scope and wait for its bounded termination barrier."""
@@ -1282,12 +1705,17 @@ class InteractiveSession:
 
     def __exit__(self, *_: Any) -> None:
         """Stop the child and release its Job even when the caller fails."""
+        self._close()
+
+    def _close(self) -> None:
         try:
             self._interrupts.close()
             self.stop()
         finally:
             if self.job is not None:
                 ChildJob.close(self.job)
+        if self._resource is not None:
+            self._resource.release()
 
 
 def run_root(
@@ -1376,6 +1804,7 @@ _JOB_MEMORY_LIMIT = 0x200
 _JOB_MEMORY_MESSAGE = 10
 _JOB_NOTIFICATION_MESSAGE = 11
 _JOB_COMPLETION_KEY = 1
+_HOST_BREACH_RESERVE_BYTES = 1_048_576
 
 
 class ChildJob:
@@ -1411,8 +1840,10 @@ class ChildJob:
         affinity: int | None = None,
         priority: int | None = None,
         memory: TreeMemory | None = None,
+        active_processes: int | None = None,
     ) -> None:
-        """Create this parent's Job with its caller's optional affinity and priority."""
+        """Create this parent's Job with its caller's optional affinity, priority and the most
+        processes it may hold at once."""
         if sys.platform != "win32":
             raise OSError("Windows Jobs are unavailable")
         self._lock = threading.Lock()
@@ -1420,6 +1851,9 @@ class ChildJob:
         self._memory_port: int | None = None
         self._memory_thread: threading.Thread | None = None
         self._memory_failure: OSError | None = None
+        self._memory_reserve: int | None = None
+        self._memory_done = False
+        self._close_after_watch: BaseException | None = None
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self.kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         self.kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -1460,6 +1894,9 @@ class ChildJob:
         if priority is not None:
             limits.BasicLimitInformation.LimitFlags |= 0x20
             limits.BasicLimitInformation.PriorityClass = priority
+        if active_processes is not None:
+            limits.BasicLimitInformation.LimitFlags |= 0x8  # JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            limits.BasicLimitInformation.ActiveProcessLimit = active_processes
         if memory is not None and memory.enforce:
             assert memory.budget_bytes is not None
             limits.BasicLimitInformation.LimitFlags |= _JOB_MEMORY_LIMIT
@@ -1471,11 +1908,11 @@ class ChildJob:
                 raise OSError("owned Job limit unavailable")
             if memory is not None and memory.budget_bytes is not None:
                 self._watch_job_memory(memory.budget_bytes, enforce=memory.enforce)
-        except BaseException:
-            if self._memory_port is not None:
-                _winapi.CloseHandle(self._memory_port)
-            _winapi.CloseHandle(self.handle)
-            self.handle = None
+        except BaseException as error:
+            try:
+                self._close_handles()
+            except BaseException as cleanup:
+                error.add_note(f"Closing the failed Job start: {cleanup}")
             raise
 
     def _watch_job_memory(self, budget: int, *, enforce: bool) -> None:
@@ -1514,9 +1951,31 @@ class ChildJob:
                 self.handle, 12, ctypes.byref(notice), ctypes.sizeof(notice)
             ):
                 raise OSError("spawn.job_memory_unavailable: set notification limit")
+        if enforce and self.memory is not None and self.memory.ended is not None:
+            # The serving process is in its own hard-limit Job. Commit space
+            # now so it can open the breach receipt after the Job refuses growth.
+            self.kernel.VirtualAlloc.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+                wintypes.DWORD,
+                wintypes.DWORD,
+            ]
+            self.kernel.VirtualAlloc.restype = ctypes.c_void_p
+            self.kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]
+            self.kernel.VirtualFree.restype = wintypes.BOOL
+            self._memory_reserve = self.kernel.VirtualAlloc(
+                None, _HOST_BREACH_RESERVE_BYTES, 0x3000, 0x04
+            )
+            if self._memory_reserve is None:
+                raise OSError("spawn.job_memory_unavailable: reserve breach receipt memory")
         watch = threading.Thread(target=self._read_job_memory, args=(port,), daemon=True)
         watch.start()
         self._memory_thread = watch
+
+    def _release_memory_reserve(self) -> None:
+        reserve, self._memory_reserve = self._memory_reserve, None
+        if reserve is not None:
+            self.kernel.VirtualFree(reserve, 0, 0x8000)  # MEM_RELEASE
 
     def _job_peak(self) -> int:
         value = _ExtendedLimits()
@@ -1540,8 +1999,9 @@ class ChildJob:
                     _JOB_MEMORY_MESSAGE,
                     _JOB_NOTIFICATION_MESSAGE,
                 }:
+                    self._release_memory_reserve()
                     if memory.observe(self._job_peak(), limit_event=True):
-                        self.terminate()
+                        self.terminate(exit_code=TREE_MEMORY_EXIT_CODE)
                     return  # One breach verdict per tree.
             raise OSError("spawn.job_memory_unavailable: receive notification")
         except OSError as error:
@@ -1549,6 +2009,15 @@ class ChildJob:
             if memory.enforce:
                 with suppress(OSError, TreeNotStopped):
                     self.terminate()
+        finally:
+            with self._lock:
+                self._memory_done = True
+                if (failure := self._close_after_watch) is not None:
+                    self._close_after_watch = None
+                    try:
+                        self._close_handles()
+                    except BaseException as error:
+                        failure.add_note(f"Closing the Job after its memory watch: {error}")
 
     def assign(self, process: int) -> None:
         """Assign the caller-owned process handle to this Job."""
@@ -1624,7 +2093,8 @@ class ChildJob:
                 raise ctypes.WinError(ctypes.get_last_error())
             if not self.kernel.TerminateJobObject(self.handle, exit_code):
                 raise ctypes.WinError(ctypes.get_last_error())
-            while True:
+
+            def wait_held() -> None:
                 handles = list(held.values())
                 for start in range(0, len(handles), 64):
                     remaining = deadline - time.monotonic()
@@ -1639,14 +2109,15 @@ class ChildJob:
                     )
                     if result != 0:
                         raise TreeNotStopped(f"spawn.tree_not_stopped: Job wait {result}")
-                # The Job's active count proves the stop. A member that joined after the first
-                # capture and already exited (or one the active-process limit refused) is counted
-                # in TotalProcesses but never captured, so only an active member is waited for.
-                after = accounting()
-                if not after.ActiveProcesses:
-                    break
+
+            wait_held()
+            # The Job's active count proves the stop. A member that joined after the first
+            # capture and already exited (or one the active-process limit refused) is counted in
+            # TotalProcesses but never captured, so only an active member is waited for.
+            while (after := accounting()).ActiveProcesses:
                 if not capture(after.ActiveProcesses) and time.monotonic() >= deadline:
                     raise TreeNotStopped("spawn.tree_not_stopped: uncaptured Job members")
+                wait_held()
         finally:
             for handle in held.values():
                 _winapi.CloseHandle(handle)
@@ -1659,24 +2130,62 @@ class ChildJob:
             if self._memory_thread.is_alive():
                 raise TreeNotStopped("spawn.tree_not_stopped: Job memory watch unconfirmed")
             self._memory_thread = None
+        self._release_memory_reserve()
         if self._memory_port is not None:
-            _winapi.CloseHandle(self._memory_port)
-            self._memory_port = None
+            port, self._memory_port = self._memory_port, None
+            _winapi.CloseHandle(port)
         if self.memory is not None:
             self.memory.observe(self._job_peak())
             self.memory.finish()
         if self._memory_failure is not None:
             raise self._memory_failure
 
-    def close(self) -> None:
-        """Stop the Job before releasing its handle."""
-        if not self.handle:
-            return
+    def _close_handles(self) -> None:
+        """Release the Job resources after the memory watch has finished using them."""
+        self._release_memory_reserve()
+        port, self._memory_port = self._memory_port, None
+        handle, self.handle = self.handle, None
         try:
-            self.finish_memory()
-            self.terminate()
-        finally:
-            if self._memory_port is not None:
-                _winapi.CloseHandle(self._memory_port)
-            _winapi.CloseHandle(self.handle)
-            self.handle = None
+            if port is not None:
+                _winapi.CloseHandle(port)
+        except BaseException as error:
+            if handle is not None:
+                try:
+                    _winapi.CloseHandle(handle)
+                except BaseException as cleanup:
+                    error.add_note(f"Closing the Job handle: {cleanup}")
+            raise
+        else:
+            if handle is not None:
+                _winapi.CloseHandle(handle)
+
+    def close(self) -> None:
+        """Stop the Job and release its handles once the memory watch no longer uses them."""
+        with self._lock:
+            if not self.handle:
+                return
+            if self._close_after_watch is not None:
+                raise self._close_after_watch
+        failure: BaseException | None = None
+        for stop in (self.finish_memory, self.terminate):
+            try:
+                stop()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Stopping the Job: {error}")
+        try:
+            with self._lock:
+                if self._memory_thread is not None and not self._memory_done:
+                    # An unjoined watcher owns both handles until its final native access.
+                    assert failure is not None
+                    self._close_after_watch = failure
+                else:
+                    self._close_handles()
+        except BaseException as error:
+            if failure is None:
+                raise
+            failure.add_note(f"Closing Job handles: {error}")
+        if failure is not None:
+            raise failure

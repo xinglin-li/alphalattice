@@ -17,13 +17,15 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_tool_command
 from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
@@ -83,7 +85,10 @@ from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CH
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    entry,
+    join,
     schema_request,
+    shell,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
@@ -94,7 +99,8 @@ from alphalattice.interface.local_application.questions import person_question
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
-from alphalattice.kernel.identity import identity_sha256, integrity_hmac_sha256, integrity_sha256
+from alphalattice.kernel.execution import EVENTS, EventDeadline
+from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
 from alphalattice.protocols.actor_execution.bundles import bundle_slot, moment_text
 
 if TYPE_CHECKING:
@@ -245,6 +251,57 @@ def member_key(seed: str, thread: str, role: str) -> str:
     return integrity_hmac_sha256(bytes.fromhex(seed), f"{thread}:{role}".encode())[:32]
 
 
+def addressed(read: Mapping[str, Any]) -> bool:
+    """Whether a member's read holds what its wait is for: a refusal, what the floor addresses
+    to it (`for_you` or its open turn), the settled debate or the close."""
+    return read.get("status") != "COMMITTEE_FLOOR" or bool(
+        read.get("for_you")
+        or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
+        or read.get("settled")
+        or read.get("stage") == "CLOSED"
+    )
+
+
+def read_addressed(
+    store: GoalStore,
+    task: str,
+    read: Callable[[datetime], dict[str, object]],
+    wait_seconds: float,
+    clock: Callable[[], datetime],
+) -> dict[str, object]:
+    """A member's read once the floor addresses it, or after ``wait_seconds``.
+
+    It reads again on each row filed under the floor's goal (a message, the open, a person's
+    answer) and at the floor's next moment on the clock (the stance window's close, the
+    discussion's, the time box's), and nothing is held between reads. Each read projects the
+    floor at the instant it is handed, and the next moment is the first after that instant: one
+    the clock passed since is read again at once.
+    """
+    found = floor_of(store, task)
+    if found is None:
+        return read(clock())
+    deadline = monotonic() + wait_seconds
+    with EVENTS.subscribed(("goal", str(found.goal_id))) as moved:
+        projected = clock()
+        heard, body = 0, read(projected)
+        while not addressed(body) and (left := deadline - monotonic()) > 0:
+            moments = (
+                body.get(k) for k in ("stances_close_at", "discussion_closes_at", "closes_at")
+            )
+            now = clock()
+            ahead = [
+                (at - now).total_seconds()
+                for at in (datetime.fromisoformat(str(m)) for m in moments if m)
+                if at > projected
+            ]
+            if (wake := min([left, *ahead])) > 0:
+                with suppress(EventDeadline):
+                    heard = moved.wait(heard, timeout=wake, what=f"floor {task}")
+            projected = clock()
+            body = read(projected)
+    return body
+
+
 def floor_of(store: GoalStore, task: str) -> Floor | None:
     """The update's floor, from the goal whose ledger opened it; None when none was opened."""
     floor = thread_of(store, task)
@@ -316,7 +373,15 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
             "update_task_id": task,
         }
         if not convenes:  # the PM's view ends the date's road
-            return _complete(_date_goal(host.goals), review, "GIVE_THE_PM_VIEW", COMPLETE_DATE)
+            optional = "The committee is optional."
+            review["detail"] = f"{review.get('detail', '')} {optional}".strip()
+            return _complete(
+                _date_goal(host.goals),
+                review,
+                "COMPLETE_THE_GOAL",
+                "Give the PM's view in your final message and complete the Session's open goal "
+                "before ending the turn.",
+            )
     return review
 
 
@@ -521,8 +586,9 @@ def lead_way(
         return answered
     try:
         selector = _update_book(book)
-        published_by = host.research_updates.publication_task(selector.update_publication_hash)
-        if published_by != selector.update_task_id:
+        if not host.research_updates.produced(
+            selector.update_task_id, selector.update_publication_hash
+        ):
             return answered
         standing = EvidenceReviewDelivery(host.review).review_standing(selector)
     except Exception:  # another book or an unreadable store: the typed refusal stands
@@ -530,7 +596,9 @@ def lead_way(
     review = published(host, standing, selector, caller)
     if not review["next_requests"]:
         return answered
-    words = {key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered}
+    words: dict[str, Any] = {
+        key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered
+    }
     return {
         **answered,
         **words,
@@ -663,7 +731,7 @@ def open_floor(
         if (standing := readback.get("review_standing") or {}).get("status") == "REVIEWED"
         else {},
         "strategy_package_id": readback.get("strategy_package_id"),
-        "labels": readback.get("labels") or (label.model_dump() if label else {}),
+        "labels": readback.get("labels") or (asdict(label) if label else {}),
         "schedule": proposal.get("schedule"),
         "stances_close_at": (now + timedelta(minutes=STANCE_MINUTES)).isoformat(),
         "discussion_minutes": DISCUSSION_MINUTES,
@@ -865,8 +933,8 @@ def submit(
             ("SHAPE", misshapen(message)),
             ("REPLY_TO", answers is not None and (not fits or ruled is not None)),
             ("UNRULED", _holds_verdict(floor, message, now)),
-            # The Host renders every number; the person's own relayed words keep theirs.
-            ("NUMBER", message.kind != "PERSON_ANSWER" and typed),
+            # A stance or reply keeps its author's prose, including figures.
+            ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
             ("FACTS", _unsourced(floor, role, message)),
             ("AGENDA", _outside_agenda(message, named, agenda_points)),
         ):
@@ -1392,7 +1460,7 @@ def member_of(store: GoalStore, claims: Sequence[Mapping[str, Any]]) -> dict[str
 
     A Claude Code subagent declares only its lead's session, so the Host cannot tell it from the
     lead by its requests; its own file can. Each claim (`native_usage.member_claims`) names a
-    thread or a review bundle and the SHA-256 of a key: a member key of that thread is this
+    thread or a review bundle and the BLAKE3 digest of a key: a member key of that thread is this
     member's card, and the messages its accepted submits made (``spoke``) are its own.
 
     Returns:
@@ -1420,7 +1488,7 @@ def _proof(store: GoalStore, claims: Sequence[Mapping[str, Any]]) -> dict[str, s
         role = claim.get("role") or (floor.opened.get("role") if floor is not None else None)
         if floor is None or role not in {*ROLES[1:], *REVIEWERS}:
             continue
-        own = integrity_sha256(floor.key(str(role)).encode()).hexdigest()
+        own = blake3_digest(floor.key(str(role)).encode())
         if hmac.compare_digest(own, str(claim.get("key"))):
             cards.add(_card(floor, str(role)))
             if claim.get("spoke"):
@@ -1905,23 +1973,41 @@ def bundle_parts(
     store: GoalStore,
     now: datetime,
     directory: str | None = None,
+    *,
+    workspace: Path,
 ) -> tuple[list[str] | None, tuple[str, ...] | None]:
     """A role's view of a date's positions and its route: the open floor's, or its review's."""
     if dated is None:
-        return None, review_route(store, role, directory)
+        return None, review_route(store, role, directory, workspace=workspace)
     floor = floor_of(store, str(dated[0]["task_id"]))
-    return role_lines(role, *dated, floor, now), route(role, floor, now, directory)
+    return role_lines(role, *dated, floor, now), route(
+        role, floor, now, directory, workspace=workspace
+    )
 
 
 def route(
-    role: str, floor: Floor | None, now: datetime, directory: str | None = None
+    role: str,
+    floor: Floor | None,
+    now: datetime,
+    directory: str | None = None,
+    *,
+    workspace: Path,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
         return None
     task, key = floor.opened["update_task_id"], floor.key(role)
-    message = (
-        f'"{(Path(directory) / "message.yaml").as_posix()}"' if directory else "<message.yaml>"
+    args = ("--update", task, "--role", role, "--key", key)
+    options = ("--goal", str(floor.goal_id))
+    quoting = shell()
+    submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
+    if directory:
+        send = join([*submit, (Path(directory) / "message.yaml").as_posix()], quoting)
+    else:
+        send = f"{join(submit, quoting)} <message.yaml>"
+    wait = join(
+        [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
+        quoting,
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -1934,11 +2020,8 @@ def route(
         f"The PM's verdict is the committee's discussion record: {VERDICT_RULE} "
         "Write each message as a YAML file in this bundle directory "
         "(kind, text, positions, targets, reply_to), send it "
-        f"with `{COMMAND} {MEMBER_COMMANDS[0]} "
-        f"--update {task} --role {role} --key {key} --file {message}` and follow what is "
-        f"addressed to you with `{COMMAND} {MEMBER_COMMANDS[1]} --update {task} "
-        f"--role {role} --key {key} "
-        "--seen <seen>`. Run these from your own session; the key is yours alone. "
+        f"with `{send}` and follow what is addressed to you with "
+        f"`{wait} <seen>`. Run these from your own session; the key is yours alone. "
         "A refused message names its rule; where only "
         "its shape is wrong, send the corrected message the refusal offers.",
         ROUTE_END,
@@ -1948,7 +2031,8 @@ def route(
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    send = f"`{COMMAND} committee submit --update {task} --role PM --key {key} --file "
+    launch = join(list(bundle_tool_command()), shell())
+    send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
     send += "<message.yaml>`"
     return (
         "Prepare the three members' bundles, then start the three together, each in its own "
@@ -1959,33 +2043,47 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
         f"Write each message as a YAML file (kind, text, positions, targets, reply_to; "
-        f"`{COMMAND} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
+        f"`{launch} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
         f"{ALIAS_RULE} Follow what is addressed to you with "
-        f"`{COMMAND} committee wait --update {task} "
+        f"`{launch} committee wait --update {task} "
         f"--role PM --key {key} --seen <seen>`; read the whole floor with "
-        f"`{COMMAND} committee show --update {task}`.",
+        f"`{launch} committee show --update {task}`.",
     )
 
 
 def thread_id(reference: str) -> str:
     """The thread a review bundle opens, named by the bundle's own record."""
-    return str(UUID(hex=identity_sha256(reference.encode()).hexdigest()[:32]))
+    return str(UUID(bytes=identity_blake3(reference.encode()).digest()[:16]))
 
 
-def review_route(store: GoalStore, role: str, directory: str | None) -> tuple[str, ...] | None:
-    """A review bundle's final action, its member's own submit with its key; none outside a goal."""
+def review_route(
+    store: GoalStore, role: str, directory: str | None, *, workspace: Path
+) -> tuple[str, ...] | None:
+    """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
-    if role not in REVIEWERS or goal is None or directory is None:
+    if role not in REVIEWERS or directory is None:
         return None
-    thread = thread_id(bundle_slot(directory))
-    with store.lock:
-        held = store.committee(thread, UUID(goal)) or {}
-    answer = (Path(directory) / "answer.json").as_posix()
-    submit = f'{COMMAND} bundle submit --dir "{Path(directory).as_posix()}" --file "{answer}"'
+    options = ("--goal", goal) if goal is not None else ()
+    folder = Path(directory)
+    submit = [
+        *entry(workspace, options, action=("bundle", "submit")),
+        "--dir",
+        folder.as_posix(),
+        "--file",
+        (folder / "answer.json").as_posix(),
+    ]
+    reminder = ""
+    if goal is not None:
+        thread = thread_id(bundle_slot(directory))
+        with store.lock:
+            held = store.committee(thread, UUID(goal)) or {}
+        submit += ["--key", member_key(held["seed"], thread, role)]
+        reminder = (
+            " The key is yours alone and admits only this bundle's answer; run no other command."
+        )
     return (
         "## Your route",
-        f"You submit your own answer: `{submit} --key {member_key(held['seed'], thread, role)}`. "
-        "The key is yours alone and admits only this bundle's answer; run no other command.",
+        f"You submit your own answer: `{join(submit, shell())}`.{reminder}",
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "

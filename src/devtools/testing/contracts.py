@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 import zoneinfo
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping, MutableSequence, MutableSet
 from contextlib import ExitStack, contextmanager
 from functools import partial
 from importlib.machinery import EXTENSION_SUFFIXES
@@ -73,6 +73,17 @@ _LIBRARIES = tuple(os.path.normcase(str(root)) + os.sep for root in _INSTALLED)
 """Where an installed library's modules are compiled from, as a module's file name starts."""
 
 
+def _steps(code: CodeType) -> Iterator[tuple[str, str]]:
+    """Each instruction's operation and name, a fused fast-local pair read as its two halves."""
+    for instruction in dis.get_instructions(code):
+        halves = _FUSED_FAST.get(instruction.opname)
+        if halves is None:
+            yield instruction.opname, str(instruction.argval)
+        else:
+            names = instruction.argval if len(halves) > 1 else (instruction.argval,)
+            yield from zip(halves, map(str, names), strict=True)
+
+
 class _LibraryImportClock:
     """A meta path finder timing an installed library's first import while a unit test runs: the
     library's own execution, outermost only and paid by the measured phase's own thread, so the
@@ -117,6 +128,20 @@ class _LibraryImportClock:
 
         loader.exec_module = exec_module
         return spec
+
+
+_PROCESS_STATE = (MutableMapping, MutableSequence, MutableSet)
+# Python 3.13 and 3.14 fuse fast-local loads and stores into one instruction; each half is a step.
+_FUSED_FAST = {
+    "LOAD_FAST_BORROW": ("LOAD_FAST",),
+    "LOAD_FAST_LOAD_FAST": ("LOAD_FAST", "LOAD_FAST"),
+    "LOAD_FAST_BORROW_LOAD_FAST_BORROW": ("LOAD_FAST", "LOAD_FAST"),
+    "STORE_FAST_LOAD_FAST": ("STORE_FAST", "LOAD_FAST"),
+    "STORE_FAST_STORE_FAST": ("STORE_FAST", "STORE_FAST"),
+}
+"""A module global of these kinds holds what the process put there (a cache earlier tests
+filled), not code: the walk never reads its contents, so a unit test's verdict never depends on
+which tests ran before it in its worker. Its members are judged when they run."""
 
 
 class LayerContract:
@@ -209,7 +234,7 @@ class LayerContract:
             self.refuse("unproved loaded-module inventory reader " + value.__qualname__)
         closed = inspect.getclosurevars(value)
         dependencies = [
-            *closed.globals.values(),
+            *(held for held in closed.globals.values() if not isinstance(held, _PROCESS_STATE)),
             *closed.nonlocals.values(),
             *(value.__defaults__ or ()),
             *(value.__kwdefaults__ or {}).values(),
@@ -226,6 +251,7 @@ class LayerContract:
                         continue
                     if (
                         key in namespace
+                        and not isinstance(namespace[key], _PROCESS_STATE)
                         and not (candidate is importlib and key == "import_module")
                         and not (candidate is builtins and key == "__import__")
                     ):
@@ -236,8 +262,7 @@ class LayerContract:
         """Follow explicit import aliases without reading source or guessing from word pairs."""
         aliases: dict[str, str] = {}
         owner = reference = ""
-        for instruction in dis.get_instructions(code):
-            op, name = instruction.opname, str(instruction.argval)
+        for op, name in _steps(code):
             if op == "IMPORT_NAME":
                 owner = reference = name
             elif op == "IMPORT_FROM":

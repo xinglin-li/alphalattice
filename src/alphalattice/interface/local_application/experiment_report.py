@@ -48,6 +48,7 @@ _DISPLAY_WORDS = {
     "COST": "Cost",
     "PERFORMANCE": "Performance",
     "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
+    "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
     "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
     "NO_DETECTABLE_EFFECT": "No detectable effect",
     "NEGATIVE_OOS_EVIDENCE": "Negative out-of-sample evidence",

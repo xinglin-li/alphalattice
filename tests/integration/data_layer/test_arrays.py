@@ -4,6 +4,8 @@ machine by each workspace citing it, and a workspace copy carries its lanes onto
 from __future__ import annotations
 
 import os
+from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,8 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.store import StorePort
+from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
 
@@ -34,8 +38,14 @@ def test_a_digest_kept_again_with_another_dtype_is_refused_by_name() -> None:
 
 
 @pytest.mark.proves("data_layer.array_door_holds_one_body_per_machine")
-def test_two_workspaces_citing_one_lane_hold_one_body() -> None:
-    """Each workspace holds the lane by one live_ref however often it keeps it; the body is one."""
+@pytest.mark.parametrize("case", ["two-holders", "body-removed", "deletion-still-queued"])
+def test_two_workspaces_citing_one_lane_hold_one_body(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Each live reference holds the same body across repeat keeps and collection."""
+    if case != "two-holders":
+        _check_collected_array_can_be_kept_again(monkeypatch, case == "deletion-still-queued")
+        return
     log, root = history.held(), history.data_root()
     lane = {"value": np.arange(5.0)}
     for workspace in (_workspace(log, "w1"), _workspace(log, "w2"), "w1", "w2"):
@@ -61,13 +71,98 @@ def test_two_workspaces_citing_one_lane_hold_one_body() -> None:
     assert len(list((root / "blobs").iterdir())) == 2
 
 
-@pytest.mark.proves("data_layer.workspace_copy_carries_its_lanes")
-def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
+def _check_collected_array_can_be_kept_again(monkeypatch: pytest.MonkeyPatch, queued: bool) -> None:
+    """Producing the same lane after collection places its original digest and body again."""
+    log, root = history.held(), history.data_root()
+    lane = {"value": np.array([1.0, -0.0])}
+    digest = arrays.keep(root, log, lane, workspace=None)
+    artifact = arrays.describe(lane).artifact_id
+    path = root / "blobs" / artifact
+    original = path.read_bytes()
+    unlink = Path.unlink
+
+    def held_file(candidate: Path, *args: Any, **kwargs: Any) -> None:
+        if candidate == path:
+            raise PermissionError("the collected body is still held open")
+        unlink(candidate, *args, **kwargs)
+
+    with closing(StorePort.open(root, log)) as port, monkeypatch.context() as elapsed:
+        after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
+        elapsed.setattr(log, "clock", lambda: after_window)
+        if queued:
+            elapsed.setattr(Path, "unlink", held_file)
+        assert port.collect_unheld() == [artifact]
+    deletion = f"blobs/{artifact}"
+    pending = "SELECT 1 FROM deletion_queue WHERE handle = ?"
+    assert bool(log.read(pending, (deletion,))) is queued
+    assert (
+        log.read("SELECT body_state FROM artifact WHERE artifact_id = ?", (artifact,))[0][0]
+        == "collected"
+    )
+    assert path.exists() is queued
+
+    workspace = _workspace(log, "returns")
+    replace = os.replace
+
+    def held_target(source, target, *args, **kwargs):
+        if Path(target) == path:
+            raise PermissionError("the collected body still denies replacement")
+        return replace(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as held:
+        if queued:
+            held.setattr(os, "replace", held_target)
+        assert arrays.keep(root, log, lane, workspace=workspace) == digest
+    assert not log.read(pending, (deletion,))
+    profile = arrays.profile(log.read, digest)
+    assert profile is not None
+    assert (profile["artifact_id"], profile["body_state"]) == (artifact, "present")
+    assert path.read_bytes() == original
+    assert history.read_array(digest, packed=True) == lane["value"].tobytes()
+    assert [
+        row[0]
+        for row in log.read("SELECT root_id FROM live_ref WHERE artifact_id = ?", (artifact,))
+    ] == [workspace]
+
+
+def _check_a_workspace_copy_streams_a_large_parquet_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy carries the exact Parquet bytes with no whole-file read or shared write access."""
+    log, root = history.held(), history.data_root()
+    workspace = _workspace(log, "streamed")
+    lane = {"value": np.random.default_rng(7).integers(0, 2**32, 400_000, dtype=np.uint32)}
+    digest = arrays.keep(root, log, lane, workspace=workspace)
+    body = root / "blobs" / arrays.describe(lane).artifact_id
+    assert body.stat().st_size > 1024 * 1024
+    expected = FileDigestTrust.fresh_digest(body)
+    copy = tmp_path / "workspace-copy"
+    read_bytes = Path.read_bytes
+
+    def guard(path: Path) -> bytes:
+        assert path != body, "the backup loaded its whole Parquet body"
+        return read_bytes(path)
+
+    with monkeypatch.context() as bounded:
+        bounded.setattr(Path, "read_bytes", guard)
+        assert arrays.carry(log.read, root, workspace, copy) == 1
+
+    target = copy / arrays.CARRIED / f"{blake3_filename(digest)}.parquet"
+    assert FileDigestTrust.fresh_digest(target) == expected
+    assert not target.samefile(body)
+
+
+@pytest.mark.proves("data_layer.workspace_copy_carries_its_lanes")
+@pytest.mark.parametrize("case", ["carried-lanes", "streamed-Parquet"])
+def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """A copy carries its source's lanes in the old form; its Host, on a root of its own, moves
     them onto its log when it opens, held by the copy's workspace. Its kept files and Alpha parts
     come once: a write or removal on the copy stands, and no carried body is read again."""
+    if case == "streamed-Parquet":
+        _check_a_workspace_copy_streams_a_large_parquet_body(tmp_path, monkeypatch)
+        return
     source, copy = tmp_path / "source", tmp_path / "copy"
     source.mkdir()
     log, root = history.held(), history.data_root()
@@ -75,8 +170,9 @@ def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
     lane = {"value": np.array([np.nan, -0.0])}
     columns = arrays.keep(root, log, lane, workspace=held)
     packed = arrays.keep_packed(root, log, b"legacy", workspace=held)
+    alpha_content = fixture_digest("carried-alpha")
     alpha = history.keep_alpha_part(
-        "a" * 64, "alpha-layout", b"alpha body", upgrade_owner=(log, root, held)
+        alpha_content, "alpha-layout", b"alpha body", upgrade_owner=(log, root, held)
     )
     for name, data in (("dir/b", b"B"), ("dir/a", b"A"), ("dir/c", b"C")):
         history.keep_workspace_file(held, name, data)
@@ -105,8 +201,8 @@ def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
             assert history.read_kept_file("copy", "dir/b") == b"B2"
             assert history.read_array(columns, packed=True) == lane["value"].tobytes()
             assert history.read_array(packed, packed=True) == b"legacy"
-            assert history.alpha_part_body_digest("a" * 64, "alpha-layout") == alpha
-            assert history.read_alpha_part("a" * 64, "alpha-layout") == b"alpha body"
+            assert history.alpha_part_body_digest(alpha_content, "alpha-layout") == alpha
+            assert history.read_alpha_part(alpha_content, "alpha-layout") == b"alpha body"
             holds = history._open["log"].read("SELECT DISTINCT root_id FROM live_ref")
             assert [row[0] for row in holds] == ["copy"]
         finally:
@@ -131,8 +227,20 @@ def _rolled_back(log: Any, root: Path, lanes: list[dict[str, Any]], monkeypatch:
 def _first_rename_refused(
     log: Any, root: Path, lanes: list[dict[str, Any]], monkeypatch: Any
 ) -> None:
-    for lane in lanes:
-        arrays.keep(root, log, lane, workspace=None, durable=False)
+    synced = []
+    fsync = os.fsync
+
+    def record_sync(descriptor):
+        fsync(descriptor)
+        synced.append(os.fstat(descriptor))
+
+    with monkeypatch.context() as observed:
+        observed.setattr(os, "fsync", record_sync)
+        for lane in lanes:
+            arrays.keep(root, log, lane, workspace=None, durable=False)
+        staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
+        assert len(staged) == len(lanes)
+        assert all(any(os.path.samestat(path.stat(), found) for found in synced) for path in staged)
     first, rename = arrays.describe(lanes[0]).artifact_id, os.replace
 
     def refuse_first(source: Any, target: Any) -> None:
@@ -148,14 +256,17 @@ def _first_rename_refused(
 
 @pytest.mark.proves("data_layer.array_bodies_settle_after_a_refused_placement_or_rollback")
 @pytest.mark.parametrize(
-    ("happen", "placed", "kept"),
+    ("happen", "placed", "kept", "torn"),
     [
-        pytest.param(_rolled_back, False, [], id="a unit rolled back"),
-        pytest.param(_first_rename_refused, True, [0, 1], id="a commit's first rename refused"),
+        pytest.param(_rolled_back, False, [], False, id="a unit rolled back"),
+        pytest.param(
+            _first_rename_refused, True, [0, 1], False, id="a commit's first rename refused"
+        ),
+        pytest.param(_first_rename_refused, False, [1], True, id="a staged body is torn"),
     ],
 )
 def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
-    monkeypatch: Any, happen: Any, placed: bool, kept: list[int]
+    monkeypatch: Any, happen: Any, placed: bool, kept: list[int], torn: bool
 ) -> None:
     """A body whose event rolled back, or whose rename after its commit was refused, is left to the
     next start in this very process: collected without its profile, placed with it, and every later
@@ -163,9 +274,16 @@ def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
     log, root = history.held(), history.data_root()
     lanes = [{"value": np.array([1.0, -0.0])}, {"value": np.array([2.0])}]
     happen(log, root, lanes, monkeypatch)
+    first = arrays.describe(lanes[0]).artifact_id
+    if torn:
+        staged = next((root / "blobs").glob(f".{first}.*{arrays.STAGED}"))
+        staged.write_bytes(b"torn")
+        with pytest.raises(DataError, match="does not prove its digest"):
+            arrays.settle(root, log.read, lambda _: False)
+        assert not (staged.parent / first).exists() and staged.is_file()
+        return
     port = StorePort.open(root, log)
     port.close()
-    first = arrays.describe(lanes[0]).artifact_id
     assert port.started["placed"] == ([f"blobs/{first}"] if placed else [])
     assert len(port.started["collected"]) == int(not placed)
     held = sorted(path.name for path in (root / "blobs").iterdir())

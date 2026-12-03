@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:53a8cac6704a6e261cf0a6168d790783092f02012be72bdd1ddc772c2cfd0b8d",
+   "successor": "blake3:e092687acdb7d8c87ad41c0c5f570877a731793d1daffb417b6fd4e0a900fe09",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:847a4c9a3d872c03fc5738baaa39d8f45880cd156c76068cd7d0b1e44b4c52b6",
+   "successor": "blake3:349335d0194792f09c2968075da868646cde90e0eccbf22846d307a5381b28a0",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:30419a04eea900c3f35fc1a89c9b7dcca41e372d4b4c2da6b1ed58d8998e4164",
+   "successor": "blake3:00bc681ab10ae7c1d957b54aa61b15b5a637c1a21f061f8eb1e96cd5556c91b1",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:28a3e4ab5c87e71dcf8406488947542a0ba2996bda081f9b22b468473f1fdb1c",
+   "successor": "blake3:551c00941e70819f9ab1677b29aba64a75fb05d0205cd38e5e36ba149d1d9623",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5bd07fc72b2eb8a100044aa817cff8515e1ef47fe9f2e54d9c59c22f8be8e6a4",
+   "successor": "blake3:3a8ab4bbeae1b3954820dd57228d0a88def5aa8b0e8321abaeee4dbef0f92914",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6c5cd61b486ad51416dd51d1d3fb0c9d2549dbd6015c5250bec6ec17aa1d3290",
+   "successor": "blake3:66bcf385fdb0bd9a2b9e408e42f7f06914c42acde21af3b2fee4455174885bf2",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:6c49bfd42913c925f81c996ed338ea6f9c352ffd13705c9a824f479d74495fe7",
+   "successor": "blake3:a3a997262ba83799626222f5f561eb0d5091343a8708421365586bdc6a9512c1",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:fef4b24a0a6b97a89d126d7cd24feabeb4124a484110f23469b09cc60eab797f",
+   "successor": "blake3:a5036f53877db55278300bc4e2088bedf892c4a920e840ba0b82b1d12970fbe8",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:e3c491a4b6062a4d8dd53028cd548dd4afbf3fe3aae6f77fbe9bd86c3dcc89ac",
+   "successor": "blake3:89c786b2950c8e367044c1b536280b66ef587a3cf244ed06ee2bac807eae1cf9",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:bf2bc3a529b0e6b35ad335d8f8a08f9277ac129fc08ea7a7999e2eda93c1a98e",
+   "successor": "blake3:a49509b7e6e77036fc00e8ca8db9fb44e6524e5c2ffaad6f9098c908c780dfde",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:c895ab50c0b5f0c2e6a91c7b1c5271cfc85917bae0f1e2e51e9a47c2f9560311",
+   "successor": "blake3:7b528056ade846665866d3ae2f027f4e8777569111ad12aa209dcb34e947709a",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0cbbc3ab5536d1bc6fb417346150add97c5a07ba07a6ffe483093c3debc3aab1",
+   "successor": "blake3:01b006f215458de01921a779fd8b8cdbb31b144f03e6b9322250f3bdcd0390bb",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d453d3d8bf3530c419a990808335f722e6021f9a0f1758cc3288dac9222ee6b9",
+   "successor": "blake3:0d0b3c6618728f8afd767f8e14a6ff35172b382042b9af6b13d39c94d19301df",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:0a7149ddbf294cfac1225b09a46be6f0ffccef815aac02e6b87c9360debc59a1",
+   "successor": "blake3:ad52ca598b568494668e5ff7ae31e185cc30ea882aafa622e9757814f5477096",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:549e67563f5bbe77b53ef624f68a00e5d49e1d7e6b0bca4b5e57d6027339195a",
+   "successor": "blake3:968189f77c07119c7588a1a9f8343d6d7a5b4f2b2ab9f821a48db0e161264601",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:68b4e5cdb55aa8e4ae358248cab089206719417abec7de6ace864f7871344bb3",
+   "successor": "blake3:a4a3160be8da9b71b6cf9e99ebfe6a822a4e6a13ead813590219db209c970667",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:68b4e5cdb55aa8e4ae358248cab089206719417abec7de6ace864f7871344bb3",
+   "successor": "blake3:a4a3160be8da9b71b6cf9e99ebfe6a822a4e6a13ead813590219db209c970667",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:34f0147ff0318d004d4095af1ef690e6e450a2a4dbff8255ca2e6f48c26afe86",
+   "successor": "blake3:9a131a1fb28fcc392e225901374c104323583c999983886db9fe5992c3b469bb",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:b2e196a021b2657f9a60966cf607bd0523fd881f25751f9eb1d4851ad3655759",
+   "successor": "blake3:9fda78dd55de3b819db29fa6deae878115f6bb6c8f26ffd51f2154b53d48a90f",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:5bdafb47edf2ae244eaa513b88832e6069a69ed30c63298898711024aa0299e6",
+   "successor": "blake3:beb010c558a8a3b77308d145a7614d0537d0fcdddc0325dc531860fdbc0c9385",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:14d54194efce9e290f40e0cfcb8ef10a15407b4eb4abdaea1ce535e3a58a1912",
+   "successor": "blake3:18a8673ea97cb4f77269817a7a437c471aa1c2faa8d7a1bae06f8b322f48a4f1",
+   "change": "Workspace reads take DuckDB results into Arrow without copying every row",
+   "reason": "21 code identity roles move because their modules now read DuckDB results from the relation; the development replay is ALL EQUAL over 48,884 records and 0.2.10 opens only fresh data roots, so no sealed record carries the old identities"
+  }
+ ]
+}

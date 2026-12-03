@@ -118,14 +118,25 @@ CLASSIFIED: dict[str, str] = {
     "AlphaRuntimeHeterogeneousPredictionOwner.__call__": NOT_MOVED,
     "investment/alpha_research/scores/heterogeneous_replay.py::"
     "HeterogeneousCurrentClosureManifest.validate_identity": SELF,
+    "investment/alpha_research/scores/heterogeneous_replay.py::"
+    "HeterogeneousHistoricalScoreEvidence.validate_evidence": (
+        "the replay reader refuses a pre-BLAKE3 seal before validation; the tagged manifest "
+        "must name the installed strategy exactly and match its own recomputed seal"
+    ),
     "investment/alpha_research/scores/model_renewal.py::"
     "AlphaModelLifecycleAdmission.planned_refits": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::"
     "AlphaModelLifecycleAdmission.validate_admission": SELF,
     "investment/alpha_research/scores/model_renewal.py::fit_alpha_refit_child": WORKSPACE,
-    "investment/alpha_research/scores/model_renewal.py::read_lifecycle_child": NOT_MOVED,
+    "investment/alpha_research/scores/model_renewal.py::_refit_binding": WORKSPACE,
+    "investment/alpha_research/scores/model_renewal.py::_read_lifecycle_estimator": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::reuse_refit_child": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::verify_model_set": WORKSPACE,
+    "investment/alpha_research/scores/product_replay.py::"
+    "AdmittedProductEvidence._validate_manifest": (
+        "after the manifest seal and version are checked, its tagged recipe must match the "
+        "installed replay recipe and the definition fields that recipe admits"
+    ),
     "investment/portfolio_strategy_lab/application/calibration.py::"
     "PreparedPortfolioBookInput.validate_components": SELF,
     "investment/portfolio_strategy_lab/application/calibration.py::"
@@ -320,10 +331,11 @@ def test_records_take_the_kind_their_job_names() -> None:
         "alphalattice/control/data_platform/maintenance/coordinator.py::WorkspaceMaintenanceCoordinator._quality_evidence",
         "alphalattice/control/data_platform/maintenance/data_changes.py::WorkspaceDataChanges.maintain_valuation",
         "alphalattice/control/data_platform/maintenance/data_changes.py::WorkspaceDataChanges.verified_valuation",
-        "alphalattice/foundation/feature_engine/catalog/contracts.py::FeatureCatalog.from_payload",
+        "alphalattice/foundation/feature_engine/contracts.py::FactorSessionInvalidationPlan.create.digest",
         "alphalattice/foundation/feature_engine/contracts.py::FeatureBuildOutcome.safe_hash",
         "alphalattice/foundation/feature_engine/contracts.py::PanelAdmissionSummary.summary_hash",
         "alphalattice/foundation/feature_engine/contracts.py::PanelTemporalRisk.risk_hash",
+        "alphalattice/foundation/feature_engine/producers/reference_data.py::MarketReference.spy",
         "alphalattice/foundation/market_data_ops/sources/manifest.py::default_qualification_policy_hash",
         "alphalattice/investment/portfolio_strategy_lab/research_loop/paired_alpha_portfolio.py::_audit_summary",
     }, sorted(hashed)

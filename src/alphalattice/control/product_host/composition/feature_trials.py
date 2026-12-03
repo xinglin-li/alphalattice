@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,11 +47,9 @@ from alphalattice.control.product_host.composition.research_read_scopes import (
     trial_reads_once as trial_reads_once,
 )
 from alphalattice.control.product_host.composition.result_standing import trial_standing
-from alphalattice.control.product_host.data_preparation.feature_research import (
-    ResearchFeatureBuildApplication,
-)
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.foundation.factor_research.experiments.authoring import FACTOR_EXPERIMENT_KIND
 from alphalattice.foundation.feature_engine.catalog.research import research_feature_execution_spec
 from alphalattice.interface.local_application.cli_contract import ACTION_STATES
@@ -61,6 +59,17 @@ from alphalattice.interface.local_application.portfolio_research import (
     FactorCurationRequest,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    blake3_from_filename,
+    is_blake3,
+)
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.data_preparation.feature_research import (
+        ResearchFeatureBuildApplication,
+    )
 
 Step = Literal["FEATURE_BUILD", "FACTOR_STUDY", "CURATION", "ALPHA_STUDY", "PORTFOLIO_STUDY"]
 _TASK_STEPS: tuple[Step, ...] = ("FEATURE_BUILD", "FACTOR_STUDY", "ALPHA_STUDY", "PORTFOLIO_STUDY")
@@ -79,8 +88,8 @@ class FeatureTrial(BaseModel):  # type: ignore[misc]
 
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal[1] = 1
-    trial_id: str = Field(pattern=r"^[0-9a-f]{64}$")
-    feature_plan_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    trial_id: str = Field(pattern=BLAKE3_PATTERN)
+    feature_plan_hash: str = Field(pattern=BLAKE3_PATTERN)
     baseline_task_id: str
     baseline_alpha_task_id: str
     baseline_portfolio_task_id: str | None = None
@@ -177,7 +186,7 @@ class FeatureTrials:
         *,
         workspace: Path,
         experiments: ResearchExperimentApplication,
-        feature_builds: ResearchFeatureBuildApplication,
+        feature_builds: Callable[[], ResearchFeatureBuildApplication],
         dispatcher: LocalBackgroundDispatcher,
         clock: Callable[[], datetime],
     ) -> None:
@@ -186,23 +195,31 @@ class FeatureTrials:
         Args:
             workspace: Caller-owned workspace root.
             experiments: Deterministic experiment owner.
-            feature_builds: Deterministic feature build owner.
+            feature_builds: Opens the deterministic feature build owner on a trial's first use of
+                it, so a trial listing loads none of its modules.
             dispatcher: Local background task dispatcher.
             clock: Explicit observed-time source.
         """
         self.root = workspace / TRIALS_DIRECTORY
         self.workspace = workspace
         self.experiments = experiments
-        self.feature_builds = feature_builds
+        self._feature_builds = feature_builds
         self.dispatcher = dispatcher
         self.clock = clock
         self._lock = Lock()
         self._io_lock = Lock()  # record I/O never waits for Task work under _lock
 
+    @property
+    def feature_builds(self) -> ResearchFeatureBuildApplication:
+        """The deterministic feature build owner, opened by its provider on first use."""
+        return self._feature_builds()
+
     # ------------------------------------------------------------------ records
 
     def _path(self, trial_id: str) -> Path:
-        return self.root / f"{trial_id}.json"
+        if not is_blake3(trial_id):
+            raise FeatureTrialError("feature_trial.not_found")
+        return self.root / f"{blake3_filename(trial_id)}.json"
 
     def _read(self, trial_id: str) -> FeatureTrial:
         path = self._path(trial_id)
@@ -236,7 +253,7 @@ class FeatureTrials:
         staged = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.partial")
         staged.write_text(trial.model_dump_json(indent=1), encoding="utf-8")
         with self._io_lock:
-            os.replace(staged, path)
+            replace_shared_file(staged, path)
 
     def records(self) -> tuple[FeatureTrial, ...]:
         """Every trial on the ledger that reads, oldest name first."""
@@ -248,10 +265,14 @@ class FeatureTrials:
             return (), ()
         found, damaged = [], []
         for path in sorted(self.root.glob("*.json")):
-            try:
-                found.append(self._read(path.stem))
-            except (OSError, ValueError):
+            trial_id = blake3_from_filename(path.stem)
+            if trial_id is None:
                 damaged.append(path.stem)
+                continue
+            try:
+                found.append(self._read(trial_id))
+            except (OSError, ValueError):
+                damaged.append(trial_id)
         return tuple(found), tuple(damaged)
 
     # ------------------------------------------------------------------ requests

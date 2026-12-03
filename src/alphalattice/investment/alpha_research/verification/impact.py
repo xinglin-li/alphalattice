@@ -226,13 +226,10 @@ def alpha_verification_domain(path: str) -> AlphaVerificationDomain:
         "src/alphalattice/investment/alpha_research/targets/component_training.py",
         "src/alphalattice/investment/alpha_research/scores/product_lifecycle.py",
         "src/alphalattice/investment/alpha_research/experiments/execution.py",
-        # The frozen product recipe pins the estimator point, seed set, vintage
-        # set and training window, so changing it changes every fit it names --
-        # the same blast radius as the refit owner beside it. Routed explicitly
-        # for the reason stated above the array cases: the catch-all would call
-        # it UNKNOWN, which demands full parity across every domain rather than
-        # this one, and a gate that is wider than it earns gets ignored.
+        # The frozen product recipe and study component pin the estimator point,
+        # seed set, vintage set and training window for the fits they name.
         "src/alphalattice/investment/alpha_research/scores/product_recipe.py",
+        "src/alphalattice/investment/alpha_research/scores/study_component.py",
     }:
         return "MODEL_KERNEL"
     if value in {

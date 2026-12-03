@@ -38,11 +38,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_scoped_model,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
 from alphalattice.investment.alpha_research.scores.product_replay import (
     AlphaProductRecipeView,
     calendar_model_vintages,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 AlphaLifecycleDisposition = Literal[
     "SCORE_ONLY",
@@ -96,20 +101,18 @@ class AlphaLifecycleError(ValueError):
 
 class _LifecycleContract(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(cls, **values: object) -> Self:
-        payload = cls.model_construct(**values, content_hash="0" * 64).model_dump(
-            mode="json", exclude={"content_hash"}
-        )
-        return cls(**payload, content_hash=canonical_hash(payload))
+        return seal_scoped_model(cls, values, field="content_hash", digest=canonical_hash)
+
+    def _identity_digest(self) -> str:
+        return scoped_model_digest(self, "content_hash", digest=canonical_hash)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def verify_identity(self) -> Self:
-        if self.content_hash != canonical_hash(
-            self.model_dump(mode="json", exclude={"content_hash"})
-        ):
+        if self.content_hash != self._identity_digest():
             raise AlphaLifecycleError("alpha_research.model_lifecycle_identity_invalid")
         return self
 
@@ -219,12 +222,12 @@ class ResolvedAlphaRefitPlan(_LifecycleContract):
     """One immutable, cutoff-bound period; inputs must prove these exact axes."""
 
     lifecycle: AlphaModelLifecycleRecipe
-    component_recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    component_recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
     vintage: str = Field(pattern=r"^\d{4}-\d{2}$")
     first_formation: date
     training_sessions: tuple[date, ...]
     purge_sessions: tuple[date, ...]
-    source_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
     ordered_listing_ids: tuple[str, ...] = Field(min_length=2)
     ordered_feature_ids: tuple[str, ...] = Field(min_length=1)
 

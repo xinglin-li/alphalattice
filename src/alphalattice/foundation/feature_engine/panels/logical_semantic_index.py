@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import cast
+from typing import ClassVar, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.panels.logical_contracts import (
     PanelLogicalMembershipEpoch,
+    identity_payload,
+    seal_logical_identity,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 LOGICAL_SLICE_ALGORITHM_IDENTITY = "ordered-logical-row-digest"
 """The logical digests' algorithm. A change to them bumps it: a publication takes an unchanged
@@ -24,7 +28,7 @@ class FeaturePanelLogicalSessionSemantic(BaseModel):  # type: ignore[misc]
 
     session_date: date
     row_count: int = Field(gt=0)
-    ordered_logical_row_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    ordered_logical_row_digest: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class FeaturePanelLogicalSemanticIndex(BaseModel):  # type: ignore[misc]
@@ -32,20 +36,22 @@ class FeaturePanelLogicalSemanticIndex(BaseModel):  # type: ignore[misc]
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    IDENTITY_EXCLUDES_NONE_FIELDS: ClassVar[frozenset[str]] = frozenset({"membership_epochs"})
+
     kind: str = "FeaturePanelLogicalSemanticIndex"
-    logical_panel_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    catalog_semantics_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    listing_set_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    logical_panel_hash: str = Field(pattern=BLAKE3_PATTERN)
+    catalog_semantics_hash: str = Field(pattern=BLAKE3_PATTERN)
+    listing_set_hash: str = Field(pattern=BLAKE3_PATTERN)
     factor_ids: tuple[str, ...]
     active_listing_count: int = Field(gt=0)
-    calendar_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    calendar_hash: str = Field(pattern=BLAKE3_PATTERN)
     slice_algorithm_identity: str = LOGICAL_SLICE_ALGORITHM_IDENTITY
     sessions: tuple[FeaturePanelLogicalSessionSemantic, ...] = Field(min_length=1)
     # Present for a Panel whose sessions hold their own members: each
     # session's row count is its epoch's member count rather than the axis
     # length. Absent for a dense Panel and excluded from its identity.
     membership_epochs: tuple[PanelLogicalMembershipEpoch, ...] | None = None
-    index_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    index_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_index(self) -> FeaturePanelLogicalSemanticIndex:
@@ -58,9 +64,14 @@ class FeaturePanelLogicalSemanticIndex(BaseModel):  # type: ignore[misc]
         for item in self.sessions:
             if item.row_count != self.expected_row_count(item.session_date):
                 raise ValueError("logical semantic index has an incomplete session")
-        if self.calendar_hash != canonical_hash(dates):
+        if self.calendar_hash != logical_calendar_hash(dates):
             raise ValueError("logical semantic index calendar hash is invalid")
-        if self.index_hash != canonical_hash(_index_identity(self)):
+        digest = stage_digest(
+            (type(self), "index_hash", self.index_hash),
+            identity_payload(self, "index_hash"),
+            canonical_hash,
+        )
+        if self.index_hash != digest:
             raise ValueError("logical semantic index hash is invalid")
         return self
 
@@ -97,11 +108,9 @@ class FeaturePanelLogicalSemanticIndex(BaseModel):  # type: ignore[misc]
         )
 
 
-def _index_identity(index: FeaturePanelLogicalSemanticIndex) -> dict[str, object]:
-    excluded = {"index_hash"}
-    if index.membership_epochs is None:
-        excluded.add("membership_epochs")
-    return cast(dict[str, object], index.model_dump(mode="json", exclude=excluded))
+def logical_calendar_hash(dates: tuple[date, ...]) -> str:
+    """The canonical calendar identity of the ordered dates shared by the revision and index."""
+    return stage_digest(("logical-calendar", dates), dates, canonical_hash)
 
 
 def build_logical_semantic_index(
@@ -121,15 +130,12 @@ def build_logical_semantic_index(
         "listing_set_hash": listing_set_hash,
         "factor_ids": factor_ids,
         "active_listing_count": active_listing_count,
-        "calendar_hash": canonical_hash(tuple(item.session_date for item in sessions)),
+        "calendar_hash": logical_calendar_hash(tuple(item.session_date for item in sessions)),
         "slice_algorithm_identity": LOGICAL_SLICE_ALGORITHM_IDENTITY,
         "sessions": sessions,
         "membership_epochs": membership_epochs,
     }
-    provisional = FeaturePanelLogicalSemanticIndex.model_construct(**values, index_hash="0" * 64)
-    return FeaturePanelLogicalSemanticIndex(
-        **values, index_hash=canonical_hash(_index_identity(provisional))
-    )
+    return seal_logical_identity(FeaturePanelLogicalSemanticIndex, values, "index_hash")
 
 
 __all__ = [
@@ -137,4 +143,5 @@ __all__ = [
     "FeaturePanelLogicalSemanticIndex",
     "FeaturePanelLogicalSessionSemantic",
     "build_logical_semantic_index",
+    "logical_calendar_hash",
 ]

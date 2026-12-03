@@ -36,12 +36,17 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from threading import RLock
 from typing import IO, Any, Final, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    open_stage_digests,
+    stage_digest,
+    stage_digests,
+)
 from alphalattice.foundation.data_layer.admit import admit
 from alphalattice.foundation.data_layer.chain import (
     CHAIN_VERSION,
@@ -61,7 +66,14 @@ from alphalattice.foundation.data_layer.project import (
     require_lineage,
 )
 from alphalattice.foundation.data_layer.project import uuid7 as uuid7
-from alphalattice.foundation.data_layer.root import build_log, seed_rows, sqlite_read_only_uri
+from alphalattice.foundation.data_layer.root import (
+    SCHEMA_VERSION,
+    build_log,
+    require_log_schema,
+    seed_rows,
+    sqlite_read_only_uri,
+)
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
 
@@ -148,6 +160,8 @@ class HostLog:
         self._guard = RLock()
         con.create_function("uuid7", 0, uuid7)
         self.knowledge_cache_lock = threading.Lock()
+        self.knowledge_lexical: Any = None
+        self._lexical_guard = threading.Lock()
         # Claim an embedding miss before inference, outside the SQLite writer. Every cache
         # reader of this Host shares it, so two workspaces never encode the same miss at once.
         self._pending = 0
@@ -176,11 +190,11 @@ class HostLog:
         `data_layer.host_running` when another Host holds the lock, `data_layer.chain_broken` when
         the log no longer matches its head.
         """
+        log_path = root / "machine" / "log.sqlite"
+        require_log_schema(log_path)
         lock = _take_lock(root / "machine" / LOCK_NAME)
         try:
-            con = sqlite3.connect(
-                root / "machine" / "log.sqlite", isolation_level=None, check_same_thread=False
-            )
+            con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA foreign_keys = ON")
             con.execute("PRAGMA synchronous = NORMAL")
@@ -322,6 +336,17 @@ class HostLog:
         """The Host's connection for several reads that must see one state, open batch included."""
         with self._guard:
             yield self._con
+
+    @contextmanager
+    def lexical_reading(self) -> Iterator[sqlite3.Connection]:
+        """Refresh and read the held lexical view against one committed log snapshot."""
+        with self._lexical_guard:
+            with self.reading() as writer:
+                self._commit()
+                database = Path(writer.execute("PRAGMA database_list").fetchone()[2])
+            with closing(attach(database.parent.parent)) as con:
+                con.execute("BEGIN")
+                yield con
 
     def lineage(self, family: str, name: str) -> str | None:
         """The Host's id for a name, including one registered in its open batch."""
@@ -509,10 +534,32 @@ class HostLog:
 
     def close(self) -> None:
         """Commit the open batch and release the data root's lock."""
-        with self._guard:
-            self._commit()
-            self._con.close()
-            self._lock_file.close()
+        with self._lexical_guard, self._guard:
+            failure: BaseException | None = None
+            try:
+                self._commit()
+            except BaseException as error:
+                failure = error
+                if self._con.in_transaction:
+                    try:
+                        self._end("ROLLBACK")
+                    except BaseException as cleanup:
+                        failure.add_note(f"Rolling back the Host log: {cleanup}")
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            self._pending = 0  # a timer already waiting on the guard must not use the closed log
+            self.knowledge_lexical = None
+            for release in (self._con.close, self._lock_file.close):
+                try:
+                    release()
+                except BaseException as error:
+                    if failure is None:
+                        failure = error
+                    else:
+                        failure.add_note(f"Releasing the Host log: {error}")
+            if failure is not None:
+                raise failure
 
     def __enter__(self) -> HostLog:
         """The log itself; leaving the block closes it."""
@@ -577,8 +624,14 @@ def _run(actions: list[Callable[[bool], None]], *, committed: bool) -> None:
 def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
     """A read-only connection to the data root's log, for any process but the Host; `shared`, one
     any thread may use under its holder's lock."""
-    uri = sqlite_read_only_uri((root / "machine" / "log.sqlite").absolute())
+    path = (root / "machine" / "log.sqlite").absolute()
+    uri = sqlite_read_only_uri(path)
     con = sqlite3.connect(uri, uri=True, check_same_thread=not shared)
+    try:
+        require_log_schema(path, con)
+    except BaseException:
+        con.close()
+        raise
     con.row_factory = sqlite3.Row
     return con
 
@@ -615,7 +668,12 @@ def _verify_profile_text(con: sqlite3.Connection, after: int) -> bool:
         " AND e.text_digest IS NOT NULL",
         (after, *keys),
     )
-    return all(text is not None and digest(text.encode()) == expected for expected, text in rows)
+    with stage_digests(open_stage_digests()):
+        return all(
+            text is not None
+            and stage_digest(("profile-text", expected), text.encode(), digest) == expected
+            for expected, text in rows
+        )
 
 
 def hold(path: Path) -> IO[bytes] | None:
@@ -916,16 +974,15 @@ def replay(source: sqlite3.Connection, path: Path) -> sqlite3.Connection:
         " LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id ="
         " e.subject_id ORDER BY e.seq"
     )
-    con.execute("BEGIN IMMEDIATE")
     try:
-        for event in rows:
-            row = {column: event[column] for column in ENVELOPE}
-            text, body = event["text"], event["body"]
-            admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
-            _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
-        con.execute("COMMIT")
+        with storage.transaction(con, begin="BEGIN IMMEDIATE"):
+            for event in rows:
+                row = {column: event[column] for column in ENVELOPE}
+                text, body = event["text"], event["body"]
+                admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
+                _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
+            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
-        con.execute("ROLLBACK")
         con.close()
         raise
     return con

@@ -377,18 +377,80 @@ def _generated_fixture(family):
 
 
 @pytest.mark.proves("pipeline.public_outputs_need_a_declared_producer")
-@pytest.mark.parametrize("family", ["assets", "native", "native-default-directory"])
-def test_a_generated_output_requires_its_public_declaration_and_actual_write(family):
+@pytest.mark.parametrize(
+    ("family", "scope"),
+    [
+        pytest.param("assets", None, id="assets"),
+        pytest.param("native", None, id="native"),
+        pytest.param("native-default-directory", None, id="native-default-directory"),
+        pytest.param("assets", "module", id="module"),
+        pytest.param("assets", "writer", id="writer"),
+        pytest.param("assets", "sibling", id="sibling"),
+        pytest.param("assets", "nested", id="nested"),
+        pytest.param("assets", "late", id="late"),
+        pytest.param("assets", "nested-loop", id="nested-loop"),
+        pytest.param("assets", "nested-write", id="nested-write"),
+    ],
+)
+def test_a_generated_output_requires_its_public_declaration_and_actual_write(family, scope):
     from release.public_outputs import generated_outputs
 
     blobs, public, producer, _, targets = _generated_fixture(family)
+    if scope is not None:
+        _asset_replace_in_scope(blobs, public, producer, scope)
+    expected = targets if scope in {None, "module", "writer"} else set()
     evidence = generated_outputs(blobs, public)
-    assert set(evidence) == targets
+    assert set(evidence) == expected
     assert all(producer + ":" in value for value in evidence.values())
-    assert _failures(blobs, public) == set()
+    assert _failures(blobs, public) == targets - expected
     undeclared = next(iter(sorted(targets))).rsplit("/", 1)[0] + "/undeclared.json"
     blobs["README.md"] += f"[not generated]({undeclared})\n".encode()
-    assert _failures(blobs, public) == {undeclared}
+    assert _failures(blobs, public) == (targets - expected) | {undeclared}
+
+
+def _asset_replace_in_scope(blobs, public, producer, scope):
+    """Make the asset writer use a staged replace, importing its helper in the given scope."""
+    persistence = "src/alphalattice/capabilities/domain_contracts/persistence.py"
+    blobs[persistence] = (
+        b"import os\ndef replace_with_retry(source, target):\n    os.replace(source, target)\n"
+    )
+    public.add(persistence)
+    import_line = (
+        b"from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry\n"
+    )
+    before, inside = {
+        "module": (import_line, b""),
+        "writer": (b"", b"    " + import_line),
+        "sibling": (b"def unrelated():\n    " + import_line, b""),
+        "nested": (b"", b"    def unrelated():\n        " + import_line),
+        "late": (import_line, b""),
+        "nested-loop": (b"", b"    " + import_line),
+        "nested-write": (b"", b"    " + import_line),
+    }[scope]
+    written = (
+        b'        staged = ASSETS / f"{name}.tmp"\n'
+        b"        staged.write_bytes(data)\n"
+        b"        replace_with_retry(staged, ASSETS / name)\n"
+    )
+    if scope == "nested-write":
+        written = b"        def unused():\n" + b"".join(
+            b"    " + line for line in written.splitlines(keepends=True)
+        )
+    blobs[producer] = before + blobs[producer].replace(
+        b"def build():\n", b"def build():\n" + inside
+    ).replace(b"        (ASSETS / name).write_bytes(data)\n", written)
+    if scope == "late":
+        blobs[producer] += b"    " + import_line
+    if scope in {"writer", "nested-loop"}:
+        marker = b"    for name, data in outputs.items():\n"
+        prefix, writes = blobs[producer].split(marker, 1)
+        body = b"".join(b"    " + line for line in (marker + writes).splitlines(keepends=True))
+        if scope == "writer":
+            blobs[producer] = (
+                prefix + b"    try:\n" + body + b"    except OSError:\n        raise\n"
+            )
+        else:
+            blobs[producer] = prefix + b"    def unused():\n" + body
 
 
 @pytest.mark.proves("pipeline.public_outputs_need_a_declared_producer")

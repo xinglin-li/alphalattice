@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
+from contextlib import suppress
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +34,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _lock,
     _open,
     _remote,
+    _remote_meters,
     close_history,
     define,
     held,
@@ -51,13 +55,19 @@ from alphalattice.foundation.data_layer.root import (
 )
 
 
+def _import_spans() -> None:
+    """Import the spans module and its SDK; a failure is for the opening's own import to raise."""
+    with suppress(Exception):
+        import_module("alphalattice.foundation.data_layer.spans")  # lazy: the SDK, a Host's alone
+
+
 def open_history(
     workspace_id: str,
     name: str,
     folder: Path,
     root: Path | None = None,
     *,
-    can_export: Callable[[], bool] | None = None,
+    can_export: Callable[[bool], bool] | None = None,
     carried_checks: Mapping[str, CarriedCheck] | None = None,
     duckdb_threads: int | None = None,
 ) -> None:
@@ -67,7 +77,8 @@ def open_history(
     `data_layer.history_unavailable` when the views do not; either way the data root is released.
     The first Host sets the shared catalog's pool width for its lifetime. Opening an open history
     again records the workspace only. The results a copy carries are admitted once their owners'
-    `carried_checks` prove them; a refusal releases this opening.
+    `carried_checks` prove them; a refusal releases this opening. `can_export(loopback)` says
+    whether telemetry may be sent now, to a loopback receiver or to any other.
     """
     with _lifecycle:
         log = held(root)
@@ -75,6 +86,9 @@ def open_history(
             where = data_root() if root is None else root
             catalog_reader = None
             try:  # the views' DuckDB, checked here without the log, which only the reader opens
+                # The SDK imports on a second thread while DuckDB loads its extensions, which holds
+                # no GIL; the spans import below waits for that thread's.
+                threading.Thread(target=_import_spans, name="spans-import", daemon=True).start()
                 # All cursors share these pools. Size them before publishing the owner.
                 owner = duckdb_session(where, threads=duckdb_threads)
                 if owner is not None:
@@ -105,7 +119,7 @@ def open_history(
 
             exporter = LogSpanExporter(log)
             remote = _remote(ExternalSpanProcessor, can_export)
-            tracer = tracer_provider(exporter, remote=remote)
+            tracer = tracer_provider(exporter, remote=remote, meters=_remote_meters(can_export))
             facts = LogFactExporter(exporter)
             logger = logger_provider(facts)
             with _lock:
@@ -125,60 +139,78 @@ def open_history(
         with _lock:
             bound = _open.get("workspace")  # an open Host's, kept if this opening is refused
             _open.update(workspace=workspace, hosts=_open.get("hosts", 0) + 1)
-        import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3, Parquet
+        try:
+            import alphalattice.foundation.data_layer.arrays as arrays  # lazy: array storage
 
-        # a copy's lanes and kept files move onto this log before anything reads them, its
-        # workers and its first start included
-        where = Path(_open["root"])
-        arrays.import_carried(where, log, folder, workspace=workspace)
-        _import_alpha_parts(where, log, folder, workspace)
-        _import_kept_files(log, folder, workspace)
-        spec: dict[str, Any] = {
-            "storage": "none",  # the evidence stays in the workspace's store until row 8a
-            "table": None,
-            "measures": [],
-            "keep": "while_active",
-        }
-        define("artifact_type", EVIDENCE_TYPE, _EVIDENCE_TEXT, spec)
-        kept = {"storage": "inline", "table": None, "measures": [], "keep": "forever"}
-        define("artifact_type", return_series.TYPE, _RETURN_SERIES_TEXT, kept)
-        for metric, (metric_spec, words) in CONDITION_METRICS.items():
-            define("metric", metric, words, metric_spec)
-        condition = {"storage": "none", "table": None, "keep": "forever"}
-        condition["measures"] = sorted(CONDITION_METRICS)
-        define("artifact_type", CONDITION_TYPE, _CONDITION_TEXT, condition)
-        for step_name, (required, words, text) in STEPS.items():
-            kind = {"work": True, "subject": None, "required": required, "text": words}
-            define("event_type", step_name, text, kind | {"durable": False})
-        for fact_name, (about, required, words, text) in FACTS.items():
-            kind = {"work": False, "subject": about, "required": required, "text": words}
-            define("event_type", fact_name, text, kind | {"durable": False})
-        define(
-            "event_type",
-            "experience.read",
-            "A read of recorded trial experience.",
-            {
-                "work": False,
-                "subject": None,
-                "required": ["count"],
-                "text": "none",
-                "durable": False,
-            },
-        )
+            # a copy's lanes and kept files move onto this log before anything reads them, its
+            # workers and its first start included
+            where = Path(_open["root"])
+            arrays.import_carried(where, log, folder, workspace=workspace)
+            _import_alpha_parts(where, log, folder, workspace)
+            _import_kept_files(log, folder, workspace)
+            spec: dict[str, Any] = {
+                "storage": "none",  # the evidence stays in the workspace's store until row 8a
+                "table": None,
+                "measures": [],
+                "keep": "while_active",
+            }
+            define("artifact_type", EVIDENCE_TYPE, _EVIDENCE_TEXT, spec)
+            kept = {"storage": "inline", "table": None, "measures": [], "keep": "forever"}
+            define("artifact_type", return_series.TYPE, _RETURN_SERIES_TEXT, kept)
+            for metric, (metric_spec, words) in CONDITION_METRICS.items():
+                define("metric", metric, words, metric_spec)
+            condition = {"storage": "none", "table": None, "keep": "forever"}
+            condition["measures"] = sorted(CONDITION_METRICS)
+            define("artifact_type", CONDITION_TYPE, _CONDITION_TEXT, condition)
+            for step_name, (required, words, text) in STEPS.items():
+                kind = {"work": True, "subject": None, "required": required, "text": words}
+                define("event_type", step_name, text, kind | {"durable": False})
+            for fact_name, (about, required, words, text) in FACTS.items():
+                kind = {"work": False, "subject": about, "required": required, "text": words}
+                define("event_type", fact_name, text, kind | {"durable": False})
+            define(
+                "event_type",
+                "experience.read",
+                "A read of recorded trial experience.",
+                {
+                    "work": False,
+                    "subject": None,
+                    "required": ["count"],
+                    "text": "none",
+                    "durable": False,
+                },
+            )
+        except BaseException as error:
+            _release_failed_opening(workspace, bound, error)
+            raise
     try:  # outside the lock: its writers take the StorePort's guard
         _import_carried_results(folder, carried_checks or {})
-    except BaseException:
-        with _lock:
-            if _open.get("hosts", 0) > 1:  # another open Host keeps the history and its workspace
-                _open["workspace"] = bound
-        release_history()  # this opening's reference alone
+    except BaseException as error:
+        _release_failed_opening(workspace, bound, error)
         raise
 
 
-def move_carried(folder: Path, workspace_id: str) -> int:
+def _release_failed_opening(workspace: str, bound: str | None, error: BaseException) -> None:
+    with _lifecycle:
+        with _lock:
+            if _open.get("hosts", 0) > 1 and _open.get("workspace") == workspace:
+                _open["workspace"] = bound
+        try:
+            release_history()  # this opening's reference alone
+        except BaseException as cleanup:
+            error.add_note(f"Releasing the failed history opening: {cleanup}")
+
+
+def move_carried(
+    folder: Path,
+    workspace_id: str,
+    *,
+    input_check: Callable[[str, Mapping[str, Path]], object] | None = None,
+) -> int:
     """A Host's admission of a workspace copy: the lanes and research inputs it carries move onto
-    the log this process holds, held by the workspace, before admission reads them. Nothing when
-    it carries none."""
+    the log this process holds, held by the workspace, before admission reads them. A binding
+    naming a market selection is kept only once `input_check`, its owner's verification, passes
+    (`inputs.import_carried`). Nothing when it carries none."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
@@ -195,7 +227,7 @@ def move_carried(folder: Path, workspace_id: str) -> int:
         _import_alpha_parts(root, log, folder, held_id)
         _import_kept_files(log, folder, held_id)
     if bindings:
-        count += inputs.import_carried(root, log, folder, workspace=held_id)
+        count += inputs.import_carried(root, log, folder, workspace=held_id, check=input_check)
     if knowledge:
         count += import_carried_knowledge(log, folder, held_id)
     return count

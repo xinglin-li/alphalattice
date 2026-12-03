@@ -2,25 +2,28 @@
 
 Generations hold index, log and catalog snapshots in that order. A catalog can be newer than
 its log: restore verifies the saved log head, then uses StorePort's ordinary startup repair.
-The repository's shared files/ pool keeps admitted immutable data and blobs once. Transport,
-staging, process locks, keychains and installed extensions are not backup inputs.
+The repository's shared files/ pool keeps admitted immutable data and blobs once, linked where
+its volume allows: nothing rewrites a body in place, so a link holds the bytes a copy would.
+Transport, staging, process locks, keychains and installed extensions are not backup inputs.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import uuid
 from collections.abc import Iterable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, suppress
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
+from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION, LINKS, fold_segments
 from alphalattice.foundation.data_layer.governance import COPYING
 from alphalattice.foundation.data_layer.history_runtime import host_duckdb
@@ -29,38 +32,38 @@ from alphalattice.foundation.data_layer.root import (
     FOLDERS,
     bound_reads,
     catalog,
+    copy_body,
+    link_body,
     load_extensions,
+    make_body_directory,
+    publish_body,
     sql_path,
     sqlite_read_only_uri,
+    sync_body,
 )
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import integrity_blake3, integrity_sha256
+from alphalattice.kernel.identity import FileDigestTrust, is_blake3
 
 DATABASES: Final = ("log.sqlite", "catalog.sqlite")
-DIGESTS: Final = {
-    "blake3:v1": integrity_blake3,
-    "blake3": integrity_blake3,
-    "sha256": integrity_sha256,
-}
+MANIFEST_VERSION: Final = 3
+GENERATIONS_KEPT: Final = 7
+"""How many generations a machine repository keeps, newest first, as a workspace's backups do:
+each new one removes the oldest past it, then every pooled body no kept generation names."""
+REPOSITORY_LOCK: Final = "repository.lock"
+"""The repository's one writer across processes: every data root's Host may share the machine's
+default repository, so a generation's pool writes and publication, and each prune, hold it."""
 
 
 def _valid_digest(value: Any) -> bool:
-    """A versioned backup seal, or a recognized tagged digest retained from its owner."""
-    if not isinstance(value, str):
-        return False
-    prefix, _, value = value.rpartition(":")
-    return prefix in DIGESTS and bool(re.fullmatch(r"[0-9a-f]{64}", value))
+    """Whether a machine backup records a tagged BLAKE3 digest."""
+    return isinstance(value, str) and is_blake3(value)
 
 
-def _file_digest(path: Path, prefix: str) -> str:
+def _file_digest(path: Path) -> str:
     """Stream one immutable file once at this boundary; never load a large body into memory."""
-    state = DIGESTS[prefix]()
-    with _real(path).open("rb") as source:
-        while block := source.read(1024 * 1024):
-            state.update(block)
-    return prefix + ":" + state.hexdigest()
+    return FileDigestTrust.fresh_digest(_real(path))
 
 
 def _refuse(code: str, message: str) -> DataError:
@@ -93,6 +96,11 @@ def read_manifest(generation: Path) -> dict[str, Any]:
     path = _real(generation.resolve() / "manifest.json")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(value, dict) and value.get("version") == 2:
+            raise _refuse(
+                "schema_mismatch",
+                f"{path} uses an earlier backup format. Restore it with the original release.",
+            )
         head, files = value["head"], value["files"]
         valid_head = (
             type(head["seq"]) is int
@@ -100,31 +108,23 @@ def read_manifest(generation: Path) -> dict[str, Any]:
             and type(head["chain_version"]) is int
             and head["chain_version"] in LINKS
             and isinstance(head["head"], str)
-            and (
-                head["head"] == ""
-                if head["seq"] == 0
-                else bool(re.fullmatch(r"blake3:[0-9a-f]{64}", head["head"]))
-            )
+            and (head["head"] == "" if head["seq"] == 0 else is_blake3(head["head"]))
         )
         paths = [entry["path"] for entry in files]
         valid_files = all(
             _handle(entry["path"])
             and type(entry["size"]) is int
             and entry["size"] >= 0
+            and _valid_digest(entry["digest"])
             and (
-                (entry.get("kind") is None and _valid_digest(entry["digest"]))
-                or (
-                    entry.get("kind") == "array"
-                    and entry["path"].startswith("blobs/")
-                    and isinstance(entry["digest"], str)
-                    and bool(re.fullmatch(r"[0-9a-f]{64}", entry["digest"]))
-                )
+                entry.get("kind") is None
+                or (entry.get("kind") == "array" and entry["path"].startswith("blobs/"))
             )
             for entry in files
         ) and len(set(paths)) == len(paths)
         if (
             type(value["version"]) is not int
-            or value["version"] != 2
+            or value["version"] != MANIFEST_VERSION
             or value["databases"] != list(DATABASES)
             or not valid_head
             or not valid_files
@@ -152,40 +152,47 @@ def _verify_file(path: Path, entry: dict[str, Any], read: Any = None) -> None:
             )
         import alphalattice.foundation.data_layer.arrays as arrays  # lazy: array bodies only
 
-        arrays.verify(path.parent.parent, read, entry["digest"], path.name)
-    elif _file_digest(path, entry["digest"].rpartition(":")[0]) != entry["digest"]:
+        arrays.verify(
+            path.parent.parent, read, entry["digest"], Path(entry["path"]).name, body=path
+        )
+    elif _file_digest(path) != entry["digest"]:
         raise _refuse(
             "backup_file_changed", f"{path} differs from its sealed bytes; use an intact generation"
         )
 
 
 def copy_files(
-    root: Path, pool: Path, files: list[dict[str, Any]], *, read: Any = None
+    root: Path,
+    pool: Path,
+    files: list[dict[str, Any]],
+    *,
+    read: Any = None,
+    link: bool = False,
+    sources: dict[str, Path] | None = None,
 ) -> tuple[str, ...]:
-    """Copy only new immutable files and verify every reused or copied body against its owner."""
+    """Hold only new immutable files and verify every reused or new body against its owner. A
+    backup's pool `link`s each where it can (`link_body`); a restore writes independent copies, so
+    nothing done to a restored root reaches the generation that recovers it. A handle `sources`
+    names is read there (a body a workspace's door holds, `_owners`), every other under `root`."""
     copied = []
     for entry in files:
         handle, kind = entry["path"], entry.get("kind")
         valid = (
-            _valid_digest(entry["digest"])
-            if kind is None
-            else (
-                kind == "array"
-                and isinstance(entry["digest"], str)
-                and bool(re.fullmatch(r"[0-9a-f]{64}", entry["digest"]))
-                and handle.startswith("blobs/")
-            )
+            _handle(handle)
+            and _valid_digest(entry["digest"])
+            and (kind is None or (kind == "array" and handle.startswith("blobs/")))
         )
-        if not _handle(handle) or not valid:
+        if not valid:
             raise _refuse(
                 "backup_manifest_invalid", f"machine backup manifest handle {handle!r} is invalid"
             )
-        source, target = _real(root / handle), _real(pool / handle)
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            copied.append(handle)
-        _verify_file(target, entry, read)
+        source, target = _real((sources or {}).get(handle) or root / handle), _real(pool / handle)
+        if target.exists():
+            _verify_file(target, entry, read)
+            continue
+        place = link_body if link else copy_body
+        place(source, target, verify=partial(_verify_file, entry=entry, read=read))
+        copied.append(handle)
     return tuple(copied)
 
 
@@ -266,9 +273,9 @@ def _unreadable(error: OSError) -> None:
     ) from error
 
 
+_FILE_PARTS: Final = "s.path,s.path_is_relative,t.path,t.path_is_relative,f.path,f.path_is_relative"
 _REFERENCED: Final = (
-    "SELECT s.path,s.path_is_relative,t.path,t.path_is_relative,"
-    "f.path,f.path_is_relative FROM ducklake_{table} f "
+    " FROM ducklake_{table} f "
     "LEFT JOIN ducklake_table t ON t.table_id=f.table_id "
     "AND t.begin_snapshot<=f.begin_snapshot "
     "AND (t.end_snapshot IS NULL OR t.end_snapshot>f.begin_snapshot) "
@@ -276,6 +283,35 @@ _REFERENCED: Final = (
     "AND s.begin_snapshot<=f.begin_snapshot "
     "AND (s.end_snapshot IS NULL OR s.end_snapshot>f.begin_snapshot)"
 )
+
+
+def _catalog_data_path(con: sqlite3.Connection, catalog: Path) -> PurePosixPath:
+    bases = con.execute(
+        "SELECT value FROM ducklake_metadata WHERE key='data_path' AND scope IS NULL"
+    ).fetchall()
+    if len(bases) != 1 or not isinstance(bases[0][0], str):
+        raise _refuse(
+            "backup_catalog_invalid", f"{catalog} lacks one data path; use an intact backup"
+        )
+    return PurePosixPath(bases[0][0].replace("\\", "/"))
+
+
+def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
+    """Name retained data and delete files by table at the snapshot that registered the file."""
+    tables: dict[str, set[str]] = {}
+    with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
+        base = _catalog_data_path(con, catalog)
+        for kind in ("data_file", "delete_file"):
+            rows = con.execute(
+                "SELECT s.schema_name,t.table_name," + _FILE_PARTS + _REFERENCED.format(table=kind)
+            )
+            for schema, table, *parts in rows:
+                found: set[str] = set()
+                if refused := catalog_files((tuple(parts),), base, catalog, found):
+                    raise _refuse(*refused)
+                (path,) = found
+                tables.setdefault(path, set()).add(f"{schema}.{table}")
+    return {path: tuple(sorted(names)) for path, names in sorted(tables.items())}
 
 
 def _catalog_paths(catalog: Path) -> set[str]:
@@ -287,19 +323,11 @@ def _catalog_paths(catalog: Path) -> set[str]:
     one of this root's files and is never followed (``_relocate_catalog`` re-roots them)."""
     found: set[str] = set()
     with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        bases = con.execute(
-            "SELECT value FROM ducklake_metadata WHERE key='data_path' AND scope IS NULL"
-        ).fetchall()
-        if len(bases) != 1 or not isinstance(bases[0][0], str):
-            raise _refuse(
-                "backup_catalog_invalid", f"{catalog} lacks one data path; use an intact backup"
-            )
-        base = PurePosixPath(bases[0][0].replace("\\", "/"))
+        base = _catalog_data_path(con, catalog)
+        files = "SELECT " + _FILE_PARTS + _REFERENCED
         refused = catalog_files(
-            con.execute(_REFERENCED.format(table="data_file")), base, catalog, found
-        ) or catalog_files(
-            con.execute(_REFERENCED.format(table="delete_file")), base, catalog, found
-        )
+            con.execute(files.format(table="data_file")), base, catalog, found
+        ) or catalog_files(con.execute(files.format(table="delete_file")), base, catalog, found)
         scheduled = con.execute(  # the same parts as a file's, each empty one relative
             "SELECT '',true,'',true,path,path_is_relative"
             " FROM ducklake_files_scheduled_for_deletion"
@@ -343,8 +371,12 @@ def catalog_files(
     return None
 
 
-def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dict[str, str] | None]:
-    """The copied catalog's file/body references and copied log's retained blob proofs."""
+def _owners(
+    machine: Path, data: Path, owner: Any = None, doors: dict[str, tuple[str, str]] | None = None
+) -> dict[str, str | dict[str, str] | None]:
+    """The copied catalog's file/body references and copied log's retained blob proofs. Each
+    present body a workspace's door holds (data_layer.inputs.DOOR) is no root's own: it goes to
+    `doors`, by its handle, with its workspace's folder and its digest."""
     import duckdb  # lazy: the optional data extra reads catalog Evidence body references
 
     found: dict[str, str | dict[str, str] | None] = dict.fromkeys(
@@ -354,22 +386,27 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
         sqlite3.connect(sqlite_read_only_uri(_real(machine / "log.sqlite")), uri=True)
     ) as con:
         profiles = con.execute(
-            "SELECT a.artifact_id,a.content_digest,a.body_state,d.name FROM artifact a "
+            "SELECT a.artifact_id,a.content_digest,a.body_state,d.name,w.folder,"
+            "json_extract(a.shape,'$.place') FROM artifact a "
             "LEFT JOIN definition_name d ON d.definition_id=a.type_id AND d.family='artifact_type' "
+            "LEFT JOIN workspace w ON w.workspace_id=json_extract(a.shape,'$.place') "
             "WHERE a.storage='blob'"
         ).fetchall()
-    for name, digest, state, kind in profiles:
-        if state == "present":
+    for name, digest, state, kind, folder, place in profiles:
+        if place is not None:
+            if doors is not None and state == "present" and folder:
+                doors["blobs/" + name] = (folder, digest)
+        elif state == "present":
             found["blobs/" + name] = (
                 {"kind": "array", "digest": digest} if kind == "array" else digest
             )
-    collected = {name for name, _, state, _ in profiles if state == "collected"}
+    collected = {name for name, _, state, *_ in profiles if state == "collected"}
     catalog = sql_path(_real(machine / "catalog.sqlite"))
     location = sql_path(_real(data)) + "/"
     alias = f"backup_{uuid.uuid4().hex}"
     try:
         with closing(
-            owner.cursor()
+            storage.cursor(owner)
             if owner is not None
             else storage.connect(
                 storage.MEMORY,
@@ -403,10 +440,7 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
     if any(
         not _handle(path)
         or (
-            not (
-                isinstance(digest.get("digest"), str)
-                and re.fullmatch(r"[0-9a-f]{64}", digest["digest"])
-            )
+            not _valid_digest(digest.get("digest"))
             if isinstance(digest, dict)
             else digest is not None and not _valid_digest(digest)
         )
@@ -419,26 +453,29 @@ def _owners(machine: Path, data: Path, owner: Any = None) -> dict[str, str | dic
     return found
 
 
-def _files(root: Path, machine: Path, owner: Any) -> list[dict[str, Any]]:
-    """Seal the owners' required files and the admitted blob store without changing identities."""
-    owners = _owners(machine, root / "data", owner)
+def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]], dict[str, Path]]:
+    """Seal the owners' required files, the admitted blob store and each body a workspace's door
+    holds while its folder does, without changing identities; with where each door body lies."""
+    from alphalattice.foundation.data_layer.inputs import DOOR  # lazy: BLAKE3
+
+    doors: dict[str, tuple[str, str]] = {}
+    owners: dict[str, Any] = _owners(machine, root / "data", owner, doors)
+    housed = {h: Path(folder) / DOOR / h for h, (folder, _digest) in doors.items()}
+    housed = {handle: path for handle, path in housed.items() if path.is_file()}
+    owners |= {handle: doors[handle][1] for handle in housed}
     handles = set(owners) | {path.relative_to(root).as_posix() for path in _walk(root / "blobs")}
     files = []
     for handle in sorted(handles):
-        owner = owners.get(handle)
-        proof = (
-            owner
-            if isinstance(owner, dict)
-            else {"digest": owner or _file_digest(root / handle, "blake3:v1")}
-        )
-        files.append({"path": handle, "size": _real(root / handle).stat().st_size, **proof})
-    return files
+        owner, path = owners.get(handle), housed.get(handle) or root / handle
+        proof = owner if isinstance(owner, dict) else {"digest": owner or _file_digest(path)}
+        files.append({"path": handle, "size": _real(path).stat().st_size, **proof})
+    return files, housed
 
 
 def backup_data_root(root: Path, repository: Path) -> Path:
     """Snapshot index, log, catalog and admitted files; return the published generation. No
     collection removes a body the snapshot names while it copies (governance.COPYING)."""
-    with COPYING:
+    with COPYING, ExitStack() as writer:
         root, repository = root.resolve(), repository.resolve()
         if repository.is_relative_to(root):
             raise _refuse(
@@ -451,15 +488,25 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         name = uuid.uuid4().hex
         partial, generation = generations / ("." + name + ".partial"), generations / name
         try:
-            _real(generations).mkdir(parents=True, exist_ok=True)
+            writer.enter_context(WorkspaceLock(_real(repository / REPOSITORY_LOCK)))
+        except WorkspaceConflictError as error:
+            raise _refuse(
+                "backup_repository_busy",
+                f"another Host is writing machine backups to {repository}; retry once it ends",
+            ) from error
+        try:
+            make_body_directory(_real(generations))
             for folder in ("data", "blobs"):
-                _real(pool / folder).mkdir(parents=True, exist_ok=True)
-            (partial / "machine").mkdir(parents=True)
+                make_body_directory(_real(pool / folder))
+            make_body_directory(partial / "machine")
             for database in DATABASES:
-                _snapshot(root / "machine" / database, partial / "machine" / database)
+                saved = partial / "machine" / database
+                _snapshot(root / "machine" / database, saved)
+                if os.name != "nt":
+                    sync_body(saved)
             head = _head(partial / "machine/log.sqlite")
             _consistent(partial / "machine")
-            files = _files(root, partial / "machine", owner)
+            files, sources = _files(root, partial / "machine", owner)
             with closing(
                 sqlite3.connect(sqlite_read_only_uri(partial / "machine/log.sqlite"), uri=True)
             ) as saved_log:
@@ -468,9 +515,11 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     pool,
                     files,
                     read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
+                    link=True,
+                    sources=sources,
                 )
             manifest = dict(
-                version=2,
+                version=MANIFEST_VERSION,
                 databases=list(DATABASES),
                 head=head,
                 created_at=utc_now().isoformat(),
@@ -480,7 +529,8 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             (partial / "manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
             )
-            os.rename(partial, generation)
+            publish_body(partial, generation, manifest="manifest.json")
+            _prune(repository, GENERATIONS_KEPT)
             return generation
         except (OSError, sqlite3.Error) as error:
             raise _refuse(
@@ -490,6 +540,59 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         finally:
             if partial.exists():
                 shutil.rmtree(partial)
+
+
+def machine_generations(repository: Path) -> list[Path]:
+    """The repository's published generations, newest first (a partial is `.<name>`)."""
+    generations = repository / "generations"
+    named = (
+        [p for p in generations.iterdir() if p.is_dir() and not p.name.startswith(".")]
+        if generations.is_dir()
+        else []
+    )
+    return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Path]:
+    """Keep the newest `kept` generations and remove the rest, then each pooled body no kept
+    generation names; return the kept ones, newest first. Each path it opens, reads or removes is
+    admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
+    writing is left for the next one."""
+    repository = repository.resolve()
+    if not (repository / "generations").is_dir():
+        return []
+    try:
+        with COPYING, WorkspaceLock(_real(repository / REPOSITORY_LOCK)):
+            _prune(repository, kept)
+    except WorkspaceConflictError:
+        pass  # another Host is writing it: its own prune follows
+    return machine_generations(repository)[:kept]
+
+
+def _prune(repository: Path, kept: int) -> None:
+    """Under the repository's lock: past `kept`, each generation, then each pooled file no kept
+    one names. Every path it reads or removes is admitted first, as the writer admits it (`_real`,
+    `_walk`): the generations folder before it is listed, each generation and all it holds, each
+    kept manifest and the pool. An aliased or unreadable one, or a kept manifest that cannot be
+    read, refuses by name with nothing removed; a removal that fails stops there, keeping the
+    rest for the next one."""
+    root = _real(repository)
+    _real(root / "generations")
+    named = [_real(path) for path in machine_generations(root)]
+    for old in named[kept:]:
+        list(_walk(old))
+    handles = {e["path"] for path in named[:kept] for e in read_manifest(path)["files"]}
+    pool = _real(root / "files")
+    unnamed = [
+        path
+        for path in (_walk(pool) if pool.is_dir() else ())
+        if path.relative_to(pool).as_posix() not in handles
+    ]
+    with suppress(OSError):
+        for old in named[kept:]:
+            shutil.rmtree(old)
+        for path in unnamed:
+            path.unlink()
 
 
 def _relocate_catalog(catalog: Path, data: Path) -> None:
@@ -528,8 +631,11 @@ def _relocate_catalog(catalog: Path, data: Path) -> None:
         con.commit()
 
 
-def _verified_manifest(generation: Path, owner: Any = None) -> dict[str, Any]:
-    """The saved chain and owner-derived file set, shared by verification and restoration."""
+def _verified_manifest(
+    generation: Path, owner: Any = None, doors: dict[str, tuple[str, str]] | None = None
+) -> dict[str, Any]:
+    """The saved chain and owner-derived file set, shared by verification and restoration; the
+    bodies workspaces' doors hold go to `doors` (`_owners`)."""
     generation = generation.resolve()
     manifest = read_manifest(generation)
     try:
@@ -540,7 +646,7 @@ def _verified_manifest(generation: Path, owner: Any = None) -> dict[str, Any]:
             )
         _consistent(generation / "machine")
         pool = generation.parent.parent / "files"
-        owners = _owners(generation / "machine", pool / "data", owner)
+        owners = _owners(generation / "machine", pool / "data", owner, doors)
         listed = {entry["path"]: entry for entry in manifest["files"]}
         if missing := owners.keys() - listed.keys():
             raise _refuse(
@@ -669,7 +775,8 @@ def restore_data_root(generation: Path, target: Path) -> Path:
     generation, target = generation.resolve(), Path(os.path.abspath(target))
     if os.path.lexists(target):
         raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-    manifest = _verified_manifest(generation)
+    doors: dict[str, tuple[str, str]] = {}  # each stays at its door
+    manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
     partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
     try:
@@ -687,7 +794,7 @@ def restore_data_root(generation: Path, target: Path) -> Path:
             copy_files(
                 pool,
                 partial,
-                manifest["files"],
+                [entry for entry in manifest["files"] if entry["path"] not in doors],
                 read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
             )
         _relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-import re
+import shutil
+import stat
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -13,10 +15,39 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.identity_successors import latest
-from alphalattice.control.workspace_runtime.verified_facts import file_sha256
-from alphalattice.kernel.identity import identity_sha256, integrity_sha256
+from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, replace_durably
+from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
+from alphalattice.control.workspace_runtime.content_store import verified_request_value
+from alphalattice.control.workspace_runtime.paths import (
+    resolve_confined,
+    resolve_workspace_root,
+)
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_sealed_file,
+    verified_file_digest,
+)
+from alphalattice.kernel.identity import (
+    blake3_digest,
+    blake3_filename,
+    blake3_from_filename,
+    identity_blake3,
+    integrity_blake3,
+    is_blake3,
+    tagged_blake3,
+)
+
+_PANEL_MANIFEST_SEAL = "feature-panel-manifest-seal-v1"
+
+
+def feature_panel_manifest_identity(
+    payload: Mapping[str, object], *, ensure_ascii: bool = True
+) -> str:
+    """Prove a Panel manifest's exact canonical bytes through the current verification scope."""
+    wire = canonical_json(payload, ensure_ascii=ensure_ascii).encode("utf-8")
+    return stage_digest((_PANEL_MANIFEST_SEAL, wire), wire, blake3_digest)
 
 
 def _metadata_hash(source: Path | Mapping[bytes, bytes]) -> str:
@@ -30,12 +61,47 @@ def _metadata_hash(source: Path | Mapping[bytes, bytes]) -> str:
         key.decode("utf-8"): value.decode("utf-8") for key, value in sorted(metadata.items())
     }
     payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-    return integrity_sha256(payload.encode("utf-8")).hexdigest()
+    return tagged_blake3(integrity_blake3(payload.encode("utf-8")))
 
 
 def _matches_binding_digest(payload: Mapping[str, object], field: str, expected: object) -> bool:
     identity = dict(payload)
-    return identity.pop(field, None) == expected and canonical_hash(identity) == expected
+    return (
+        isinstance(expected, str)
+        and identity.pop(field, None) == expected
+        and not _breaks_seal(identity, field, expected)
+    )
+
+
+def _breaks_seal(identity: dict[str, object], field: str, expected: str) -> bool:
+    """Whether `identity` does not hash to `expected`, checked once per stage for its content: its
+    writer's check and its readers' share one hash."""
+    return scoped_payload_digest(identity, field, expected, digest=canonical_hash) != expected
+
+
+ADJUSTED_RETURN_CHAIN = "adjusted-return-chain"
+"""The stage slot of an adjusted-return revision chain's identity: its builder, its publisher and
+its readers hash the same deltas once per stage."""
+
+
+def _files(folder: Path, prefix: str = "") -> list[str]:
+    """Every regular file under `folder`, relative to it, in name order. The folder itself is
+    proved first, a real directory and no link or reparse point; an unreadable folder raises,
+    never skipped; a link-like or hard-linked entry, or one neither a regular file nor a
+    folder, is refused through the workspace's path confinement."""
+    if not prefix:
+        resolve_workspace_root(folder)
+    found: list[str] = []
+    for name in sorted(entry.name for entry in (folder / prefix).iterdir()):
+        relative = f"{prefix}{name}"
+        mode = resolve_confined(folder, relative).lstat().st_mode
+        if stat.S_ISDIR(mode):
+            found.extend(_files(folder, f"{relative}/"))
+        elif stat.S_ISREG(mode):
+            found.append(relative)
+        else:
+            raise ValueError(f"a published entry is not a regular file: {relative}")
+    return found
 
 
 @dataclass(frozen=True)
@@ -58,9 +124,6 @@ class ArtifactReachabilityReport:
     unknown_owner: tuple[str, ...]
 
 
-_HASH = re.compile(r"^[a-f0-9]{64}$")
-
-
 class ArtifactResolver:
     """Resolve only known content-addressed artifact kinds inside trusted code."""
 
@@ -69,6 +132,7 @@ class ArtifactResolver:
     _FEATURE_PANEL_LIFECYCLE = "snapshot-lifecycle.json"
     _DATA_OPERATIONS_ROOT = "data-operations"
     _ADJUSTED_RETURN_REVISION_POINTER = "adjusted-return-semantic-revision-current.json"
+    _PLUGIN_RESULT_KIND = "plugin-result"
 
     def __init__(self, root: Path) -> None:
         """Bind trusted artifact resolution to one resolved store root.
@@ -100,7 +164,7 @@ class ArtifactResolver:
         return f"playpen://feature-input/{content_hash}"
 
     def _feature_input_path(self, content_hash: str) -> Path:
-        return self._root / self._FEATURE_INPUT_KIND / f"{content_hash}.parquet"
+        return self._root / self._FEATURE_INPUT_KIND / f"{blake3_filename(content_hash)}.parquet"
 
     @staticmethod
     def feature_panel_chunk_uri(content_hash: str) -> str:
@@ -128,11 +192,21 @@ class ArtifactResolver:
 
     def _feature_panel_chunk_path(self, content_hash: str) -> Path:
         self._require_hash(content_hash)
-        return self._root / self._FEATURE_PANEL_ROOT / "chunks" / f"{content_hash}.parquet"
+        return (
+            self._root
+            / self._FEATURE_PANEL_ROOT
+            / "chunks"
+            / f"{blake3_filename(content_hash)}.parquet"
+        )
 
     def _feature_panel_manifest_path(self, content_hash: str) -> Path:
         self._require_hash(content_hash)
-        return self._root / self._FEATURE_PANEL_ROOT / "manifests" / f"{content_hash}.json"
+        return (
+            self._root
+            / self._FEATURE_PANEL_ROOT
+            / "manifests"
+            / f"{blake3_filename(content_hash)}.json"
+        )
 
     @staticmethod
     def feature_panel_semantic_index_uri(content_hash: str) -> str:
@@ -149,7 +223,12 @@ class ArtifactResolver:
 
     def _feature_panel_semantic_index_path(self, content_hash: str) -> Path:
         self._require_hash(content_hash)
-        return self._root / self._FEATURE_PANEL_ROOT / "semantic-index" / f"{content_hash}.json"
+        return (
+            self._root
+            / self._FEATURE_PANEL_ROOT
+            / "semantic-index"
+            / f"{blake3_filename(content_hash)}.json"
+        )
 
     def _feature_panel_lifecycle_path(self) -> Path:
         return self._root / self._FEATURE_PANEL_ROOT / self._FEATURE_PANEL_LIFECYCLE
@@ -160,7 +239,7 @@ class ArtifactResolver:
             self._root
             / self._DATA_OPERATIONS_ROOT
             / "adjusted-return-semantic-revisions"
-            / f"{chain_hash}.json"
+            / f"{blake3_filename(chain_hash)}.json"
         )
 
     def _adjusted_return_revision_pointer_path(self) -> Path:
@@ -200,6 +279,54 @@ class ArtifactResolver:
             uri=self.feature_input_uri(content_hash),
         )
 
+    def _plugin_result_path(self, idempotency_key: str) -> Path:
+        return self._root / self._PLUGIN_RESULT_KIND / blake3_filename(idempotency_key)
+
+    def publish_plugin_result(
+        self,
+        staged_dir: Path,
+        idempotency_key: str,
+        *,
+        publication: AbstractContextManager[None] | None = None,
+    ) -> ArtifactDescriptor:
+        """Atomically publish a plugin run's checked staging folder under its run's key.
+
+        Every staged file is checked and hashed before the key is exposed, so a failure leaves
+        it unpublished; each file placed is then sealed in the trust record, and a target whose
+        sealing fails is cleared again. A key already published keeps its first result, which
+        the same inputs derive, and the staged folder is left to its owner. The descriptor's
+        metadata hash names every published file's relative path and digest.
+        """
+        self._require_hash(idempotency_key)
+        target = self._plugin_result_path(idempotency_key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source = target if target.exists() else staged_dir
+        files = {relative: verified_file_digest(source / relative) for relative in _files(source)}
+        with publication if publication is not None else nullcontext():
+            if source is staged_dir:
+                os.replace(staged_dir, target)
+        if source is staged_dir:
+            try:
+                for relative, digest in files.items():
+                    record_sealed_file(target / relative, digest)
+            except BaseException:
+                shutil.rmtree(target)
+                raise
+        return ArtifactDescriptor(
+            kind=self._PLUGIN_RESULT_KIND,
+            content_hash=idempotency_key,
+            metadata_hash=_metadata_hash(
+                {relative.encode(): digest.encode() for relative, digest in files.items()}
+            ),
+            uri=f"playpen://{self._PLUGIN_RESULT_KIND}/{idempotency_key}",
+        )
+
+    def resolve_plugin_result(self, descriptor: ArtifactDescriptor) -> Path:
+        """Return a published plugin result's folder only to trusted Host code."""
+        if descriptor.kind != self._PLUGIN_RESULT_KIND:
+            raise ValueError("unsupported artifact kind")
+        return self._plugin_result_path(descriptor.content_hash)
+
     def resolve_feature_input(self, descriptor: ArtifactDescriptor) -> Path:
         """Return a physical path only to trusted Data Operations code."""
         if descriptor.kind != self._FEATURE_INPUT_KIND:
@@ -234,14 +361,14 @@ class ArtifactResolver:
                 },
             }
         )
-        staged = target.with_name(f".{content_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             self._validate_feature_panel_chunk(target, content_hash)
         else:
             pq.write_table(table.replace_schema_metadata(merged), staged, compression="zstd")
             os.replace(staged, target)
             self._validate_feature_panel_chunk(target, content_hash)
-            file_sha256(target, written=True)
+            verified_file_digest(target, written=True)
         staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="feature-panel-chunk",
@@ -253,7 +380,7 @@ class ArtifactResolver:
     def publish_feature_panel_manifest(
         self, *, payload: Mapping[str, object], snapshot_hash: str
     ) -> ArtifactDescriptor:
-        """Publish a path-free JSON manifest after validating its self identity."""
+        """Publish and sync a path-free JSON manifest before retiring its staging."""
         self._require_hash(snapshot_hash)
         if payload.get("snapshot_hash") != snapshot_hash:
             raise ValueError("feature panel manifest hash does not match its payload")
@@ -262,20 +389,27 @@ class ArtifactResolver:
         serialized = json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
         ).encode("utf-8")
-        staged = target.with_name(f".{snapshot_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             existing = self._load_feature_panel_manifest(target, snapshot_hash)
             if existing != json.loads(serialized):
                 raise ValueError("feature panel manifest identity was reused with new content")
-        else:
+        try:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
-            self._load_feature_panel_manifest(target, snapshot_hash)
-        staged.unlink(missing_ok=True)
+            replace_durably(staged, target)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+        fsync_directory(target.parent.parent)
+        fsync_directory(self._root)
+        fsync_directory(self._root.parent)
+        self._load_feature_panel_manifest(target, snapshot_hash)
+        metadata_hash = tagged_blake3(integrity_blake3(serialized))
+        record_sealed_file(target, metadata_hash)
         return ArtifactDescriptor(
             kind="feature-panel-manifest",
             content_hash=snapshot_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=metadata_hash,
             uri=self.feature_panel_manifest_uri(snapshot_hash),
         )
 
@@ -285,14 +419,16 @@ class ArtifactResolver:
         """Publish the row-hash-only preflight index without changing panel bytes."""
         self._require_hash(index_hash)
         identity = dict(payload)
-        if identity.pop("index_hash", None) != index_hash or canonical_hash(identity) != index_hash:
+        if identity.pop("index_hash", None) != index_hash or _breaks_seal(
+            identity, "index_hash", index_hash
+        ):
             raise ValueError("feature panel semantic index identity is invalid")
         serialized = json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
         ).encode("utf-8")
         target = self._feature_panel_semantic_index_path(index_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{index_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("feature panel semantic index identity was reused")
@@ -303,7 +439,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="feature-panel-semantic-index",
             content_hash=index_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
             uri=self.feature_panel_semantic_index_uri(index_hash),
         )
 
@@ -323,7 +459,10 @@ class ArtifactResolver:
     def _panel_preprocessing_binding_path(self, binding_hash: str) -> Path:
         self._require_hash(binding_hash)
         return (
-            self.root / self._FEATURE_PANEL_ROOT / "preprocessing-bindings" / f"{binding_hash}.json"
+            self.root
+            / self._FEATURE_PANEL_ROOT
+            / "preprocessing-bindings"
+            / f"{blake3_filename(binding_hash)}.json"
         )
 
     def publish_panel_preprocessing_binding(
@@ -346,7 +485,7 @@ class ArtifactResolver:
         ).encode("utf-8")
         target = self._panel_preprocessing_binding_path(binding_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{binding_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             # Content-addressed, so identical bytes are the only lawful rewrite and a
             # true collision is the only way to reach the raise.
@@ -359,7 +498,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="panel-preprocessing-binding",
             content_hash=binding_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
             uri=self.panel_preprocessing_binding_uri(binding_hash),
         )
 
@@ -392,7 +531,12 @@ class ArtifactResolver:
         return f"playpen://feature-panel/clipping-evidence/{evidence_hash}"
 
     def _panel_clipping_evidence_path(self, evidence_hash: str) -> Path:
-        return self.root / self._FEATURE_PANEL_ROOT / "clipping-evidence" / f"{evidence_hash}.json"
+        return (
+            self.root
+            / self._FEATURE_PANEL_ROOT
+            / "clipping-evidence"
+            / f"{blake3_filename(evidence_hash)}.json"
+        )
 
     def publish_panel_clipping_evidence(
         self, *, payload: Mapping[str, object], evidence_hash: str
@@ -407,7 +551,10 @@ class ArtifactResolver:
         identity = dict(payload)
         if (
             identity.pop("evidence_hash", None) != evidence_hash
-            or canonical_hash(identity) != evidence_hash
+            or scoped_payload_digest(
+                identity, "evidence_hash", evidence_hash, digest=canonical_hash
+            )
+            != evidence_hash
         ):
             raise ValueError("panel clipping evidence identity is invalid")
         serialized = json.dumps(
@@ -415,7 +562,7 @@ class ArtifactResolver:
         ).encode("utf-8")
         target = self._panel_clipping_evidence_path(evidence_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{evidence_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("panel clipping evidence identity was reused")
@@ -426,7 +573,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="panel-clipping-evidence",
             content_hash=evidence_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
             uri=self.panel_clipping_evidence_uri(evidence_hash),
         )
 
@@ -456,7 +603,10 @@ class ArtifactResolver:
         identity = dict(payload)
         if (
             identity.pop("evidence_hash", None) != evidence_hash
-            or canonical_hash(identity) != evidence_hash
+            or scoped_payload_digest(
+                identity, "evidence_hash", evidence_hash, digest=canonical_hash
+            )
+            != evidence_hash
         ):
             raise ValueError("panel clipping evidence identity is invalid")
         return payload
@@ -474,7 +624,12 @@ class ArtifactResolver:
 
     def _panel_clip_observation_path(self, receipt_hash: str) -> Path:
         self._require_hash(receipt_hash)
-        return self.root / self._FEATURE_PANEL_ROOT / "clip-observations" / f"{receipt_hash}.json"
+        return (
+            self.root
+            / self._FEATURE_PANEL_ROOT
+            / "clip-observations"
+            / f"{blake3_filename(receipt_hash)}.json"
+        )
 
     def publish_panel_clip_observation(
         self, *, payload: Mapping[str, object], receipt_hash: str
@@ -492,7 +647,8 @@ class ArtifactResolver:
         if (
             payload.get("receipt_hash") != receipt_hash
             or not isinstance(record_hash, str)
-            or canonical_hash(identity) != record_hash
+            or scoped_payload_digest(identity, "record_hash", record_hash, digest=canonical_hash)
+            != record_hash
         ):
             raise ValueError("panel clip observation identity is invalid")
         serialized = json.dumps(
@@ -500,7 +656,7 @@ class ArtifactResolver:
         ).encode("utf-8")
         target = self._panel_clip_observation_path(receipt_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{receipt_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             # The receipt hashes the binding, the availability and the
             # admission of the batch, and the observations are a deterministic
@@ -515,7 +671,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="panel-clip-observation",
             content_hash=record_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
             uri=self.panel_clip_observation_uri(receipt_hash),
         )
 
@@ -537,13 +693,19 @@ class ArtifactResolver:
         if (
             payload.get("receipt_hash") != receipt_hash
             or not isinstance(record_hash, str)
-            or canonical_hash(identity) != record_hash
+            or scoped_payload_digest(identity, "record_hash", record_hash, digest=canonical_hash)
+            != record_hash
         ):
             raise ValueError("panel clip observation identity is invalid")
         return payload
 
     def _panel_preprocessing_marker_path(self, panel_content_hash: str) -> Path:
-        return self.root / "feature-panel" / "preprocessing-markers" / f"{panel_content_hash}.json"
+        return (
+            self.root
+            / "feature-panel"
+            / "preprocessing-markers"
+            / f"{blake3_filename(panel_content_hash)}.json"
+        )
 
     @staticmethod
     def _verify_panel_preprocessing_marker(
@@ -657,14 +819,14 @@ class ArtifactResolver:
                 payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
             ).encode("utf-8")
             target.parent.mkdir(parents=True, exist_ok=True)
-            staged = target.with_name(f".{panel_content_hash}.{uuid4().hex}.tmp")
+            staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
             staged.write_bytes(marker_bytes)
             os.replace(staged, target)
             staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="panel-preprocessing-marker",
             content_hash=marker_hash,
-            metadata_hash=integrity_sha256(marker_bytes).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(marker_bytes)),
             uri=f"playpen://feature-panel/preprocessing-marker/{panel_content_hash}",
         )
 
@@ -705,7 +867,9 @@ class ArtifactResolver:
         if not isinstance(payload, dict):
             raise ValueError("feature panel semantic index payload is invalid")
         identity = dict(payload)
-        if identity.pop("index_hash", None) != index_hash or canonical_hash(identity) != index_hash:
+        if identity.pop("index_hash", None) != index_hash or _breaks_seal(
+            identity, "index_hash", index_hash
+        ):
             raise ValueError("feature panel semantic index content is invalid")
         return payload
 
@@ -717,7 +881,10 @@ class ArtifactResolver:
         root = self._root / self._FEATURE_PANEL_ROOT / "semantic-index"
         matches: list[tuple[dict[str, object], str]] = []
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-            uri = self.feature_panel_semantic_index_uri(path.stem)
+            index_hash = blake3_from_filename(path.stem)
+            if index_hash is None:
+                continue
+            uri = self.feature_panel_semantic_index_uri(index_hash)
             payload = self.load_feature_panel_semantic_index(uri)
             if payload.get("panel_snapshot_hash") == panel_snapshot_hash:
                 matches.append((payload, uri))
@@ -741,12 +908,17 @@ class ArtifactResolver:
                 raise ValueError("adjusted-return revision delta is invalid")
             identity = dict(value)
             semantic_hash = identity.pop("semantic_hash", None)
-            if semantic_hash != canonical_hash(identity):
+            if not isinstance(semantic_hash, str) or _breaks_seal(
+                identity, "semantic_hash", semantic_hash
+            ):
                 raise ValueError("adjusted-return revision delta identity is invalid")
             delta_hashes.append(str(semantic_hash))
         if payload.get("cursor") != len(delta_hashes):
             raise ValueError("adjusted-return revision cursor is invalid")
-        if canonical_hash(delta_hashes) != chain_hash:
+        chained = stage_digest(
+            (ADJUSTED_RETURN_CHAIN, tuple(delta_hashes)), delta_hashes, canonical_hash
+        )
+        if chained != chain_hash:
             raise ValueError("adjusted-return revision chain is invalid")
 
         serialized = json.dumps(
@@ -754,7 +926,7 @@ class ArtifactResolver:
         ).encode("utf-8")
         target = self._adjusted_return_revision_path(chain_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{chain_hash}.{uuid4().hex}.tmp")
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("adjusted-return revision identity was reused")
@@ -781,7 +953,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="adjusted-return-semantic-revision",
             content_hash=chain_hash,
-            metadata_hash=integrity_sha256(serialized).hexdigest(),
+            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
             uri=self.adjusted_return_semantic_revision_uri(chain_hash),
         )
 
@@ -817,10 +989,15 @@ class ArtifactResolver:
                 raise ValueError("adjusted-return semantic revision delta is invalid")
             identity = dict(value)
             semantic_hash = identity.pop("semantic_hash", None)
-            if semantic_hash != canonical_hash(identity):
+            if not isinstance(semantic_hash, str) or _breaks_seal(
+                identity, "semantic_hash", semantic_hash
+            ):
                 raise ValueError("adjusted-return semantic revision delta identity is invalid")
             delta_hashes.append(str(semantic_hash))
-        if payload.get("chain_hash") != chain_hash or canonical_hash(delta_hashes) != chain_hash:
+        chained = stage_digest(
+            (ADJUSTED_RETURN_CHAIN, tuple(delta_hashes)), delta_hashes, canonical_hash
+        )
+        if payload.get("chain_hash") != chain_hash or chained != chain_hash:
             raise ValueError("adjusted-return semantic revision chain is invalid")
         return payload
 
@@ -873,7 +1050,7 @@ class ArtifactResolver:
                 raise ValueError("feature panel snapshot physical availability is invalid")
             eviction_plan_hash = item.get("eviction_plan_hash")
             if (physical_availability == "EVICTED_BY_RETENTION") != (
-                isinstance(eviction_plan_hash, str) and bool(_HASH.fullmatch(eviction_plan_hash))
+                isinstance(eviction_plan_hash, str) and is_blake3(eviction_plan_hash)
             ):
                 raise ValueError("feature panel snapshot eviction evidence is incomplete")
             if lifecycle == "ACTIVE" and physical_availability != "AVAILABLE":
@@ -894,7 +1071,7 @@ class ArtifactResolver:
         serialized_identity = json.dumps(
             identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
-        projection_hash = identity_sha256(serialized_identity).hexdigest()
+        projection_hash = tagged_blake3(identity_blake3(serialized_identity))
         payload = {**identity, "projection_hash": projection_hash}
         serialized = json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -910,14 +1087,18 @@ class ArtifactResolver:
     def feature_panel_snapshot_lifecycle(self, manifest_uri: str) -> dict[str, object]:
         """Return the verified lifecycle entry for one snapshot URI."""
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
+        for item in self.feature_panel_snapshot_lifecycles():
+            if item.get("snapshot_hash") == snapshot_hash:
+                return item
+        raise ValueError("feature panel snapshot has no lifecycle admission")
+
+    def feature_panel_snapshot_lifecycles(self) -> tuple[dict[str, object], ...]:
+        """Read the verified snapshot lifecycle projection in one pass."""
         payload = self._load_feature_panel_lifecycle_projection()
         snapshots = payload.get("snapshots")
         if not isinstance(snapshots, list):
             raise ValueError("feature panel lifecycle projection has no snapshot catalog")
-        for item in snapshots:
-            if isinstance(item, dict) and item.get("snapshot_hash") == snapshot_hash:
-                return dict(item)
-        raise ValueError("feature panel snapshot has no lifecycle admission")
+        return tuple(item for item in snapshots if isinstance(item, dict))
 
     def resolve_feature_panel_chunk(self, descriptor: ArtifactDescriptor) -> Path:
         """Resolve a chunk after verifying kind, URI, content and metadata identities.
@@ -959,25 +1140,31 @@ class ArtifactResolver:
         instead.  This method exposes chunk references, never physical paths.
         """
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
-        payload = self._load_feature_panel_manifest(
-            self._feature_panel_manifest_path(snapshot_hash), snapshot_hash
+        path = self._feature_panel_manifest_path(snapshot_hash)
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(
+                "content-addressed feature panel manifest is missing"
+            ) from error
+
+        def verify() -> dict[str, object]:
+            payload = json.loads(content.decode("utf-8"))
+            if not isinstance(payload, dict) or payload.get("snapshot_hash") != snapshot_hash:
+                raise ValueError("feature panel manifest content does not match requested URI")
+            identity = dict(payload)
+            identity.pop("snapshot_hash", None)
+            if feature_panel_manifest_identity(identity, ensure_ascii=False) != snapshot_hash:
+                raise ValueError("feature panel manifest payload hash is invalid")
+            return payload
+
+        return verified_request_value(
+            (_PANEL_MANIFEST_SEAL, path, snapshot_hash, content),
+            verify,
+            nbytes=len(content),
+            copy_mutable=True,
+            _request_only=True,
         )
-        identity = dict(payload)
-        identity.pop("snapshot_hash", None)
-        if (
-            identity_sha256(
-                json.dumps(
-                    identity,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    default=str,
-                ).encode("utf-8")
-            ).hexdigest()
-            != snapshot_hash
-        ):
-            raise ValueError("feature panel manifest payload hash is invalid")
-        return payload
 
     def resolve_feature_panel_chunk_ref(
         self, *, uri: str, content_hash: str, metadata_hash: str
@@ -997,14 +1184,14 @@ class ArtifactResolver:
         """Classify panel artifacts by manifest reachability without deleting anything."""
         panel_root = self._root / self._FEATURE_PANEL_ROOT
         manifests = {
-            path.stem: path
+            identity: path
             for path in (panel_root / "manifests").glob("*.json")
-            if _HASH.fullmatch(path.stem)
+            if (identity := blake3_from_filename(path.stem)) is not None
         }
         chunks = {
-            path.stem: path
+            identity: path
             for path in (panel_root / "chunks").glob("*.parquet")
-            if _HASH.fullmatch(path.stem)
+            if (identity := blake3_from_filename(path.stem)) is not None
         }
         reachable_manifests: set[str] = set()
         reachable_chunks: set[str] = set()
@@ -1063,8 +1250,8 @@ class ArtifactResolver:
 
     @staticmethod
     def _require_hash(value: str) -> None:
-        if not _HASH.fullmatch(value):
-            raise ValueError("artifact content hash must be lowercase SHA-256")
+        if not is_blake3(value):
+            raise ValueError("artifact content hash must be tagged BLAKE3")
 
     @staticmethod
     def _validate_feature_panel_chunk(path: Path, content_hash: str) -> Mapping[bytes, bytes]:
@@ -1096,11 +1283,10 @@ class ArtifactResolver:
         claimed_hash = payload.get("projection_hash")
         identity = dict(payload)
         identity.pop("projection_hash", None)
-        actual_hash = identity_sha256(
-            json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-                "utf-8"
-            )
-        ).hexdigest()
+        encoded = json.dumps(
+            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        actual_hash = tagged_blake3(identity_blake3(encoded))
         if claimed_hash != actual_hash:
             raise ValueError("feature panel lifecycle projection hash is invalid")
         return payload

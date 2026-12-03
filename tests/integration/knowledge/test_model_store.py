@@ -14,12 +14,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.knowledge import model_store
 from alphalattice.capabilities.knowledge.hybrid_contracts import RECIPE_QWEN3_GPU
+from alphalattice.control.workspace_runtime import verified_facts
 
 
 def _pack(
@@ -41,6 +48,7 @@ def _pack(
 def test_a_pack_is_installed_whole_or_not_at_all(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: time.time_ns() + 10**10)
     store = tmp_path / "store"
     pack = _pack(tmp_path, {"onnx/model.onnx": b"graph", "tokenizer.json": b"{}"})
     assert model_store.pack_status(store, pack).status == model_store.PACK_ABSENT
@@ -58,38 +66,75 @@ def test_a_pack_is_installed_whole_or_not_at_all(
         "tokenizer.json",
     ]
     # Installed again: neither fetch nor hash its pinned bytes again.
-    opened: list[Path] = []
+    hashed: list[Path] = []
     open_path = Path.open
+    digest = model_store.integrity_sha256_model_release
+    physical = status.directory.resolve()
 
-    def watch(path: Path, *args, **kwargs):
-        if path.is_relative_to(status.directory):
-            opened.append(path)
-        return open_path(path, *args, **kwargs)
+    def watch(handle):
+        path = Path(handle.name)
+        if path.is_relative_to(physical):
+            hashed.append(path)
+        return digest(handle)
 
-    monkeypatch.setattr(Path, "open", watch)
+    monkeypatch.setattr(model_store, "integrity_sha256_model_release", watch)
     again = model_store.install_pack(
         store, pack, lambda *_args: (_ for _ in ()).throw(AssertionError("must not fetch"))
     )
     assert again.status == model_store.PACK_INSTALLED
-    assert opened == []
+    assert hashed == []
+
+    fresh = spawn.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            """
+import json
+import sys
+import time
+from pathlib import Path
+from alphalattice.capabilities.knowledge import model_store
+from alphalattice.control.workspace_runtime import verified_facts
+
+verified_facts.wall_time_ns = lambda: time.time_ns() + 10**10
+pack = model_store.PackDefinition(**json.loads(sys.argv[2]))
+def unexpected_read(handle):
+    raise AssertionError(f"reopened a pinned file for hashing: {handle.name}")
+model_store.integrity_sha256_model_release = unexpected_read
+assert model_store.pack_status(Path(sys.argv[1]), pack).status == model_store.PACK_INSTALLED
+""",
+            str(store),
+            json.dumps(asdict(pack)),
+        ],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=20,
+    )
+    assert fresh.returncode == 0, fresh.stderr
+    assert model_store.verify_directory(physical, pack, reuse_installed=False) is None
+    assert hashed == [physical / name for name, _ in pack.files]
+    hashed.clear()
 
     # A file read earlier in this verification changes before the last file is hashed.
-    graph = status.directory / "onnx" / "model.onnx"
-    tokenizer = status.directory / "tokenizer.json"
+    graph = physical / "onnx" / "model.onnx"
+    tokenizer = physical / "tokenizer.json"
     stat = tokenizer.stat()
     os.utime(tokenizer, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
 
-    def change_during_read(path: Path, *args, **kwargs):
-        if path == tokenizer:
-            with open_path(graph, "wb") as handle:
-                handle.write(b"replaced graph")
-        return open_path(path, *args, **kwargs)
+    def change_during_read(handle):
+        if Path(handle.name) == tokenizer:
+            with open_path(graph, "wb") as changed_graph:
+                changed_graph.write(b"replaced graph")
+        return watch(handle)
 
     with monkeypatch.context() as changed:
-        changed.setattr(Path, "open", change_during_read)
+        changed.setattr(model_store, "integrity_sha256_model_release", change_during_read)
         unstable = model_store.pack_status(store, pack)
     assert unstable.status == model_store.PACK_TAMPERED
     assert unstable.detail == "pack changed during verification"
+    assert hashed == [tokenizer]
     graph.write_bytes(b"graph")
 
     # Tampering after the install is seen, and named.
@@ -163,8 +208,39 @@ def test_an_interrupted_install_is_continued_and_a_bad_file_is_refused(tmp_path:
             ["huggingface.co"],
         ),
         ("huggingface.co", None, True, "egress.network_disabled", []),
+        (
+            "huggingface.co",
+            "https://us.aws.cdn.hf.co/xet-bridge-us/model",
+            False,
+            None,
+            ["huggingface.co", "us.aws.cdn.hf.co"],
+        ),
+        (
+            "huggingface.co",
+            "https://evilhf.co/model",
+            False,
+            "egress.host_not_allowed",
+            ["huggingface.co"],
+        ),
+        (
+            "huggingface.co",
+            "https://hf.co.other.invalid/model",
+            False,
+            "egress.host_not_allowed",
+            ["huggingface.co"],
+        ),
     ],
-    ids=["resume", "allowed", "same-host-redirect", "off-list", "off-list-redirect", "disabled"],
+    ids=[
+        "resume",
+        "allowed",
+        "same-host-redirect",
+        "off-list",
+        "off-list-redirect",
+        "disabled",
+        "hub-cdn-redirect",
+        "lookalike-redirect",
+        "spoofed-suffix-redirect",
+    ],
 )
 def test_a_broken_download_continues_from_its_last_byte(
     tmp_path: Path,
@@ -179,7 +255,7 @@ def test_a_broken_download_continues_from_its_last_byte(
 
     import httpx
 
-    monkeypatch.setattr(model_store.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(model_store, "pause", lambda _seconds: None)
     payload = bytes(range(256)) * 64
     pack = model_store.PackDefinition(
         "test-pack",
@@ -296,7 +372,10 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
         evidence_setup,
     )
 
+    # A sandboxed agent session cannot write the user's home: here it is a file, not a folder.
+    (tmp_path / "home").write_text("", encoding="utf-8")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "data-root"))
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "elsewhere"))
     assert model_store.default_store_root() == tmp_path / "elsewhere"
     monkeypatch.delenv("ALPHALATTICE_MODEL_STORE")
@@ -308,6 +387,8 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     chosen = tmp_path / "tools" / "models"
     chosen.mkdir(parents=True)
     model_store.remember_store(chosen)
+    pointer = tmp_path / "data-root" / model_store.MODEL_STORE_POINTER
+    assert json.loads(pointer.read_text("utf-8")) == {"store": str(chosen.resolve())}
     assert model_store.default_store_root() == chosen.resolve()
     pack = evidence_setup(tmp_path / "workspace")["pack"]
     assert pack["store"] == str(chosen.resolve()) and pack["present"] is False  # type: ignore[index]
@@ -316,7 +397,8 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     model_store.remember_store(root)
     assert model_store.default_store_root() == root
 
-    # The package's redirected AppData and the ordinary Host see different platform roots.
+    # The package's redirected AppData and the ordinary Host see different platform roots,
+    # and share the data root they serve.
     redirected = tmp_path / "package" / "LocalCache" / "Local" / "AlphaLattice" / "models"
     redirected.mkdir(parents=True)
     for name in ("LOCALAPPDATA", "XDG_DATA_HOME"):
@@ -343,14 +425,39 @@ def test_the_store_root_is_the_users(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(chosen))
     assert model_store.default_store_root() == chosen
     monkeypatch.delenv("ALPHALATTICE_MODEL_STORE")
-    pointer = Path.home() / ".alphalattice" / "model-store.json"
     for invalid in ("{", json.dumps({"store": "relative"})):
         pointer.write_text(invalid, encoding="utf-8")
         with pytest.raises(model_store.ModelStoreError, match="pointer_unreadable"):
             model_store.default_store_root()
 
-    # An existing legacy pointer remains readable when no new pointer was written.
+    # The home pointer an earlier version wrote is still read while the data root holds none.
+    pointer.unlink()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "legacy-home"))
+    home_pointer = Path.home() / ".alphalattice" / model_store.MODEL_STORE_POINTER
+    home_pointer.parent.mkdir(parents=True)
+    home_pointer.write_text(json.dumps({"store": str(redirected)}), encoding="utf-8")
+    assert model_store.default_store_root() == redirected
+    # A data-root pointer this process cannot read is refused by its path, never passed over for
+    # the home pointer; on Python 3.14 an access error makes the path read as absent to exists().
+    pointer.write_text("{}", encoding="utf-8")
+    read, exists = Path.read_text, Path.exists
+    with monkeypatch.context() as patch:
+
+        def denied(path: Path, *args: object, **kwargs: object) -> str:
+            if path == pointer:
+                raise PermissionError(13, "Access is denied", str(path))
+            return read(path, *args, **kwargs)
+
+        patch.setattr(Path, "read_text", denied)
+        patch.setattr(Path, "exists", lambda path, **kw: path != pointer and exists(path, **kw))
+        with pytest.raises(
+            model_store.ModelStoreError, match=re.escape(f"pointer_unreadable:{pointer}")
+        ):
+            model_store.default_store_root()
+    pointer.unlink()
+    home_pointer.unlink()
+
+    # An existing legacy pointer remains readable when no new pointer was written.
     root.mkdir(parents=True, exist_ok=True)
     (root / model_store.STORE_POINTER).write_text(json.dumps({"store": str(chosen)}))
     assert model_store.default_store_root() == chosen

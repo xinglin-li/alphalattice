@@ -15,7 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.sealing import seal_model
+from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest, seal_model
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     ResearchWorkspaceModelTrainingInput,
@@ -40,7 +40,8 @@ from alphalattice.investment.portfolio_strategy_lab.application.research_experim
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     PortfolioExperimentSource,
 )
-from alphalattice.investment.risk_research.experiments.compiler import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution.contracts import ActorSubmissionBinding
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
@@ -76,11 +77,11 @@ class AlphaExperimentSource(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
     factor_task_id: UUID
     factor_binding: ResearchWorkspaceExperimentInput
-    factor_receipt_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    curation_receipt_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    foundation_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    factor_receipt_hash: str = Field(pattern=BLAKE3_PATTERN)
+    curation_receipt_hash: str = Field(pattern=BLAKE3_PATTERN)
+    foundation_hash: str = Field(pattern=BLAKE3_PATTERN)
     foundation_admission_hash: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
 
 
@@ -140,7 +141,7 @@ class ExperimentPlan(BaseModel):  # type: ignore[misc]
         """
         envelope = ResearchExperimentEnvelope.create(**self.document["experiment"])
         if (
-            self.plan_hash != canonical_hash(self.model_dump(mode="json", exclude={"plan_hash"}))
+            self.plan_hash != scoped_model_digest(self, "plan_hash", digest=canonical_hash)
             or envelope.envelope_hash != self.program.envelope_hash
             or self.authority.authority_hash != self.program.authority_hash
             or self.program.kind

@@ -26,6 +26,7 @@ from alphalattice.capabilities.quant.cross_section import (
     median_mad_winsor,
 )
 from alphalattice.capabilities.quant.sector_history import sector_positions
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .catalog import AlphaTargetCatalog, build_installed_alpha_target_catalog
 from .sector_runs import below_sector_sample, demean_by_run
@@ -33,7 +34,6 @@ from .standardization import RANK_GAUSS_STANDARDIZATION_ID, ROBUST_Z_STANDARDIZA
 
 type FloatArray = npt.NDArray[np.float64]
 type IntArray = npt.NDArray[np.int64]
-type BoolArray = npt.NDArray[np.bool_]
 
 _REQUIRED_COLUMNS = frozenset(
     {
@@ -87,7 +87,7 @@ class AlphaTargetPolicy(_Contract):
         "lane_standardization",
     )
     neutralization: Literal["EQUAL_SECTOR_DEMEAN", "NONE"] = "EQUAL_SECTOR_DEMEAN"
-    sector_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sector_revision: str = Field(pattern=BLAKE3_PATTERN)
     sector_source: Literal["YAHOO_CURRENT_SECTOR"] = "YAHOO_CURRENT_SECTOR"
     sector_history_treatment: SectorHistoryTreatment = "CURRENT_CLASSIFICATION_BACKFILLED"
     sector_point_in_time_qualified: Literal[False] = False
@@ -95,7 +95,7 @@ class AlphaTargetPolicy(_Contract):
     mad_scale: float = MAD_SCALE
     minimum_coverage: float = MIN_COVERAGE
     minimum_sector_sample: int = MIN_SECTOR_SAMPLE
-    policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    policy_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @property
     def standardization_id(self) -> str:
@@ -237,6 +237,14 @@ def _ordered(source: pa.Table) -> pa.Table:
     return ordered
 
 
+def _target_axes(ordered: pa.Table) -> tuple[tuple[date, ...], tuple[str, ...]]:
+    sessions = pc.unique(ordered["formation_session"]).to_pylist()
+    listings = pc.unique(ordered["listing_id"]).to_pylist()
+    return tuple(sorted(cast(list[date], sessions))), tuple(
+        sorted({str(value) for value in listings})
+    )
+
+
 def compile_alpha_target_surface(
     *,
     source_table: pa.Table,
@@ -261,10 +269,7 @@ def compile_alpha_target_surface(
     catalog = standardizations or build_installed_alpha_target_catalog()
     standardization = catalog.resolve(standardization_id or policy.standardization_id)
     ordered = _ordered(source_table)
-    session_values = tuple(cast(list[date], ordered["formation_session"].to_pylist()))
-    listing_values = tuple(str(value) for value in ordered["listing_id"].to_pylist())
-    sessions = tuple(sorted(set(session_values)))
-    listings = tuple(sorted(set(listing_values)))
+    sessions, listings = _target_axes(ordered)
     if ordered.num_rows != len(sessions) * len(listings):
         raise AlphaTargetBoundaryError("alpha_research.target_surface_incomplete")
     if set(listings) - set(sector_by_listing_id):
@@ -300,29 +305,18 @@ def compile_alpha_target_surface(
     lane_values = lane.values
     lane_dispersion = lane.dispersion
 
-    reason_masks = (
-        ("SOURCE_TARGET_MISSING", finite_counts == 0),
-        ("COVERAGE_BELOW_MINIMUM", coverage < policy.minimum_coverage),
-        (
-            "SECTOR_SAMPLE_BELOW_MINIMUM",
-            (
-                below_sector_sample(finite, runs, policy.minimum_sector_sample)
-                if policy.neutralization == "EQUAL_SECTOR_DEMEAN"
-                else np.zeros(len(sessions), dtype=np.bool_)
-            ),
-        ),
-        ("SOURCE_DISPERSION_ZERO", ~np.isfinite(source_mad) | (source_mad == 0.0)),
-        (
-            "LANE_DISPERSION_ZERO",
-            ~np.isfinite(lane_dispersion) | (lane_dispersion == 0.0),
-        ),
+    unavailable = (
+        (finite_counts == 0)
+        | (coverage < policy.minimum_coverage)
+        | ~np.isfinite(source_mad)
+        | (source_mad == 0.0)
+        | ~np.isfinite(lane_dispersion)
+        | (lane_dispersion == 0.0)
     )
-    assigned: BoolArray = np.zeros(len(sessions), dtype=np.bool_)
-    for _reason, raw_mask in reason_masks:
-        mask = np.asarray(raw_mask & ~assigned, dtype=np.bool_)
-        assigned |= mask
+    if policy.neutralization == "EQUAL_SECTOR_DEMEAN":
+        unavailable |= below_sector_sample(finite, runs, policy.minimum_sector_sample)
     admitted = np.where(
-        (~assigned)[:, None] & finite & np.isfinite(lane_values), lane_values, np.nan
+        ~unavailable[:, None] & finite & np.isfinite(lane_values), lane_values, np.nan
     )
     valid = np.isfinite(admitted)
     target_table = pa.table(

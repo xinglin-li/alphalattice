@@ -12,10 +12,15 @@ from typing import Any, Literal, Self, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import successor_identity_payload
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
 from alphalattice.foundation.market_data_ops.sources.contracts import CandidateDataRecheck
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 
 class MaintenanceTrigger(StrEnum):
@@ -390,9 +395,14 @@ class MarketDataChangeSet:
             "membership_removals": sorted(set(self.membership_removals)),
             "receipt_hashes": sorted(set(self.receipt_hashes)),
         }
-        expected = canonical_hash(payload)
-        if self.change_set_hash and self.change_set_hash != expected:
-            raise ValueError("market-data change-set hash does not match its content")
+        if self.change_set_hash:  # a supplied identity is checked once per stage for its content
+            expected = scoped_payload_digest(
+                payload, "change_set_hash", self.change_set_hash, digest=canonical_hash
+            )
+            if self.change_set_hash != expected:
+                raise ValueError("market-data change-set hash does not match its content")
+        else:
+            expected = seal_payload_digest("change_set_hash", payload, digest=canonical_hash)
         object.__setattr__(self, "listing_changes", ordered)
         object.__setattr__(self, "membership_additions", tuple(payload["membership_additions"]))
         object.__setattr__(self, "membership_removals", tuple(payload["membership_removals"]))
@@ -824,8 +834,6 @@ class WorkspaceMaintenanceCycle:
         phase: Recorded current phase.
         status: Recorded lifecycle state.
         market_data_change_set: Observed input changes when available.
-        child_task_refs: Empty, read by nothing: a sub-task names its parent by its own
-            parent_task_id on the log's task row, that relation's one home.
         effect_receipts: Committed effect receipt references.
         retry_after_at: Optional next retry clock.
         failure_code: Optional stable failure cause.
@@ -838,7 +846,6 @@ class WorkspaceMaintenanceCycle:
     phase: MaintenancePhase
     status: MaintenanceStatus
     market_data_change_set: MarketDataChangeSet | None
-    child_task_refs: tuple[str, ...]
     effect_receipts: tuple[str, ...]
     retry_after_at: datetime | None
     failure_code: str | None
@@ -855,8 +862,6 @@ class WorkspaceMaintenanceOutcome:
         status: Maintenance disposition.
         phase: Last recorded phase.
         change_set_hash: Optional observed change identity.
-        child_task_refs: Empty, read by nothing: a sub-task names its parent by its own
-            parent_task_id on the log's task row, that relation's one home.
         retry_after_at: Optional next retry clock.
         failure_code: Optional stable failure cause.
         failure_cause: The failed step's recorded cause: its
@@ -867,7 +872,6 @@ class WorkspaceMaintenanceOutcome:
     status: MaintenanceStatus
     phase: MaintenancePhase
     change_set_hash: str | None = None
-    child_task_refs: tuple[str, ...] = ()
     retry_after_at: datetime | None = None
     failure_code: str | None = None
     failure_cause: Mapping[str, object] | None = None
@@ -898,7 +902,7 @@ class MaintenanceFreshnessProjection:
 
 class _SealedDataUpdate(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def seal(cls, **values: object) -> Self:
@@ -927,9 +931,9 @@ class WorkspaceDataUpdateBinding(_SealedDataUpdate):
 
     kind: Literal["WorkspaceDataUpdateBinding"] = "WorkspaceDataUpdateBinding"
     market_profile_id: Literal["us-current-index-research"] = "us-current-index-research"
-    profile_file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    data_policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    feature_catalog_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    profile_file_hash: str = Field(pattern=BLAKE3_PATTERN)
+    data_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
+    feature_catalog_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class WorkspaceInputStatus(_SealedDataUpdate):
@@ -1136,15 +1140,15 @@ class RemovedMemberTail(_SealedDataUpdate):
 
     listing_id: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
-    maintenance_id: str = Field(pattern=r"^[0-9a-f]{64}$")
-    formation_manifest_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    maintenance_id: str = Field(pattern=BLAKE3_PATTERN)
+    formation_manifest_revision: str = Field(pattern=BLAKE3_PATTERN)
     last_verified_session: date
     target_session: date
     missing_sessions: tuple[date, ...]
     missing_session_count: int = Field(ge=0)
-    session_authority_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    session_authority_hash: str = Field(pattern=BLAKE3_PATTERN)
     retained_audit_receipt_hashes: tuple[str, ...] = Field(min_length=1)
-    rejection_receipt_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    rejection_receipt_hash: str = Field(pattern=BLAKE3_PATTERN)
     sanitizer_code: Literal["INVALID_OHLC", "INVALID_VOLUME", "DUPLICATE_SESSION", "STALE_PAYLOAD"]
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -1158,10 +1162,7 @@ class RemovedMemberTail(_SealedDataUpdate):
                 not self.last_verified_session < session <= self.target_session
                 for session in self.missing_sessions
             )
-            or any(
-                not re.fullmatch(r"[0-9a-f]{64}", value)
-                for value in self.retained_audit_receipt_hashes
-            )
+            or any(not is_blake3(value) for value in self.retained_audit_receipt_hashes)
         ):
             raise ValueError("removed member tail does not match its retained source scope")
         return self
@@ -1178,9 +1179,6 @@ class WorkspaceDataUpdateReceipt(_SealedDataUpdate):
         completed_at: Completion clock.
         before: Prior input status.
         after: Verified resulting input status.
-        child_task_refs: Written empty and read by nothing; it stays only so every sealed
-            receipt keeps its content hash. A sub-task names its parent by its own
-            parent_task_id on the log's task row, that relation's one home.
         transition_receipt_hash: Optional universe-transition receipt.
         valuation_receipt_hashes: Committed held-listing valuation receipts.
         removed_member_tails: Recorded missing formation sessions of removed members.
@@ -1195,7 +1193,6 @@ class WorkspaceDataUpdateReceipt(_SealedDataUpdate):
     completed_at: datetime
     before: WorkspaceInputStatus
     after: WorkspaceInputStatus
-    child_task_refs: tuple[str, ...]
     transition_receipt_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     valuation_receipt_hashes: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     removed_member_tails: tuple[RemovedMemberTail, ...] = Field(

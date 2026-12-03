@@ -1,6 +1,6 @@
 """Canonical content hashes of Arrow columns and tables, bit for bit ``canonical_hash``.
 
-``canonical_hash`` states an identity as the SHA-256 of one canonical JSON
+``canonical_hash`` states an identity as the tagged BLAKE3 digest of one canonical JSON
 document. When the document's bulk is the rows of an Arrow table or the
 values of one column, building those rows as Python objects and encoding them
 one value at a time is where a verification spends its time. The functions
@@ -23,17 +23,32 @@ positional lists in column order; ``canonical_hash_with_values`` one whose
 large member is a column's values; ``canonical_row_hashes`` hashes every row
 of a table on its own, for a store that seals and re-verifies one identity per
 row.
+
+``arrow_table_content_hash`` is no canonical document's hash: it names a table's
+logical content (each column's validity and valid values in row order), so equal
+rows hash equal whatever their batch layout or the bytes an exporter leaves under
+a null slot.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import struct
+from collections.abc import Mapping, Sequence
+from itertools import accumulate
 from json.encoder import encode_basestring_ascii
 
+import numpy as np
+import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphalattice.kernel.identity import canonical_hash, canonical_json, identity_sha256
+from alphalattice.kernel.identity import (
+    Blake3Digest,
+    canonical_hash,
+    canonical_json,
+    identity_blake3,
+    tagged_blake3,
+)
 
 _PLAIN_ASCII = r"^[\x20\x21\x23-\x5b\x5d-\x7e]*$"
 """Printable ASCII without the double quote and the backslash: the strings the
@@ -214,7 +229,7 @@ def canonical_hash_with_rows(payload: Mapping[str, object], *, key: str, table: 
     if encoded is None:
         general: str = canonical_hash({**payload, key: table.to_pylist()})
         return general
-    return identity_sha256(_document(payload, key, encoded)).hexdigest()
+    return tagged_blake3(identity_blake3(_document(payload, key, encoded)))
 
 
 def canonical_hash_with_row_lists(
@@ -235,7 +250,7 @@ def canonical_hash_with_row_lists(
             {**payload, key: [tuple(row.values()) for row in table.to_pylist()]}
         )
         return general
-    return identity_sha256(_document(payload, key, encoded)).hexdigest()
+    return tagged_blake3(identity_blake3(_document(payload, key, encoded)))
 
 
 def canonical_hash_with_values(
@@ -252,7 +267,7 @@ def canonical_hash_with_values(
     if encoded is None:
         general: str = canonical_hash({**payload, key: chunked.to_pylist()})
         return general
-    return identity_sha256(_document(payload, key, encoded)).hexdigest()
+    return tagged_blake3(identity_blake3(_document(payload, key, encoded)))
 
 
 def canonical_row_hashes(table: pa.Table) -> list[str]:
@@ -265,12 +280,101 @@ def canonical_row_hashes(table: pa.Table) -> list[str]:
     rows = _row_objects(table)
     if rows is None:
         return [canonical_hash(row) for row in table.to_pylist()]
-    return [identity_sha256(text.encode("ascii")).hexdigest() for text in rows.to_pylist()]
+    return [tagged_blake3(identity_blake3(text.encode("ascii"))) for text in rows.to_pylist()]
+
+
+def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int]) -> pa.Array:
+    """Encode the comma-separated canonical JSON items of each consecutive group."""
+    offsets = tuple(accumulate(lengths, initial=0))
+    if offsets[-1] != len(column):
+        raise ValueError("Arrow group lengths do not cover the column")
+    cells = _cell_json(column)
+    if cells is None:
+        raise ValueError("Arrow group column has no canonical value encoder")
+    return pc.binary_join(pa.ListArray.from_arrays(pa.array(offsets, type=pa.int32()), cells), ",")
+
+
+def arrow_table_content_hash(table: pa.Table) -> str:
+    """A table's logical content: each field's name, type and nullability, then each column's
+    validity and its valid values in row order, never a buffer's bytes as they lie.
+
+    Equal rows hash equal whatever their batch layout, slice offsets, padding or the bytes under a
+    null slot, which an exporter need not clear. Fixed-width values hash their little-endian
+    bytes with every null slot zeroed, booleans one byte each, text and binary their lengths and
+    bytes, and a dictionary its decoded values; a nested type is refused by name.
+    """
+    digest = identity_blake3(b"ArrowTableContentV1\0")
+    digest.update(struct.pack("<Q", len(table)))
+    for field, column in zip(table.schema, table.columns, strict=True):
+        digest.update(canonical_json([field.name, str(field.type), field.nullable]).encode())
+        valid, lengths, values = identity_blake3(), identity_blake3(), identity_blake3()
+        for chunk in column.chunks:
+            _column_content(chunk, valid, lengths, values)
+        for part in (valid, lengths, values):
+            digest.update(part.digest())
+    return tagged_blake3(digest)
+
+
+def _column_content(
+    chunk: pa.Array, valid: Blake3Digest, lengths: Blake3Digest, values: Blake3Digest
+) -> None:
+    """Add one chunk's validity, value lengths and valid values to the column's three streams."""
+    if pa.types.is_dictionary(chunk.type):
+        chunk = chunk.dictionary_decode()
+    present = np.asarray(chunk.is_valid().to_numpy(zero_copy_only=False), dtype=np.bool_)
+    valid.update(present.view(np.uint8))
+    kind = chunk.type
+    if not len(chunk):
+        return
+    if pa.types.is_boolean(kind):
+        values.update(np.asarray(chunk.fill_null(False).to_numpy(zero_copy_only=False), np.uint8))
+    elif width := _byte_width(kind):
+        start = chunk.offset * width
+        cells: npt.NDArray[np.uint8] = np.frombuffer(
+            chunk.buffers()[1], np.uint8, len(chunk) * width, start
+        )
+        if not present.all():
+            rows = cells.reshape(len(chunk), width).copy()
+            rows[~present] = 0
+            cells = rows.reshape(-1)
+        values.update(np.ascontiguousarray(cells))
+    elif _binary_like(kind):  # a null slot reads as empty, whatever its offsets held
+        texts = chunk.fill_null(pa.scalar(b"" if _is_binary(kind) else "", kind))
+        wide = pa.types.is_large_string(kind) or pa.types.is_large_binary(kind)
+        step = np.dtype("<i8" if wide else "<i4")
+        bounds: npt.NDArray[np.int64] = np.frombuffer(
+            texts.buffers()[1], step, len(texts) + 1, texts.offset * step.itemsize
+        ).astype(np.int64)
+        lengths.update(np.diff(bounds).astype("<i8").view(np.uint8))
+        if bounds[-1] > bounds[0]:
+            values.update(memoryview(texts.buffers()[2])[int(bounds[0]) : int(bounds[-1])])
+    elif not pa.types.is_null(kind):  # an all-null column holds its validity alone
+        raise ValueError(f"arrow_identity.content_type_unsupported:{kind}")
+
+
+def _byte_width(kind: pa.DataType) -> int:
+    """The bytes of one value of a primitive of whole bytes (integers, floats, temporal types,
+    decimals, fixed binary); 0 for any other type."""
+    try:
+        return int(kind.byte_width)
+    except (AttributeError, ValueError):  # no fixed width, or narrower than a byte
+        return 0
+
+
+def _is_binary(kind: pa.DataType) -> bool:
+    return bool(pa.types.is_binary(kind) or pa.types.is_large_binary(kind))
+
+
+def _binary_like(kind: pa.DataType) -> bool:
+    """Text or binary of variable length, held as offsets into one data buffer."""
+    return _is_binary(kind) or pa.types.is_string(kind) or pa.types.is_large_string(kind)
 
 
 __all__ = [
+    "arrow_table_content_hash",
     "canonical_hash_with_row_lists",
     "canonical_hash_with_rows",
     "canonical_hash_with_values",
     "canonical_row_hashes",
+    "canonical_value_group_items",
 ]

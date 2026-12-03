@@ -50,7 +50,11 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, is_blake3, tagged_blake3
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -81,7 +85,7 @@ class RiskDecompositionError(ValueError):
 
 
 def _array_hash(values: npt.NDArray[np.generic], *, dtype: npt.DTypeLike) -> str:
-    return identity_sha256(np.ascontiguousarray(values, dtype=dtype).tobytes()).hexdigest()
+    return tagged_blake3(identity_blake3(np.ascontiguousarray(values, dtype=dtype).tobytes()))
 
 
 def _frozen(values: npt.ArrayLike) -> FloatArray:
@@ -158,7 +162,7 @@ class RiskDecompositionRecipe(BaseModel):  # type: ignore[misc]
     forecast one, and no Sector module is implied by this recipe.
     """
 
-    recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def installed(cls) -> Self:
@@ -263,7 +267,8 @@ class FactorIdiosyncraticRiskSurface:
             np.asarray(conditional_volatility, dtype=np.float64) / np.sqrt(base),
             dtype=np.float64,
         )
-        surface_hash = canonical_hash(
+        surface_hash = seal_payload_digest(
+            "surface_hash",
             {
                 "kind": "FactorIdiosyncraticRiskSurface",
                 "recipe_hash": recipe.recipe_hash,
@@ -276,7 +281,8 @@ class FactorIdiosyncraticRiskSurface:
                 "conditional_volatility": _array_hash(conditional_volatility, dtype="<f8"),
                 "rescaling": _array_hash(rescaling, dtype="<f8"),
                 "producer_identity": producer_identity,
-            }
+            },
+            digest=canonical_hash,
         )
         surface = cls(
             recipe_hash=recipe.recipe_hash,
@@ -362,7 +368,7 @@ class FactorIdiosyncraticRiskSurface:
         Freezing the arrays stops accidental mutation; this catches a surface
         that was assembled or restored with contents its hash does not describe.
         """
-        expected = canonical_hash(
+        expected = scoped_payload_digest(
             {
                 "kind": "FactorIdiosyncraticRiskSurface",
                 "recipe_hash": self.recipe_hash,
@@ -375,7 +381,10 @@ class FactorIdiosyncraticRiskSurface:
                 "conditional_volatility": _array_hash(self.conditional_volatility, dtype="<f8"),
                 "rescaling": _array_hash(self.rescaling, dtype="<f8"),
                 "producer_identity": self.producer_identity,
-            }
+            },
+            "surface_hash",
+            self.surface_hash,
+            digest=canonical_hash,
         )
         if expected != self.surface_hash:
             raise RiskDecompositionError("risk_research.decomposition_content_hash_mismatch")
@@ -534,14 +543,16 @@ class RiskAllocationProjection:
         # else. Including the surface hash would have made every exposure or
         # factor-covariance revision look like a new holdings input, which is the
         # coupling these two projections exist to break.
-        projection_hash = canonical_hash(
+        projection_hash = seal_payload_digest(
+            "projection_hash",
             {
                 "kind": "RiskAllocationProjection",
                 "recipe_hash": surface.recipe_hash,
                 "formation_session": surface.formation_session.isoformat(),
                 "ordered_listing_ids": list(surface.ordered_listing_ids),
                 "per_name_volatility": _array_hash(volatility, dtype="<f8"),
-            }
+            },
+            digest=canonical_hash,
         )
         projection = cls(
             surface_hash=surface.surface_hash,
@@ -557,10 +568,7 @@ class RiskAllocationProjection:
     def verify_content(self) -> None:
         """Refuse a readback whose values or axis do not match its identity."""
         hashes = (self.surface_hash, self.recipe_hash, self.projection_hash)
-        if any(
-            len(value) != 64 or any(character not in "0123456789abcdef" for character in value)
-            for value in hashes
-        ):
+        if any(not is_blake3(value) for value in hashes):
             raise RiskDecompositionError("risk_research.allocation_projection_hash_invalid")
         names = len(self.ordered_listing_ids)
         if names == 0 or len(set(self.ordered_listing_ids)) != names:
@@ -570,14 +578,17 @@ class RiskAllocationProjection:
             raise RiskDecompositionError("risk_research.allocation_projection_shape_invalid")
         if not np.isfinite(volatility).all() or np.any(volatility <= 0.0):
             raise RiskDecompositionError("risk_research.allocation_projection_values_invalid")
-        expected = canonical_hash(
+        expected = scoped_payload_digest(
             {
                 "kind": "RiskAllocationProjection",
                 "recipe_hash": self.recipe_hash,
                 "formation_session": self.formation_session.isoformat(),
                 "ordered_listing_ids": list(self.ordered_listing_ids),
                 "per_name_volatility": _array_hash(volatility, dtype="<f8"),
-            }
+            },
+            "projection_hash",
+            self.projection_hash,
+            digest=canonical_hash,
         )
         if expected != self.projection_hash:
             raise RiskDecompositionError("risk_research.allocation_projection_content_mismatch")

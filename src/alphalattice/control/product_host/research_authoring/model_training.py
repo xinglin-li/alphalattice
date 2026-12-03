@@ -23,19 +23,24 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.foundation.feature_engine.catalog.contracts import desktop_core_feature_bundle
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     SPARSE_SESSION_AMPLITUDE_REQUIRED_FORMULA_IDS,
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
-    INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    HeterogeneousAlphaComponentRecipe,
+    is_study_component,
 )
 from alphalattice.investment.alpha_research.scores.heterogeneous_replay import (
     AlphaRuntimeHeterogeneousPredictionOwner,
 )
 from alphalattice.investment.alpha_research.scores.lifecycle_preparation import (
     prepare_component_lifecycle,
+)
+from alphalattice.investment.alpha_research.scores.model_renewal import (
+    publish_component_training_observations,
 )
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
@@ -46,7 +51,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
 # Existing owners supply the IDs; the pin prevents a later catalogue addition
 # from silently changing the frozen component's common training-row denominator.
 FROZEN_TRAINING_FACTOR_AXIS_HASH = (
-    "90e032fec9de4e23930569f292a8bb6fa076357de3ae4ff22b1b1213d5a302ce"
+    "blake3:75263afe8beddceec17d87569ee28eec4f360ebe28a60651b1ee4bea62b3abda"
 )
 
 
@@ -151,7 +156,7 @@ def prepare_component_training_inputs(
     *,
     workspace: Path,
     input_binding_hash: str,
-    component_ids: tuple[str, ...],
+    components: tuple[HeterogeneousAlphaComponentRecipe, ...],
     observed_at: datetime,
     cancelled: Callable[[], bool] = lambda: False,
     progress: Callable[[str], None] = lambda _message: None,
@@ -164,15 +169,9 @@ def prepare_component_training_inputs(
     selection. A leading interval may lack the frozen history requirement;
     a gap after scoring becomes supported refuses the whole preparation.
     """
-    if (
-        not component_ids
-        or len(set(component_ids)) != len(component_ids)
-        or set(component_ids) - {"G2_R0_TREND", "G6_R0_FAST_REBOUND"}
-    ):
+    names = [component.component_id for component in components]
+    if not names or len(set(names)) != len(names):
         raise ValueError("model_training.component_selection_invalid")
-    components = tuple(
-        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(name) for name in component_ids
-    )
     with span("verify", "factor_bundle"):
         bundle = read_factor_bundle(workspace, input_binding_hash)
     root, _ = factor_input_paths(workspace, input_binding_hash)
@@ -200,41 +199,53 @@ def prepare_component_training_inputs(
     if not store.root.is_relative_to(workspace.resolve()):
         raise ValueError("model_training.artifact_root_outside_workspace")
     environment = AlphaRuntimeHeterogeneousPredictionOwner(
-        component_ids=component_ids
+        component_ids=tuple(names),
+        studies=tuple(c for c in components if is_study_component(c)),
     ).environment_hash
+    sessions, listing_ids = source.formation_sessions, source.ordered_listing_ids
     result = []
     rejected_vintages: list[tuple[str, str, str]] = []
-    for component in components:
-        if cancelled():
-            raise ValueError("model_training.cancelled_at_safe_checkpoint")
-        with span("features", "component_lifecycle"):
-            admission, rejected = prepare_component_lifecycle(
-                store,
-                component=component,
-                source=source,
-                training=training,
-                environment_hash=environment,
-                cancelled=cancelled,
-                progress=progress,
-                lifecycle=lifecycle,
+    # Every component reads the same frozen observations: one decode of each block serves all.
+    with verified_array_read_scope():
+        for component in components:
+            if cancelled():
+                raise ValueError("model_training.cancelled_at_safe_checkpoint")
+            with span("features", "component_lifecycle"):
+                with span("materialize", "training_observations"):
+                    observations = publish_component_training_observations(
+                        store, component=component, source=source, training=training
+                    )
+                if component is components[-1]:
+                    # The readback uses the sealed artifact. Only its axes are needed here.
+                    del source, training
+                admission, rejected = prepare_component_lifecycle(
+                    store,
+                    component=component,
+                    observations=observations,
+                    sessions=sessions,
+                    listing_ids=listing_ids,
+                    environment_hash=environment,
+                    cancelled=cancelled,
+                    progress=progress,
+                    lifecycle=lifecycle,
+                )
+            rejected_vintages.extend(
+                (component.component_id, vintage, code) for vintage, code in rejected
             )
-        rejected_vintages.extend(
-            (component.component_id, vintage, code) for vintage, code in rejected
-        )
-        relative = (
-            store._path("current/lifecycle-admissions", admission.content_hash, "json")
-            .relative_to(workspace.resolve())
-            .as_posix()
-        )
-        result.append(
-            ResearchWorkspaceModelTrainingInput(
-                component_id=component.component_id,
-                input_binding_hash=input_binding_hash,
-                source_identity_hash=source_identity,
-                authority_relative_path=relative,
-                authority_hash=admission.content_hash,
+            relative = (
+                store._path("current/lifecycle-admissions", admission.content_hash, "json")
+                .relative_to(workspace.resolve())
+                .as_posix()
             )
-        )
+            result.append(
+                ResearchWorkspaceModelTrainingInput(
+                    component_id=component.component_id,
+                    input_binding_hash=input_binding_hash,
+                    source_identity_hash=source_identity,
+                    authority_relative_path=relative,
+                    authority_hash=admission.content_hash,
+                )
+            )
     receipt = ComponentTrainingPreparationReceipt.create(
         input_binding_hash=input_binding_hash,
         source_identity_hash=source_identity,

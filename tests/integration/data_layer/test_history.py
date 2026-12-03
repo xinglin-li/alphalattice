@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -39,11 +40,13 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.reader_threads import reader_threads
 from alphalattice.evidence.alternative_evidence.runtime import execution
 from alphalattice.foundation.data_layer import (
+    arrays,
     encoders,
     experiences,
     history,
     history_runtime,
     history_startup,
+    kept_files,
     recall,
 )
 from alphalattice.foundation.data_layer.log import HostLog
@@ -53,6 +56,8 @@ from alphalattice.interface.local_application.answers import (
     ExperienceRecordAnswer,
 )
 from alphalattice.kernel.config import Change, override
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_task_runner.task_control_support import task_contract
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/history.py"
@@ -164,6 +169,7 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     folder = tmp_path / "workspace"
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", raising=False)
     with monkeypatch.context() as no_network:
 
         def no_socket(*args, **kwargs):
@@ -386,6 +392,14 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
         assert port.lake.execute(settings).fetchone() == (4, 4)
         # The Task reader grant changes while the shared catalog keeps its opening width.
         with monkeypatch.context() as fixed, ExitStack() as application:
+            arrow_resizes: list[int] = []
+            resize_arrow = pa.set_cpu_count
+
+            def record_arrow_resize(width: int) -> None:
+                arrow_resizes.append(width)
+                resize_arrow(width)
+
+            fixed.setattr(pa, "set_cpu_count", record_arrow_resize)
             fixed.setattr(history_runtime, "data_root", lambda: results_root)
             session = application.enter_context(
                 WorkspaceApplicationSession.acquire(tmp_path / "results")
@@ -398,7 +412,7 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 chosen_at=datetime(2026, 10, 9, tzinfo=UTC),
                 field="tasks_running",
             )
-            busy = iter((0.0, 3.0))
+            busy = iter((0.0, 3.0, 3.0))
             capacity = SimpleNamespace(
                 allowed_logical_processor_ids=(0, 1, 2, 3),
                 total_memory_bytes=4 * 1024**3,
@@ -415,10 +429,14 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
 
             context, wide = copy_context(), ExitStack()
             context.run(wide.enter_context, session.task_resources(wider, clock))
+            initial_resizes = len(arrow_resizes)
+            narrower.task_kind = "model_training_input_preparation"
             try:
-                with session.task_resources(narrower, clock):
+                with session.task_resources(narrower, clock) as warm:
                     assert execution.TASK_LEASES.current() == 1
+                    assert warm is None
                     assert reader_threads() == 2
+                    assert len(arrow_resizes) == initial_resizes
                     assert port.lake.execute(settings).fetchone() == (4, 4)
                     context.run(wide.close)
                     assert execution.TASK_LEASES.holders() == (narrower.task_id,)
@@ -426,6 +444,17 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                     assert port.lake.execute(settings).fetchone() == (4, 4)
             finally:
                 context.run(wide.close)
+            session.task_control_registry.overlapping = lambda _task: False
+            with session.task_resources(wider, clock):
+                assert execution.TASK_LEASES.current() == 4
+            fixed.setattr(execution, "busy_logical_processors", lambda **_kw: 3.0)
+            with session.task_resources(narrower, clock):
+                assert execution.TASK_LEASES.current() == 4
+            narrower.task_kind = "workspace_preparation"
+            with session.task_resources(narrower, clock):
+                assert execution.TASK_LEASES.current() == 1
+            assert reader_threads() is None
+            assert len(arrow_resizes) == initial_resizes
         port.lake.execute("BEGIN TRANSACTION").complete()
         try:
             port.lake.execute(
@@ -513,6 +542,13 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     assert unopened.value.failure.code == "data_layer.log_unavailable"
     assert not history.recording()
     assert history.read_experience(limit=1) is None
+    with monkeypatch.context() as no_thread:  # a helper thread that cannot start
+        no_thread.setattr(history_startup.threading.Thread, "start", lambda thread: 1 / 0)
+        with pytest.raises(DataError) as helper:
+            history.open_history("w1", "one", folder, root)
+    assert helper.value.failure.code == "data_layer.history_unavailable"
+    assert not history.recording()
+    HostLog.open(root).close()  # the refusal released the data root's lock
     monkeypatch.setattr(history_startup, "reading_session", lambda where: 1 / 0)
     with pytest.raises(DataError) as views:
         history.open_history("w1", "one", folder, root)
@@ -548,9 +584,9 @@ def _carried_results(tmp_path: Path):
             "holding_end_open_split_adjusted": [101.0],
             "period_dividend_split_adjusted": [0.0],
             "simple_return": [0.01],
-            "entry_source_row_hash": ["1" * 64],
-            "holding_end_source_row_hash": ["2" * 64],
-            "row_hash": ["3" * 64],
+            "entry_source_row_hash": [fixture_digest("1")],
+            "holding_end_source_row_hash": [fixture_digest("2")],
+            "row_hash": [fixture_digest("3")],
         }
     )
     series = pa.table({"name": ["value"], "session_date": [date(2024, 1, 2)], "value": [-0.0]})
@@ -563,18 +599,18 @@ def _carried_results(tmp_path: Path):
         }
     )
     results = (
-        ("portfolio_benchmark", "b" * 64, "series", series),
-        ("portfolio_execution_series", "c" * 64, "series", series),
-        ("portfolio_report_holding", "d" * 64, "holding", holding),
+        ("portfolio_benchmark", fixture_digest("b"), "series", series),
+        ("portfolio_execution_series", fixture_digest("c"), "series", series),
+        ("portfolio_report_holding", fixture_digest("d"), "holding", holding),
     )
     workspace, source = tmp_path / "workspace", tmp_path / "source-root"
     workspace.mkdir()
     history.open_history("source", "workspace", workspace, source)
     try:
-        history.write_execution_outcome("a" * 64, outcome)
+        history.write_execution_outcome(fixture_digest("a"), outcome)
         for kind, digest, table, values in results:
             history.write_portfolio_result(kind, digest, {"kind": kind}, values, result_table=table)
-        expected = history.read_execution_outcome("a" * 64)
+        expected = history.read_execution_outcome(fixture_digest("a"))
         held = {
             kind: history.read_portfolio_result(kind, digest, result_table=table)
             for kind, digest, table, _ in results
@@ -602,17 +638,24 @@ def _proved(seen: list[tuple[Path, str]]):
 
 
 @pytest.mark.proves("data_layer.copy_carries_its_catalog_results")
+@pytest.mark.parametrize("path", ["copy", "kept-file-refused", "borrowed-close-failed"])
 def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ):
     """A carried result is admitted once its owner proves it, held and committed before its file
     goes, and a refusal releases only the refusing opening's history."""
+    if path == "kept-file-refused":
+        _check_refused_kept_file(tmp_path)
+        return
+    if path == "borrowed-close-failed":
+        _check_borrowed_root_close(tmp_path)
+        return
     workspace, source, results, (outcome, expected, held) = _carried_results(tmp_path)
     copy, target = tmp_path / "copy", tmp_path / "copy-root"
     copy.mkdir()
     history.open_history("other", "other", tmp_path, target)  # the root keeps them already
     try:
-        history.write_execution_outcome("a" * 64, outcome)
+        history.write_execution_outcome(fixture_digest("a"), outcome)
         for kind, digest, table, _ in results:
             history.write_portfolio_result(kind, digest, *held[kind], result_table=table)
     finally:
@@ -640,10 +683,10 @@ def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
     history.open_history("copy", "copy", copy, target, carried_checks=_proved(seen))
     monkeypatch.undo()
     try:
-        assert sorted(seen) == [(copy, digit * 64) for digit in "abcd"]
+        assert sorted(seen) == sorted((copy, fixture_digest(digit)) for digit in "abcd")
         assert not history.carried_result_files(copy)  # admitted, and gone
         assert durable == [4]  # every hold committed before the first carried file went
-        assert history.read_execution_outcome("a" * 64).equals(expected)
+        assert history.read_execution_outcome(fixture_digest("a")).equals(expected)
         for kind, digest, table, _ in results:
             profile, rows = history.read_portfolio_result(kind, digest, result_table=table)
             assert (profile, rows.cast(held[kind][1].schema)) == held[kind]
@@ -651,7 +694,12 @@ def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
     finally:
         history.close_history()
 
-    stray = copy / history.CARRIED_RESULTS / "results" / f"{'e' * 64}.parquet"
+    stray = (
+        copy
+        / history.CARRIED_RESULTS
+        / "results"
+        / f"{blake3_filename(fixture_digest('e'))}.parquet"
+    )
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"")
     with history.own_root(target):
@@ -670,3 +718,63 @@ def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
         finally:
             history.release_history()
         assert history.holding() is None
+
+
+def _check_refused_kept_file(tmp_path: Path) -> None:
+    copy, root = tmp_path / "copy", tmp_path / "root"
+    index = copy / arrays.CARRIED / kept_files.CARRIED
+    index.parent.mkdir(parents=True)
+    index.write_text(json.dumps([["missing.txt", fixture_digest("a")]]), encoding="utf-8")
+    with history.own_root(root):
+        with pytest.raises(DataError, match=r"missing\.txt") as raised:
+            history.open_history("copy", "copy", copy)
+        assert raised.value.failure.code == "data_layer.kept_file_missing"
+        assert history.holding() is None and history.opened_log() is None
+
+
+def _check_borrowed_root_close(tmp_path: Path) -> None:
+    failure = RuntimeError("borrowed_work_failed")
+    prior, borrowed = tmp_path / "prior", tmp_path / "borrowed"
+    opened = []
+    rolled_back = []
+
+    def borrow():
+        with history.own_root(borrowed):
+            log = history_runtime.held()
+            name = history_runtime.workspace_on_log(tmp_path, "borrowed", root=borrowed)
+            with log.reading() as connection:
+                log.record(
+                    "workspace.opened",
+                    ("workspace", name),
+                    {"folder": str(tmp_path)},
+                    workspace=name,
+                    committed=rolled_back.append,
+                )
+                opened.append((log, connection))
+                connection.set_authorizer(
+                    lambda action, arg, *_: (
+                        sqlite3.SQLITE_DENY
+                        if action == sqlite3.SQLITE_TRANSACTION and arg == "COMMIT"
+                        else sqlite3.SQLITE_OK
+                    )
+                )
+            raise failure
+
+    with history.own_root(prior):
+        previous = history_runtime.held()
+        with pytest.raises(RuntimeError, match="borrowed_work_failed") as raised:
+            borrow()
+        log, connection = opened[0]
+        released = log._lock_file.closed
+        if not released:
+            connection.set_authorizer(None)
+            log.close()  # Release the orphan deliberately exercised on the base.
+        assert released
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+        with HostLog.open(borrowed) as replacement:
+            assert replacement is not log
+        assert raised.value is failure
+        assert history.holding() is previous and history.data_root() == prior
+        assert rolled_back == [False]
+        assert "not authorized" in raised.value.__notes__[0]

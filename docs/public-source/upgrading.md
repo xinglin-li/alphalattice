@@ -1,7 +1,37 @@
 # Upgrading AlphaLattice
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
-Use this guide to upgrade from 0.2.0 or later to 0.2.9. A workspace from before 0.2.8
+## Start with fresh data on 0.2.10
+
+0.2.10 opens only data created in its BLAKE3 format. Keep your earlier data root,
+workspace and backups together with the original release. Use that release to
+read the records or restore those backups.
+
+1. Back up your project's `.alphalattice/user/` and record the earlier workspace
+   and data-root paths. Stop your own Host with `alphalattice host stop` and wait
+   for it to release its workspace if you are replacing that installation.
+2. Use Python 3.14 for the 0.2.10 checkout or wheel. Follow the
+   [installation checks](getting-started.md) for the installation you choose.
+3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
+   the shell where you launch the Host. You can also give the absolute path
+   through the global `--data-root` option. With that root selected, use a
+   new workspace. From the new project folder, run:
+
+   ```powershell
+   alphalattice --workspace "workspaces/new-research" serve --no-browser --detach
+   ```
+
+   Keep that data-root selection for follow-up commands or use the Host's offered
+   commands. Begin first use in the new workspace.
+
+An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
+workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
+as `workspace_backup.generation_before_blake3`. Use the original release for those
+stores. A fresh data root and workspace are the way to start research on 0.2.10.
+
+## Upgrading within releases through 0.2.9
+
+Use the following procedure to upgrade from 0.2.0 or later to 0.2.9. A workspace from before 0.2.8
 has its data moved once, at its first start on 0.2.8 or later
 ([the 0.2.8 data move](#the-028-data-move)). A workspace last opened by a release before
 0.2.7 still holds tables 0.2.7 retired and is refused with
@@ -69,12 +99,21 @@ Run the doctor again after repairs or configuration.
 Download the new release's wheel to a separate installation directory. Extract
 the locked requirements and resolver overrides from that same wheel, as in the
 [operating reference](../../.agents/skills/alphalattice-research/references/operating.md#setup-and-launch).
-Replace the example filename in both commands with the new wheel you downloaded.
-It must contain both runtime files:
+To build the wheel from a checkout, run these commands in its root:
 
 ```powershell
-python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-0.2.9-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
-uv tool install --force --compile-bytecode --python 3.12 ./alphalattice-0.2.9-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt
+uv run python scripts/build_local_web_ui.py --product
+uv build --wheel
+```
+
+The installation commands below apply to that wheel or a release that declares
+Python 3.14. Replace `<version>` with the wheel's version in both commands.
+For the published 0.2.9 wheel, use its declared Python series, `--python 3.12`.
+The wheel must contain both runtime files:
+
+```powershell
+python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
+uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-<version>-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt
 ```
 
 `--force` replaces the previous tool installation. To switch between the wheel

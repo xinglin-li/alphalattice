@@ -39,6 +39,7 @@ from typing import Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -46,10 +47,10 @@ from alphalattice.capabilities.quant.cross_section import (
     median_mad_winsor,
 )
 from alphalattice.capabilities.quant.sector_history import sector_positions
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 from .catalog import AlphaTargetCatalog, build_installed_alpha_target_catalog
-from .execution_outcome import AlphaTargetBoundaryError
+from .execution_outcome import AlphaTargetBoundaryError, _target_axes
 from .sector_runs import below_sector_sample, demean_by_run
 from .standardization import (
     CROSS_SECTIONAL_STD_Z_DDOF,
@@ -121,9 +122,9 @@ class CanonicalAlphaTargetRecipe(BaseModel):  # type: ignore[misc]
     """Below two rows a sample deviation does not exist; the formation is
     unavailable rather than assigned an invented scale."""
 
-    sector_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sector_revision: str = Field(pattern=BLAKE3_PATTERN)
     sector_source: str = Field(min_length=1, max_length=96)
-    recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -265,7 +266,7 @@ def _lane_identity(values: FloatArray) -> str:
             {
                 "dtype": str(contiguous.dtype),
                 "shape": [int(value) for value in contiguous.shape],
-                "content": identity_sha256(contiguous.tobytes()).hexdigest(),
+                "content": tagged_blake3(identity_blake3(contiguous.tobytes())),
             }
         )
     )
@@ -283,19 +284,19 @@ class CanonicalAlphaTargetLaneIdentity(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["CanonicalAlphaTargetLaneIdentity"] = "CanonicalAlphaTargetLaneIdentity"
-    raw_log_execution_return_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    simple_economic_return_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    sector_center_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    raw_residual_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    bounded_residual_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    redemeaned_residual_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    cross_sectional_dispersion_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    fit_target_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    bounded_raw_return_identity: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    sector_residual_identity: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    ordered_sessions_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    ordered_listing_ids_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    lane_identity_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    raw_log_execution_return_identity: str = Field(pattern=BLAKE3_PATTERN)
+    simple_economic_return_identity: str = Field(pattern=BLAKE3_PATTERN)
+    sector_center_identity: str = Field(pattern=BLAKE3_PATTERN)
+    raw_residual_identity: str = Field(pattern=BLAKE3_PATTERN)
+    bounded_residual_identity: str = Field(pattern=BLAKE3_PATTERN)
+    redemeaned_residual_identity: str = Field(pattern=BLAKE3_PATTERN)
+    cross_sectional_dispersion_identity: str = Field(pattern=BLAKE3_PATTERN)
+    fit_target_identity: str = Field(pattern=BLAKE3_PATTERN)
+    bounded_raw_return_identity: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    sector_residual_identity: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    ordered_sessions_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_listing_ids_hash: str = Field(pattern=BLAKE3_PATTERN)
+    lane_identity_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -374,10 +375,7 @@ def compile_canonical_alpha_target_surface(
     standardization = catalog.resolve(recipe.standardization_id)
 
     ordered = _ordered(source_table)
-    session_values = tuple(cast(list[date], ordered["formation_session"].to_pylist()))
-    listing_values = tuple(str(value) for value in ordered["listing_id"].to_pylist())
-    sessions = tuple(sorted(set(session_values)))
-    listings = tuple(sorted(set(listing_values)))
+    sessions, listings = _target_axes(ordered)
     if ordered.num_rows != len(sessions) * len(listings):
         raise AlphaTargetBoundaryError("alpha_research.canonical_target_surface_incomplete")
     if set(listings) - set(sector_by_listing_id):
@@ -437,15 +435,15 @@ def compile_canonical_alpha_target_surface(
         ("RESIDUAL_DISPERSION_NONFINITE", cast(BoolArray, ~np.isfinite(dispersion))),
         ("RESIDUAL_DISPERSION_ZERO", cast(BoolArray, dispersion == 0.0)),
     )
-    assigned: BoolArray = np.zeros(len(sessions), dtype=np.bool_)
-    reasons: list[str | None] = [None] * len(sessions)
-    for reason, raw_mask in reason_masks:
-        mask = np.asarray(raw_mask & ~assigned, dtype=np.bool_)
-        for index in np.flatnonzero(mask):
-            reasons[int(index)] = reason
-        assigned |= mask
-
-    available = ~assigned
+    reasons = pc.case_when(
+        pa.StructArray.from_arrays(
+            [pa.array(mask) for _, mask in reason_masks],
+            names=[reason for reason, _ in reason_masks],
+        ),
+        *(reason for reason, _ in reason_masks),
+    )
+    available_column = pc.is_null(reasons)
+    available = available_column.to_numpy(zero_copy_only=False)
     admitted = np.where(available[:, None] & finite & np.isfinite(fit_values), fit_values, np.nan)
     valid = np.isfinite(admitted)
     # An unavailable formation carries no scale rather than a zero: a consumer
@@ -483,11 +481,9 @@ def compile_canonical_alpha_target_surface(
             "cross_sectional_dispersion": pa.array(
                 admitted_dispersion, mask=~available, type=pa.float64()
             ),
-            "eligible_listing_count": pa.array(
-                [int(value) for value in eligible_counts], type=pa.int64()
-            ),
-            "available": pa.array([bool(value) for value in available], type=pa.bool_()),
-            "unavailable_reason": pa.array(reasons, type=pa.string()),
+            "eligible_listing_count": pa.array(eligible_counts, type=pa.int64()),
+            "available": available_column,
+            "unavailable_reason": reasons,
         }
     ).combine_chunks()
 
@@ -541,16 +537,16 @@ class CanonicalAlphaTargetRecipeBinding(BaseModel):  # type: ignore[misc]
 
     kind: Literal["CanonicalAlphaTargetRecipeBinding"] = "CanonicalAlphaTargetRecipeBinding"
     target_recipe_id: str = Field(min_length=1, max_length=96)
-    target_recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
     standardization_id: str = Field(min_length=1, max_length=128)
-    target_catalog_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    causal_outcome_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    outcome_method_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_catalog_hash: str = Field(pattern=BLAKE3_PATTERN)
+    causal_outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
+    outcome_method_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
     maturity_lag_sessions: int = Field(ge=2)
     """Carried from the outcome method, never chosen here. The scale consumer
     reads its causal lag from this rather than branching on a horizon."""
 
-    binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(
@@ -618,10 +614,10 @@ class CanonicalAlphaTargetEvidence(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["CanonicalAlphaTargetEvidence"] = "CanonicalAlphaTargetEvidence"
-    recipe_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    lane_identity_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    ordered_sessions_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    ordered_listing_ids_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
+    lane_identity_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_sessions_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_listing_ids_hash: str = Field(pattern=BLAKE3_PATTERN)
     ordered_listing_ids: tuple[str, ...] = Field(min_length=1)
     formation_sessions: tuple[date, ...] = Field(min_length=1)
     cross_sectional_dispersion: tuple[float | None, ...] = Field(min_length=1)
@@ -630,11 +626,11 @@ class CanonicalAlphaTargetEvidence(BaseModel):  # type: ignore[misc]
 
     available: tuple[bool, ...] = Field(min_length=1)
     unavailable_reasons: tuple[str | None, ...] = Field(min_length=1)
-    cross_sectional_dispersion_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    redemeaned_residual_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    raw_log_execution_return_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    fit_target_identity: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cross_sectional_dispersion_identity: str = Field(pattern=BLAKE3_PATTERN)
+    redemeaned_residual_identity: str = Field(pattern=BLAKE3_PATTERN)
+    raw_log_execution_return_identity: str = Field(pattern=BLAKE3_PATTERN)
+    fit_target_identity: str = Field(pattern=BLAKE3_PATTERN)
+    evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -686,12 +682,17 @@ def seal_canonical_alpha_target_evidence(
     if recipe_binding.target_recipe_hash != surface.recipe.recipe_hash:
         raise AlphaTargetBoundaryError("alpha_research.canonical_target_evidence_recipe_mismatch")
     table = surface.dispersion
-    available = tuple(bool(value) for value in cast(list[bool], table["available"].to_pylist()))
-    raw_scales = cast(list[float | None], table["cross_sectional_dispersion"].to_pylist())
+    available_column = table["available"]
+    available = tuple(bool(value) for value in available_column.to_pylist())
     scales = tuple(
-        float(value) if flag and value is not None else None
-        for value, flag in zip(raw_scales, available, strict=True)
+        cast(
+            list[float | None],
+            pc.if_else(
+                available_column, pc.cast(table["cross_sectional_dispersion"], pa.float64()), None
+            ).to_pylist(),
+        )
     )
+    reasons = cast(list[str | None], table["unavailable_reason"].to_pylist())
     identity = surface.lane_identity
     values: dict[str, object] = {
         "kind": "CanonicalAlphaTargetEvidence",
@@ -703,7 +704,7 @@ def seal_canonical_alpha_target_evidence(
         "formation_sessions": [value.isoformat() for value in surface.formation_sessions],
         "cross_sectional_dispersion": list(scales),
         "available": list(available),
-        "unavailable_reasons": cast(list[str | None], table["unavailable_reason"].to_pylist()),
+        "unavailable_reasons": reasons,
         "cross_sectional_dispersion_identity": identity.cross_sectional_dispersion_identity,
         "redemeaned_residual_identity": identity.redemeaned_residual_identity,
         "raw_log_execution_return_identity": identity.raw_log_execution_return_identity,
@@ -718,7 +719,7 @@ def seal_canonical_alpha_target_evidence(
         formation_sessions=surface.formation_sessions,
         cross_sectional_dispersion=scales,
         available=available,
-        unavailable_reasons=tuple(cast(list[str | None], table["unavailable_reason"].to_pylist())),
+        unavailable_reasons=tuple(reasons),
         cross_sectional_dispersion_identity=identity.cross_sectional_dispersion_identity,
         redemeaned_residual_identity=identity.redemeaned_residual_identity,
         raw_log_execution_return_identity=identity.raw_log_execution_return_identity,
@@ -746,13 +747,13 @@ class CanonicalAlphaScoreBinding(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["CanonicalAlphaScoreBinding"] = "CanonicalAlphaScoreBinding"
-    alpha_score_surface_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    alpha_score_surface_hash: str = Field(pattern=BLAKE3_PATTERN)
     candidate_id: str = Field(min_length=1, max_length=128)
-    target_recipe_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    target_evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    ordered_listing_ids_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    formation_sessions_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_recipe_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
+    target_evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_listing_ids_hash: str = Field(pattern=BLAKE3_PATTERN)
+    formation_sessions_hash: str = Field(pattern=BLAKE3_PATTERN)
+    binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(

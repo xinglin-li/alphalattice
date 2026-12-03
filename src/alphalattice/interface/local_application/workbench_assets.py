@@ -52,16 +52,13 @@ def serve_assets(web: LocalWebApplication, root: Path) -> None:
 
 
 def built_files(root: Path) -> dict[str, bytes]:
-    """The built files; a source checkout's are refused (assets_stale) unless its sources'."""
-    built = {
-        name: (root / name).read_bytes()
-        for name in (*TYPES, "workbench-manifest.json")
-        if (root / name).is_file()
-    }
+    """Read the complete build and check source freshness when a builder is available."""
+    names = (*TYPES, "workbench-manifest.json")
+    built = {name: (root / name).read_bytes() for name in names if (root / name).is_file()}
+    if not all(built.get(name) for name in names):
+        raise ValueError("local_web.assets_stale")
     script = Path(__file__).resolve().parents[4] / "scripts/build_local_web_ui.py"
     if script.is_file():
-        if not all(name in built for name in (*TYPES, "workbench-manifest.json")):
-            raise ValueError("local_web.assets_stale")
         spec = importlib.util.spec_from_file_location("workbench_source_build", script)
         assert spec is not None and spec.loader is not None
         renderer = cast(Any, importlib.util.module_from_spec(spec))

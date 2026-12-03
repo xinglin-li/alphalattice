@@ -12,7 +12,12 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.workspace_runtime.content_store import full_content_proof
+from alphalattice.capabilities.domain_contracts.sealing import seal_scoped_model
+from alphalattice.control.workspace_runtime.content_store import (
+    CommittedIndex,
+    ContentAddressedStoreError,
+    full_content_proof,
+)
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -46,6 +51,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_weight,
     render_decision_update,
 )
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import TEST_PACKAGE
 from tests.portfolio_strategy_lab.synthetic_numerical import (
     HASH,
@@ -71,6 +78,7 @@ def _fields_without_hash(value, **changes):
 
 
 def test_qa_price_coverage_requires_explicit_retention_and_resolved_identifiers():
+    """QA price coverage reads the manifest's listings and only retained ones that resolve."""
     from alphalattice.foundation.causal_outcomes.execution.readers import _qa_source_manifest
 
     current = SimpleNamespace(listings=(SimpleNamespace(listing_id="A"),))
@@ -354,6 +362,18 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
     )
     with pytest.raises(ValueError, match="split_conversion_unverified"):
         continue_issued_observations(old, invalid)
+    # A split reported late on an issued session with no usable ratio, or whose bars before it the
+    # provider did not rebase, cannot continue the book.
+    late = replace(split, effective_date=old.through)
+    for event, refusal in [
+        (replace(late, new_shares_per_old_share=0.0), "split_conversion_unavailable"),
+        (late, "split_conversion_unverified"),
+    ]:
+        unprovable = LocalQAMarketSnapshot.create(
+            **{**raw.model_dump(exclude={"content_hash"}), "actions": (event,)}
+        )
+        with pytest.raises(ValueError, match=refusal):
+            continue_issued_observations(old, unprovable)
     revised_past = LocalQAMarketSnapshot.create(
         **{
             **raw.model_dump(exclude={"content_hash"}),
@@ -372,18 +392,20 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
         identity_field="content_hash",
     )
     for ids in [("L" * 110, "M" * 110), (listing,), ("L" * 210,), ("L" * 210, "M", "N")]:
+        # A split the issued basis held, whose ratio the provider now reports otherwise.
+        events = tuple(replace(split, listing_id=i, effective_date=old.through) for i in ids)
         before = LocalQAMarketSnapshot.create(
             **{
                 **stored.model_dump(exclude={"content_hash"}),
                 "ordered_listing_ids": ids,
                 "bars": (),
+                "actions": events,
             }
         )
-        events = tuple(replace(split, listing_id=i, effective_date=old.through) for i in ids)
         after = LocalQAMarketSnapshot.create(
             **{
                 **revised_past.model_dump(exclude={"content_hash"}),
-                "actions": events,
+                "actions": tuple(replace(v, new_shares_per_old_share=3.0) for v in events),
                 "ordered_listing_ids": ids,
                 "bars": (),
             }
@@ -634,13 +656,31 @@ def test_a_persons_activation_names_its_time_and_book_and_a_qa_admission_neither
             PortfolioDecisionCheckpoint.create(**{**raw, **broken})
 
 
-def test_a_calibrated_input_is_admitted_only_with_its_axis_activation(numerical):
+def test_a_calibrated_input_is_admitted_only_with_its_axis_activation(numerical, monkeypatch):
     """requirement (LS1): the calibration rule's activation is the book's 521st formation on
     the axis it serves, held where the axis is known: a checkpoint admits a prepared input only
     when its formations name that rule's session at that position."""
 
     n = numerical
     prepared = prepared_for(n, n.first)
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.investment.portfolio_strategy_lab.application import calibration
+
+    raw = prepared.model_dump(mode="json")
+    payload = prepared.model_dump(mode="json", exclude={"content_hash"})
+    hashes = []
+
+    def counted(value):
+        if value == payload:
+            hashes.append(prepared.content_hash)
+        return canonical_hash(value)
+
+    monkeypatch.setattr(calibration, "canonical_hash", counted)
+    with stage_digests():
+        assert PreparedPortfolioComponentInput.model_validate(raw) == prepared
+        assert PreparedPortfolioComponentInput.model_validate(raw) == prepared
+        assert hashes == [prepared.content_hash]
+
     assert n.checkpoint.formation_sessions[521] == prepared.rule.activation_session
     require_proposal_position(
         checkpoint=n.checkpoint,
@@ -665,10 +705,29 @@ def test_a_calibrated_input_is_admitted_only_with_its_axis_activation(numerical)
         )
 
 
-def test_checkpoint_input_epoch_and_pending_guards(numerical):
+def test_checkpoint_input_epoch_and_pending_guards(numerical, monkeypatch):
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.investment.portfolio_strategy_lab.application import decision_updates
+
     n = numerical
     checkpoint = n.checkpoint
     raw = checkpoint.model_dump(mode="json")
+    payload = checkpoint.model_dump(mode="json", exclude={"content_hash"})
+    hashes = []
+
+    def counted(value):
+        if value == payload:
+            hashes.append(checkpoint.content_hash)
+        return canonical_hash(value)
+
+    monkeypatch.setattr(decision_updates, "canonical_hash", counted)
+    with stage_digests():
+        assert PortfolioDecisionCheckpoint.model_validate(raw) == checkpoint
+        assert PortfolioDecisionCheckpoint.model_validate(raw) == checkpoint
+        assert hashes == [checkpoint.content_hash]
+        changed = raw | {"listing_labels": ["forged", *raw["listing_labels"][1:]]}
+        with pytest.raises(ValueError, match=r"portfolio_update\.identity_invalid"):
+            PortfolioDecisionCheckpoint.model_validate(changed)
     raw["initial_book"]["cash"] = 0.5
     with pytest.raises(ValueError):
         PortfolioDecisionCheckpoint.model_validate(raw)
@@ -716,9 +775,12 @@ def test_checkpoint_input_epoch_and_pending_guards(numerical):
         PortfolioUpdatePublication.model_validate(raw)
 
 
-def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical, tmp_path):
+@pytest.mark.parametrize(
+    "lookup", ["publication-name", "content-hash", "legacy-before-review-name", "missing"]
+)
+def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical, tmp_path, lookup):
     n = numerical
-    store = PortfolioLedgerStore(tmp_path)
+    store = PortfolioLedgerStore.for_workspace(tmp_path)
     store.publish_decision_checkpoint(n.checkpoint)
     value = advance_decision_state(
         checkpoint=n.checkpoint,
@@ -730,10 +792,36 @@ def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical,
     )
     page, _ = store.publish_html(render_decision_update(n.checkpoint, (value,)))
     value = PortfolioUpdatePublication.create(**_fields_without_hash(value, html_hash=page))
+    if lookup == "legacy-before-review-name":
+        value = seal_scoped_model(
+            PortfolioUpdatePublication,
+            _fields_without_hash(value, publication_hash=None),
+            field="content_hash",
+            digest=canonical_hash,
+        )
+        assert value.publication_hash is None
     store.publish_decision_update(value)
-    path = store.root / "decision-updates" / f"{value.content_hash}.json"
+    path = store.content.artifact_path(category="decision-updates", content_hash=value.content_hash)
     original = path.read_bytes()
+    if lookup == "missing":
+        absent = fixture_digest("unheld decision publication")
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{absent}$"):
+            store.load_decision_update(absent)
+        empty = PortfolioLedgerStore.for_workspace(tmp_path / "no-previous-updates")
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{absent}$"):
+            empty.load_decision_update(absent)
+    else:
+        name = value.content_hash if lookup == "content-hash" else value.review_name
+        if lookup == "publication-name":
+            assert name != value.content_hash
+        assert store.load_decision_update(name) == value
+    assert list(path.parent.glob("*.json")) == [path]
+    assert path.read_bytes() == original
     path.unlink()  # Only this test's materialized content; commit remains durable.
+    if lookup == "publication-name":
+        with pytest.raises(ContentAddressedStoreError, match=f"artifact_missing:{name}$"):
+            store.load_decision_update(name)
+        assert not path.exists()
     assert store.decision_history(n.checkpoint.content_hash) == (value,)
     assert path.read_bytes() == original
     rendered = store.load_html(page)
@@ -752,11 +840,57 @@ def test_publication_commit_recovers_an_orphan_and_retains_exact_html(numerical,
         store.decision_history(n.checkpoint.content_hash)
 
 
+def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
+    """Comparing continuations shares proved parts until the next acquisition."""
+    from alphalattice.control.product_host.composition.portfolio_updates import (
+        PortfolioUpdateApplication,
+    )
+
+    store = PortfolioLedgerStore(tmp_path)
+    prior = snapshot_for(numerical, numerical.first)
+    raw = snapshot_for(numerical, numerical.first + 1)
+    issued = continue_issued_observations(prior, raw, raw_previous=prior)
+    store.publish_decision_observations(issued, raw, prior)
+    app = object.__new__(PortfolioUpdateApplication)
+    app.store = store
+    plan = SimpleNamespace(
+        market_hash=issued.content_hash,
+        observed_through=issued.through,
+        raw_market_hash=raw.content_hash,
+        prior_market_hash=prior.content_hash,
+        prior_raw_market_hash=prior.content_hash,
+    )
+    load = store.content.load_model
+    part_reads = []
+
+    def counted(**query):
+        if query["category"] == "decision-observation-parts":
+            part_reads.append(query["content_hash"])
+        return load(**query)
+
+    monkeypatch.setattr(store.content, "load_model", counted)
+    assert app._observed(plan) == issued
+    assert part_reads and len(part_reads) == len(set(part_reads))
+
+    removed = store.content.artifact_path(
+        category="decision-observation-parts", content_hash=part_reads[0]
+    )
+    body = removed.read_bytes()
+    removed.unlink()
+    with pytest.raises(ValueError, match="artifact_missing"):
+        app._observed(plan)
+    removed.write_bytes(body)
+    assert app._observed(plan) == issued
+
+
 @pytest.mark.parametrize("parts", [False, True], ids=["one-model-file", "observation-parts"])
 def test_exact_reuse_revalidates_observation_and_html_children(
     numerical, tmp_path, monkeypatch, parts
 ):
-    """Real lost and damaged children stay distinct with or without error details."""
+    """Reuse distinguishes lost from damaged children and refuses the retired one-file source."""
+    if parts:
+        with monkeypatch.context() as probe:
+            _assert_shared_continuation_reads(numerical, tmp_path / "shared", probe)
     from alphalattice.control.product_host.composition.portfolio_updates import (
         TASK_KIND,
         PortfolioUpdateApplication,
@@ -769,15 +903,24 @@ def test_exact_reuse_revalidates_observation_and_html_children(
     if parts:
         (uri,) = store.publish_decision_observations(observed)
         source_paths = (
-            store.root / "decision-observation-heads" / uri.rsplit("/", 1)[-1],
+            store.content.artifact_path(
+                category="decision-observation-heads",
+                content_hash=uri.rsplit("/", 1)[-1].removesuffix(".json"),
+            ),
             next((store.root / "decision-observation-parts").glob("*.json")),
-            store.root / "index/decision-observations" / f"{observed.content_hash}.json",
+            CommittedIndex(store.root, store.content).path(
+                "decision-observations", observed.content_hash
+            ),
         )
     else:
         store.content.publish_model(
             category="decision-observations", value=observed, identity_field="content_hash"
         )
-        source_paths = (store.root / "decision-observations" / f"{observed.content_hash}.json",)
+        source_paths = (
+            store.content.artifact_path(
+                category="decision-observations", content_hash=observed.content_hash
+            ),
+        )
     html_hash, _ = store.publish_html("<p>verified QA report</p>")
     plan = SimpleNamespace(
         market_hash=observed.content_hash,
@@ -792,8 +935,21 @@ def test_exact_reuse_revalidates_observation_and_html_children(
     monkeypatch.setattr(app, "_require", lambda plan: None)
     monkeypatch.setattr(app, "_publication", lambda plan: publication)
     monkeypatch.setattr(app, "_plan_of", lambda task, current=False: plan)
+    if not parts:
+        (legacy_path,) = source_paths
+        original = legacy_path.read_bytes()
+        with pytest.raises(
+            ContentAddressedStoreError,
+            match=rf"^content_store\.artifact_missing:{observed.content_hash}$",
+        ):
+            app.reusable(plan)
+        assert legacy_path.read_bytes() == original
+        return
     assert app.reusable(plan) is publication
-    for path in (store.root / "html" / f"{html_hash}.html", *source_paths):
+    html_path = store.content.artifact_path(
+        category="html", content_hash=html_hash, extension="html"
+    )
+    for path in (html_path, *source_paths):
         original = path.read_bytes()
         for missing in (False, True):
             if missing:
@@ -856,8 +1012,17 @@ def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
     for value in reversed(branch[1:]):
         store.publish_decision_update(value)
         assert store.decision_history(n.checkpoint.content_hash) == ()
+        with pytest.raises(
+            ContentAddressedStoreError, match=f"artifact_missing:{value.review_name}$"
+        ):
+            store.load_decision_update(value.review_name)
     store.publish_decision_update(branch[0])
     assert store.decision_history(n.checkpoint.content_hash) == tuple(branch)
+    unrelated = store.content.artifact_path(
+        category="decision-updates", content_hash=branch[0].content_hash
+    )
+    unrelated.write_bytes(b"unreadable body")
+    assert store.load_decision_update(branch[-1].review_name) == branch[-1]
     rendered = store.load_html(branch[-1].html_hash)
     for event in (event for publication in branch for event in publication.events):
         assert DECISION_WORDS[event.phase] in rendered and event.phase not in rendered
@@ -1008,7 +1173,7 @@ def test_prepared_captured_rows_keep_refusals_and_reject_forged_sources():
                 local_qa_snapshot_rows(captured, sessions=sessions, through=cutoff)
     assert prepared.rows(sessions=sessions, through=date(2026, 9, 9))[0].num_rows == 4
     for changed in (
-        {"content_hash": "0" * 64},
+        {"content_hash": fixture_digest("forged market snapshot")},
         {"ordered_listing_ids": ("B", "A")},
         {"bars": (*source.bars, source.bars[0])},
         {"bars": source.bars[::-1]},
@@ -1245,16 +1410,16 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
         score = seal_current_contract(
             FrozenComponentScoreSnapshot,
             {
-                "request_hash": "1" * 64,
-                "strategy_package_hash": "2" * 64,
-                "component_recipe_hash": "3" * 64,
-                "inference_authority_hash": "4" * 64,
-                "observation_snapshot_hash": "5" * 64,
+                "request_hash": fixture_digest("score request"),
+                "strategy_package_hash": fixture_digest("strategy package"),
+                "component_recipe_hash": fixture_digest("component recipe"),
+                "inference_authority_hash": fixture_digest("inference authority"),
+                "observation_snapshot_hash": fixture_digest("observation snapshot"),
                 "formation_session": date(2026, 9, day),
                 "ordered_listing_ids": ("a", "b"),
-                "feature_values_hashes": ("6" * 64,),
-                "model_identity_hashes": ("7" * 64,),
-                "projection_hash": "8" * 64,
+                "feature_values_hashes": (fixture_digest("feature values"),),
+                "model_identity_hashes": (fixture_digest("scoring model"),),
+                "projection_hash": fixture_digest("score projection"),
                 "scores": (0.5, None),
                 "live": (True, False),
                 "prediction_calls": 1,
@@ -1300,7 +1465,11 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
         completed(owner)
     refused.clear()
     (older,) = updates["older"]
-    path = next((tmp_path / "artifacts").rglob(f"{older.snapshot_hash}.json"))
+    path = (
+        store.root
+        / "current/frozen-component-scores"
+        / f"{blake3_filename(older.snapshot_hash)}.json"
+    )
     path.write_bytes(path.read_bytes().replace(b"0.5", b"0.6"))
     # A sealed score is proved under full proof (an export, the scrub; LAWS.md EV2).
     with (

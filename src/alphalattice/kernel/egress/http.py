@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from enum import StrEnum
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 from urllib.parse import urlsplit
 
 from .network import offline
@@ -54,15 +54,6 @@ class HttpSource(StrEnum):
 
 
 _SOURCE_HOSTS = {
-    HttpSource.MODEL_HUB: frozenset(
-        {
-            "huggingface.co",
-            "cdn-lfs.huggingface.co",
-            "cdn-lfs.hf.co",
-            "cdn-lfs-us-1.hf.co",
-            "cas-bridge.xethub.hf.co",
-        }
-    ),
     HttpSource.SEC: frozenset({"data.sec.gov", "www.sec.gov"}),
     HttpSource.UNIVERSE: frozenset({"en.wikipedia.org"}),
     HttpSource.YAHOO_FINANCE: frozenset(
@@ -76,7 +67,20 @@ _SOURCE_HOSTS = {
         }
     ),
 }
-"""Exact HTTPS hosts. Hub files also resolve through its existing LFS and Xet delivery hosts."""
+"""Exact HTTPS hosts for sources other than the model hub."""
+
+_MODEL_HUB_DOMAINS = ("hf.co", "huggingface.co")
+"""Registered domains whose hosts a source also admits. The hub moves its delivery hosts under
+its own domains (a pack redirects to us.aws.cdn.hf.co), and every pack file is pinned by sha256."""
+
+
+def _admitted_host(source: HttpSource, host: str | None) -> bool:
+    if host is None:
+        return False
+    if source == HttpSource.MODEL_HUB:
+        return any(host == domain or host.endswith(f".{domain}") for domain in _MODEL_HUB_DOMAINS)
+    return host in _SOURCE_HOSTS[source]
+
 
 # Connect, then read/write/pool. SEC callers can lower or raise their existing request timeout.
 _SOURCE_TIMEOUTS = {
@@ -117,7 +121,7 @@ def require_destination(source: HttpSource, url: str) -> None:
         target = urlsplit(url)
         allowed = (
             target.scheme == "https"
-            and target.hostname in _SOURCE_HOSTS[source]
+            and _admitted_host(source, target.hostname)
             and target.port in (None, 443)
             and target.username is None
             and target.password is None
@@ -126,6 +130,18 @@ def require_destination(source: HttpSource, url: str) -> None:
         allowed = False
     if not allowed:
         raise EgressRefusal("egress.host_not_allowed", source.value)
+
+
+def direct_session(factory: Callable[[], Any] | None = None) -> Any:
+    """A Requests session, `factory`'s (an SDK's own) or a new one, that reads no proxy, netrc or
+    certificate setting from the environment: a send it makes goes to its destination direct."""
+    if factory is None:
+        import requests  # lazy: only a sender that needs a direct session
+
+        factory = requests.Session
+    session = factory()
+    session.trust_env = False
+    return session
 
 
 class HttpEgress:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -14,11 +13,15 @@ import tempfile
 import threading
 import tomllib
 import zipfile
+from configparser import ConfigParser
+from hashlib import sha256
+from importlib import metadata as metadata_module
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 
 import pytest
+from blake3 import blake3
 from markdown_it import MarkdownIt
 from scripts.release import install_smoke, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
@@ -153,6 +156,8 @@ class _Loopback:
         self.foreign: set[int] = set()  # a crashed Host's port another service answers on
         self.closing: set[int] = set()  # a Host that closes each connection after its answer
         self.sent: list[dict[str, object]] = []  # each request body, as it reached a port
+        self.retiring: dict[int, Path] = {}
+        self.legacy_keys: dict[int, str] = {}
 
     def connection(self, host: str, port: int, timeout: float) -> SimpleNamespace:
         ended: list[bool] = []  # this connection, once a closing Host has answered on it
@@ -164,13 +169,19 @@ class _Loopback:
         def response() -> SimpleNamespace:
             answer = {"cli": "complete", "exit": 0, "stdout": "", "stderr": ""}
             answer = answer if "argv" in self.sent[-1] else {"cli": "local"}  # its handshake
+            if self.sent[-1] == {"operation": "HOST_STOP"} and port in self.retiring:
+                self.live.remove(port)
+                self.retiring[port].unlink()
+                answer = {"status": "HOST_STOPPING"}
             body = b"<html>another service</html>" if port in self.foreign else json.dumps(answer)
             ended.extend([True] * (port in self.closing))
             return SimpleNamespace(status=200, read=lambda: body)
 
-        def request(_method: str, _path: str, body: bytes, headers: object) -> None:
+        def request(_method: str, _path: str, body: bytes, headers: dict[str, str]) -> None:
             if ended:  # as a connection that may not reopen refuses before sending
                 raise thin_cli.http.client.NotConnected
+            if port in self.legacy_keys:
+                assert headers[thin_cli.WORKSPACE_HEADER] == self.legacy_keys[port]
             self.sent.append(json.loads(body))
 
         return SimpleNamespace(
@@ -182,8 +193,22 @@ class _Loopback:
         )
 
 
-def _record(root: Path, workspace: Path, port: int) -> None:
+_TEST_BUILD = ("0.2.9", "blake3:" + "a" * 64)
+
+
+def _record(
+    root: Path,
+    workspace: Path,
+    port: int,
+    *,
+    build: tuple[object, object] = _TEST_BUILD,
+    legacy: bool = False,
+) -> Path:
+    """Record the current or the release's SHA-256 filename independently from the reader."""
     path = thin_cli.endpoint_path(root, workspace)
+    if legacy:
+        key = sha256(os.fsencode(os.path.normcase(str(workspace.resolve())))).hexdigest()
+        path = path.with_name(key + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
@@ -194,10 +219,13 @@ def _record(root: Path, workspace: Path, port: int) -> None:
                 "url": f"http://127.0.0.1:{port}",
                 "instance": "i" * 16,
                 "token": "t" * 32,
+                "build_version": build[0],
+                "build_code": build[1],
             }
         ),
         encoding="utf-8",
     )
+    return path
 
 
 def _workspace(path: Path) -> Path:
@@ -209,6 +237,15 @@ def _workspace(path: Path) -> Path:
 RESIDENT = {
     "no-host-running": (1, ["thin:a"]),
     "a-host-running": (0, ["thin:a"]),
+    "another-version": (1, ["thin:a"]),
+    "0.2.9-sha256-running": (1, ["thin:a"]),
+    "0.2.9-sha256-stopped": (1, ["thin:a"]),
+    "another-code-build": (1, ["cli:a"]),
+    "unreadable-build": (1, ["thin:a"]),
+    "invalid-setting-predecessor-thin": (0, [None]),
+    "invalid-setting-predecessor-cli": (0, [None]),
+    "invalid-setting-matching-thin": (0, ["thin:a"]),
+    "invalid-setting-matching-cli": (0, ["cli:a"]),
     "two-data-roots": (2, ["thin:a", "thin:b"]),
     "one-data-root-twice": (1, ["thin:a", "thin:a"]),
     "idle-past-its-bound": (1, ["thin:a"]),
@@ -269,10 +306,34 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
 
     monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", loopback.connection)
     monkeypatch.setattr(thin_cli.subprocess, "run", serve_detached)
-    if case == "a-host-running":
+    monkeypatch.setattr(thin_cli, "host_build", lambda: _TEST_BUILD)
+    invalid_setting = case.startswith("invalid-setting-")
+    if invalid_setting:
+        monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
+    foreign_builds = {
+        "another-version": ("0.2.8", _TEST_BUILD[1]),
+        "0.2.9-sha256-running": (None, None),
+        "another-code-build": (_TEST_BUILD[0], "blake3:" + "b" * 64),
+        "unreadable-build": (_TEST_BUILD[0], {"bad": "identity"}),
+        "invalid-setting-predecessor-thin": ("0.2.8", _TEST_BUILD[1]),
+        "invalid-setting-predecessor-cli": ("0.2.8", _TEST_BUILD[1]),
+    }
+    if case == "a-host-running" or case.startswith("invalid-setting-matching-"):
         _record(roots["a"], workspaces["a"], 40001)
         loopback.live.add(40001)
         loopback.holders[roots["a"]] = 40001
+    elif case in foreign_builds:
+        legacy = case == "0.2.9-sha256-running"
+        record = _record(
+            roots["a"], workspaces["a"], 40001, build=foreign_builds[case], legacy=legacy
+        )
+        loopback.live.add(40001)
+        loopback.holders[roots["a"]] = 40001
+        loopback.retiring[40001] = record
+        if legacy:
+            loopback.legacy_keys[40001] = record.stem
+    elif case == "0.2.9-sha256-stopped":
+        _record(roots["a"], workspaces["a"], 40001, legacy=True)
     elif case == "idle-past-its-bound":
         _record(roots["a"], workspaces["a"], 40001)  # it retired; its port no longer answers
     elif case == "a-crashed-hosts-record":
@@ -316,17 +377,26 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
                 ["--help"] if help_only else ["--workspace", str(workspaces[name]), "study", "list"]
             )
             argv = argv[2:] if bound else argv
+            # A simulated console entry owns its build proof for this command only.
+            thin_cli._build.cache_clear()
+            thin_cli._process_stamp.cache_clear()
             with thin_cli.one_command():  # one console command, as the entry holds it
                 seen.append(
                     _command(
                         argv,
                         workspaces[name],
-                        thin=case != "a-bound-sessions-first-command",
+                        thin=case not in {"a-bound-sessions-first-command", "another-code-build"}
+                        and not case.endswith("-cli"),
                         hosted=not help_only,
                         entry=agent,
                     )
                 )
     assert (len(started), seen) == (starts, served)
+    if invalid_setting:
+        assert loopback.live == {40001} and {"operation": "HOST_STOP"} not in loopback.sent
+    elif case in foreign_builds:
+        assert loopback.sent == [{"operation": "HOST_STOP"}]
+        assert 40001 not in loopback.live
     if agent:  # the Host counts the launch it dispatches; the console counts none of its own
         assert not list(console.rglob("*.count"))
     if bound:  # only the handshake, no caller data, on any connection
@@ -335,18 +405,21 @@ def _resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> Non
 
 AGENT_SESSIONS = {
     "claude-code": {"CLAUDE_CODE_SESSION_ID": "claude-1"},
+    "claude-code-under-uv": {"CLAUDE_CODE_SESSION_ID": "claude-1", "UV_RUN_RECURSION_DEPTH": "1"},
     "codex": {"CODEX_THREAD_ID": "codex-1"},
     "both": {"CLAUDE_CODE_SESSION_ID": "claude-1", "CODEX_THREAD_ID": "codex-1"},
     "neither": {},
     "malformed": {"CLAUDE_CODE_SESSION_ID": "not one token"},
 }
-"""Each case's session variables; both at once, or a value not one token, names no session."""
+"""Each case's session variables; both at once, or a value not one token, names no session; under
+`uv run`, both sides name the command in uv's tool folder."""
 
 
 def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_path) -> None:
     """An agent's CLI call, named or left to its binding, takes the thin path to its running Host,
     which counts the launch in the folder the caller's `tempfile` chose (TMPDIR=. here), anchored
-    in the caller, and answers as the full CLI does; a call no binding names is the full CLI's."""
+    in the caller, and answers as the full CLI does; a call no binding names is the full CLI's.
+    A `uv run` call takes the same path, and neither side starts uv to find its command."""
     live, capsys = request.getfixturevalue("live"), request.getfixturevalue("capsys")
     caller, hosts, console = _agent_project(tmp_path), tmp_path / "host-temp", tmp_path / "bin"
     for folder in (hosts, console):
@@ -356,6 +429,16 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
         (console / name).chmod(0o755)
     monkeypatch.setenv("PATH", str(console) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
+    uv = tmp_path / "uv-bin"  # a uv that records any start; its tool folder holds the command
+    uv.mkdir()
+    for name, text in (
+        ("uv", f'#!/bin/sh\necho p >>"{uv}/starts"\n'),
+        ("uv.cmd", f'@>>"{uv}/starts" echo p\n'),
+    ):
+        (uv / name).write_text(text, encoding="utf-8")
+        (uv / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(uv) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", os.path.relpath(console, caller))  # uv takes it from cwd
     monkeypatch.chdir(caller)
     monkeypatch.setenv("TMPDIR", ".")
     for _, variable in thin_cli.AGENT_SESSION_VARIABLES:
@@ -384,7 +467,11 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
         body.pop("timing")
         return body
 
-    named = {"claude-code": "claude-code--claude-1", "codex": "codex--codex-1"}.get(case)
+    named = {
+        "claude-code": "claude-code--claude-1",
+        "claude-code-under-uv": "claude-code--claude-1",
+        "codex": "codex--codex-1",
+    }.get(case)
     launches, workspace = 1, ["--workspace", str(live.workspace)]
     cli.main([*workspace, "task", "list"], serve=lambda _: 99)
     capsys.readouterr()  # a session's first answer alone carries the Workbench step
@@ -401,6 +488,7 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
         if named is None and argv[0] != "--workspace":
             assert thin_code is None  # no session's binding names it: the full CLI answers
             continue
+        assert thin_code is not None  # the running Host answered it on the thin path
         launches += 2
         thin = answer(capsys.readouterr().out)
         assert (thin_code, thin.pop("session_launches", None)) == (
@@ -411,6 +499,201 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     counts = {path.name: path.read_bytes() for path in caller.rglob("*.count")}
     assert list(hosts.iterdir()) == [] and all(anchored) and (named is None or anchored)
     assert counts == ({} if named is None else {f"{named}.count": b"1\n" * launches})
+    if case == "claude-code-under-uv":  # the Host names it from the settings and cwd it is sent
+        tool = (shutil.which("alphalattice", path=str(console)),)
+        assert cli_invocation.command_prefix() == tool
+        sent = {key: os.environ[key] for key in thin_cli.CLI_ENVIRONMENT if key in os.environ}
+        (own := tmp_path / "host" / "cwd").mkdir(parents=True)
+        monkeypatch.chdir(own)  # the Host's own directory, where the relative folder is not
+        scope = cli_invocation.CLI_CALL.set(
+            cli_invocation.Call(caller, sent, sys.stdout, sys.stderr)
+        )
+        try:
+            assert cli_invocation.command_prefix() == tool
+        finally:
+            cli_invocation.CLI_CALL.reset(scope)
+    assert not (uv / "starts").exists()
+
+
+BUILD_IDENTITY_INPUTS = (
+    "wheel-route",
+    "wheel-contract",
+    "editable-route",
+    "editable-declaration",
+    "source-declaration",
+    "editable-contract",
+    "editable-runtime",
+    "editable-same-bytes-racy",
+    "editable-same-bytes-settled",
+    "editable-metadata-restart",
+    "editable-changed-bytes-racy",
+    "ignored",
+)
+
+
+def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An independent command sees a new build when the running inputs have changed."""
+    installed = changed.startswith("wheel-")
+    site = tmp_path / "site"
+    package = (site if installed else tmp_path / "src") / "alphalattice"
+    source = package / "interface/local_application/thin_cli.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("# same Python source", encoding="utf-8")
+    operations = source.with_name("operations.json")
+    operations.write_text('{"reads": []}', encoding="utf-8")
+
+    metadata = site / "alphalattice-0.2.12.dist-info"
+    metadata.mkdir(parents=True)
+    (metadata / "METADATA").write_text("Name: alphalattice\nVersion: 0.2.12\n", encoding="utf-8")
+    route = metadata / "entry_points.txt"
+    route.write_text("[alphalattice.capabilities]\na = package:First\n", encoding="utf-8")
+    project = tmp_path / "pyproject.toml"
+    project.write_text(
+        '[project]\nversion = "0.2.12"\n'
+        '[project.entry-points."alphalattice.capabilities"]\na = "package:First"\n'
+        '[tool.setuptools.package-data]\nalphalattice = ["**/*.json"]\n',
+        encoding="utf-8",
+    )
+    runtime = tmp_path / "config/registries/messages.json"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text("{}", encoding="utf-8")
+    manifest = tmp_path / "config/release/runtime-resources.json"
+    manifest.parent.mkdir()
+    manifest.write_text(
+        json.dumps(
+            {
+                "files": {"config/registries/messages.json": "catalog"},
+                "host_declarations": {},
+                "directories": {},
+                "development_source_hashes": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def seal_wheel() -> None:
+        records = [
+            f"{path.relative_to(site).as_posix()},blake3={blake3(path.read_bytes()).hexdigest()},0"
+            for path in (source, operations, route)
+        ]
+        (metadata / "RECORD").write_text("\n".join(records), encoding="utf-8")
+
+    if installed:
+        seal_wheel()
+    if changed.startswith("source-"):  # a checkout served from its source, nothing installed
+        unknown = metadata_module.PackageNotFoundError
+
+        def nothing_installed(name: str) -> metadata_module.Distribution:
+            raise unknown(name)
+
+        monkeypatch.setattr(metadata_module, "distribution", nothing_installed)
+    monkeypatch.syspath_prepend(str(site))
+    monkeypatch.setattr(thin_cli, "__file__", str(source))
+
+    def new_process() -> None:  # a command process: no build read and no stamp accepted yet
+        thin_cli._build.cache_clear()
+        thin_cli._process_stamp.cache_clear()
+
+    new_process()
+    monkeypatch.setattr(thin_cli, "RACY_SECONDS", 0.0)  # the files written above count as settled
+    try:
+        before = thin_cli.host_build()
+        stamp = thin_cli.host_build_stamp()
+        assert (stamp is None) is installed  # a wheel's RECORD is read as cheaply as its stamps
+        if not installed:  # the next command proves this build by its inputs' stamps, hashing none
+            with monkeypatch.context() as unhashed:
+                unhashed.setattr(
+                    thin_cli.FileDigestTrust, "fresh_digest", lambda *_, **__: pytest.fail("hashed")
+                )
+                new_process()
+                assert thin_cli.matches_host_build(*before, stamp)
+        if changed in {
+            "editable-same-bytes-racy",
+            "editable-same-bytes-settled",
+            "editable-metadata-restart",
+        }:
+            if changed != "editable-metadata-restart":
+                operations.write_bytes(operations.read_bytes())
+            info = operations.stat()
+            os.utime(operations, ns=(info.st_atime_ns, info.st_mtime_ns - 1_000_000_000))
+            assert thin_cli._read_stamp() != stamp
+            racy = changed == "editable-same-bytes-racy"
+            if racy:
+                monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)
+            version, code, restarted_stamp = thin_cli._build.__wrapped__()
+            assert (version, code) == before
+            assert (restarted_stamp is None) is racy
+            if changed == "editable-metadata-restart":
+                assert thin_cli.matches_host_build(version, code, restarted_stamp)
+                record = client.LocalResearchConnection(
+                    workspace=str(tmp_path.resolve()),
+                    workspace_id="build-identity",
+                    url="http://127.0.0.1:40001",
+                    instance="0" * 32,
+                    token="0" * 32,
+                    build_version=version,
+                    build_code=code,
+                    build_stamp=restarted_stamp,
+                )
+                monkeypatch.setattr(
+                    client.LocalResearchConnection, "read", classmethod(lambda *_: record)
+                )
+                assert (
+                    client.LocalResearchClient(tmp_path, require_current_build=True).connection
+                    == record
+                )
+                return
+            for published in (stamp, None):
+                new_process()
+                assert thin_cli.matches_host_build(version, code, published)
+            return
+        if changed == "editable-changed-bytes-racy":
+            monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)
+            operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
+        elif changed.endswith("-route"):
+            route.write_text("[alphalattice.capabilities]\na = package:Second\n", encoding="utf-8")
+        elif changed.endswith("-contract"):
+            operations.write_text('{"reads": ["GOAL_LIST"]}', encoding="utf-8")
+        elif changed in {"editable-declaration", "source-declaration"}:
+            project.write_text(project.read_text("utf-8").replace("First", "Second"), "utf-8")
+        elif changed == "editable-runtime":
+            runtime.write_text('{"entries": {}}', encoding="utf-8")
+        else:
+            source.with_name("unused.pyc").write_bytes(b"not a build input")
+        if installed:
+            seal_wheel()
+        else:  # a changed input changes the stamps, so the command hashes and sees the new build
+            assert (thin_cli._read_stamp() != stamp) is (changed != "ignored")
+            # The process that accepted `stamp` keeps that build: a Host restarted on the changed
+            # checkout publishes the stamps now on disk, and is another build to this process.
+            restarted = thin_cli._build.__wrapped__()
+            assert thin_cli.matches_host_build(*restarted) is (changed == "ignored")
+        new_process()  # the next process reads its current inputs
+        after = thin_cli.host_build()
+        assert before[0] == after[0] == "0.2.12"
+        assert (before[1] != after[1]) is (changed != "ignored")
+        assert thin_cli.matches_host_build(*before, stamp) is (changed == "ignored")
+        if not installed:  # trust off is the content-proof path: no stamp is named or taken
+            with override(Change("file-trust-off", {"ALPHALATTICE_FILE_TRUST": "0"})):
+                new_process()
+                current = thin_cli.host_build()
+                assert thin_cli.host_build_stamp() is None
+                new_process()
+                with monkeypatch.context() as hashed:
+                    seen: list[Path] = []
+                    digest = thin_cli.FileDigestTrust.fresh_digest
+                    hashed.setattr(
+                        thin_cli.FileDigestTrust,
+                        "fresh_digest",
+                        lambda path, **kw: seen.append(path) or digest(path, **kw),
+                    )
+                    assert thin_cli.matches_host_build(*current, thin_cli._read_stamp())
+                    assert seen  # the published stamp was not taken: the inputs were hashed
+        monkeypatch.setattr(thin_cli, "RACY_SECONDS", 3600.0)  # inputs inside the racy tick
+        new_process()
+        assert thin_cli.host_build_stamp() is None  # name no stamp: a same-tick rewrite keeps one
+    finally:
+        new_process()
 
 
 @pytest.mark.parametrize(
@@ -429,6 +712,13 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
                 case, marks=pytest.mark.proves("local_application.one_host_serves_its_data_root")
             )
             for case in RESIDENT
+        ),
+        *(
+            pytest.param(
+                f"build-identity:{change}",
+                marks=pytest.mark.proves("local_application.one_host_serves_its_data_root"),
+            )
+            for change in BUILD_IDENTITY_INPUTS
         ),
         *(
             pytest.param(
@@ -458,6 +748,9 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
     the install smoke's repo-link leg passes wherever product tests run, keeping no output."""
     if case in RESIDENT:
         _resident(tmp_path, monkeypatch, case)
+        return
+    if case.startswith("build-identity:"):
+        _build_identity(case.removeprefix("build-identity:"), tmp_path, monkeypatch)
         return
     if case.startswith("agent-session:"):
         _agent_session(case.removeprefix("agent-session:"), request, monkeypatch, tmp_path)
@@ -521,10 +814,16 @@ print(json.dumps({
             wheel_build.spawn,
             "run",
             lambda *a, **kw: (
-                calls.append((a, kw)) or SimpleNamespace(stdout="locked requirements\n")
+                calls.append((a, kw)) or SimpleNamespace(stdout="numpy==2.5.4\nClick==8.5.0\n")
             ),
         )
-        assert runtime_requirements() == "locked requirements\n"
+        retrieval = (ROOT / "config/requirements-retrieval.lock").read_text(encoding="utf-8")
+        exported = runtime_requirements().splitlines()
+        # the launcher's file carries every retrieval pin; on an overlap the runtime lock's wins
+        assert exported[:2] == ["numpy==2.5.4", "Click==8.5.0"]
+        assert exported[2:] == [
+            line for line in retrieval.splitlines() if line.split("==")[0] not in {"numpy", "click"}
+        ]
         assert calls[0][0][0][:2] == ["uv", "export"]
         assert calls[0][1]["check"] and calls[0][1]["text"]
         return
@@ -534,7 +833,7 @@ print(json.dumps({
         "alphalattice": "alphalattice.control.product_host.composition.entry:main"
     }
     assert project["build-system"] == {
-        "requires": ["setuptools==83.0.0", "psutil==7.2.2"],
+        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],
         "build-backend": "setuptools.build_meta",
     }
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -552,6 +851,12 @@ print(json.dumps({
 
 def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
+    shared = (ROOT / "AGENTS.md").read_bytes()
+    assert len(shared) <= 32_768
+    first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
+    daily_road = first_use.split("Trying `serve`", 1)[0]
+    assert "its `FIRST_USE` Goal is complete" in daily_road
+    assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
     for name in ("AGENTS.md", "README.md"):
         assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")
@@ -559,14 +864,32 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
     assert all(line in guide for line in native_bridge.TOOL_INSTALL)  # a first use offers it
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
-    assert all(line.format(version=version) in guide for line in native_bridge.WHEEL_INSTALL)
+    # The guides install a wheel built from this tree or a 3.14 release, named by placeholder;
+    # the Host fills its own installed version in at run time.
+    assert all(line.format(version="<version>") in guide for line in native_bridge.WHEEL_INSTALL)
     for name in (
         ".claude/skills/alphalattice-research/references/operating.md",
         "docs/public-source/upgrading.md",
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
-        assert text.count(f"alphalattice-{version}-py3-none-any.whl") == 2
+        assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
+    # Every install text naming this version's wheel installs it on the Python series it declares.
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    released = f"alphalattice-{project['version']}-py3-none-any.whl"
+    series = re.match(r">=(\d+\.\d+),", project["requires-python"])
+    assert series is not None
+    python = re.compile(r"--python (\S+)")
+    for name in (
+        owner,
+        ".claude/skills/alphalattice-research/references/operating.md",
+        "README.md",
+        "README.zh-CN.md",
+        "docs/public-source/install.md",
+        "docs/public-source/upgrading.md",
+    ):
+        lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
+        named = [python.findall(line) for line in lines if released in line]
+        assert all(found == [series.group(1)] for found in named if found), name
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide
@@ -574,13 +897,28 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
     assert "editable" in guide and "no checkout" in guide
 
 
-def test_a_built_wheel_holds_the_exact_runtime_content_set(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param(None, id="complete"),
+        pytest.param(".codex/agents", id="missing-declared-directory"),
+        pytest.param(
+            "src/alphalattice/interface/local_application/assets/workbench.html",
+            id="missing-workbench-output",
+        ),
+    ],
+)
+# Both lock exports inherit the Python selection from the test's child environment.
+@override(Change("wheel-test-python", {"UV_PYTHON": sys.executable}))
+def test_a_built_wheel_holds_the_exact_runtime_content_set(
+    tmp_path: Path, missing: str | None
+) -> None:
     """requirement: actual wheel entries and bytes hold every declared runtime resource."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     patterns = project["tool"]["setuptools"]["package-data"]["alphalattice"]
     package = ROOT / "src/alphalattice"
     wheel_value = os.environ.get("ALPHALATTICE_TEST_WHEEL")
-    if wheel_value:
+    if wheel_value and missing is None:
         wheel = Path(wheel_value)
     else:
         source = tmp_path / "source"
@@ -596,18 +934,40 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(tmp_path: Path) -> No
             }
         )
         for name in sorted(names):
+            if missing is not None and (name == missing or name.startswith(missing + "/")):
+                continue
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
         stale = source / "build/lib/alphalattice/retired_v429_module.py"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("raise RuntimeError('retired staging file')\n", encoding="utf-8")
-        spawn.run(
-            ["uv", "build", "--wheel", "--offline", "--out-dir", str(tmp_path)],
+        built = spawn.run(
+            [
+                "uv",
+                "build",
+                "--wheel",
+                "--offline",
+                "--python",
+                sys.executable,
+                "--out-dir",
+                str(tmp_path),
+            ],
             cwd=source,
-            check=True,
+            env=os.environ | {"UV_PYTHON": sys.executable},
+            check=missing is None,
             capture_output=True,
         )
+        if missing is not None:
+            assert built.returncode != 0
+            if missing.endswith("workbench.html"):
+                assert b"local_web.assets_stale" in built.stderr, built.stderr.decode("utf-8")
+                assert b"workbench.html" in built.stderr
+                assert b"scripts/build_local_web_ui.py --product" in built.stderr
+            else:
+                assert f"wheel.runtime_resource_missing:{missing}".encode() in built.stderr
+            assert not list(tmp_path.glob("*.whl"))
+            return
         wheel = next(tmp_path.glob("*.whl"))
     expected = {path.relative_to(ROOT / "src").as_posix() for path in package.rglob("*.py")}
     expected.update(
@@ -626,15 +986,20 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(tmp_path: Path) -> No
         names = set(archive.namelist())
         assert {name for name in names if ".dist-info/" not in name} == expected
         entry = next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
-        assert archive.read(entry).decode().strip() == (
-            "[console_scripts]\nalphalattice = "
-            "alphalattice.control.product_host.composition.entry:main"
-        )
+        entry_points = ConfigParser(interpolation=None)
+        entry_points.optionxform = str
+        entry_points.read_string(archive.read(entry).decode())
+        declared = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+        assert {group: dict(entry_points[group]) for group in entry_points.sections()} == {
+            "console_scripts": declared["scripts"],
+            **declared["entry-points"],
+        }
         for name in inputs:
             assert archive.read("alphalattice/_runtime/" + name) == (ROOT / name).read_bytes()
         hashes = json.loads(archive.read("alphalattice/_runtime/config/release/source-hashes.json"))
         assert hashes == {
-            name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in SOURCE_HASHES
+            name: "blake3:" + blake3((ROOT / name).read_bytes()).hexdigest()
+            for name in SOURCE_HASHES
         }
         requirements = archive.read("alphalattice/_runtime/config/release/runtime-requirements.txt")
         assert requirements.decode() == runtime_requirements()
@@ -675,8 +1040,9 @@ def test_resource_names_and_printed_commands_survive_the_installed_layout(
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((ROOT / name).read_bytes())
     monkeypatch.setattr(project_layout, "resolve_playpen_root", lambda _: installed)
-    assert project_layout.command_prefix() == ("alphalattice",)
-    assert cli_contract.entry(tmp_path) == ("alphalattice", "--workspace", str(tmp_path.resolve()))
+    command = ("alphalattice",)
+    assert project_layout.command_prefix() == command
+    assert cli_contract.entry(tmp_path) == (*command, "--workspace", str(tmp_path.resolve()))
     from alphalattice.interface.local_application import client
 
     answer = client._write_bundle(
@@ -712,9 +1078,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         monkeypatch.setenv("UV_TOOL_BIN_DIR", str(binary))
         launcher = shutil.which("alphalattice", path=str(binary))
         assert launcher
-        assert shutil.which("alphalattice") is None and project_layout.command_prefix() == (
-            launcher,
-        )
+        assert shutil.which("alphalattice") is None and project_layout.tool_command() == (launcher,)
 
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
@@ -839,6 +1203,30 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert native_setup.main() == 0
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
+    if host == "claude-code" and off_path is True:
+        roles = project / ".claude" / "agents"
+        analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
+        before = {path: path.read_bytes() for path in (analyst, cro)}
+        edited = before[cro] + b"\nCustom role instructions.\n"
+        with monkeypatch.context() as ephemeral:
+            launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
+            ephemeral.setattr(project_layout, "own_launch", lambda: launch)
+            cro.write_bytes(edited)
+            assert native_setup.main() == 2
+            assert json.loads(capsys.readouterr().out)["reason"] == (
+                "native_bridge.existing_configuration_differs"
+            )
+            assert analyst.read_bytes() == before[analyst]
+            assert cro.read_bytes() == edited
+            cro.write_bytes(before[cro])
+            status = native_setup.main()
+            configured = capsys.readouterr().out
+            assert status == 0, configured
+            for role in (analyst, cro):
+                assert b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)" in (
+                    role.read_bytes()
+                )
+                role.write_bytes(before[role])
     (project / "AGENTS.md").write_text("A person's own guide", encoding="utf-8")
     assert native_setup.main() == (0 if off_path == "source" else 2)
     refused = json.loads(capsys.readouterr().out)
@@ -953,7 +1341,9 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
     monkeypatch.setattr(wheel_smoke.tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(wheel_smoke.spawn, "run", run)
     monkeypatch.setattr(wheel_smoke.spawn, "InteractiveSession", Session)
-    monkeypatch.setattr(wheel_smoke, "read_launch", lambda lines: "http://127.0.0.1:1234/launch")
+    monkeypatch.setattr(
+        wheel_smoke, "read_launch", lambda lines, **options: "http://127.0.0.1:1234/launch"
+    )
     monkeypatch.setattr(wheel_smoke.urllib.request, "build_opener", lambda *args: opener)
     answer = wheel_smoke.smoke(["fixture"], cwd=tmp_path)
     assert answer["host_stop_exit"] == 0 and sessions[0].sent == ["stop\n"]
@@ -961,3 +1351,57 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
         Path(options["env"]["ALPHALATTICE_DATA_ROOT"]).is_relative_to(tmp_path)
         for _, options in calls
     )
+
+    from tests._support.module_view import module_view
+
+    def partial_fields(fields):
+        if "cmdline" in fields:
+            raise SystemError("command line unavailable")
+        return {"cwd": str(tmp_path)}
+
+    survivor = SimpleNamespace(pid=41, as_dict=partial_fields, is_running=lambda: True)
+    monkeypatch.setattr(
+        wheel_smoke,
+        "psutil",
+        module_view(
+            wheel_smoke.psutil,
+            process_iter=lambda: [survivor],
+            wait_procs=lambda processes, timeout: ([], processes),
+        ),
+    )
+    with pytest.raises(AssertionError, match=r"wheel_smoke\.detached_identity_unproved"):
+        wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")
+    assert any(command[-2:] == ["host", "stop"] for command, _ in calls)
+
+    # A command can finish after its Host has already exited. The lock names that Host
+    # even when its process no longer appears in the teardown scan.
+    def finished_host(command, **options):
+        if command[-2:] == ["workspace", "show"]:
+            lock = Path(options["env"]["ALPHALATTICE_DATA_ROOT"]) / "machine/host.lock"
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text(f"pid {42 if lock.exists() else 41}, python", encoding="utf-8")
+        if command[-2:] == ["host", "stop"]:
+            return SimpleNamespace(
+                returncode=4,
+                stdout='{"failure_code":"local_client.service_not_running"}',
+                stderr="",
+            )
+        return run(command, **options)
+
+    gone, checked = True, []
+
+    def pid_exists(pid):
+        checked.append(pid)
+        return not gone
+
+    monkeypatch.setattr(wheel_smoke.spawn, "run", finished_host)
+    monkeypatch.setattr(
+        wheel_smoke,
+        "psutil",
+        module_view(wheel_smoke.psutil, process_iter=lambda: [], pid_exists=pid_exists),
+    )
+    reply = wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")
+    assert reply["stopped_workspace_show"] == "OK" and checked == [42]
+    gone = False
+    with pytest.raises(AssertionError, match=r"wheel_smoke\.detached_identity_unproved"):
+        wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")

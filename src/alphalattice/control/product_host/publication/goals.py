@@ -24,6 +24,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.foundation.data_layer.project import uuid7
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import (
@@ -36,12 +37,8 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
-
-EXPERIENCE_RECORD_WORDS = (
-    "Start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), "
-    "the person's corrections in their own words, and the Tasks' readbacks; then tell the "
-    "person in one line what was added, merged or deleted."
-)
+from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.identity import blake3_filename
 
 
 class GoalRefusal(ValueError):
@@ -177,6 +174,11 @@ def _goal_item_refusal(goal_id: str, error: BaseException, *, item: str) -> dict
     }
 
 
+BODIES = "bodies"
+"""Each small record body once, by its digest: every event receipt and session binding that
+holds those bytes names it (`ContentAddressedStore.publish_named`)."""
+
+
 class GoalStore:
     """Goal revisions by content, each goal's head, its sessions and its record."""
 
@@ -185,6 +187,7 @@ class GoalStore:
         self.content = ContentAddressedStore(
             artifact_root / "product-host" / "goals",
             uri_prefix="playpen://product-host/goals",
+            link=link_body,
         )
         self.workspace_id = workspace_id
         self.decisions = Decisions(artifact_root.parent / DECISIONS_DATABASE, lambda: UUID(uuid7()))
@@ -198,6 +201,7 @@ class GoalStore:
             content_hash=goal_hash,
             model=Goal,
             identity_field="goal_hash",
+            record_seal=True,
         )
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
@@ -240,13 +244,14 @@ class GoalStore:
             # An interrupted content-first write may leave small unreferenced metadata,
             # never a head naming absent bytes. Old revisions are not overwritten.
             self.content.publish_model(
-                category="revisions", value=value, identity_field="goal_hash"
+                category="revisions", value=value, identity_field="goal_hash", record_seal=True
             )
             self.content.atomic_write(
                 self.content.root / "heads" / f"{value.goal_id}.json",
                 json.dumps({"goal_hash": value.goal_hash}, sort_keys=True).encode(),
             )
-            return value
+        EVENTS.publish(("goal", str(value.goal_id)))
+        return value
 
     def _session_path(self, session: GoalSession) -> Path:
         return self.content.root / "sessions" / session.vendor / f"{session.session_id}.json"
@@ -254,9 +259,10 @@ class GoalStore:
     def bind(self, session: GoalSession, goal_id: UUID) -> None:
         """Bind an agent session to one goal, replacing any earlier binding."""
         with self.lock:
-            self.content.atomic_write(
+            self.content.publish_named(
                 self._session_path(session),
                 json.dumps({"goal_id": str(goal_id)}, sort_keys=True).encode(),
+                category=BODIES,
             )
 
     def bound(self, session: GoalSession) -> Goal | None:
@@ -277,7 +283,7 @@ class GoalStore:
     def declared(self, key: str) -> UUID | None:
         """The goal opened under this `declaration_hash`, if any: one file per (encoding
         version, hash), and the hash covers the opener, so each is unique on all three."""
-        path = self._declarations() / f"{key}.json"
+        path = self._declarations() / f"{blake3_filename(key)}.json"
         if not path.is_file():
             return None
         try:
@@ -293,7 +299,7 @@ class GoalStore:
             if held is not None:
                 return held
             entry = {"goal_id": str(goal_id), "opener": opener, "encoding": DECLARATION_ENCODING}
-            path = self._declarations() / f"{key}.json"
+            path = self._declarations() / f"{blake3_filename(key)}.json"
             self.content.atomic_write(path, json.dumps(entry, sort_keys=True).encode())
             return goal_id
 
@@ -353,12 +359,13 @@ class GoalStore:
         producer sequence only with the same content, so a replay reads the first receipt's
         answer rather than deciding again after its session took another goal.
         """
-        path = self.content.root / "events" / f"{key}.json"
+        path = self.content.artifact_path(category="events", content_hash=key)
         decided = None if path.is_file() else decide()
         with self.lock:
             if not path.is_file():
                 value = None if decided is None else str(decided)
-                self.content.atomic_write(path, json.dumps({"goal_id": value}).encode())
+                body = json.dumps({"goal_id": value}).encode()
+                self.content.publish_named(path, body, category=BODIES)
                 return decided
             try:
                 recorded = json.loads(path.read_bytes())["goal_id"]
@@ -370,7 +377,7 @@ class GoalStore:
         self, key: str, record: Mapping[str, object], *, operation: str
     ) -> dict[str, object] | None:
         """Read legacy reservations and reserve new relays through the Door."""
-        path = self.content.root / "relays" / f"{key}.json"
+        path = self.content.artifact_path(category="relays", content_hash=key)
         if path.is_file():  # contract: retained relays still refuse reuse after upgrade
             held: dict[str, object] = json.loads(path.read_bytes())
             return held
@@ -427,6 +434,7 @@ class GoalStore:
             self.content.atomic_write(
                 folder / f"{place:08d}.json", json.dumps(dict(entry), sort_keys=True).encode()
             )
+        EVENTS.publish(("goal", str(goal_id)))
 
     def accepted_answer_context(
         self, key: str, decide: Callable[[], GoalAcceptedAnswerContext]
@@ -437,13 +445,12 @@ class GoalStore:
         Goal-only receipts stay readable with an unknown packet; a retry never backfills
         them from later assignments or a new Session binding.
         """
-        path = self.content.root / "events" / f"{key}.json"
+        path = self.content.artifact_path(category="events", content_hash=key)
         with self.lock:
             if not path.is_file():
                 context = decide()
-                self.content.atomic_write(
-                    path, json.dumps(context.model_dump(mode="json"), sort_keys=True).encode()
-                )
+                body = json.dumps(context.model_dump(mode="json"), sort_keys=True).encode()
+                self.content.publish_named(path, body, category=BODIES)
                 return context
             try:
                 validated = GoalAcceptedAnswerContext.model_validate_json(path.read_bytes())

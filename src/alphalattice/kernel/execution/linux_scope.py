@@ -16,6 +16,9 @@ from typing import Any
 from uuid import uuid4
 
 _CGROUP = Path("/sys/fs/cgroup")
+_RUNTIME = "XDG_RUNTIME_DIR"
+"""Where the scope launcher finds the user manager. A child whose environment lacks it (a
+plugin child keeps only a few names) has it lent to its launcher alone."""
 _BOOT = """import os, sys
 ready, start = map(int, sys.argv[1:3])
 with open("/proc/self/cgroup", "rb") as record:
@@ -24,8 +27,41 @@ os.close(ready)
 if os.read(start, 1) != b"1":
     raise SystemExit(1)
 os.close(start)
-os.execvpe(sys.argv[3], sys.argv[3:], os.environ)
+if sys.argv[3]:
+    del os.environ[sys.argv[3]]
+os.execvpe(sys.argv[4], sys.argv[4:], os.environ)
 """
+
+
+def own_group(record: Path = Path("/proc/self/cgroup")) -> str:
+    """This process's cgroup record; empty where the system keeps none."""
+    try:
+        return record.read_text().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def release_limit(
+    before: str, root: Path = _CGROUP, record: Path = Path("/proc/self/cgroup")
+) -> None:
+    """Clear the cap an unready observer left on the serving cgroup its attach moved this process
+    into from ``before``, so a Host that observes its budget has no native limit. A process the
+    attach never moved keeps the cgroup it inherited, cap and all. A cap that cannot be cleared
+    refuses by name."""
+    group = own_group(record)
+    if group == before:
+        return
+    path = (root / group.removeprefix("0::/")).resolve()
+    if not (
+        group.startswith("0::/")
+        and path.is_relative_to(root)
+        and path.name == "serving"
+        and path.parent.name.startswith("alphalattice-")
+    ):
+        return
+    for name, value in (("memory.max", "max"), ("memory.oom.group", "0")):
+        with suppress(FileNotFoundError):  # a cgroup without the memory controller has no cap
+            (path / name).write_text(value, encoding="ascii")
 
 
 def available() -> bool:
@@ -34,8 +70,12 @@ def available() -> bool:
         sys.platform == "linux"
         and shutil.which("systemd-run") is not None
         and (_CGROUP / "cgroup.controllers").is_file()
-        and Path(f"/run/user/{os.getuid()}/systemd/private").is_socket()
+        and (_runtime_directory() / "systemd/private").is_socket()
     )
+
+
+def _runtime_directory() -> Path:
+    return Path(f"/run/user/{vars(os)['getuid']()}")  # absent from Windows's os
 
 
 def enable_child_subreaper() -> None:
@@ -51,23 +91,43 @@ class LinuxScope:
     """Hold accounting and termination for one new, verified cgroup."""
 
     def __init__(self, directory: Path, *, subgroup: bool = False) -> None:
-        """Hold the kernel memory event descriptor while this scope exists."""
+        """Hold this scope's event and anonymous-memory readers."""
         self.directory = directory
         self.subgroup = subgroup
         self.events = None if subgroup else (directory / "memory.events").open("rb", buffering=0)
+        self._statistics = None
+        if self.events is not None:
+            try:
+                self._statistics = (directory / "memory.stat").open("rb", buffering=0)
+            except OSError:
+                self.events.close()
+                raise
+        self._peak = 0
+        self._limit_event = False
 
     def sample(self) -> tuple[int, bool]:
-        """Read the cgroup peak and whether an allocation reached its hard limit."""
-        assert self.events is not None
+        """Keep the observed anonymous peak and any OOM, including after removal."""
+        assert self.events is not None and self._statistics is not None
         try:
             self.events.seek(0)
-            events = dict(line.split() for line in self.events.read().splitlines())
-            peak = int((self.directory / "memory.peak").read_bytes())
+            events = self.events.read()
+            if not self._limit_event:
+                for line in events.splitlines():
+                    name, count = line.split()
+                    if name in {b"oom", b"oom_kill"} and int(count):
+                        self._limit_event = True
+                        break
+            self._statistics.seek(0)
+            for line in self._statistics.read().splitlines():
+                if line.startswith(b"anon "):
+                    self._peak = max(self._peak, int(line[5:]))
+                    break
+            else:
+                raise OSError(errno.EIO, "memory.stat is missing the anon counter")
         except OSError as error:
             if error.errno not in {errno.ENOENT, errno.ENODEV}:
                 raise
-            return 0, False  # A zero-member transient scope was removed by its manager.
-        return peak, int(events.get(b"max", b"0")) != 0
+        return self._peak, self._limit_event
 
     def wait(self, *stops: int) -> None:
         """Wait on native memory changes or the explicit watcher teardown."""
@@ -77,28 +137,33 @@ class LinuxScope:
         watcher.register(self.events, native["POLLPRI"])
         for stop in stops:
             watcher.register(stop, native["POLLIN"])
-        watcher.poll(1000)  # Observe has no kernel threshold and samples cumulative peak.
+        watcher.poll(1000)  # Anonymous memory can change without an event.
 
-    def stop(self) -> None:
-        """Kill the whole cgroup, including descendants in other sessions."""
+    def stop(self, *, deadline: float | None = None) -> None:
+        """Kill the whole cgroup, including descendants in other sessions. A cgroup that has gone
+        (its files absent, or ENODEV once its manager removed the emptied scope) has ended."""
         native = vars(select)
         try:
             (self.directory / "cgroup.kill").write_bytes(b"1")
             with (self.directory / "cgroup.events").open("rb", buffering=0) as events:
                 watcher = native["poll"]()
                 watcher.register(events, native["POLLPRI"])
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + 5 if deadline is None else deadline
                 while time.monotonic() < deadline:
                     events.seek(0)
                     if b"populated 0" in events.read().splitlines():
                         return
                     watcher.poll(max(1, int((deadline - time.monotonic()) * 1000)))
-        except FileNotFoundError:
-            return
+        except OSError as error:
+            if error.errno not in {errno.ENOENT, errno.ENODEV}:
+                raise
+            return  # The emptied cgroup was removed by its manager: its tree has ended.
         raise RuntimeError("spawn.tree_not_stopped: Linux cgroup still populated")
 
     def close(self) -> None:
-        """Release the held memory event descriptor."""
+        """Release the held accounting descriptors."""
+        if self._statistics is not None:
+            self._statistics.close()
         if self.events is not None:
             self.events.close()
         if self.subgroup:
@@ -122,6 +187,10 @@ def start(
     if limit is not None:
         command.extend((f"--property=MemoryMax={limit}", "--property=OOMPolicy=kill"))
     original = list(args) if isinstance(args, list | tuple) else [args]
+    environment = dict(options["env"])  # each caller names the child's whole environment
+    lent = "" if _RUNTIME in environment else _RUNTIME  # the boot removes it before the exec
+    environment.setdefault(_RUNTIME, str(_runtime_directory()))
+    options["env"] = environment
     ready_read, ready_write = os.pipe()
     start_read, start_write = os.pipe()
     with (
@@ -141,6 +210,7 @@ def start(
                 _BOOT,
                 str(ready_write),
                 str(start_read),
+                lent,
                 *original,
             ],
             pass_fds=tuple(sorted(pass_fds)),

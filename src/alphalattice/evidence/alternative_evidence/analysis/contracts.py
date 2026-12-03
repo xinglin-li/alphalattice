@@ -21,6 +21,7 @@ from typing import ClassVar, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution import ActorSubmissionBinding
 from alphalattice.protocols.actor_execution.answers import AnswerProblem
 
@@ -32,7 +33,7 @@ from ..contracts import (
 )
 from ..retrieval.contracts import SPAN_HANDLE_PATTERN, AlternativeEvidenceResolvedSpan
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 
 class AlternativeEvidenceResearchObligation(AlternativeEvidenceContract):
@@ -322,6 +323,14 @@ class TypedDisclosureObservation(AlternativeEvidenceContract):
     undelivered_instance_count: int = Field(default=0, ge=0)
 
 
+class TypedDisclosureAmendmentScope(AlternativeEvidenceContract):
+    """Identify a reviewed amendment and the sections named by its explanatory note."""
+
+    document_handle: str = Field(pattern=r"^DOC-[A-Z0-9-]{1,48}$")
+    revision_label: str = Field(min_length=1, max_length=120)
+    declared_sections: tuple[str, ...] | None = None
+
+
 class TypedDisclosureRecord(AlternativeEvidenceContract):
     """Retain typed-family rules and observations beside question-program evidence.
 
@@ -340,6 +349,9 @@ class TypedDisclosureRecord(AlternativeEvidenceContract):
     span_handles: tuple[str, ...] = Field(default=(), max_length=64)
     read_call_count: int = Field(ge=0, le=16)
     issuers_without_periodic_filing: tuple[str, ...] = Field(default=(), max_length=8)
+    amendment_scopes: tuple[TypedDisclosureAmendmentScope, ...] = Field(
+        default=(), max_length=96, exclude_if=lambda value: not value
+    )
 
 
 class LitigationRegionRecord(AlternativeEvidenceContract):
@@ -567,7 +579,7 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
     """One required litigation-region reading and its delivery.
 
     LEAD and CONTINUATION cover a matter's opening and remaining text;
-    REGION_STATEMENT covers region-level text without a matter handle;
+    REGION_STATEMENT covers each part of region-level text without a matter handle;
     QUALIFICATION applies a region statement to a matter; REFERENCE names
     another location. PROVIDED and PROVIDED_SHARED name delivering spans,
     with shared ranges retaining one excerpt. PENDING_ALLOWANCE is unread;
@@ -582,6 +594,8 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
         exclude_if=lambda value: value is None,
     )
     kind: str = Field(pattern=r"^(LEAD|CONTINUATION|REGION_STATEMENT|QUALIFICATION|REFERENCE)$")
+    part: int = Field(default=1, ge=1, exclude_if=lambda value: value == 1)
+    """Later region statement and qualification windows carry their part."""
     status: str = Field(pattern=r"^(PROVIDED|PROVIDED_SHARED|PENDING_ALLOWANCE|UNRESOLVED)$")
     character_start: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     character_end: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
@@ -648,6 +662,21 @@ class EvidenceNeedRecord(AlternativeEvidenceContract):
         if self.kind == "REGION_STATEMENT" and self.matter_handle is not None:
             raise _NeedInvariantError("region_statement_has_no_matter")
         return self
+
+
+class EvidenceNeedRefusalRecord(AlternativeEvidenceContract):
+    """One invalid need identified without claiming it was delivered."""
+
+    document_handle: str = Field(pattern=r"^DOC-[A-Z0-9-]{1,48}$")
+    issuer: str = Field(min_length=1, max_length=32)
+    kind: str = Field(max_length=32)
+    part: int
+    character_start: int | None
+    character_end: int | None
+    code: Literal["alternative_evidence.evidence_need_invalid"] = (
+        "alternative_evidence.evidence_need_invalid"
+    )
+    invariant: str = Field(min_length=1, max_length=80)
 
 
 def _earlier_series(handle: str, session_index: int) -> bool:
@@ -738,6 +767,9 @@ class LitigationMatterRecord(AlternativeEvidenceContract):
     """Every need the candidate allocation identified, with its status: what
     was provided, shared, left by the allowance, or could not be resolved.
     Empty on the production plan."""
+    need_refusals: tuple[EvidenceNeedRefusalRecord, ...] = Field(
+        default=(), max_length=1024, exclude_if=lambda value: value == ()
+    )
 
     @property
     def series(self) -> str:
@@ -1102,7 +1134,7 @@ class PendingCandidateRecord(AlternativeEvidenceContract):
     document_handle: str = Field(pattern=r"^DOC-[A-Z0-9-]{1,48}$")
     character_start: int = Field(ge=0)
     character_end: int = Field(gt=0)
-    passage_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    passage_hash: str = Field(pattern=BLAKE3_PATTERN)
     found_by: tuple[str, ...] = Field(min_length=1, max_length=8)
     """The query ids that returned this passage, best first."""
     best_global_rank: int = Field(ge=1)
@@ -1332,8 +1364,8 @@ class FilingComparisonRecord(AlternativeEvidenceContract):
 
     entity_id: str = Field(min_length=1, max_length=32)
     family: str = Field(min_length=1, max_length=32)
-    later_content_sha256: str = Field(pattern=_HASH)
-    earlier_content_sha256: str = Field(pattern=_HASH)
+    later_content_digest: str = Field(pattern=_HASH)
+    earlier_content_digest: str = Field(pattern=_HASH)
     later_units_hash: str = Field(pattern=_HASH)
     earlier_units_hash: str = Field(pattern=_HASH)
     comparison_rules_id: str = Field(min_length=1, max_length=80)
@@ -1359,8 +1391,8 @@ class FilingComparisonRecord(AlternativeEvidenceContract):
         *,
         entity_id: str,
         family: str,
-        later_content_sha256: str,
-        earlier_content_sha256: str,
+        later_content_digest: str,
+        earlier_content_digest: str,
         later_units_hash: str,
         earlier_units_hash: str,
         comparison_rules_id: str,
@@ -1372,8 +1404,8 @@ class FilingComparisonRecord(AlternativeEvidenceContract):
             {
                 "entity_id": entity_id,
                 "family": family,
-                "later_content_sha256": later_content_sha256,
-                "earlier_content_sha256": earlier_content_sha256,
+                "later_content_digest": later_content_digest,
+                "earlier_content_digest": earlier_content_digest,
                 "later_units_hash": later_units_hash,
                 "earlier_units_hash": earlier_units_hash,
                 "comparison_rules_id": comparison_rules_id,
@@ -1400,8 +1432,8 @@ class FilingComparisonRecord(AlternativeEvidenceContract):
         expected = self.closure_hash(
             entity_id=self.entity_id,
             family=self.family,
-            later_content_sha256=self.later_content_sha256,
-            earlier_content_sha256=self.earlier_content_sha256,
+            later_content_digest=self.later_content_digest,
+            earlier_content_digest=self.earlier_content_digest,
             later_units_hash=self.later_units_hash,
             earlier_units_hash=self.earlier_units_hash,
             comparison_rules_id=self.comparison_rules_id,

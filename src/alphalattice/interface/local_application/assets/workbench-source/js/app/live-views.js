@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set(['overview', 'settings', 'advanced', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade']);
+  const mapped = new Set(['overview', 'settings', 'advanced', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -297,6 +297,11 @@ const LiveViews = (() => {
         return LiveWorkspace.prepareRefused() ? null : {lead: 'cube', place: 'data', name: t('Prepare workspace'), why: t('No verified research input exists in this workspace; one explicit preparation makes it research-ready.'), to: {action: 'workspace-preview', value: 'prepare'}};
       case 'INPUT_VERSION':
         return {lead: 'cube', place: 'data', name: t('Publish an input version'), why: html`${t('New data is not yet a research input')} · ${t('Data through')} <span class="numeric">${d.data_through}</span> · ${t('research input through')} <span class="numeric">${d.input_through}</span>`, to: {page: 'inputs'}, at: d.data_through};
+      case 'PLUGIN_ACTIVATION':
+        return {lead: 'info', name: t('plugins.activation.title'), why: d.detail, key: d.decision_id,
+          actions: [['approve', t('plugins.activation.approve')], ['decline', t('plugins.activation.decline')]]
+            .filter(([choice]) => d.next_requests?.[choice])
+            .map(([choice, word]) => menuRow({word, action: 'plugin-answer', value: d.decision_id + ':' + choice}))};
       case 'TASK_RECORD_UNREADABLE':
         return {lead: 'task', name: html`${t('Task')} ${hashCell(d.task_id)}`, refusal: d, key: d.task_id};
       case 'STOPPED_TASK': { // law 58: the stop said once, with its way on -- a data update's in the Data page's words
@@ -350,7 +355,7 @@ const LiveViews = (() => {
       // ST6: structured recovery keeps the refusal's wrapping action area, never a clipped sentence.
       if (w.refusal) return refusal(w.refusal, 'warning', {catalog: true, more: html`<p>${w.name}</p>`, next: prerequisiteWays(w.refusal.next_requests), attrs: html`data-key="${w.key}"`});
       const common = w.state?.detail && w.state.detail === cause.words, why = common ? '' : w.why;
-      return objectRow({lead: w.state ? w.lead : tile(w.lead, 'warning'), state: w.state, name: common ? html`<span class="hint" data-tip="${w.why}" tabindex="0">${w.name}</span>` : w.name, why, to: w.to}, {key: w.key || '', columns: [...(w.state ? [] : ['state']), 'by', 'next'], props: [...(w.state ? [] : ['']), w.by ? html`${t('by')} ${w.by}` : '', w.next && String(w.next) !== shared ? factsRef(t('Next step'), html`<p>${w.next}</p>`) : ''], time: w.at ? when(w.at) : ''});
+      return objectRow({lead: w.state ? w.lead : tile(w.lead, 'warning'), state: w.state, name: common ? html`<span class="hint" data-tip="${w.why}" tabindex="0">${w.name}</span>` : w.name, why, to: w.to}, {key: w.key || '', actions: w.actions, columns: [...(w.state ? [] : ['state']), 'by', 'next'], props: [...(w.state ? [] : ['']), w.by ? html`${t('by')} ${w.by}` : '', w.next && String(w.next) !== shared ? factsRef(t('Next step'), html`<p>${w.next}</p>`) : ''], time: w.at ? when(w.at) : ''});
     });
     return items;
   }
@@ -434,6 +439,7 @@ const LiveViews = (() => {
     if (Data.workspaceStatus === 'error') return banner(t('Workspace read refused'), Data.workspaceError, TONE.failure, btn(t('Try again'), 'workspace-refresh'));
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveModels.pages.has(app.page)) return LiveModels.page() || '';
+    if (LivePlugins.pages.has(app.page)) return LivePlugins.page() || '';
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();

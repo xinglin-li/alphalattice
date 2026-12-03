@@ -4,9 +4,10 @@ cannot admit; and the collector's order against a backup and the catalog."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from alphalattice.foundation.data_layer.store import (
     collect_unheld,
     delete,
     expirable,
+    fresh_rows,
     owed_events,
     remove_bodies,
 )
@@ -61,9 +63,43 @@ def arrow(rows: list[dict]) -> pa.Table:
     return pa.table(as_columns(rows))
 
 
+def cells(*keys: tuple[str, ...]) -> pa.Table:
+    """Rows under the given keys, in order, one string column per key column: a Risk
+    covariance cell's (artifact_id, listing_i, listing_j), or a breakdown's four."""
+    names = ("artifact_id", "listing_i", "listing_j")
+    if keys and len(keys[0]) == 4:
+        names = ("artifact_id", "metric_id", "metric_version", "dims")
+    return pa.table(
+        {name: pa.array([key[at] for key in keys], pa.string()) for at, name in enumerate(names)}
+    )
+
+
+def aliased() -> pa.Table:
+    """Four key columns of 65,537 distinct values each, built when the case runs. Two distinct
+    keys lie 2**64 apart as one mixed-radix number, so a check that let the number pass int64
+    would read them as one key repeated."""
+    width, above, digits = 65_537, 2**64, []
+    for _ in range(4):
+        above, digit = divmod(above, width)
+        digits.insert(0, digit)
+    low = (0, 1, 0, 1)
+    high = tuple(at + digit for at, digit in zip(low, digits, strict=True))
+    distinct = pa.array([str(at) for at in range(width)], pa.string())
+    names = ("artifact_id", "metric_id", "metric_version", "dims")
+    return pa.table(
+        {
+            name: pa.concat_arrays([distinct, pa.array([str(a), str(b)], pa.string())])
+            for name, a, b in zip(names, low, high, strict=True)
+        }
+    )
+
+
+CELLS = [("a", "l1", "l1"), ("a", "l2", "l1"), ("a", "l2", "l2"), ("b", "l1", "l1")]
+
+
 @pytest.mark.proves("data_layer.stage_refuses_what_it_cannot_admit")
 @pytest.mark.parametrize(
-    ("table", "provider", "rows", "legacy", "code"),
+    ("table", "provider", "rows", "legacy", "code", "named"),
     [
         pytest.param(
             "raw_bar",
@@ -71,13 +107,51 @@ def arrow(rows: list[dict]) -> pa.Table:
             arrow([ROW | WRITTEN, ROW | WRITTEN | {"close": 2.0}]),
             False,
             "admission_key_repeated",
+            None,
             id="key twice",
         ),
         pytest.param(
-            "alpha_score", "yf", arrow([ROW]), False, "world_table_not_admitted", id="not admitted"
+            "risk_covariance_cell",
+            None,
+            cells(CELLS[0], CELLS[0], *CELLS[1:], CELLS[1]),
+            False,
+            "admission_key_repeated",
+            {"artifact_id": "a", "listing_i": "l1", "listing_j": "l1"},
+            id="one repeated early, another after it",
         ),
         pytest.param(
-            "session", "yf", arrow([ROW]), True, "legacy_table_unanchored", id="legacy, no date"
+            "risk_covariance_cell",
+            None,
+            cells(*CELLS, CELLS[2]),
+            False,
+            "admission_key_repeated",
+            {"artifact_id": "a", "listing_i": "l2", "listing_j": "l2"},
+            id="one repeated late",
+        ),
+        pytest.param(
+            "risk_covariance_cell", None, cells(*CELLS), False, None, None, id="keys all once"
+        ),
+        pytest.param("risk_covariance_cell", None, cells(), False, None, None, id="none"),
+        pytest.param(
+            "breakdown", None, aliased, False, None, None, id="two keys one number past int64"
+        ),
+        pytest.param(
+            "alpha_score",
+            "yf",
+            arrow([ROW]),
+            False,
+            "world_table_not_admitted",
+            None,
+            id="not admitted",
+        ),
+        pytest.param(
+            "session",
+            "yf",
+            arrow([ROW]),
+            True,
+            "legacy_table_unanchored",
+            None,
+            id="legacy, no date",
         ),
         pytest.param(
             "raw_bar",
@@ -85,6 +159,7 @@ def arrow(rows: list[dict]) -> pa.Table:
             arrow([ROW | WRITTEN]),
             False,
             "admission_lineage_invalid",
+            None,
             id="world, no provider",
         ),
         pytest.param(
@@ -93,16 +168,22 @@ def arrow(rows: list[dict]) -> pa.Table:
             arrow([ROW | {"artifact_id": "a", "formation_session": "2024-01-02"}]),
             False,
             "admission_lineage_invalid",
+            None,
             id="results, a provider",
         ),
     ],
 )
 def test_staging_refuses_a_repeated_key_and_an_unadmitted_table(
-    table, provider, rows, legacy, code
+    table, provider, rows, legacy, code, named
 ):
     """Two versions of one key in one admission, a table StorePort does not admit or a legacy
-    batch with no valid date are refused by name."""
-    with pytest.raises(DataError) as refused:
+    batch with no valid date are refused by name; a repeat's refusal names the first key a later
+    row repeats, in row order. Keys each once, or none, are staged as sent."""
+    rows = rows() if callable(rows) else rows
+    if code is None:
+        assert admissible(table, provider, rows, legacy=legacy).equals(rows)
+        return
+    with pytest.raises(DataError, match=named and re.escape(f"{table} {named} appears")) as refused:
         admissible(table, provider, rows, legacy=legacy)
     assert refused.value.failure.code == f"data_layer.{code}"
 
@@ -114,9 +195,11 @@ def test_a_legacy_document_batch_is_keyed_by_its_doc_id_with_no_market():
     doc = {"doc_id": str(uuid.UUID(int=1)), "doc_digest": "a" * 64}
     doc |= {"available_at": "2024-01-05 21:30:00+00"}
     other = doc | {"doc_id": str(uuid.UUID(int=2)), "doc_digest": "b" * 64}
-    staged = admissible("evidence_doc", "sec", arrow([doc, other]), legacy=True)
+    distinct = pa.concat_tables([arrow([doc]), arrow([other])])
+    repeated = pa.concat_tables([arrow([doc]), arrow([doc | {"doc_digest": "c" * 64}])])
+    staged = admissible("evidence_doc", "sec", distinct, legacy=True)
     with pytest.raises(DataError) as refused:
-        admissible("evidence_doc", "sec", arrow([doc, doc | {"doc_digest": "c" * 64}]), legacy=True)
+        admissible("evidence_doc", "sec", repeated, legacy=True)
     assert staged.column("doc_id").to_pylist() == [doc["doc_id"], other["doc_id"]]
     assert refused.value.failure.code == "data_layer.admission_key_repeated"
 
@@ -202,6 +285,9 @@ class _Log:
     @contextmanager
     def unit(self):
         yield None
+
+    def reading(self):
+        return nullcontext()
 
     def read(self, sql, args=()):
         if "FROM workspace w" in sql:
@@ -299,3 +385,16 @@ def test_an_admission_snapshot_owes_each_event_its_info_lists(info, read):
             owed_events(json.dumps(info))
     else:
         assert [event["event_id"] for event in owed_events(json.dumps(info))] == read
+
+
+@pytest.mark.proves("data_layer.a_derived_insert_binds_its_digests_as_values")
+@pytest.mark.parametrize(
+    ("digests", "named"),
+    [pytest.param(3, "IN (?, ?, ?)", id="three"), pytest.param(0, "IN (NULL)", id="none")],
+)
+def test_a_derived_insert_names_its_digests_as_bound_values(digests: int, named: str) -> None:
+    """The held check lists the parts' digests as one placeholder each, the form DuckLake prunes
+    files by, and never joins the parts; with no digest it names nothing held."""
+    query = fresh_rows("lake.derived.factor_cov", "as_of", "rows_0", digests)
+    assert f"WHERE input_digest {named}" in query
+    assert "IN (SELECT" not in query and query.count("?") == digests

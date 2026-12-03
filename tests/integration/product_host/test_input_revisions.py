@@ -38,6 +38,8 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
 from tests.pytest_environment import closure_on_log
@@ -111,6 +113,7 @@ def _build_revision_journey(root: Path, original_root: Path) -> dict:
             method="POST",
             payload={"task_id": old_task, "input_binding_hash": anchor.binding_hash},
         )
+        assert same_draft["document"]["factor"]["prediction_horizon_sessions"] == 1
         same_plan = _json(
             live,
             "/api/experiments/plan",
@@ -173,7 +176,7 @@ def _build_revision_journey(root: Path, original_root: Path) -> dict:
         bootstrap = market.universe_bootstrap("us-current-index-research")
         old_members = market.load_universe_manifest_revision(bootstrap.manifest_revision)
         leaver = next(item for item in old_members.listings if item.symbol == symbols[0])
-        assert market.raw_bars(leaver.listing_id, through=NOW.date())[-1].session_date == NOW.date()
+        assert market.raw_bar_sessions(leaver.listing_id, through=NOW.date())[-1] == NOW.date()
         calls_at_departure = len(provider.calls)
         clock_now = effective_day
         effective_plan = _json(live, "/api/data-update/plan", method="POST", payload={})
@@ -470,8 +473,15 @@ def test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged(
         assert storage["status"] == "AVAILABLE", storage
         assert research_input_kept(anchor.binding_hash)
         assert research_input_kept(publication.binding_hash)
+        # The Host may already have retired the unheld predecessor. An unpublished
+        # chunk remains an explicit cleanup target, regardless of that idle turn.
+        unpublished = b"unpublished recovery chunk"
+        digest = blake3_digest(unpublished)
+        orphan = root / "artifacts/feature-panel/chunks" / f"{blake3_filename(digest)}.parquet"
+        orphan.write_bytes(unpublished)
         plan = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED", plan
+        assert orphan.relative_to(root).as_posix() in plan["targets"]
         assert plan["bindings"] == []
         assert not set(plan["targets"]) & published_panel_chunks(
             root, metadata["retained_panel_hashes"]
@@ -538,23 +548,24 @@ def test_unregistered_or_tampered_versions_refuse_before_work(revision_journey, 
     with LocalPortfolioWebSession.from_workspace(root, clock=lambda: NOW) as live:
         registry = live.session.task_control_registry
         before = len(registry.tasks())
+        unregistered = fixture_digest("unregistered research input binding")
         code, _headers, _body = _request(
             live,
             "/api/experiments/controls"
-            f"?research_input_id={anchor.input_id}&input_binding_hash={'f' * 64}",
+            f"?research_input_id={anchor.input_id}&input_binding_hash={unregistered}",
         )
         assert code == 200  # typed refusal body, not a missing route
         bad = _json(
             live,
             "/api/experiments/controls"
-            f"?research_input_id={anchor.input_id}&input_binding_hash={'f' * 64}",
+            f"?research_input_id={anchor.input_id}&input_binding_hash={unregistered}",
         )
         assert bad["status"] == "REFUSED" and "version_not_admitted" in bad["failure_code"]
         bundle = read_factor_bundle(root, publication.binding_hash)
         path = factor_input_paths(root, bundle.binding_hash)[0].parent / "manifest.json"
         original = path.read_bytes()
         try:
-            path.write_bytes(original.replace(bundle.binding_hash.encode(), b"0" * 64))
+            path.write_bytes(original.replace(bundle.binding_hash.encode(), unregistered.encode()))
             with pytest.raises(ValueError):
                 ResearchInputRevisions(live.session).select(anchor.input_id, bundle.binding_hash)
             tampered = _json(

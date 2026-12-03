@@ -1,11 +1,51 @@
 """Goal and committee request fields and their public descriptions."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field
+from pydantic_core import PydanticCustomError
+
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .contracts import RequestFieldModel
+
+_Position = Literal["SUPPORT", "OBJECT", "RESERVE"]
+_Positions = Annotated[dict[str, _Position], Field(max_length=32)]
+
+
+class _PositionRecord(RequestFieldModel):
+    model_config = ConfigDict(extra="forbid")
+    target: str
+    position: _Position
+
+
+def _positions_by_target(value: object) -> object:
+    """Read each listed position once and keep the floor's mapping on the wire."""
+    if not isinstance(value, list):
+        return value
+    positions: dict[str, str] = {}
+    for item in value:
+        if isinstance(item, dict) and item.keys() == {"target", "position"}:
+            target, position = item["target"], item["position"]
+        elif isinstance(item, list | tuple) and len(item) == 2:
+            target, position = item
+        else:
+            raise PydanticCustomError(
+                "committee_positions_shape",
+                "Use a mapping or a list of target-position pairs",
+            )
+        if not isinstance(target, str) or not isinstance(position, str):
+            raise PydanticCustomError(
+                "committee_positions_shape", "Use a target alias and a position as text"
+            )
+        if target in positions and positions[target] != position:
+            raise PydanticCustomError(
+                "committee_positions_conflict",
+                "Positions conflict. Use one position per target in a mapping or list of pairs",
+            )
+        positions[target] = position
+    return positions
 
 
 class CommitteeMessage(RequestFieldModel):
@@ -16,16 +56,20 @@ class CommitteeMessage(RequestFieldModel):
     """STANCE (blind first round), CHALLENGE, REPLY, PASS (a yielded turn); the PM's RULING,
     VERDICT, the person's answer to what the PM handed them (PERSON_ANSWER)."""
     text: str = Field(min_length=1, max_length=4000)
-    """Its words; a holding or point goes by its alias (H3, T2), never a number."""
+    """Its words; identify holdings and points by their aliases (H3, T2)."""
     targets: tuple[str, ...] = Field(default=(), max_length=16)
     """The tension points (T1), holdings (H3) or messages (M4) it is about."""
     reply_to: str | None = Field(default=None, pattern=r"^M[0-9]{1,4}$")
     """The message it answers, which a REPLY (any message), a RULING (a challenge not yet
     ruled) and a PERSON_ANSWER (an item the PM handed the person) name; no other kind."""
-    positions: dict[str, Literal["SUPPORT", "OBJECT", "RESERVE"]] = Field(
-        default_factory=dict, max_length=32
-    )
-    """A stance's position on each agenda point."""
+    positions: Annotated[
+        _Positions,
+        BeforeValidator(
+            _positions_by_target,
+            json_schema_input_type=_Positions | list[tuple[str, _Position] | _PositionRecord],
+        ),
+    ] = Field(default_factory=dict)
+    """A stance's positions by target, as a mapping or as a list of target-position pairs."""
     outcome: (
         Literal["ADOPT", "REJECT", "FOR_THE_PERSON", "PROCEED", "PROCEED_WITH_NOTES", "DECLINE"]
         | None
@@ -42,7 +86,7 @@ class RequestFields(RequestFieldModel):
 
     goal_id: UUID | None = None
     """The goal, by the id its GOAL_OPEN answered with."""
-    goal_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    goal_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The goal's version as last read; a goal that moved since refuses the change."""
     goal_reference_id: str | None = Field(default=None, min_length=1, max_length=64)
     """The reference ID saved in the exact goal revision; only that reference is verified."""
@@ -70,3 +114,6 @@ class RequestFields(RequestFieldModel):
     """One committee message, as its YAML or JSON file."""
     committee_seen: int | None = Field(default=None, ge=0, le=9999, strict=True)
     """The last floor message the reader has seen, by its number (M4 is 4)."""
+    goal_seen: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    """The goal's narrative mark as last read; with `wait_seconds` the narrative answers once
+    its Tasks, record or revision move on from it."""

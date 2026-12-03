@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:46577f5deaa4672876ecf532c4c78c0c35c15f36b546ac7a7991391987fb5a9e",
+   "successor": "blake3:51b6a8dd290f97c5ecf0c15fc0973e504d9c4256b5f71fe0f8c983760caa1109",
+   "change": "Preserve Factor source bindings when opening input views",
+   "reason": "Equal values: a factor experiment's source binding no longer reads as changed when it opens a kept input view on Windows, because the source is stamped after the view opens and the kept view is checked after the stamps compare. Two roles take new implementation identities only because the binder is in their closures. A clean replay matched 47,371 records across 11 listing families, all equal, with equal first-use and next-day outcomes."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:382653966ed09e6c55f6fc3f3aa2d3be3d0d0c85a20028d736a93037d882d6e6",
+   "successor": "blake3:e55723e87889311965568fdc4028815f9e19b0bb16654b01554c97cc39949381",
+   "change": "Preserve Factor source bindings when opening input views",
+   "reason": "Equal values: a factor experiment's source binding no longer reads as changed when it opens a kept input view on Windows, because the source is stamped after the view opens and the kept view is checked after the stamps compare. Two roles take new implementation identities only because the binder is in their closures. A clean replay matched 47,371 records across 11 listing families, all equal, with equal first-use and next-day outcomes."
+  }
+ ]
+}

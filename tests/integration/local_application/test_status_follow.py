@@ -11,6 +11,7 @@ import json
 import os
 import shlex
 import shutil
+import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,7 +35,7 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application import client as client_module
-from alphalattice.interface.local_application import native_bridge
+from alphalattice.interface.local_application import native_bridge, retrieval_environment
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
@@ -131,6 +132,11 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch
         ({"status": "QUEUED", "task_id": "t"}, "PENDING"),
         ({"status": "RUNNING", "task_id": "t"}, "PENDING"),
         ({"lifecycle": "DEFERRED"}, "PENDING"),
+        ({"status": "DEFERRED", "failure_code": "data.daily_bar_not_final"}, "PENDING"),
+        (
+            {"status": "REFUSED", "failure_code": "workspace_data_update.retry_not_due"},
+            "REFUSED",
+        ),
         ({"lifecycle": "REVIEW_PENDING"}, "PENDING"),
         ({"status": "CANCEL_REQUESTED"}, "PENDING"),
         ({"lifecycle": "RECOVERY_REQUIRED"}, "PENDING"),
@@ -145,6 +151,24 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch
         ({"status": "ADMITTED", "task_id": "t"}, "PENDING"),
         ({"status": "EXPERIMENT_PUBLISHED", "lifecycle": "SUCCEEDED"}, "OK"),
         ({"status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}, "OK"),
+    ],
+    ids=[
+        "queued",
+        "running",
+        "deferred-lifecycle",
+        "deferred-provider-reason",
+        "retry-too-early",
+        "review-pending",
+        "cancel-requested",
+        "recovery-required",
+        "blocked",
+        "cancelled",
+        "feature-trial-running",
+        "feature-trial-stopped",
+        "feature-trial-completed",
+        "admitted",
+        "experiment-published",
+        "succeeded",
     ],
 )
 def test_an_outcome_reads_the_task_state_wherever_the_answer_writes_it(
@@ -202,6 +226,7 @@ class _Stub:
     """A client whose Host may be gone for a moment, as a restart leaves it."""
 
     workspace = Path("workspace")
+    connection: SimpleNamespace | None = None
     timeout = goal = None
 
     def __init__(self, answers: list[Any]) -> None:
@@ -219,23 +244,98 @@ class _Stub:
         return {"status": "RECORDED"}
 
 
-def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(monkeypatch) -> None:
+@pytest.mark.proves("local_application.strategy_build_bounds_host_reconnect")
+@pytest.mark.parametrize(
+    ("launch", "returns_after", "new_host", "request_timeout", "loss"),
+    [
+        pytest.param(None, None, False, None, None, id="ordinary-wait-through-restart"),
+        pytest.param("foreground", None, False, None, None, id="foreground-host-ended"),
+        pytest.param("detached", 31.0, True, None, None, id="detached-host-restarts"),
+        pytest.param(
+            "detached", None, True, None, "replacement-timeout", id="detached-replacement-times-out"
+        ),
+        pytest.param("detached", None, False, None, None, id="detached-host-does-not-return"),
+        pytest.param("detached", 3.0, False, None, None, id="same-host-answers-again"),
+        pytest.param("foreground", 12.0, False, 10.0, None, id="foreground-short-request-timeout"),
+        pytest.param("foreground", None, False, 2.0, "timeout", id="foreground-timeout-to-cap"),
+        pytest.param("foreground", 0.5, False, 2.0, None, id="foreground-immediate-status"),
+        pytest.param("detached", None, False, None, "budget", id="review-host-stopped-by-budget"),
+        pytest.param("detached", None, False, None, "idle", id="review-host-stopped-idle"),
+        pytest.param("foreground", None, False, None, "crash", id="review-host-crashed"),
+        pytest.param("detached", None, False, None, "kill", id="review-host-killed"),
+    ],
+)
+def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
+) -> None:
+    if launch is None:
+        _assert_ordinary_wait_through_host_restart(monkeypatch)
+    else:
+        _assert_strategy_build_after_host_loss(
+            monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
+        )
+
+
+def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
     """requirement (WK): without --max-wait the follow waits until the Task ends, a
     Host that stopped or restarted included, and ends with one line: the event and its read."""
 
+    from alphalattice.interface.local_application import thin_cli
+
+    assert thin_cli.select(["first-use", "prepare", "--max-wait", "60"], Path.cwd()) is None
     task_id = str(uuid4())
+    running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
     stub = _Stub(
-        [
-            {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id},
-            client_module.LocalResearchClientError("local_client.service_not_running"),
-            {"status": "REFUSED", "refused": "local_web.external_token_invalid"},
-            {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id},
-        ]
+        [running, lost, {"status": "REFUSED", "refused": "local_web.external_token_invalid"}, lost]
     )
+    build = "0.2.12", "blake3:" + "a" * 64
+    on_disk = [(1, 1, 1, 1, 1)]  # every input's stamp, as the file-trust owner reads it
+    monkeypatch.setattr(
+        thin_cli.FileDigestTrust, "stamp", staticmethod(lambda _path, **_: on_disk[0])
+    )
+    thin_cli._build.cache_clear()  # a new waiter process: no build read and no stamp accepted
+    thin_cli._process_stamp.cache_clear()
+    accepted = thin_cli._read_stamp()
+    monkeypatch.setattr(thin_cli, "host_build", lambda: build)
+    monkeypatch.setattr(thin_cli, "host_build_stamp", lambda: accepted)  # the build it would hash
+    assert thin_cli.matches_host_build(*build, accepted)  # the waiter takes its build by stamp
+    on_disk[0] = (2, 2, 2, 2, 2)  # an ordinary checkout update; a restarted Host publishes it
+    changed = thin_cli._read_stamp()
+    assert changed != accepted
+    records = {}
+    for port, (version, code, stamp) in enumerate(
+        [(build[0], "blake3:" + "b" * 64, changed), (None, None, None), (*build, None)], start=40001
+    ):
+        descriptor = client_module.LocalResearchConnection(
+            workspace=str(stub.workspace.resolve()),
+            workspace_id="test",
+            url=f"http://127.0.0.1:{port}",
+            instance="0" * 32,
+            token="0" * 32,
+            build_version=version,
+            build_code=code,
+            build_stamp=stamp,
+        )
+        records[descriptor.url] = descriptor
+    discovery = iter(records.values())
+    contacted = []
+
+    def read(_cls, _workspace):
+        return next(discovery)
+
+    def answer(replacement, document, **_options):
+        contacted.append(replacement.connection.url)
+        assert document["operation"] == "STATUS"
+        return ended
+
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
+    monkeypatch.setattr(client_module.LocalResearchConnection, "read", classmethod(read))
+    monkeypatch.setattr(client_module.LocalResearchClient, "request", answer)
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]
+    assert contacted == ["http://127.0.0.1:40003"]
     assert final["lifecycle"] == "SUCCEEDED" and outcome_of(final) == "OK"
     event = final["wait_event"]
     assert event["event"] == "ENDED" and event["task_id"] == task_id
@@ -243,6 +343,112 @@ def test_the_waiter_never_ends_on_a_timer_and_waits_out_a_host_restart(monkeypat
     # The installed command and the workspace, as every printed command starts.
     assert event["read"].startswith("alphalattice ") and "--workspace" in event["read"]
     assert len(stub.sent) == 4
+    thin_cli._process_stamp.cache_clear()
+
+
+def _assert_strategy_build_after_host_loss(
+    monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
+):
+    """A missing Host cannot make a strategy build or review publish a stale Task status."""
+    from alphalattice.control.product_host.composition.web_launcher import READY_SECONDS
+
+    task = str(uuid4())
+    admission = {"status": "TASK_ADMITTED", "task_id": task, "lifecycle": "QUEUED"}
+    running = {"status": "RUNNING", "task_id": task, "lifecycle": "RUNNING"}
+    finished = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
+    clock = [0.0]
+    reads = []
+    controls = []
+    lost = (
+        "local_client.connection_lost_task_may_still_run"
+        if loss in {"budget", "crash"}
+        else "local_client.service_not_running"
+    )
+
+    class Host:
+        workspace = tmp_path
+        goal = None
+        connection = SimpleNamespace(launch=launch)
+        timeout = request_timeout or client_module.DEFAULT_HTTP_WAIT_SECONDS
+
+        def request(self, request, *, timeout=None):
+            if request["operation"] == "RESEARCH_STRATEGY_CONTROLS":
+                controls.append(self)
+                return {"status": "REFUSED" if new_host and self is not replacement else "OK"}
+            reads.append(request)
+            if request_timeout is not None or (
+                loss == "replacement-timeout" and self is replacement
+            ):
+                # A serving Host can hold STATUS at the same stage until its requested
+                # wait ends. The socket has its own, possibly shorter, reply budget.
+                response_time = request.get("wait_seconds", 0.0) + 0.25
+                socket_budget = max(0.1, min(self.timeout, timeout))
+                if (
+                    loss in {"timeout", "replacement-timeout"}
+                    or response_time > socket_budget
+                    or (request_timeout == 10.0 and len(reads) == 1)
+                ):
+                    clock[0] += socket_budget
+                    raise client_module.LocalResearchClientError(
+                        "local_client.connection_lost_task_may_still_run"
+                    ) from TimeoutError("still waiting for a reply")
+                clock[0] += response_time
+                return finished if clock[0] >= returns_after else running
+            if len(reads) == 1:
+                return running
+            if (
+                returns_after is not None
+                and clock[0] >= returns_after
+                and (not new_host or self is replacement)
+            ):
+                return finished
+            raise client_module.LocalResearchClientError(lost)
+
+    host, replacement = Host(), Host()
+
+    def reconnect(*_args, **_kwargs):
+        if new_host and (returns_after is None or clock[0] >= returns_after):
+            return replacement
+        raise client_module.LocalResearchClientError("local_client.service_not_running")
+
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        client_module, "pause", lambda value: clock.__setitem__(0, clock[0] + value)
+    )
+    monkeypatch.setattr(client_module, "LocalResearchClient", reconnect)
+    chain = client_module._Chain(
+        host,
+        "book_review" if loss else "strategy_build",
+        5.0 if loss == "timeout" else 3600.0,
+        receipt=lambda *_: None,
+    )
+    answer = chain.followed("training", admission)
+    read = {"operation": "STATUS", "task_id": task}
+    assert all({k: v for k, v in item.items() if k != "wait_seconds"} == read for item in reads)
+    if returns_after is not None:
+        assert answer is None and chain.followed_answer["lifecycle"] == "SUCCEEDED"
+        assert chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"}) == {
+            "status": "OK"
+        }
+        assert controls == [replacement if new_host else host]
+        if request_timeout is None:
+            assert clock[0] == returns_after
+        else:
+            assert len(reads) >= 2 and clock[0] >= returns_after
+            expected_wait = 5.0 if request_timeout == 10.0 else None
+            assert {item.get("wait_seconds") for item in reads} == {expected_wait}
+    elif loss == "timeout":
+        assert outcome_of(answer) == "PENDING"
+        assert answer.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
+        assert clock[0] == 5.0
+    else:
+        assert answer["status"] == "REFUSED"
+        assert answer["failure_code"] == "local_client.connection_lost_task_may_still_run"
+        assert answer["next_requests"]["read"] == read
+        assert "lifecycle" not in answer
+        assert clock[0] == (0 if launch == "foreground" else READY_SECONDS)
+        if loss == "replacement-timeout":
+            assert len(reads) > 2
 
 
 def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypatch) -> None:
@@ -266,13 +472,38 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypat
     assert len(stub.sent) == 2
 
 
-def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> None:
-    """A wait on each stage returns as a stage is verified."""
+def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:
+    """A wait on each stage returns as a stage is verified; a preparation's listings are said
+    as each chunk lands, each with its preview as read then, and never end the wait. A Host
+    lost at that read leaves the preview's request, and the next status read rides it out."""
 
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    preview = {"operation": "PREPARATION_PREVIEW", "task_id": task_id}
+    loading = {**running, "current_stage": "prepare_data", "preview": preview}
+    seen = {
+        "status": "PREVIEW",
+        "task_id": task_id,
+        "preliminary": True,
+        "state": "25 of 100 listings loaded; preliminary",
+        "universe": {"listings": 100, "by_index": {"SP500": 100}},
+        "market": {"candidates": 100, "loaded": 25, "listings": [{"symbol": "AAA"}]},
+    }
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
     stub = _Stub(
         [
+            {
+                **loading,
+                "verified_stage_count": 1,
+                "progress": {"candidates": 100, "raw_ready": 25},
+            },
+            seen,
+            {
+                **loading,
+                "verified_stage_count": 1,
+                "progress": {"candidates": 100, "raw_ready": 50},
+            },
+            lost,
             {**running, "verified_stage_count": 2, "total_stage_count": 5},
             {**running, "verified_stage_count": 3, "total_stage_count": 5},
         ]
@@ -282,7 +513,24 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> Non
     final = client_module._follow(stub, held, None, each_stage=True)  # type: ignore[arg-type]
     event = final["wait_event"]
     assert (event["event"], event["verified_stage_count"]) == ("STAGE_VERIFIED", 3), event
-    assert outcome_of(final) == "PENDING" and len(stub.sent) == 2
+    assert outcome_of(final) == "PENDING"
+    assert [sent["operation"] for sent in stub.sent] == [
+        "STATUS",
+        "PREPARATION_PREVIEW",
+        "STATUS",
+        "PREPARATION_PREVIEW",
+        "STATUS",
+        "STATUS",
+    ]
+    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    chunks = [line for line in said if "listings_loaded" in line]
+    assert [line["listings_loaded"] for line in chunks] == [
+        "25 of 100 listings loaded; preliminary",
+        "50 of 100 listings loaded; preliminary",
+    ]
+    assert all(line["current_stage"] == "prepare_data" for line in chunks)
+    assert [line["preview"] for line in chunks] == [client_module.compact_display(seen), preview]
+    assert all("preview" not in line for line in said if line not in chunks)
     ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
     stub = _Stub([{**ended, "verified_stage_count": 5, "total_stage_count": 5}])
     final = client_module._follow(stub, held, None, each_stage=True)  # type: ignore[arg-type]
@@ -292,48 +540,70 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch) -> Non
         client_module._wait(stub, SimpleNamespace(**vars(goal), each_stage=True))  # type: ignore[arg-type]
 
 
-def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys) -> None:
-    """requirement (WK): --max-wait, set just under a command cap, ends the wait as pending;
-    it is refused when not above zero."""
-
+@pytest.mark.parametrize("end", ["cap", "host-loss", "replacement"])
+def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) -> None:
+    """The CLI keeps the follow outcome and reads storage only from its answering Host."""
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    ended = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
     storage = {"reclaimable_bytes": 7}
-    stub = _Admitting(
-        {},
-        [
-            running,
-            running,
-            dict(running, status="SUCCEEDED", lifecycle="SUCCEEDED", storage=storage),
-        ],
-        tmp_path,
-    )
+    lost = client_module.LocalResearchClientError("local_client.service_not_running")
+    shelf = {**ended, "storage": storage}
+    stub = _Admitting({}, [running, running if end == "cap" else lost, shelf], tmp_path)
+    stub.connection = SimpleNamespace(launch="foreground" if end == "host-loss" else "detached")
+    replacement = _Admitting({}, [ended, shelf], tmp_path)
+    replacement_read = replacement.request
     now = 0.0
     read = stub.request
 
+    def read_replacement(document, timeout=None):
+        if document.get("status_section") == "storage":
+            assert timeout == 10.0 - now
+        return replacement_read(document, timeout)
+
+    monkeypatch.setattr(replacement, "request", read_replacement)
+
     def request(document, timeout=None):
         nonlocal now
-        if document.get("wait_seconds"):
+        if end == "cap" and document.get("wait_seconds"):
             now += 1.0
         return read(document, timeout)
 
     monkeypatch.setattr(stub, "request", request)
     monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(client_module, "pause", advance)
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: stub)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: replacement)
     output = tmp_path / "answer.json"
-    command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait", "1"]
+    command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait"]
     exit_code = main(
-        [*command, "--section", "storage", "--output", str(output)],
+        [*command, "1" if end == "cap" else "10", "--section", "storage", "--output", str(output)],
         serve=lambda _: pytest.fail("no serve"),
     )
     final = json.loads(output.read_text("utf-8"))
-    assert final.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
-    event = final["wait_event"]
-    assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
-    assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
-    assert final["storage"] == storage and exit_code == 3
-    assert json.loads(capsys.readouterr().out)["data"]["value"] == storage
-    assert [d.get("status_section") for d in stub.sent] == [None, None, "storage"]
+    reported = json.loads(capsys.readouterr().out)
+    if end == "replacement":
+        assert final.get("storage") == storage and exit_code == 0
+        assert reported["data"]["value"] == storage
+        assert [d.get("status_section") for d in replacement.sent] == [None, "storage"]
+    elif end == "host-loss":
+        assert final.get("failure_code") == "local_client.connection_lost_task_may_still_run"
+        assert outcome_of(final) == "REFUSED"
+        assert "storage" not in final and not replacement.sent
+    else:
+        assert final.get("wait_status") == "MAX_WAIT_TASK_CONTINUES"
+        event = final["wait_event"]
+        assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
+        assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
+        assert "storage" not in final and exit_code == 3
+    assert [d.get("status_section") for d in stub.sent] == [None, None]
+    if end != "cap":
+        return
 
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     with pytest.raises(client_module.LocalResearchClientError, match="max_wait_invalid"):
@@ -360,6 +630,7 @@ def test_a_goal_wait_ends_on_the_next_task_end_it_did_not_see_begin(monkeypatch)
     def narrative(*tasks: tuple[str, str]) -> dict[str, Any]:
         return {
             "status": "GOAL_NARRATIVE",
+            "narrative_mark": "0" * 16,
             "state": "OPEN",
             "record": {
                 "tasks": [{"task_id": t, "state": s} for t, s in tasks],
@@ -378,7 +649,9 @@ def test_a_goal_wait_ends_on_the_next_task_end_it_did_not_see_begin(monkeypatch)
     final = client_module._wait_for_goal(stub, goal, None)  # type: ignore[arg-type]
     event = final["wait_event"]
     assert (event["event"], event["task_id"], event["goal_id"]) == ("NEEDS_DECISION", new, goal)
-    assert all(d == {"operation": "GOAL_NARRATIVE", "goal_id": goal} for d in stub.sent)
+    first = {"operation": "GOAL_NARRATIVE", "goal_id": goal}
+    moved = {**first, "wait_seconds": client_module.HOST_WAIT, "goal_seen": "0" * 16}
+    assert stub.sent == [first, moved, moved]  # each later read waits at the Host on the mark
 
 
 def test_a_goal_wait_ends_on_the_next_message_under_the_goal(monkeypatch) -> None:
@@ -399,6 +672,7 @@ def test_a_goal_wait_ends_on_the_next_message_under_the_goal(monkeypatch) -> Non
     def narrative(*messages: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "GOAL_NARRATIVE",
+            "narrative_mark": "0" * 16,
             "state": "OPEN",
             "record": {"tasks": [], "conversation": list(messages)},
         }
@@ -448,6 +722,7 @@ def test_a_goal_wait_wakes_only_for_its_own_messages(monkeypatch) -> None:
     def narrative(*messages: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "GOAL_NARRATIVE",
+            "narrative_mark": "0" * 16,
             "state": "OPEN",
             "record": {"tasks": [], "conversation": list(messages)},
         }
@@ -490,6 +765,7 @@ def test_every_waiter_ends_on_a_deferral_with_its_retry_time_and_resume(monkeypa
     def narrative(state: str) -> dict[str, Any]:
         return {
             "status": "GOAL_NARRATIVE",
+            "narrative_mark": "0" * 16,
             "state": "OPEN",
             "record": {"tasks": [{"task_id": task_id, "state": state}], "conversation": []},
         }
@@ -555,6 +831,8 @@ def test_a_deferred_tasks_status_names_its_retry_time_and_resume() -> None:
         "read": {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(task_id)},
     }
     assert "provider" in str(body["detail"])
+    # A preparation's read names its preview, a read to send when the person asks.
+    assert body["preview"] == {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
     recovery = {"operation": "TASK_RECOVERY", "task_id": str(task_id)}
     assert host._deferred_way("research_experiment", task_id) == {
         "next_requests": {"recovery": recovery}
@@ -653,7 +931,7 @@ def test_a_pending_plan_explains_validation_once_without_changing_json_stdout(
         return SimpleNamespace(
             start=start,
             cancel=lambda: finished.append("cancel"),
-            join=lambda: finished.append("join"),
+            join=lambda timeout=None: finished.append("join"),
         )
 
     monkeypatch.setattr(client_module, "Timer", timer)
@@ -706,7 +984,9 @@ class _Admitting(_Stub):
         return {}
 
 
-def _wait_with_output(tmp_path: Any, monkeypatch: Any, answers: list[Any]) -> tuple[Any, str]:
+def _wait_with_output(
+    tmp_path: Any, monkeypatch: Any, answers: list[Any], *, wait: bool = True
+) -> tuple[Any, str]:
     from alphalattice.interface.local_application.cli import main as client_main
 
     task_id = str(uuid4())
@@ -717,7 +997,9 @@ def _wait_with_output(tmp_path: Any, monkeypatch: Any, answers: list[Any]) -> tu
     document = tmp_path / "request.json"
     document.write_text(json.dumps({"operation": "EXPERIMENT_RUN"}), encoding="utf-8")
     output = tmp_path / "answer.json"
-    argv = ["--workspace", str(tmp_path), "request", "--file", str(document), "--wait"]
+    argv = ["--workspace", str(tmp_path), "request", "--file", str(document)]
+    if wait:
+        argv.append("--wait")
     client_main([*argv, "--output", str(output)], serve=lambda _: pytest.fail("no serve"))
     return output, task_id
 
@@ -734,23 +1016,30 @@ def test_an_interrupted_wait_keeps_the_admitted_task_in_its_output(tmp_path, mon
     assert saved["status"] == "TASK_ADMITTED" and saved["task_id"]
 
 
+@pytest.mark.parametrize("wait", [True, False], ids=["follow", "background"])
 def test_a_finished_wait_replaces_the_admission_with_its_final_answer(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, wait
 ) -> None:
     """requirement: the final answer takes the admission's place in `--output`, and the
     envelope names the file."""
 
     answers = [{"status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}]
-    output, task_id = _wait_with_output(tmp_path, monkeypatch, answers)
+    output, task_id = _wait_with_output(tmp_path, monkeypatch, answers, wait=wait)
     saved = json.loads(output.read_text(encoding="utf-8"))
-    assert saved["lifecycle"] == "SUCCEEDED" and saved["admission"]["task_id"] == task_id
+    envelope = json.loads(capsys.readouterr().out)
     assert not output.with_name(output.name + ".tmp").exists()
-    assert json.loads(capsys.readouterr().out)["output_file"] == str(output.resolve())
+    assert envelope["output_file"] == str(output.resolve())
+    if wait:
+        assert saved["lifecycle"] == "SUCCEEDED" and saved["admission"]["task_id"] == task_id
+    else:
+        assert saved["lifecycle"] == "QUEUED" and saved["task_id"] == task_id
+        assert f"activity wait --task {task_id}" in envelope["next_commands"]["wait"]
 
 
 def _goal_narrative(task: str, state: str) -> dict[str, Any]:
     return {
         "status": "GOAL_NARRATIVE",
+        "narrative_mark": "0" * 16,
         "state": "OPEN",
         "record": {"tasks": [{"task_id": task, "state": state}], "conversation": []},
     }
@@ -873,26 +1162,33 @@ def test_a_request_reads_a_completed_trial_once() -> None:
     assert reads == ["done", "running", "running", "done"]
 
 
-def test_a_goal_wait_capped_before_its_first_read_is_pending(monkeypatch) -> None:
-    """regression (the user's review at de555b07): `activity wait --goal G --max-wait 1`
-    whose first goal read met a stopped Host answered `MAX_WAIT_REACHED` as OK, exit 0, where
-    the Task waiter answers PENDING, exit 3. Both are pending."""
+@pytest.mark.proves("local_application.strategy_build_bounds_host_reconnect")
+def test_goal_and_status_waits_name_a_host_loss_before_the_first_read(monkeypatch) -> None:
+    """Goal and Task waiters preserve their subject after a lost first read."""
 
     down = client_module.LocalResearchClientError("local_client.service_not_running")
     clock = {"now": 0.0}
     monkeypatch.setattr(client_module.time, "monotonic", lambda: clock["now"])
     monkeypatch.setattr(client_module.time, "sleep", lambda s: clock.update(now=clock["now"] + s))
     goal_stub = _Stub(itertools.repeat(down))  # type: ignore[arg-type]
+    goal_stub.connection = SimpleNamespace(launch="foreground")
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: goal_stub)
-    capped = client_module._wait_for_goal(goal_stub, str(uuid4()), 0.05)  # type: ignore[arg-type]
-    assert capped["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert outcome_of(capped) == "PENDING"
+    goal = str(uuid4())
+    capped = client_module._wait_for_goal(goal_stub, goal, 0.05)  # type: ignore[arg-type]
+    assert capped.get("failure_code") == "local_client.connection_lost_task_may_still_run"
+    assert capped["next_requests"]["read"] == {"operation": "GOAL_SHOW", "goal_id": goal}
+    assert outcome_of(capped) == "REFUSED"
     task_stub = _Stub(itertools.repeat(down))  # type: ignore[arg-type]
+    task_stub.connection = SimpleNamespace(launch="foreground")
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: task_stub)
-    admitted = {"status": "TASK_ADMITTED", "task_id": str(uuid4()), "lifecycle": "QUEUED"}
-    followed = client_module._follow(task_stub, admitted, 0.05)  # type: ignore[arg-type]
-    assert followed["wait_event"]["event"] == "MAX_WAIT_REACHED"
-    assert outcome_of(followed) == "PENDING"
+    task = str(uuid4())
+    args = SimpleNamespace(
+        task_id=task, goal_id=None, max_wait=0.05, notify=None, _follow_receipt=lambda *_: None
+    )
+    followed = client_module._wait(task_stub, args)  # type: ignore[arg-type]
+    assert followed["failure_code"] == capped["failure_code"]
+    assert followed["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
+    assert outcome_of(followed) == "REFUSED"
 
 
 def test_a_read_followed_to_its_end_reads_its_selection_again(monkeypatch) -> None:
@@ -943,6 +1239,7 @@ class _ScriptedHost:
         self.prepared_request: dict[str, Any] | None = None
         self.failure: dict[str, Any] | None = None
         self.empty = False
+        self.bundle_text = "Read the packet.\n"
 
     def activity(self) -> dict[str, Any]:
         return {"observer": {"codex_queue": {"present": True}}}
@@ -951,6 +1248,8 @@ class _ScriptedHost:
         self.sent.append(document)
         book = {"result_hash": "b" * 64}
         match document["operation"]:
+            case "ACTIVITY_LIST":
+                return self.activity()
             case "CONTROLS":
                 return {
                     "status": "CONTROLS",
@@ -1087,6 +1386,12 @@ class _ScriptedHost:
             case "WAKE_REGISTER":
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "ANALYST_READS":
+                if "analyst_reads_bytes" in document:
+                    return analyst_reads_answer(
+                        self.workspace,
+                        document["analyst_reads_bundles"],
+                        bundle_bytes=document["analyst_reads_bytes"],
+                    )
                 return analyst_reads_answer(self.workspace, document["analyst_reads_bundles"])
             case "AGENT_BUNDLE_PREPARE":
                 return {
@@ -1094,7 +1399,7 @@ class _ScriptedHost:
                     "agent_role": "ANALYST",
                     "bundle_directory": document["bundle_directory"],
                     "index": "README.md",
-                    "files": [{"name": "README.md", "text": "Read the packet.\n"}],
+                    "files": [{"name": "README.md", "text": self.bundle_text}],
                     "next_requests": {"submit": {"operation": "AGENT_ANSWER_SUBMIT"}},
                 }
         raise AssertionError(document)
@@ -1110,7 +1415,10 @@ def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
     )
 
 
-@pytest.mark.parametrize("preparation", ["ready", "pending-again", "pending-at-cap"])
+@pytest.mark.parametrize(
+    "preparation",
+    ["ready", "pending-again", "pending-at-cap", "closed-output", "oversized", "no-bundles"],
+)
 def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preparation: str
 ) -> None:
@@ -1127,7 +1435,11 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
     marker.unlink()
     host = _ScriptedHost(tmp_path / "workspace")
-    host.second_pending = preparation != "ready"
+    host.second_pending = preparation.startswith("pending-")
+    if preparation == "oversized":
+        host.bundle_text = "x" * 196_608
+        set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
+    host.empty = preparation == "no-bundles"
     if preparation == "pending-at-cap":
         tick = 0.0
         request = host.request
@@ -1147,7 +1459,28 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "detail": "AAPL filing rejected heading_path",
         "next_action": "REPORT_THE_CAUSE_AND_READ_COVERAGE",
     }
-    answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+
+    if host.empty:
+        host.failure = None
+
+    class ClosingPipe:
+        def write(self, value: str) -> int:
+            if (tmp_path / "analysts" / "analyst-u1" / "README.md").is_file():
+                raise BrokenPipeError("the reader closed after the first bundle")
+            return len(value)
+
+        def flush(self) -> None:
+            pass
+
+    try:
+        with monkeypatch.context() as output:
+            if preparation == "closed-output":
+                pipe = ClosingPipe()
+                output.setattr(client_module.sys, "stdout", pipe)
+                output.setattr(client_module.sys, "stderr", pipe)
+            answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+    except BrokenPipeError:
+        pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
         assert answer["wait_status"] == "MAX_WAIT_TASK_CONTINUES"
         assert answer["wait_event"]["event"] == "MAX_WAIT_REACHED"
@@ -1160,6 +1493,21 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert answer["book_review"]["stopped_at"] == "evidence_prepared"
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
+    if preparation == "no-bundles":
+        assert (answer["status"], answer["next_action"]) == ("EVIDENCE_PREPARED", "READ_EVIDENCE")
+        assert answer["analyst_bundles"] == []
+        assert "ask_now" not in answer
+        assert not any(doc["operation"] == "ANALYST_READS" for doc in host.sent)
+        return
+    if preparation == "oversized":
+        assert answer["next_action"] == "ASK_THE_PERSON_ONCE"
+        question = answer["person_questions"][0]
+        assert set(question["choices"]) == {"SUBAGENTS"}
+        assert "393,216 bytes" in question["words"]
+        assert "300,000 bytes" in question["words"]
+        assert "minutes" in question["words"]
+        assert "--mode SUBAGENTS " in answer["ask_now"][-1]
+        return
     assert answer["evidence"].get("failed_units") == [host.failure]
     if preparation == "pending-again":
         assert answer["evidence"]["evidence_as_of"] == "2026-10-12T12:01:00+00:00"
@@ -1167,7 +1515,12 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
 
     # regression (a daily asked in its own words): two bundles ask the coded question first.
     assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
-    assert answer["person_questions"][0]["code"] == "review.analyst_reads"
+    question = answer["person_questions"][0]
+    assert question["code"] == "review.analyst_reads"
+    assert set(question["choices"]) == {"SUBAGENTS", "IN_SESSION"}
+    assert "34 bytes" in question["words"] and "300,000 bytes" in question["words"]
+    assert "minutes" in question["choices"]["SUBAGENTS"]["en"]
+    assert "minutes" in question["choices"]["IN_SESSION"]["en"]
     assert "--bundles 2 " in answer["ask_now"][-1]
     assert answer["detail"] == REVIEW_DETAIL["ASK_THE_PERSON_ONCE"]  # no Analyst starts yet
     assert [step["step"] for step in answer["steps"]] == [
@@ -1338,6 +1691,7 @@ class _ReviewHost:
         self.sent: list[dict[str, Any]] = []
         self.correct = correct
         self.places, self.queued = places, set[str]()
+        self.held = set[str]()  # directories an earlier attempt's bundle holds
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.sent.append(document)
@@ -1394,6 +1748,11 @@ class _ReviewHost:
                         }
                     },
                 }
+            case "AGENT_BUNDLE_PREPARE" if document["bundle_directory"] in self.held:
+                return {
+                    "status": "REFUSED",
+                    "failure_code": "agent_bundle.directory_holds_another_bundle",
+                }
             case "AGENT_BUNDLE_PREPARE":
                 return {
                     "status": "AGENT_BUNDLE_READY",
@@ -1429,16 +1788,73 @@ def _continue_args(root: Path, **fields: Any) -> SimpleNamespace:
     )
 
 
-def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(tmp_path: Path) -> None:
+@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
+def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
+    tmp_path: Path, partial: bool
+) -> None:
     """requirement: one call submits every Analyst answer within the Host's
     waiting places, follows each publication, and writes the CRO's offered bundle with its
     answer path and submit command."""
     host = _ReviewHost(tmp_path / "workspace", places=1)
-    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2")
+    root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
+    if partial:
+        set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
+        workspace = host.workspace.resolve()
+        (root / "workspace.json").write_bytes(
+            (json.dumps({"workspace": str(workspace)}) + "\n").encode()
+        )
+        request = host.request
+
+        def pending(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+            if document["operation"] == "ANALYST_READS":
+                if "analyst_reads_bundles" not in document:
+                    return analyst_reads_answer(host.workspace)
+                assert document["analyst_reads_bundles"] == 1
+                return analyst_reads_answer(
+                    host.workspace,
+                    document["analyst_reads_bundles"],
+                    bundle_bytes=document.get("analyst_reads_bytes"),
+                )
+            if document["operation"] != "EVIDENCE_CRO":
+                return request(document, timeout)
+            return {
+                "coverage_progress": {
+                    "units": [
+                        {"unit_id": "u1", "state": "ANALYZED"},
+                        {"unit_id": "u2", "state": "PREPARED"},
+                    ]
+                },
+                "next_requests": {
+                    "analyst_bundle_u2": {
+                        "operation": "AGENT_BUNDLE_PREPARE",
+                        "agent_role": "ANALYST",
+                        "evidence_unit_id": "u2",
+                        **host.BOOK,
+                    }
+                },
+            }
+
+        host.request = pending
     (tmp_path / "cro").mkdir()
     answer = client_module._continue_steps(  # type: ignore[arg-type]
         host, _continue_args(root, cro_root=tmp_path / "cro")
     )
+
+    if partial:
+        assert (root / "analyst-u2" / "README.md").is_file()
+        assert (answer["status"], answer["next_action"]) == (
+            "BOOK_REVIEW_READY",
+            "READ_EACH_BUNDLE_HERE",
+        )
+        assert answer["analyst_reads"] == "IN_SESSION" and "ask_now" not in answer
+        assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u2"]
+        assert [receipt["task_id"] for receipt in answer["receipts"]] == ["t-analyst-u1"]
+        assert [d["agent_role"] for d in host.sent if d["operation"] == "AGENT_BUNDLE_PREPARE"] == [
+            "ANALYST"
+        ]
+        assert json.loads((root / "analyst-u1" / "answer.json").read_bytes()) == {"findings": []}
+        assert not list((tmp_path / "cro").iterdir())
+        return
 
     assert answer["status"] == "CRO_BUNDLE_READY" and answer["next_action"] == "DISPATCH_CRO"
     # The second answer met a full queue: the first publication was followed, then it was sent.
@@ -1460,6 +1876,48 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(tmp_pat
     repeated = client_module._continue_steps(host, _continue_args(root, cro_root=tmp_path / "cro"))
     assert repeated["cro_bundle"] == bundle
     assert (tmp_path / "cro" / "answer.json").read_bytes() == b"{}\n"
+    # A retry whose folder holds an earlier attempt's bundle: the new one goes in a folder inside
+    # it, named in the reply, and the earlier one is left as it was.
+    host.held.add(str((tmp_path / "cro").resolve()))
+    retried = client_module._continue_steps(host, _continue_args(root, cro_root=tmp_path / "cro"))
+    retry = (tmp_path / "cro").resolve() / "retry-2"
+    assert retried["status"] == "CRO_BUNDLE_READY", retried
+    assert Path(retried["cro_bundle"]["bundle_directory"]) == retry
+    assert retried["cro_bundle"]["answer_file"] == str(retry / "answer.json")
+    assert (retry / "README.md").read_text(encoding="utf-8") == "Read the dossier.\n"
+    assert (tmp_path / "cro" / "answer.json").read_bytes() == b"{}\n"
+
+    def cro_folder() -> Path:
+        args = _continue_args(root, cro_root=tmp_path / "cro")
+        return Path(client_module._continue_steps(host, args)["cro_bundle"]["bundle_directory"])
+
+    # The same retry again continues its own folder; a parent the Host takes again stays valid.
+    assert cro_folder() == retry and not (retry.parent / "retry-3").exists()
+    host.held.clear()
+    assert cro_folder() == retry.parent
+    # Only a free name or a real folder is a retry folder: a file and a dangling link at retry
+    # names are passed, and nothing is bound outside.
+    host.held.update({str(retry.parent), str(retry)})
+    (retry.parent / "retry-3").write_text("kept", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _link_directory(retry.parent / "retry-4", outside)
+    outside.rmdir()
+    assert cro_folder() == retry.parent / "retry-5" and not outside.exists()
+    assert (retry.parent / "retry-3").read_text(encoding="utf-8") == "kept"
+    sent = {d.get("bundle_directory") for d in host.sent}
+    passed = (retry.parent / "retry-3", retry.parent / "retry-4", outside)
+    assert not sent & {str(path) for path in passed}
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    """A directory link made without privilege: a junction on Windows, a symlink elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        return
+    link.symlink_to(target, target_is_directory=True)
 
 
 def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Path) -> None:
@@ -1511,6 +1969,23 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     the answer is Evidence's state with the strategy's activation offer and reviewed holdings."""
     host = _ReviewHost(tmp_path / "workspace")
     root = _answers(tmp_path, "cro") / "cro"
+    (root / "workspace.json").write_text(
+        json.dumps({"workspace": str(host.workspace.resolve())}) + "\n", encoding="utf-8"
+    )
+    request = host.request
+    other_offer = analyst_reads_answer(host.workspace, 2, bundle_bytes=300_001)
+
+    def with_other_pending(document, timeout=None):
+        if document["operation"] == "ANALYST_READS":
+            return {
+                "status": "ANALYST_READS",
+                "pending_analyst_reads": {
+                    key: other_offer[key] for key in ("ask_now", "person_questions")
+                },
+            }
+        return request(document, timeout)
+
+    host.request = with_other_pending
     answer = client_module._continue_steps(  # type: ignore[arg-type]
         host, _continue_args(root, package="pkg")
     )
@@ -1519,6 +1994,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     assert answer["evidence"]["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
     assert answer["activation"]["review_holdings"] == {"positions": []}
     assert answer["next_requests"] == {"activate": {"operation": "STRATEGY_ACTIVATE"}}
+    assert host.sent[0]["operation"] == "AGENT_ANSWER_SUBMIT"
 
 
 class _FirstUseHost:
@@ -1533,6 +2009,7 @@ class _FirstUseHost:
         self.stopped, self.resumes = list(stopped), 1
         self.sent: list[dict[str, Any]] = []
         self.forward: dict[str, Any] = {"status": "NO_RESEARCH_STRATEGY_INSTALLED"}
+        self.forwards: list[dict[str, Any]] = []  # one per installed package, when set
         self.goals = GoalApplication(
             GoalStore(workspace / "artifacts", "client-goal"),
             lambda: datetime(2026, 10, 10, tzinfo=UTC),
@@ -1566,7 +2043,10 @@ class _FirstUseHost:
                     "next_requests": {**offers, **confirm},
                 }
             case "WORKSPACE_SHOW":
-                return {"intents": [{"flow": "RUN_FORWARD", **self.forward}]}
+                # An input's flows follow the RUN_FORWARD intents, without a `flow` of their own.
+                inputs = {"research_input_id": "in-1", "flows": []}
+                forwards = self.forwards or [{"flow": "RUN_FORWARD", **self.forward}]
+                return {"intents": [*forwards, inputs]}
             case "WORKSPACE_PREPARE_PLAN" if self.prepared:
                 return {"status": "ALREADY_PREPARED", "inputs": [{"input_id": "in-1"}]}
             case "WORKSPACE_PREPARE_PLAN":
@@ -1586,7 +2066,7 @@ class _FirstUseHost:
 
 
 def _first_use(
-    host: _FirstUseHost, named: str = "2026-10-12", *, setup_ready: bool = True
+    host: _FirstUseHost, named: str = "2026-10-12", *, setup_ready: bool = True, **fields: Any
 ) -> dict[str, Any]:
     """Run the first use; its agent setup counts as filled unless the test reads the real gate
     (a fresh checkout, as on GitHub's runners, has no installed command or retrieval runtime)."""
@@ -1596,6 +2076,7 @@ def _first_use(
         max_wait=None,
         notify=None,
         output=None,
+        **fields,
     )
     reading = native_bridge.setup_reading
 
@@ -1650,29 +2131,6 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     assert sent == [offer]
 
 
-def test_a_first_use_opens_its_goal_from_the_sentence_and_stops_at_its_data_issues(
-    tmp_path: Path,
-    setup_done: dict[str, str],
-) -> None:
-    """One first use opens its dated goal, codes the person question and stops at data issues."""
-    host = _FirstUseHost(tmp_path / "workspace")
-    stopped = _first_use(host)
-
-    questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates"]
-    assert questions[0]["words"] in stopped["first_use"]["ask_now"]
-    assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
-
-    declaration = host.sent[0]["goal_declaration"]
-    assert declaration["objective"] == "Positions for Monday."
-    assert declaration["target_date"] == "2026-10-12"
-    assert "2026-10-12" in declaration["criteria"][0]["text"]
-    assert host.goals.first_use() is not None
-    assert host.goal == str(host.goals.first_use().goal_id)
-    assert stopped["first_use"]["stopped_at"] == "issues"
-    assert "confirm:c1:retain" in stopped["next_requests"]
-
-
 @pytest.mark.parametrize(
     ("stopped", "resumes", "resumed"),
     [
@@ -1681,6 +2139,7 @@ def test_a_first_use_opens_its_goal_from_the_sentence_and_stops_at_its_data_issu
         (("WAITING_FOR_RETRY",), 1, False),
         (("CONFIRMED_PENDING_REVALIDATION",), 2, False),
     ],
+    ids=["all-confirmed", "one-refused", "one-waiting", "two-stopped"],
 )
 def test_a_first_use_resumes_its_stopped_preparation_only_once_every_decision_is_confirmed(
     tmp_path: Path,
@@ -1689,17 +2148,136 @@ def test_a_first_use_resumes_its_stopped_preparation_only_once_every_decision_is
     resumes: int,
     resumed: bool,
 ) -> None:
-    """requirement (fewer agent steps): the same call again resumes the stopped preparation
-    through its recovery link once every decision is confirmed; a refused or waiting decision,
-    or two stopped preparations, stop with the issues for the agent."""
+    """requirement (fewer agent steps): the same call resumes one stopped preparation once every
+    decision is confirmed, and otherwise stops at the issues."""
     host = _FirstUseHost(tmp_path / "workspace", stopped=stopped)
     host.resumes = resumes
     answer = _first_use(host)
 
     confirms = [d for d in host.sent if d["operation"] == "WORKSPACE_PREPARE_CONFIRM"]
     assert [d.get("recovery_task_id") for d in confirms] == (["t-1"] if resumed else [])
-    assert (answer.get("status") == "ALREADY_PREPARED") is resumed
     assert (answer["first_use"].get("stopped_at") == "issues") is not resumed
+
+
+class _RoadHost(_FirstUseHost):
+    """A first use's Host that also answers the road past preparation as its owners do: the
+    strategy's controls, plan, preparation and installation, the book, its activation and the
+    date's update; the review's own operations are a `_ScriptedHost`'s."""
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__(workspace, stopped=("CONFIRMED_PENDING_REVALIDATION",))
+        self.review = _ScriptedHost(workspace)
+        self.held = False
+        self.packages = ["pkg"]
+
+    def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        task = {"status": "ADMITTED", "lifecycle": "QUEUED"}
+        match document["operation"]:
+            case "RESEARCH_STRATEGY_CONTROLS":
+                plan = {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": {}}
+                answer = {"status": "CONTROLS", "next_requests": {"plan": plan}}
+            case "RESEARCH_STRATEGY_PLAN":
+                prepare = {"operation": "RESEARCH_STRATEGY_PREPARE", "experiment_plan_hash": "e"}
+                answer = {"next_requests": {"prepare": prepare}}
+            case "RESEARCH_STRATEGY_PREPARE":
+                install = {"operation": "RESEARCH_STRATEGY_INSTALL", "task_id": "t-strategy"}
+                answer = {**task, "task_id": "t-strategy"}
+                answer["next_requests"] = {"install_non_default": install}
+            case "RESEARCH_STRATEGY_INSTALL":
+                answer = {"status": "INSTALLED", "strategy_package_ids": self.packages}
+            case "RUN":
+                assert document["spec"] == {"strategy_package_id": "pkg"}
+                answer = {**task, "task_id": "t-book"}
+            case "CONTROLS":
+                activate = {"operation": "STRATEGY_ACTIVATE", "task_id": "t-book"}
+                answer = {
+                    "activation": {"status": "INACTIVE", "next_requests": {"activate": activate}}
+                }
+            case "STRATEGY_ACTIVATE":
+                plan = {"status": "HELD" if self.held else "PLANNED"}
+                update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
+                answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
+            case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
+                answer = self.review.request(document, timeout)
+            case operation if operation.startswith("EVIDENCE_"):
+                answer = self.review.request(document, timeout)
+            case _:
+                return super().request(document, timeout)
+        self.sent.append(document)
+        return answer
+
+
+@pytest.mark.proves("local_application.first_use_carries_the_road")
+def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
+    tmp_path: Path, setup_done: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
+    questions once as it opens, and carries the road to the review's preparation."""
+    host = _RoadHost(tmp_path / "workspace")
+    host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
+    answer = _first_use(host, bundle_root=tmp_path / "analysts")
+
+    sent = [d["operation"] for d in host.sent]
+    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "RESEARCH_UPDATE_READBACK")
+    assert [sent.index(operation) for operation in road] == sorted(
+        sent.index(operation) for operation in road
+    )
+    assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
+    statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
+    assert {"t-resumed", "t-strategy", "t-book", "u", "t-evidence"} <= statuses
+    assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
+    assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
+    assert answer["first_use"]["road"] and answer["first_use"]["date"]
+    book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
+    assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
+    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    asks = [line for line in said if line.get("step") == "ask_now"]
+    assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
+    assert said.index(asks[0]) < next(
+        i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
+    )
+
+    # A wake's rerun names the road's package and update: with both packages forward, it resumes
+    # that package's update to the review, building, booking and activating nothing again.
+    host.prepared, sent_before = True, len(host.sent)
+    host.forwards = [
+        {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "activation": {"status": "ACTIVE"}},
+        {"flow": "RUN_FORWARD", "strategy_package_id": "pkg-2", "status": "NO_BOOK_YET"},
+    ]
+    woken = _first_use(
+        host, bundle_root=tmp_path / "analysts", strategy_package_id="pkg", update_task_id="u"
+    )
+    assert woken["status"] == "BOOK_REVIEW_READY", woken
+    again = {d["operation"] for d in host.sent[sent_before:]}
+    assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
+    assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
+
+    # Without --dir the first use ends at its prepared data, as it always has; a held update
+    # stops at the activation, which stands.
+    host = _RoadHost(tmp_path / "workspace-2")
+    stopped = _first_use(host)
+    assert stopped["next_action"] == "BUILD_THE_STRATEGY"
+    assert not any(d["operation"] == "RESEARCH_STRATEGY_CONTROLS" for d in host.sent)
+    declaration = host.sent[0]["goal_declaration"]
+    assert declaration["objective"] == "Positions for Monday."
+    assert declaration["target_date"] == "2026-10-12"
+    assert "2026-10-12" in declaration["criteria"][0]["text"]
+    assert host.goal == str(host.goals.first_use().goal_id)
+    host = _RoadHost(tmp_path / "workspace-3")
+    host.held = True
+    held = _first_use(host, bundle_root=tmp_path / "analysts-3")
+    assert (
+        held["first_use"]["stopped_at"] == "activate" and held["update"]["plan"]["status"] == "HELD"
+    )
+    assert not any(d["operation"] == "RESEARCH_UPDATE_READBACK" for d in host.sent)
+    # An unconfirmed data issue stops the call there, with the coded question in both languages.
+    stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
+    questions = stopped["first_use"].get("person_questions", [])
+    assert [q["code"] for q in questions] == ["network.daily_updates"]
+    assert questions[0]["words"] in stopped["first_use"]["ask_now"]
+    assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
+    assert stopped["first_use"]["stopped_at"] == "issues"
+    assert "confirm:c1:retain" in stopped["next_requests"]
 
 
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(
@@ -1745,14 +2323,15 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
 def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Setup failures retry in this session; successful off-PATH discovery is read once; Codex's
-    trust of the project is the person's item, named with its one step."""
+    """Setup failures retry in this session; the off-PATH command is found in uv's tool folder,
+    read from its settings without starting uv; Codex's trust of the project is the person's
+    item, named with its one step."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
     codex = Path(os.environ["CODEX_HOME"])  # this test's own Codex, which trusts no project yet
     (tmp_path / ".git").mkdir()  # the project root Codex trusts
-    monkeypatch.setattr(native_bridge, "load", lambda: False)
+    monkeypatch.setattr(retrieval_environment, "load", lambda: False)
     host, bare, held = _FirstUseHost(tmp_path / "w"), tmp_path / "a", tmp_path / "b"
     bare.mkdir()
     venv = tmp_path / "venv"  # under `uv run`, whose own command no specialist's shell has
@@ -1766,7 +2345,8 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     refused, code = _first_use(host, setup_ready=False), "local_client.first_use_setup_missing"
     words = client_refusal(code)
     assert (refused["failure_code"], refused["next_action"]) == (code, words.next_action)
-    assert refused["detail"] == words.detail and host.goals.first_use() is None
+    named = native_bridge.setup_missing_words()  # the installation's own kind, never "checkout"
+    assert refused["detail"] == named and host.goals.first_use() is None
     assert set(refused["missing"]) == {"installed_leg", "retrieval_runtime", "project_trust"}
     trust = refused["missing"]["project_trust"]
     (step,) = trust["commands"]
@@ -1780,26 +2360,27 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     assert "--offline" not in runtime["commands"][0]
     assert runtime["network_commands"] and host.sent == []
     held.mkdir()  # uv holds the command where this PATH does not reach
-    probe = bare / ("uv.cmd" if os.name == "nt" else "uv")
-    probe.write_text("@exit /b 1\n" if os.name == "nt" else "#!/bin/sh\nexit 1\n")
-    probe.chmod(0o755)
-    assert native_bridge.tool_setup()["present"] is False
-    for name, text in (
-        ("uv", f'#!/bin/sh\necho p >>"{held}/queries"\necho {held}\n'),
-        ("uv.cmd", f'@>>"{held}/queries" echo p\n@echo {held}\n'),
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(held))
+    for name, text in (  # a uv that records any start: finding its folder starts none
+        ("uv", f'#!/bin/sh\necho p >>"{held}/queries"\nexit 1\n'),
+        ("uv.cmd", f'@>>"{held}/queries" echo p\n@exit /b 1\n'),
     ):
         (bare / name).write_text(text, encoding="utf-8")
         (bare / name).chmod(0o755)
-        (held / name.replace("uv", "alphalattice")).write_text("", encoding="utf-8")
-        (held / name.replace("uv", "alphalattice")).chmod(0o755)
-    monkeypatch.setattr(native_bridge, "load", lambda: True)
+    assert native_bridge.tool_setup()["present"] is False
+    for name in ("alphalattice", "alphalattice.cmd"):
+        (held / name).write_text("", encoding="utf-8")
+        (held / name).chmod(0o755)
+    monkeypatch.setattr(retrieval_environment, "load", lambda: True)
     continued = _first_use(host, setup_ready=False)
     assert "installed_leg" not in continued.get("missing", {})
     assert host.goals.first_use() is not None and continued["first_use"]["road"]
-    assert command_prefix() == (shutil.which("alphalattice", path=str(held)),)
+    program, *rooted = command_prefix()
+    assert program == shutil.which("alphalattice", path=str(held))
+    assert rooted == []
     posix = command({"operation": "STORAGE_CAP_SHOW"}, quoting="posix")
     assert posix and shlex.split(posix)[0] == Path(command_prefix()[0]).as_posix()
-    assert (held / "queries").read_text().splitlines() == ["p"]
+    assert not (held / "queries").exists()
 
 
 @pytest.mark.parametrize(
@@ -1847,6 +2428,8 @@ class _BuildHost:
     """A Host answering a strategy's controls, training, studies and installation, admitting
     each as its owner does: training and the strategy's preparation only beside no unfinished
     Task, a study whenever."""
+
+    timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
     def __init__(self, workspace: Path, *, risk_template: bool = True, covers: bool = True):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
@@ -1930,6 +2513,8 @@ class _BuildHost:
                 return {
                     "status": "INSTALLED_NON_DEFAULT_RESEARCH",
                     "strategy_package_ids": packages,
+                    "book_weight_rules": {"BAL": "ew", "G6": "mu.iv0"},
+                    "detail": "An installed strategy uses its frozen book's sizing.",
                 }
         raise AssertionError(document)
 
@@ -1939,15 +2524,26 @@ def _build(host: _BuildHost) -> dict[str, Any]:
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
+@pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
+@pytest.mark.parametrize(
+    "case", ["complete", "flow-deadline", "receipt-deadline", "notify-deadline"]
+)
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
+    monkeypatch,
+    case,
 ) -> None:
     """requirement (fewer agent steps): one call trains, runs the Alpha and then the Risk study,
     each admitted beside no unfinished Task as training's owner requires, then plans from the
     filled declaration, prepares and installs, naming the book review next."""
+    if case != "complete":
+        _check_strategy_flow_deadline(tmp_path, monkeypatch, case)
+        return
     answer = _build(_BuildHost(tmp_path / "workspace"))
 
     assert answer["status"] == "STRATEGY_INSTALLED"
+    assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
+    assert "frozen book" in answer["detail"]
     assert [s["task_id"] for s in answer["studies"]] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
     assert answer["studies"][0]["model_lifecycle"] == "LIGHT"
     # The Risk study covers the named window from its formation history, not the default.
@@ -1976,3 +2572,48 @@ def test_a_stopped_strategy_build_names_each_study_it_started_once(
         ("t-alpha-G6", "LIGHT"),
         *risk,
     ]
+
+
+def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
+    tick = 19.25
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: tick))
+    host = _BuildHost(tmp_path)
+    waits = []
+    request = host.request
+
+    def timed(document, *, timeout=None):
+        waits.append(timeout)
+        if document["operation"] == "ACTIVITY_LIST":
+            return {"observer": {}}
+        return request(document, timeout=timeout)
+
+    monkeypatch.setattr(host, "request", timed)
+    if case == "notify-deadline":
+        from alphalattice.interface.local_application import native_bridge
+
+        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setattr(
+            host, "activity", lambda: timed({"operation": "ACTIVITY_LIST"}), raising=False
+        )
+        args = SimpleNamespace(max_wait=0.75, notify="codex-queue", output=None)
+        with pytest.raises(client_module.LocalResearchClientError, match="codex_queue_unavailable"):
+            client_module._build_steps(host, args)
+        assert waits == [0.75]
+        return
+
+    def receipt(*_):
+        nonlocal tick
+        tick = 20.0
+
+    flow = client_module._Chain(host, "strategy_build", 20.0, receipt=receipt)
+    document = {"operation": "RESEARCH_STRATEGY_CONTROLS"}
+    if case == "flow-deadline":
+        assert "next_requests" in flow.send("controls", document)
+        tick = 20.0
+    else:
+        document["task_id"] = "fixture"
+    with pytest.raises(
+        client_module.LocalResearchClientError, match=r"local_client\.flow_deadline"
+    ):
+        flow.send("controls", document)
+    assert waits == ([0.75] if case == "flow-deadline" else [])

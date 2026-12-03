@@ -26,8 +26,8 @@ def _manifest(listing_ids: tuple[str, ...]) -> CausalExecutionOutcomeManifest:
         row_count=1,
         first_formation_session=date(2026, 1, 2),
         last_formation_session=date(2026, 12, 30),
-        content_hash="a" * 64,
-        metadata_hash="b" * 64,
+        content_hash="blake3:" + "a" * 64,
+        metadata_hash="blake3:" + "b" * 64,
         uri="playpen://outcomes/development.parquet",
     )
     holdout = CausalExecutionOutcomeChunk(
@@ -36,8 +36,8 @@ def _manifest(listing_ids: tuple[str, ...]) -> CausalExecutionOutcomeManifest:
         row_count=1,
         first_formation_session=date(2027, 1, 2),
         last_formation_session=date(2027, 12, 30),
-        content_hash="c" * 64,
-        metadata_hash="d" * 64,
+        content_hash="blake3:" + "c" * 64,
+        metadata_hash="blake3:" + "d" * 64,
         uri="playpen://outcomes/holdout.parquet",
     )
     values = CausalExecutionOutcomeManifest.model_construct(
@@ -45,9 +45,9 @@ def _manifest(listing_ids: tuple[str, ...]) -> CausalExecutionOutcomeManifest:
         market_as_of=date(2027, 12, 31),
         listing_ids=listing_ids,
         listing_set_hash=canonical_hash(listing_ids),
-        schedule_hash="e" * 64,
-        ordered_session_triples_hash="f" * 64,
-        source_rows_semantic_hash="1" * 64,
+        schedule_hash="blake3:" + "e" * 64,
+        ordered_session_triples_hash="blake3:" + "f" * 64,
+        source_rows_semantic_hash="blake3:" + "1" * 64,
         price_basis="open_split_adjusted",
         return_formula_identity=(
             "formation-close-next-common-open-following-common-open-simple-return"
@@ -59,7 +59,7 @@ def _manifest(listing_ids: tuple[str, ...]) -> CausalExecutionOutcomeManifest:
         development_formation_count=1,
         sealed_holdout_formation_count=1,
         limitations=("fixture",),
-        snapshot_hash="0" * 64,
+        snapshot_hash="blake3:" + "0" * 64,
     )
     return CausalExecutionOutcomeManifest(
         **values.model_dump(exclude={"snapshot_hash"}),
@@ -76,11 +76,12 @@ def _source_table(
     listing_ids: tuple[str, ...],
     *,
     missing_listing: str | None = None,
+    exit_offset: int = 2,
 ) -> pa.Table:
     rows: list[dict[str, object]] = []
     for sequence, formation in enumerate(formations, 1):
         entry_session = formation + timedelta(days=1)
-        holding_end = formation + timedelta(days=2)
+        holding_end = formation + timedelta(days=exit_offset)
         for listing_index, listing_id in enumerate(listing_ids):
             entry_open = 100.0 + listing_index
             holding_open = entry_open + sequence
@@ -95,7 +96,7 @@ def _source_table(
                 "entry_open_at": _open_timestamp(entry_session, 13),
                 "holding_end_session": holding_end,
                 "holding_end_open_at": _open_timestamp(holding_end, 13),
-                "actual_session_span": 2,
+                "actual_session_span": exit_offset,
                 "entry_status": (
                     "NO_OFFICIAL_OPEN" if missing else "ASSUMED_ELIGIBLE_FROM_DAILY_BAR"
                 ),

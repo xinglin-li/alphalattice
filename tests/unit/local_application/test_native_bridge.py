@@ -74,3 +74,28 @@ def test_codex_trust_is_read_at_the_project_root_with_the_persons_step(
     else:
         (step,) = trust["commands"]
         assert "codex exec --trust" in step and root in step and step in trust["words"]
+
+
+@pytest.mark.proves("local_application.first_use_setup_refusal_names_the_installation")
+@pytest.mark.parametrize(
+    ("kind", "caller", "opening"),
+    [
+        pytest.param("checkout", None, "This checkout's first use", id="a checkout"),
+        pytest.param("uvx", None, "This uvx run's first use", id="a uvx run"),
+        pytest.param("wheel", None, "This installed release's", id="an installed release"),
+        pytest.param("wheel", "uvx", "This uvx run's", id="a uvx caller of an installed Host"),
+        pytest.param("wheel", "other", "This installed release's", id="an unknown caller kind"),
+    ],
+)
+def test_the_first_use_setup_refusal_names_the_installation_kind(
+    monkeypatch, kind, caller, opening
+):
+    """The setup refusal says which installation lacks setup, the forwarded caller's where a
+    command carries it: a wheel is never a checkout, and a uvx caller is never a wheel."""
+    from alphalattice.capabilities.domain_contracts.project_layout import INSTALLATION_SETTING
+
+    monkeypatch.setattr(native_bridge, "installation", lambda: kind)
+    settings = {} if caller is None else {INSTALLATION_SETTING: caller}
+    monkeypatch.setattr(native_bridge.cli_invocation, "environment", lambda: settings)
+    words = native_bridge.setup_missing_words()
+    assert words.startswith(opening) and "lacks setup" in words

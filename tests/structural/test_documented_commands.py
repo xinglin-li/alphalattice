@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 from devtools.architecture.operation_registry import (
     agent_surface,
@@ -52,6 +53,87 @@ def test_the_userspace_ratchet_refuses_silent_interface_changes(change: str) -> 
     )
 
 
+@pytest.mark.proves("architecture.input_schema_unions_preserve_frozen_branches")
+@pytest.mark.parametrize(
+    ("case", "key"),
+    [
+        ("added", "request:Request.state"),
+        ("changed_branch", "request:Request.state"),
+        ("required", "request:Request.state"),
+        ("narrowing_sibling", "request:Request.state"),
+        ("exclusive", "request:Request.state"),
+        ("answer", "answer:STATUS.state"),
+        ("stored", "representation:state.v1"),
+    ],
+)
+def test_the_userspace_ratchet_allows_only_an_additive_request_union(case: str, key: str) -> None:
+    """An unchanged input branch accepts old callers even when more inputs become valid."""
+    original = {"type": "object", "maxProperties": 32}
+    retained = original | {"maxProperties": 16} if case == "changed_branch" else original
+    keyword = "oneOf" if case == "exclusive" else "anyOf"
+    expanded = {keyword: [retained, {"type": "array"}]}
+    if case == "narrowing_sibling":
+        expanded["type"] = "array"
+    frozen = {"release": "0.2.0", "entries": {key: {"required": False, "schema": original}}}
+    live = {key: {"required": case == "required", "schema": expanded}}
+    assert bool(surface_problems(frozen, live)) == (case != "added")
+
+
+@pytest.mark.proves("local_application.request_digest_transition_has_exact_scope")
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ("released", ""),
+        ("unreleased", ""),
+        ("unannounced", "interface changed"),
+        ("unrecorded", "interface changed"),
+        ("old-live", "live schema differs"),
+        ("dual-live", "live schema differs"),
+        ("edited-type", "invalid digest transition|interface changed"),
+        ("edited-record", "digest transition edited or erased"),
+    ],
+)
+def test_a_request_digest_transition_accepts_only_its_recorded_schema(
+    change: str, expected: str
+) -> None:
+    """A release may change only the recorded digest pattern, with the original schema retained."""
+    key = "request:Request.input_hash"
+    before = {"required": True, "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    after = {"required": True, "schema": {"type": "string", "pattern": "^blake3:[0-9a-f]{64}$"}}
+    row = {
+        "old_schema": before,
+        "new_schema": after,
+        "release": "0.2.10",
+        "reason": "Request references are tagged BLAKE3.",
+    }
+    manifest = {
+        "release": "0.2.9" if change in {"unreleased", "unannounced"} else "0.2.10",
+        "entries": {key: before},
+        "digest_transitions": {} if change == "unrecorded" else {key: row},
+    }
+    previous = json.loads(json.dumps(manifest))
+    live = after
+    if change == "old-live":
+        live = before
+    if change == "dual-live":
+        live = {"required": True, "schema": {"anyOf": [before["schema"], after["schema"]]}}
+    if change == "edited-type":
+        live = after | {"required": False}
+        row["new_schema"] = live
+    if change == "edited-record":
+        row["reason"] = "Edited history"
+    problems = surface_problems(
+        manifest,
+        {key: live},
+        previous=None if change == "edited-type" else previous,
+        unreleased=Version("0.2.10") if change == "unreleased" else None,
+    )
+    assert [
+        finding.split(f"{key}: ", 1)[1].split(";", 1)[0].removesuffix(" from the digest transition")
+        for finding in problems
+    ] == (expected.split("|") if expected else [])
+
+
 def test_retirement_is_announced_before_removal_and_cannot_be_erased() -> None:
     """A deprecated interface works until its declared removal release."""
     row = {
@@ -92,6 +174,179 @@ def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
     missing = dict(entries)
     del missing["exchange:CORRECTION"]
     assert any("exchange:CORRECTION" in problem for problem in surface_problems(manifest, missing))
+
+
+@pytest.mark.proves("architecture.interface_inventory_tracks_owners")
+@pytest.mark.parametrize(
+    "case", ["inventory", "forwarding", "storage", "export", "schema", "commands"]
+)
+def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Read the checkout declarations that determine the generated interface rows."""
+    from devtools.architecture import interface_registry
+
+    root = SCRIPT.parents[1]
+    if case == "commands":
+        assert not interface_registry.command_reference_problems(root)
+        registry = tmp_path / interface_registry.COMMAND_TABLE
+        registry.parent.mkdir(parents=True)
+        table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
+        registry.write_text(json.dumps(table), encoding="utf-8")
+        page = tmp_path / interface_registry.COMMAND_REFERENCE
+        page.parent.mkdir(parents=True)
+        published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
+
+        def entry(command: str) -> str:
+            return published.split(f"\n### {command}\n", 1)[1].split("\n### ", 1)[0]
+
+        cancel = entry("task cancel")
+        assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        for command in ("declaration convert", "study plan", "handoff preview"):
+            assert entry(command).count("`--file`") == 1
+        page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")
+        assert interface_registry.command_reference_problems(tmp_path) == [
+            f"interface_registry.stale_command_reference: {interface_registry.COMMAND_REFERENCE}",
+        ]
+        table["commands"]["experience unnamed"] = ["EXPERIENCE_UNNAMED"]
+        table["fields"]["EXPERIENCE_UNNAMED"] = {"allowed": [], "required": []}
+        registry.write_text(json.dumps(table), encoding="utf-8")
+        assert interface_registry.command_reference_problems(tmp_path) == [
+            "interface_registry.command_description_missing: "
+            "experience unnamed (EXPERIENCE_UNNAMED)",
+        ]
+        return
+    package = "src/alphalattice/protocols/plugin_contract"
+    export_path = f"{package}/__init__.py"
+    contract_path = f"{package}/contracts.py"
+    exports = (root / export_path).read_text(encoding="utf-8")
+    contracts = (root / contract_path).read_text(encoding="utf-8")
+
+    if case == "export":
+        rebound = exports.replace("    ActionSpec,\n", "    ActionReceipt as ActionSpec,\n")
+        assert interface_registry.published_problems(exports, contracts, rebound, contracts) == [
+            "interface_registry.published_breaking: ActionSpec: export binding changed",
+        ]
+        return
+
+    generated = interface_registry.inventory_text(root)
+    inventory = json.loads(generated)
+    entries = inventory["entries"]
+    if case == "forwarding":
+        assert "operation:CLI_INVOKE" in entries
+        row = entries["operation:CLI_INVOKE"]
+        assert row["implementations"] == [
+            "alphalattice.interface.local_application.cli:execute_forwarded",
+        ]
+        assert row["schema"]["request"]["required"] == [
+            "argv",
+            "cwd",
+            "environment",
+            "operation",
+            "stdin",
+            "streams",
+        ]
+        assert row["schema"]["answer"] == {
+            "complete": ["cli", "exit", "stderr", "stdout"],
+            "local": ["cli"],
+        }
+        return
+    if case == "storage":
+        row = entries["port:storage"]
+        assert (
+            "alphalattice.control.workspace_runtime.reader_threads:_DuckDB"
+            in row["implementations"]
+        )
+        assert row["schema"]["callables"]["memory"].endswith(" -> 'Iterator[Any]'")
+        return
+    if case == "schema":
+        from pydantic import create_model
+
+        from alphalattice.protocols.plugin_contract import ActionSpec
+
+        changed = create_model("ActionSpec", __base__=ActionSpec, new_required_field=(str, ...))
+        entries["extension-point:plugin_action"]["schema"]["ActionSpec"] = (
+            changed.model_json_schema()
+        )
+        snapshot = tmp_path / interface_registry.SNAPSHOT
+        snapshot.parent.mkdir(parents=True)
+        snapshot.write_text(
+            json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
+        for relative, text in ((export_path, exports), (contract_path, contracts)):
+            path = tmp_path / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        monkeypatch.setattr(interface_registry, "interface_inventory", lambda _root: inventory)
+        prior = {
+            export_path: exports,
+            contract_path: contracts,
+            interface_registry.SNAPSHOT: generated,
+        }
+        monkeypatch.setattr(
+            interface_registry,
+            "read_blobs",
+            lambda specs, _root: {
+                f"review:{key}": prior[key] for key in prior if f"review:{key}" in specs
+            },
+        )
+        assert interface_registry.problems(tmp_path, "review") == [
+            "interface_registry.published_breaking: ActionSpec: schema changed",
+        ]
+        return
+
+    for key, kind, owner, schema_member, implementation, consumer in [
+        (
+            "operation:STATUS",
+            "operation",
+            "alphalattice.control.product_host.composition.task_operations",
+            "request",
+            "alphalattice.control.product_host.composition.task_operations:route",
+            "cli:task show",
+        ),
+        (
+            "port:door",
+            "port",
+            "alphalattice.kernel.door",
+            "DoorPort",
+            "alphalattice.kernel.door",
+            "product_host",
+        ),
+        (
+            "extension-point:plugin_action",
+            "extension point",
+            "alphalattice.protocols.plugin_contract",
+            "ActionSpec",
+            None,
+            "data_layer",
+        ),
+    ]:
+        row = entries[key]
+        assert row["kind"] == kind and row["owner"] == owner
+        assert row["description"].endswith((".", "!", "?"))
+        assert schema_member in row["schema"] and consumer in row["consumers"]
+        assert "stability" in row and row["conformance_suite"] == []
+        if implementation is not None:
+            assert implementation in row["implementations"]
+
+    snapshot = tmp_path / "interfaces.json"
+    for persisted, match in [
+        (generated, False),
+        (generated.replace('"cli:task show"', '"cli:unknown show"'), True),
+    ]:
+        snapshot.write_text(persisted, encoding="utf-8", newline="\n")
+        findings = interface_registry.snapshot_problems(snapshot, generated)
+        assert bool(findings) is match
+        if match:
+            assert findings[0].startswith("interface_registry.stale_generation:")
+
+    changed_invocation = contracts.replace("def invoke(", "def changed_invoke(")
+    for changed, match in [(contracts, False), (changed_invocation, True)]:
+        findings = interface_registry.published_problems(exports, contracts, exports, changed)
+        assert bool(findings) is match
+        if match:
+            assert findings[0].startswith("interface_registry.published_breaking:")
+            assert "invoke" in findings[0]
 
 
 def test_a_command_a_text_names_is_one_the_cli_has(
@@ -318,6 +573,7 @@ def test_every_documented_command_line_parses(
             "risk-kind": "risk-covariance-development",
             "tickers": "AAPL",
             "unit": "u01",
+            "cro-folder": "cro",
         }
     )
     variables = {

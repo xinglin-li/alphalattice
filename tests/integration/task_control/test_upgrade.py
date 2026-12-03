@@ -77,6 +77,8 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     path = runtime.with_name("old-heartbeats.sqlite")
     path.parent.mkdir(exist_ok=True)
     if family_name == "task-heartbeats":
+        with history.held().unit() as log:
+            log.execute("DROP TABLE IF EXISTS workspace_task_heartbeat")
         with sqlite3.connect(path) as con:
             con.execute("CREATE TABLE workspace_task_heartbeat (signal_json TEXT)")
             con.execute(
@@ -149,12 +151,21 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     assert not path.exists() and (path.parent / RETIRED_DIRECTORY / path.name).is_file()
     if family_name == "task-heartbeats":
         assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (expected,)
+        _, execution = registry.restart_recovery(
+            task_id=task.task_id,
+            compatibility=compatibility(plan),
+            worker_instance_id=worker,
+            observed_at=now + timedelta(seconds=1),
+        )
         clock = [now + timedelta(seconds=31)]
         runner = TaskControlRunner(
             registry=registry, adapters={}, runtime_path=str(runtime), clock=lambda: clock[0]
         )
         state_sql = "SELECT state FROM task WHERE task_id = ?"
         state_before = history.held().read(state_sql, (str(task.task_id),))[0][0]
+        wait_sql = "SELECT count(*) FROM wait WHERE task_id = ? AND purpose = 'task.heartbeat'"
+        waits_before = history.held().read(wait_sql, (str(task.task_id),))[0][0]
+        head_before = history.held().read("SELECT seq, head FROM chain_head")
         # Renewals under load keep the old strict expiry boundary and latest sealed reading.
         for sequence in range(2, 52):
             signal = TaskHeartbeatSignal.from_identity(
@@ -164,12 +175,31 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
                 sequence=sequence,
                 observed_at=now + timedelta(seconds=1),
             )
-            owner.write_heartbeat(path, signal)
+            assert owner.write_heartbeat(path, signal)
         assert history.held().read(state_sql, (str(task.task_id),))[0][0] == state_before
+        assert history.held().read(wait_sql, (str(task.task_id),))[0][0] == waits_before == 1
+        assert history.held().read("SELECT seq, head FROM chain_head") == head_before
         assert runner.stale_active_tasks() == ()
         clock[0] += timedelta(microseconds=1)
         assert tuple(row.task_id for row in runner.stale_active_tasks()) == (task.task_id,)
         assert runner.heartbeat_signal(execution.execution_id) == signal
+        late_signal = TaskHeartbeatSignal.from_identity(
+            task_id=task.task_id,
+            execution_id=execution.execution_id,
+            worker_instance_id=worker,
+            sequence=52,
+            observed_at=clock[0],
+        )
+        assert owner.write_heartbeat(path, late_signal, stopped=lambda: True) is False
+        assert (
+            history.held().read(
+                "SELECT count(*) FROM workspace_task_heartbeat WHERE execution_id = ?",
+                (str(execution.execution_id),),
+            )[0][0]
+            == 1
+        )
+        history.close_history()
+        assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (signal,)
     else:
         assert read_task_telemetry(path, task.task_id) == expected
         assert TaskTelemetry.read_json(progress, task.task_id) == snapshot
@@ -192,6 +222,8 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
                 owner.carry_tasks(tmp_path, copy)
         assert not owner._store(copy).exists()
         assert owner.carry_tasks(tmp_path, copy) == 1  # the next carry completes it
+        ((request, _),) = owner.read_frozen(owner._store(copy).parent)
+        assert request.task_id == task.task_id
         kept = copy / path.relative_to(tmp_path)
         assert [json.loads(line) for line in kept.read_text("utf-8").splitlines()] == list(expected)
         carried = copy / progress.relative_to(tmp_path)
@@ -282,11 +314,12 @@ def _frozen(task_id: UUID) -> TaskAdmissionRequest:
 
 @pytest.mark.proves("task_control.a_lost_ledger_rebuilds_only_admitted_work")
 @pytest.mark.parametrize("failure_code", ["task_control.ledger_rebuilt", "fixture.blocked"])
-def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
+def test_a_blocked_task_closes_on_its_confirmed_version_without_discarding_its_history(
     tmp_path: Path, failure_code: str
 ) -> None:
     """BADGE regression: version-confirmed closing keeps the blocked reason and all
-    stored work, evidence and events; an ordinary block still requires its recovery."""
+    stored work, evidence and events. A ledger-rebuilt block and an ordinary one both
+    close on the person's confirmation, so a goal they served can complete."""
     now = datetime(2026, 10, 8, 5, tzinfo=UTC)
     database = resolve_task_control_database(tmp_path)
     registry = DuckDbTaskControlRegistry(database, gate=WorkspaceMutationGate())
@@ -328,8 +361,7 @@ def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
             "SELECT * FROM workspace_task_event WHERE task_id = ? ORDER BY sequence",
             [str(blocked.task_id)],
         ).fetchall()
-    can_close = failure_code == "task_control.ledger_rebuilt"
-    assert board.projection.cancel_available is can_close
+    assert board.projection.cancel_available is True
     assert board.projection.verified_stage_count == 1
     with pytest.raises(TaskVersionStale, match="stale task version"):
         registry.request_cancel(
@@ -338,16 +370,6 @@ def test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history(
             observed_at=now + timedelta(seconds=7),
         )
     assert registry.task(blocked.task_id) == blocked
-    if not can_close:
-        with pytest.raises(TaskTransitionRejected, match="terminal task cannot be cancelled"):
-            registry.request_cancel(
-                task_id=blocked.task_id,
-                expected_task_hash=blocked.record_hash,
-                observed_at=now + timedelta(seconds=8),
-            )
-        assert registry.board(blocked.task_id) == board
-        return
-
     closed_at = now + timedelta(seconds=8)
     cancelled, command = registry.request_cancel(
         task_id=blocked.task_id,
@@ -535,7 +557,7 @@ def test_task_admission_order_survives_equal_clocks_and_reopen(tmp_path, monkeyp
 @pytest.mark.proves("task_control.a_lost_ledger_rebuilds_only_admitted_work")
 @pytest.mark.parametrize(
     "state",
-    (*TaskLifecycle, "RECOVERY_WITH_CANCEL"),
+    (*TaskLifecycle, "RECOVERY_WITH_CANCEL", "NATIVE_ABORT"),
     ids=lambda state: getattr(state, "value", state),
 )
 def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
@@ -606,6 +628,14 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
         receipts = registry.stage_receipts(task.task_id)
         items = registry.work_items(task.task_id)
         registry.safe_projection(task.task_id)
+    if state == "NATIVE_ABORT":
+        from alphalattice.interface.local_application.thin_cli import ended_path
+
+        abort = ended_path(tmp_path).with_suffix(".abort")
+        abort.parent.mkdir(parents=True, exist_ok=True)
+        abort.write_bytes(
+            b"Fatal Python error: Aborted\n\nCurrent thread (most recent call first):\n"
+        )
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         registry = session.task_control_registry
         actual = registry.task(task.task_id)
@@ -614,6 +644,13 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
             with LocalBackgroundDispatcher(registry) as dispatcher:
                 assert dispatcher.resume({}) == ()
                 assert "recovery_command_not_installed" in dispatcher.failure(task.task_id)
+        elif state == "NATIVE_ABORT":
+            assert actual.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            assert actual.failure_code == "spawn.host_aborted", actual.failure_code
+            assert not abort.exists()
+            with LocalBackgroundDispatcher(registry) as dispatcher:
+                assert dispatcher.resume({}) == ()
+                assert dispatcher.failure(task.task_id) is None
         elif state in {TaskLifecycle.CANCEL_REQUESTED, "RECOVERY_WITH_CANCEL"}:
             assert actual.lifecycle is TaskLifecycle.CANCELLED
             assert actual.failure_code == "TASK_CANCELLED_AFTER_WRITER_STOPPED"

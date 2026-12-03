@@ -157,6 +157,53 @@ def failure_message(grade, saved):
         return f"first-use evidence write failed: {type(error).__name__}\n{json.dumps(evidence)}"
 
 
+_TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+_TAIL = 8
+
+
+def walk_tail(trace: Trace, *, code_reader: Callable[[object], str | None]) -> dict[str, Any]:
+    """A failed walk's bounded account for its assertion message: the outcomes, states and codes
+    its answers reached, in order, and its last answers' allowlisted fields (the command's verb,
+    outcome, state, failure code and the ways offered), never response text."""
+
+    def token(value: object) -> str | None:
+        return value if isinstance(value, str) and _TOKEN.match(value) else None
+
+    steps, mutated = [], 0
+    for event in trace.events:
+        attributes = event.attributes
+        if "alphalattice.mutation" in attributes:
+            mutated += 1
+            continue
+        answer = attributes.get("alphalattice.response")
+        answer = answer if isinstance(answer, dict) else {}
+        raw = answer.get("failure_code") or _data(answer).get("failure_code")
+        verb = str(attributes.get("alphalattice.command", "")).split()[:2]
+        steps.append(
+            {
+                "command": " ".join(word for word in verb if token(word)),
+                "outcome": token(answer.get("outcome")),
+                "state": token(_state(answer)),
+                "failure_code": code_reader(raw),
+                "offers": sorted(
+                    n for n in attributes.get("alphalattice.offers") or [] if token(n)
+                )[:6],
+            }
+        )
+    reached = dict.fromkeys(
+        value
+        for step in steps
+        for value in (step["outcome"], step["state"], step["failure_code"])
+        if value
+    )
+    return {
+        "answers": len(steps),
+        "mistake_answers": mutated,
+        "reached": list(reached)[:24],
+        "last": steps[-_TAIL:],
+    }
+
+
 def data_decision_findings(
     feed: dict[str, Any], projection: dict[str, Any]
 ) -> list[dict[str, str]]:
@@ -246,18 +293,24 @@ def research_update_findings(
     ]
 
 
-def evidence_reuse_findings(store: Path, before: frozenset[str]) -> list[dict[str, str]]:
+def evidence_reuse_findings(
+    store: Path,
+    before: frozenset[str],
+    *,
+    document_set_filename: Callable[[str], str],
+) -> list[dict[str, str]]:
     """A later day reads no filing an earlier analysis read, nor scores a selection over one.
 
     The filing is the unit of reuse. `store` is the Evidence artifact root and `before`
     the records it held before the day; the day's own records are the rest.
+    The caller provides the Evidence store's mapping from a document-set identity to its name.
     """
 
     def load(record: str) -> dict[str, Any]:
         return dict(json.loads((store / record).read_text(encoding="utf-8")))
 
     def filings(document_set: str) -> set[tuple[str, str]]:
-        held = load(f"document-sets/{document_set}.json")["documents"]
+        held = load(f"document-sets/{document_set_filename(document_set)}.json")["documents"]
         return {(d["entity_id"], d["revision_label"]) for d in held}
 
     def read(records: Any) -> set[tuple[str, str]]:
@@ -1034,24 +1087,32 @@ class Explorer:
         task = _data(answer).get("task_id")
         if answer.get("outcome") != "PENDING" or not task or _state(answer) in STOPPED:
             return answer
-        while True:
-            remaining = self._deadline - time.perf_counter()
-            if remaining <= 0:
-                raise ValueError("explorer.wall_deadline: walk exceeded 3600 seconds")
-            waited = [
-                "activity",
-                "wait",
-                "--task",
-                str(task),
-                "--max-wait",
-                str(min(self.time_box, remaining)),
-            ]
-            ended = self._send(waited, where + " > wait")
-            if ended.get("outcome") != "PENDING" or ended.get("failure_code"):
-                return ended
-            event = (_data(ended).get("wait_event") or {}).get("event")
-            if event != "MAX_WAIT_REACHED" or self._spent():
-                return None
+        ended = self._wait(task, where)
+        while (
+            ended.get("outcome") == "PENDING"
+            and not ended.get("failure_code")
+            and (_data(ended).get("wait_event") or {}).get("event") == "MAX_WAIT_REACHED"
+            and not self._spent()
+        ):
+            ended = self._wait(task, where)
+        if ended.get("outcome") != "PENDING" or ended.get("failure_code"):
+            return ended
+        return None
+
+    def _wait(self, task: Any, where: str) -> dict[str, Any]:
+        """One wait on the admitted Task, its time box cut to the walk's time left."""
+        remaining = self._deadline - time.perf_counter()
+        if remaining <= 0:
+            raise ValueError("explorer.wall_deadline: walk exceeded 3600 seconds")
+        waited = [
+            "activity",
+            "wait",
+            "--task",
+            str(task),
+            "--max-wait",
+            str(min(self.time_box, remaining)),
+        ]
+        return self._send(waited, where + " > wait")
 
     def _grade(self, answer: dict[str, Any], where: str, code: str) -> bool:
         """Grade one answer as an agent reads it; whether it is a stop."""

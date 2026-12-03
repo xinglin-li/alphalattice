@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:4d07e4c7108b21760231dd9c895d52631f94da9b9ebeace9c72a4764a1e1e481",
+   "successor": "blake3:a93f6ed0d60861bd786f11dcb689c22937c3598ba0e561d7181ee84055ba34e5",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:667196a9be11b86c82eeb8469b71b342b8d2a35d9026ca39219d15b1a85ca893",
+   "successor": "blake3:1dc630fca300030c6f3afc686eb5216d70dc985c600546298447917f4a183fac",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ba112ca9f1d2cd49a565af2b9f1381230c9499a411e9b02bd43f57cdc958ce40",
+   "successor": "blake3:db71e33cbd3ac5774a6f0a2913f3592ddafbf7b847aed94e287963c9ce4df631",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:fcc2a7d18703933662e004df7450f86f2abe2e3d6aee30c54ed58a06846dde03",
+   "successor": "blake3:05fc62909758df8fb6bd502e5d3604863cd3615a00534070c94a8ca7fbd6ad63",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:60d5390e9227186d39d8c9fabbd9822286dd0fa5120fc7643308f5ec3f51201d",
+   "successor": "blake3:feee1d9815ae9fbc2ebb391a5a1123e90ef8cef63e4882f498275054992bdd36",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a937e6a06f83108499913f72a0af00a3f260d801aa3edbbe63023c96036e9537",
+   "successor": "blake3:9e0acb1ef23f78d59a8b00462040aeaa463207af1ec978a7255f73dcb79a7b48",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:44db19cc98ac1b5a81e3143839422d1b5ca241e1e18941d81eb6e136570d79dc",
+   "successor": "blake3:10ed18e27f69a32bd4d4aa2be39c83e1adce8eff002fdbc0c99629c33e898069",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:aab04780d64faf1fad1561ba17ec8a31af8f480e1faa61387b1a8a027f833b51",
+   "successor": "blake3:a37f137e8898436e116ba44d6cba89af389f4c6de72a83d95eb44cf8a40f3cba",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:b22fbb020642abc1ff1c4e05d98ecef6be075b23a28c7b4201c9c4a43021ba25",
+   "successor": "blake3:e1740701802efc0de604595619ef9545d28b8029e0fc894f9239b671a85cb914",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:48df4e632fd86a55c99bd8e9a64c8134d1a07f4ce594f62e9a25ed728877e29b",
+   "successor": "blake3:64875ee30afac9c8331f8570b6d0af6cba42fc3ce8ef49fd0c6a6e5cdde507cd",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:48df4e632fd86a55c99bd8e9a64c8134d1a07f4ce594f62e9a25ed728877e29b",
+   "successor": "blake3:64875ee30afac9c8331f8570b6d0af6cba42fc3ce8ef49fd0c6a6e5cdde507cd",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:1c8a04baf217aad9b727a936091182d3e1efd7f49426059fe55bf5da1b2965ba",
+   "successor": "blake3:f8c716f8c971e757f446749e1be8fb1d146a0741a7bda4c27fef063af4026c66",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:63d2d08d17c4b37f534fb63f04d49f0e1c7d603589f982d5d8a1172786a6d03a",
+   "successor": "blake3:1419b268e0b019d0599045bea0a82422645762b0676a1074195a6876690d755f",
+   "change": "Update dependencies; hold DuckDB, trafilatura and onnxruntime",
+   "reason": "Equal values: type annotations in two files inside identity closures give thirteen roles new implementation identities, with every value unchanged. A clean two-arm replay on fresh development workspaces, each arm in its own locked environment, compared 47,424 records across 11 listing families, all equal. The later commits add package argument specs, two profile locks and one test expectation; they move no identity and change neither the runtime lock nor any computed path."
+  }
+ ]
+}

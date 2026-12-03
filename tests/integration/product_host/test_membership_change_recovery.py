@@ -41,6 +41,7 @@ from tests.researcher_methodology_surface.real_workspace import SYMBOLS
 from tests.researcher_methodology_surface.session_workspace import (
     LINKED_SEEDS,
     copy_workspace,
+    on_seed_machine,
     restore_seed,
     session_workspace,
 )
@@ -120,14 +121,12 @@ def _stop_change(tmp_path_factory, workspace: Path) -> dict[str, object]:  # typ
     binding = bind_existing_data_workspace(workspace)
     market = MarketDataRepository(workspace)
     prior = market.current_quality_filtered_research_manifest(market_profile_id=PROFILE)
-    raw = market.raw_bars(prior.listing_for_symbol(MEMBERS[1]).listing_id)
+    sessions = market.raw_bar_sessions(prior.listing_for_symbol(MEMBERS[1]).listing_id)
     # A restated bar inside the rolling audit's reach owes a full-history audit.
     restated = next(
-        bar.session_date
-        for bar in raw
-        if raw[-1].session_date - timedelta(days=45)
-        <= bar.session_date
-        < CHANGED_AT.date() - timedelta(days=45)
+        session
+        for session in sessions
+        if sessions[-1] - timedelta(days=45) <= session < CHANGED_AT.date() - timedelta(days=45)
     )
     provider, source = _change_source(market, prior, restated)
     build_workspace_readiness(
@@ -211,7 +210,9 @@ def stopped_change_seed(tmp_path_factory, golden_cache) -> SimpleNamespace:  # t
     LINKED_SEEDS.add(seed)
     workspace = seed
     market = MarketDataRepository(workspace)
-    prior = market.load_universe_manifest_revision(str(built["prior"]))
+    with on_seed_machine(seed):  # its market rows live in the machine it was built on
+        prior = market.load_universe_manifest_revision(str(built["prior"]))
+        journal = market.manifest_transition(str(built["transition_id"]))
     provider, source = _change_source(market, prior, date.fromisoformat(str(built["restated"])))
     return SimpleNamespace(
         workspace=workspace,
@@ -220,7 +221,7 @@ def stopped_change_seed(tmp_path_factory, golden_cache) -> SimpleNamespace:  # t
         source=source,
         task_id=built["task_id"],
         cycle_id=built["cycle_id"],
-        journal=market.manifest_transition(str(built["transition_id"])),
+        journal=journal,
         prior=prior,
         audited=prior.listing_for_symbol(MEMBERS[1]),
         active=built["active"],

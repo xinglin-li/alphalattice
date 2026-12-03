@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 from io import BytesIO, TextIOWrapper
@@ -24,6 +25,7 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -59,6 +61,7 @@ from alphalattice.kernel.door import (
 from alphalattice.kernel.door import port as door_port
 from devtools.evaluation.forms import Scenario
 from tests._support.history_fixtures import recording_history as recording_history
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.cli_support import (
     _agent_project,
     _cli,
@@ -279,6 +282,24 @@ def test_the_tasks_that_run_at_once_are_set_beside_the_waiting_places(live) -> N
     assert code == 2 and "task_control.tasks_running_invalid" in json.dumps(refused)
 
 
+@pytest.mark.proves("local_application.an_agent_statement_is_answered_through_the_cli")
+def test_an_agent_statement_is_answered_through_the_cli(
+    read_only_live: LocalPortfolioWebSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`experience sql` answers one SELECT over the Host's history views through the real CLI
+    entry, and refuses by name the log's workspace table whose folder only the Host holds."""
+    workspace = read_only_live.workspace
+    statement = ("--statement", "SELECT count(*) AS trials FROM experience")
+    code, body, _ = _inprocess_cli(workspace, "experience", "sql", *statement, capsys=capsys)
+    assert (code, body["outcome"], body["operation"]) == (0, "OK", "EXPERIENCE_SQL"), body
+    read = {key: body["data"][key] for key in ("columns", "rows", "truncated")}
+    assert read == {"columns": ["trials"], "rows": [[0]], "truncated": False}, body
+    named = ("--statement", "SELECT folder FROM log.workspace")
+    code, body, _ = _inprocess_cli(workspace, "experience", "sql", *named, capsys=capsys)
+    assert body["failure_code"] == "experience.sql_off_the_surface", body
+    assert str(workspace.parent.resolve()).lower() not in json.dumps(body["data"]).lower()
+
+
 def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
     read_only_live: LocalPortfolioWebSession,
     tmp_path: Path,
@@ -380,12 +401,26 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
         )
         for missing in (False, True)
     ]
-    + [("COMMITTEE_SUBMIT", False)],
+    + [("COMMITTEE_SUBMIT", False), ("STATUS", False)],
+    ids=lambda value: value if isinstance(value, str) else ("missing" if value else "invalid"),
 )
 def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
-    read_only_live, tmp_path, operation, missing
+    read_only_live, tmp_path, operation, missing, monkeypatch
 ) -> None:
     """A request's field refusal names its rule and offers a read without choosing another plan."""
+    if operation == "STATUS":
+        monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+        task_id = str(uuid4())
+        code, refusal, _ = _cli(
+            read_only_live.workspace, "task", "show", task_id, "--wait-seconds", "3600"
+        )
+        assert (code, refusal["failure_code"]) == (2, "local_client.request_invalid")
+        assert "--max-wait" in (refusal.get("detail") or "")
+        follow = shlex.split(refusal["next_commands"]["wait"])
+        assert follow[-4:] == ["task", "show", task_id, "--wait"]
+        assert "--data-root" not in follow
+        return
+
     saved = tmp_path / "request.json"
     request = {"operation": operation}
     field = {
@@ -411,7 +446,7 @@ def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
     assert [field] in refusal["data"]["fields"]
     assert field in refusal["data"]["reasons"] and refusal["detail"]
     schema_line = refusal["data"]["schema_command"]
-    assert schema_line == ["alphalattice", "schema", "show", operation]
+    assert schema_line == [*command_prefix(), "schema", "show", operation]
     assert refusal["next_requests"]["schema"] == {
         "operation": "OPERATION_LIST",
         "schema_operation": operation,
@@ -607,16 +642,90 @@ def test_an_empty_document_file_is_refused_by_its_own_code(
     assert fake_host.sent == []
 
 
-def test_a_nouns_help_names_every_verbs_flags() -> None:
-    """Object and top-level help show registered actions, flags, person-only doors and order."""
+@pytest.mark.proves("local_application.cli_profile_loads_only_selected_modules")
+def test_a_nouns_help_names_every_verbs_flags(tmp_path: Path) -> None:
+    """Fresh console help loads its grammar and names registered options in order."""
+    check = r"""
+import contextlib
+import io
+import logging
+import os
+import sys
+from pathlib import Path
+from alphalattice.control.product_host.composition.entry import main
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+
+profile = logging.getLogger("alphalattice.interface.local_application.cli_profile")
+receipts = []
+
+class Capture(logging.Handler):
+    def emit(self, record):
+        receipts.append(record.composition_receipt)
+
+profile.addHandler(Capture())
+profile.setLevel(logging.DEBUG)
+os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+os.environ.pop("CODEX_THREAD_ID", None)
+workspace = Path(sys.argv[1])
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    assert main(["plugin", "run", "--help"]) == 0
+expected = {
+    "profile": "cli",
+    "command": "plugin run",
+    "modules": [
+        "alphalattice.interface.local_application.cli",
+        "alphalattice.interface.local_application.cli_profile",
+    ],
+}
+sealed = (
+    b"alphalattice.cli-composition\0\x01plugin run\0"
+    b"alphalattice.interface.local_application.cli\0"
+    b"alphalattice.interface.local_application.cli_profile"
+)
+assert receipts == [{**expected, "identity": tagged_blake3(identity_blake3(sealed))}]
+assert set(expected["modules"]) <= sys.modules.keys()
+assert "alphalattice.control.workspace_runtime.reader_threads" not in sys.modules
+assert "alphalattice.interface.local_application.capability_options" not in sys.modules
+assert "alphalattice.interface.local_application.client" not in sys.modules
+assert "alphalattice.control.product_host.composition.web_launcher" not in sys.modules
+
+with contextlib.redirect_stdout(stdout):
+    assert main(["--workspace", str(workspace), "serve", "--detach", "--stop-on-stdin"]) == 2
+assert "alphalattice.interface.local_application.client" not in sys.modules
+assert "alphalattice.control.workspace_runtime.reader_threads" not in sys.modules
+
+output = workspace / "report.json"
+with contextlib.redirect_stdout(stdout):
+    assert main([
+        "--workspace", str(workspace), "problem", "report",
+        "--expected-route", "UNREGISTERED_OPERATION", "--output", str(output),
+    ]) == 1
+receipt = receipts[-1]
+assert receipt["command"] == "problem report"
+assert "alphalattice.control.product_host.composition.web_launcher" not in receipt["modules"]
+assert {
+    "alphalattice.interface.local_application.native_bridge",
+    "alphalattice.interface.local_application.native_setup",
+} <= set(receipt["modules"])
+seal = b"alphalattice.cli-composition\0\x01" + "\0".join(
+    (receipt["command"], *receipt["modules"])
+).encode("utf-8")
+assert receipt["identity"] == tagged_blake3(identity_blake3(seal))
+assert '"failure_code": "local_web.detach_with_stop_on_stdin"' in stdout.getvalue()
+assert '"failure_code": "local_client.report_route_not_admitted"' in stdout.getvalue()
+raise SystemExit(main(["feature", "--help"]))
+"""
     result = spawn.run(
-        [sys.executable, str(SCRIPT), "feature", "--help"],
+        [sys.executable, "-c", check, str(tmp_path)],
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=120,
+        timeout=60,
         env={**os.environ, "COLUMNS": "240"},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    assert result.returncode == 0, result.stderr
     text = " ".join(result.stdout.split())
     table = command_table()
     starts = {}
@@ -654,8 +763,51 @@ def test_a_nouns_help_names_every_verbs_flags() -> None:
         assert all(noun in words for noun, _purpose in nouns)
 
 
-def test_an_unknown_operation_is_answered_with_the_nearest_names(tmp_path: Path) -> None:
-    """Schema reads name unknown operations, declaration writers and typed answer sections."""
+@pytest.mark.proves("local_application.an_invalid_data_root_is_refused_before_any_command")
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(["--data-root=", "workspace", "show"], id="a joined empty one"),
+        pytest.param(["--data-root", "relative", "host", "stop"], id="a relative one"),
+    ],
+)
+def test_an_invalid_data_root_is_refused_by_name_before_any_command(
+    capsys: pytest.CaptureFixture[str], line: list[str]
+) -> None:
+    """The console entry refuses a data root naming no absolute folder as a usage error, before
+    the thin path or any command reads a root."""
+    from alphalattice.control.product_host.composition import entry
+
+    assert entry.main(line) == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "local_client.usage_invalid"
+    assert answer["usage_error"]["observed"].startswith("--data-root ")  # the option, by name
+
+
+@pytest.mark.proves("local_application.cli_profile_refuses_unregistered_and_duplicate_commands")
+@pytest.mark.parametrize("form", ["unknown-operation", "missing", "duplicate"])
+def test_an_unknown_operation_is_answered_with_the_nearest_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """The CLI and its profile name an unknown operation, command or duplicate registration."""
+    if form == "duplicate":
+        from alphalattice.interface.local_application.cli_profile import LocalCommand, compose
+
+        with pytest.raises(ValueError, match=r"cli\.command_duplicate: plugin run"):
+            compose(
+                {"plugin run": ["PLUGIN_INVOKE"]},
+                (LocalCommand(("plugin", "run"), "Another owner"),),
+                {},
+            )
+        return
+    if form == "missing":
+        with pytest.raises(SystemExit) as stopped:
+            cli.command_parser(frozenset({"plugin"})).parse_args(["plugin", "unregistered"])
+        assert stopped.value.code == 1
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["failure_code"] == "local_client.usage_invalid"
+        assert "unregistered" in answer["usage_error"]["observed"]
+        return
 
     code, answer, _stderr = _cli(tmp_path, "schema", "show", "EXPERIMENT_COMPAR")
     assert code == 1 and answer["failure_code"] == "local_client.operation_unknown"
@@ -840,16 +992,21 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
     assert section("position.session") == {"section": "position.session", "value": "2024-01-03"}
 
 
-@pytest.mark.parametrize("existing", ["absent", "empty", "nonempty", "file", "same", "foreign"])
+@pytest.mark.parametrize(
+    "existing", ["absent", "empty", "nonempty", "retry", "file", "same", "foreign"]
+)
 def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
     tmp_path: Path, capsys: Any, fake_host: Any, existing: str
 ) -> None:
     """Bundle output continues its own files and refuses unrelated content without overwriting."""
     folder = tmp_path / "bundle"
-    if existing in {"empty", "nonempty"}:
+    if existing in {"empty", "nonempty", "retry"}:
         folder.mkdir()
     if existing == "nonempty":
         (folder / "kept").write_bytes(b"kept")
+    if existing == "retry":  # a retry name is a CRO review's own, never a fresh output's
+        (folder / "retry-2").mkdir()
+        (folder / "retry-2" / "kept").write_bytes(b"kept")
     if existing == "file":
         folder.write_bytes(b"kept")
     fake_host.answer = {
@@ -866,11 +1023,12 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         fake_host.answer["files"][0]["text"] = "Other.\n" if existing == "foreign" else "Read.\n"
     result = main(line, serve=lambda _: 99)
     answer = json.loads(capsys.readouterr().out)
-    if existing in {"nonempty", "file"}:
+    if existing in {"nonempty", "retry", "file"}:
         assert result == 1 and answer["failure_code"] == "local_client.bundle_directory_exists"
         assert "empty" in answer["detail"] and answer["next_action"]
         assert fake_host.sent == []
-        assert (folder / "kept" if existing == "nonempty" else folder).read_bytes() == b"kept"
+        kept = {"nonempty": folder / "kept", "retry": folder / "retry-2" / "kept", "file": folder}
+        assert kept[existing].read_bytes() == b"kept"
     elif existing == "foreign":
         assert result == 0
         assert answer["local_failure"]["failure_code"] == "local_client.bundle_directory_exists"
@@ -929,7 +1087,7 @@ def test_a_next_command_keeps_the_context_its_answer_came_in(
     assert cli.bundle_workspace(folder) == workspace.resolve()
     assert cli._workspace(workspace, folder)[::2] == (workspace, "OPTION")
     readme.write_text(kept, "utf-8")
-    assert bundle["submit_arguments"][:6] == [*prefix[1:]]
+    assert bundle["submit_arguments"][:6] == [*prefix[prefix.index("--workspace") :]]
     assert bundle["submit_arguments"][6:8] == ["bundle", "submit"]
     if "submit_command" in bundle:
         words = shlex.split(bundle["submit_command"], posix=False)
@@ -1117,12 +1275,19 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         "committee_daily_enabled": "true",
         "analyst_reads_mode": "SUBAGENTS",
         "analyst_reads_bundles": "3",
+        "data_issue_option_id": "recoverable_quarantine",
+        "feature_factor_id": "fixture_factor",
         "input_pinned": "true",
+        "model_id": "fixture_model",
+        "strategy_package_id": "fixture_strategy",
         "task_id": str(uuid4()),
         "automation_enabled": "true",
         "automation_package_ids": '["a-package"]',
+        "decision_id": str(uuid4()),
+        "decision_answer": "approve",
     }
     names = {op: command for command, ops in COMMANDS.items() for op in ops}
+    digest = fixture_digest("person-only operation")
     for operation in sorted(PERSON_ONLY):
         noun, verb = names[operation]
         shown = GRAMMAR[operation].positional
@@ -1130,10 +1295,17 @@ def test_an_operation_only_a_person_completes_is_marked_so(
             part
             for name in sorted(fields(operation)[0])
             if name != shown
-            for part in (f"--{flag_name(name)}", values.get(name, "a" * 64))
-        ] + ([values.get(shown, "a" * 64)] if shown in fields(operation)[0] else [])
+            for part in (f"--{flag_name(name)}", values.get(name, digest))
+        ] + ([values.get(shown, digest)] if shown in fields(operation)[0] else [])
         code, body, _ = _inprocess_cli(live.workspace, noun, verb, *arguments, capsys=capsys)
-        assert body["outcome"] == "REFUSED" and "human" in body["failure_code"], (operation, body)
+        assert body["outcome"] == "REFUSED", (operation, body)
+        if operation == "DECISION_ANSWER":
+            assert (body["failure_code"], body["next_action"]) == (
+                "door.person_required",
+                "ASK_THE_PERSON",
+            ), body
+        else:
+            assert "human" in body["failure_code"], (operation, body)
 
 
 def test_every_door_whose_way_on_reruns_a_plan_resumes_its_stopped_task() -> None:
@@ -1487,7 +1659,8 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         assert full["data"]["next_requests"] == fake_host.answer["next_requests"]
 
 
-def test_a_refusal_leaves_with_words_and_a_way_on() -> None:
+@pytest.mark.proves("local_application.an_ended_host_is_answered_by_its_breach")
+def test_a_refusal_leaves_with_words_and_a_way_on(capsys: Any, tmp_path: Path) -> None:
     """Owner-supplied words and routes stay exact when registered metadata is added."""
 
     from alphalattice.interface.local_application.cli_contract import (
@@ -1551,6 +1724,17 @@ def test_a_refusal_leaves_with_words_and_a_way_on() -> None:
         )
         assert handoff["next_action"] == "EDIT_DECLARATION_AND_PLAN"
         assert refusal_problem(handoff) is None
+    ended = "spawn.tree_memory_limit"
+    assert cli.delivery_lost(["task", "show", "01a2"], cli.DeliveryLost(ended, tmp_path, 1.0)) == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["outcome"], answer["failure_code"]) == ("NO_HOST", ended)
+    assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
+    assert "memory budget" in answer["detail"] and "connection" not in answer["detail"]
+    stopped = refusal_words(ended, for_stop=True)
+    assert (
+        "memory budget" in stopped["detail"] and stopped["next_action"] == "READ_THE_RECOVERY_VIEW"
+    )
+
     vague = {**bare, "detail": "A goal was not found.", "next_action": "REPLAN"}
     assert refusal_problem(vague) == "refusal goal.not_found lacks a usable way on"
     owned = {**bare, "detail": "Its owner's words.", "next_requests": {"goals": {}}}
@@ -1895,7 +2079,7 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
     import sys
 
     from alphalattice.control.product_host.composition import entry
-    from alphalattice.interface.local_application import cli
+    from alphalattice.interface.local_application import cli, cli_invocation
 
     class ClosedPipe(io.StringIO):
         def write(self, text):
@@ -1910,7 +2094,7 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
             code = None
     assert code is not None and code != 0
     assert "pipe" in capsys.readouterr().err.lower()
-    assert not entry._closed_output_pipe(PermissionError("not a pipe failure"))
+    assert not cli_invocation.closed_output_pipe(PermissionError("not a pipe failure"), sys.stdout)
     if sys.platform == "win32":
         import ctypes
         import errno
@@ -1920,7 +2104,81 @@ def test_the_cli_names_a_closed_output_pipe(monkeypatch, capsys):
         with monkeypatch.context() as changed:
             changed.setattr(msvcrt, "get_osfhandle", lambda _: 42)
             changed.setattr(ctypes.windll.kernel32, "GetFileType", lambda _: 3)
-            changed.setattr(sys, "stdout", SimpleNamespace(fileno=lambda: 1))
-            assert entry._closed_output_pipe(OSError(errno.EINVAL, "closed"))
+            output = SimpleNamespace(fileno=lambda: 1)
+            assert cli_invocation.closed_output_pipe(OSError(errno.EINVAL, "closed"), output)
             changed.setattr(ctypes.windll.kernel32, "GetFileType", lambda _: 1)
-            assert not entry._closed_output_pipe(OSError(errno.EINVAL, "other"))
+            assert not cli_invocation.closed_output_pipe(OSError(errno.EINVAL, "other"), output)
+
+
+@pytest.mark.proves("product_host.a_capability_runs_through_the_door_and_its_projections")
+def test_a_capability_runs_over_the_hosts_route_and_its_command_reads_its_schema(
+    live: LocalPortfolioWebSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`plugin list` names each capability from its manifest; a built-in run over the Host's
+    route answers its receipt, keyed as the plugin contract keys it; `plugin run` takes its
+    options, and its help, from the capability's input schema."""
+    from alphalattice.protocols.plugin_contract import CatalogRead
+
+    name, params = (
+        "factor.session_dollar_volume",
+        {"close_raw": [2.0, 3.0], "volume_raw": [4.0, 5.0]},
+    )
+    listed = _json(live, "/api/plugins")
+    assert listed["status"] == "AVAILABLE"
+    row = next(r for r in listed["capabilities"] if r["capability"] == name)
+    assert (row["effect_mode"], row["workspace"]) == ("READ_ONLY", False), row
+    assert row["input_schema"]["required"] == ["close_raw", "volume_raw"], row
+    answer = _json(
+        live, "/api/plugins/run", method="POST", payload={"capability": name, "params": params}
+    )
+    assert live.plugins is not None
+    keyed = live.plugins.trusted_spec(name).invoke(
+        params, CatalogRead(snapshot_id="lake:1", input_versions={})
+    )
+    receipt = answer["receipt"]
+    assert (answer["status"], receipt["status"], receipt["output"]) == (
+        "COMPLETED",
+        "ok",
+        {"values": [8.0, 15.0]},
+    )
+    assert receipt["idempotency_key"] == keyed.idempotency_key, answer
+    # The route answers a refusal by its code and the capability it names, before any worker.
+    from alphalattice.control.product_host.composition import plugin_operations
+    from alphalattice.control.product_host.composition.operation_route_families import (
+        WorkspaceOperationCall,
+    )
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    unlisted = PortfolioResearchOperationRequest(
+        operation="PLUGIN_INVOKE", capability="factor.not_installed", params={}
+    )
+    owned = plugin_operations.route(WorkspaceOperationCall(live.operations, unlisted, "HUMAN"))
+    assert (owned["failure_code"], owned["capability"]) == (
+        "plugin_registry.capability_unlisted",
+        "factor.not_installed",
+    ), owned
+    run = ("plugin", "run", name, "--close-raw", "2", "3", "--volume-raw", "4", "5")
+    code, body, _ = _inprocess_cli(live.workspace, *run, capsys=capsys)
+    assert (code, body["data"]["receipt"]["output"]) == (0, {"values": [8.0, 15.0]}), body
+    documented = live.workspace.parent / "params.json"  # the reference's own form: --params @file
+    documented.write_text(json.dumps(params), encoding="utf-8")
+    run = ("plugin", "run", name, "--params", f"@{documented}")
+    code, body, _ = _inprocess_cli(live.workspace, *run, capsys=capsys)
+    assert (code, body["data"]["receipt"]["output"]) == (0, {"values": [8.0, 15.0]}), body
+    with pytest.raises(SystemExit) as helped:
+        cli.main(
+            ["--workspace", str(live.workspace), "plugin", "run", name, "--help"],
+            serve=lambda _: 99,
+        )
+    shown = capsys.readouterr().out
+    assert helped.value.code == 0 and "--close-raw NUMBER" in shown and "(required)" in shown, shown
+    # A misspelled schema option is refused in the CLI's own envelope; another command's
+    # misspelled verb keeps its corrected command, its line parsed as before.
+    code, body, _ = _inprocess_cli(
+        live.workspace, "plugin", "run", name, "--close-rw", "2", capsys=capsys
+    )
+    assert (code, body["failure_code"]) == (1, "local_client.usage_invalid"), body
+    code, body, _ = _inprocess_cli(live.workspace, "cpu-budget", "shw", capsys=capsys)
+    assert code == 1 and body["next_commands"]["correct"].endswith(" cpu-budget show"), body

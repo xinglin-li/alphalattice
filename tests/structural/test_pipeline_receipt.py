@@ -13,7 +13,7 @@ import pytest
 from scripts import pipeline as cli
 
 from alphalattice.capabilities.domain_contracts import spawn
-from devtools.pipeline import receipt
+from devtools.pipeline import receipt, stage
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -91,6 +91,7 @@ CASES = {  # line i's (old, new): ("", new) puts a line before it, (old, None) d
     "required unbounded": ({}, NEEDED, "receipt_mismatch"),
     "required over": ({}, NEEDED, "receipt_mismatch"),
     "required empty": ({}, {"within_limits": True}, "receipt_mismatch"),
+    "cost requires trailer": ({}, {}, "stage_invalid"),
 }
 CASES |= {
     name: ({}, NEEDED | {"required_tests": [RESULT["node"]]}, code)
@@ -229,7 +230,7 @@ MOVES = {"move", "edited-move", "duplicate-move", "duplicate-source", "copy"}
 def _binding_history(root: Path, dup: bool, op: str) -> dict[str, str]:
     """The source and target commits of one binding history: built once, copied per case."""
     old_path, new_path = "tests/test_old.py", "tests/test_new.py"
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     (root / "tests").mkdir()
     (root / old_path).write_text("def test_a(): pass\n", encoding="utf-8")
     if dup:
@@ -278,6 +279,39 @@ def test_a_receipt_verifies_only_complete_and_as_asked(
     tmp_path, capsys, monkeypatch, built_once, case
 ):
     """A receipt counts only whole, with its claim standing over its events, and as asked."""
+    if case == "cost requires trailer":
+        pipeline_stage = stage.Stage("commit", 1, "r", "line", "card", 1, ())
+        definition = stage.Definition("0" * 64, {"commit": pipeline_stage}, {})
+        monkeypatch.setattr(cli, "ROOT", tmp_path)
+        monkeypatch.setattr(stage, "load", lambda root: definition)
+
+        def ordinary_git(argv, **kwargs):
+            response = {
+                ("rev-parse", "HEAD"): HEAD,
+                ("log", "-1", "--format=%(trailers:key=Change-Kind,valueonly)", HEAD): "",
+            }
+            return SimpleNamespace(returncode=0, stdout=response[tuple(argv[1:])], stderr="")
+
+        monkeypatch.setattr(stage.spawn, "run", ordinary_git)
+        status = cli.main(
+            [
+                "run",
+                "commit",
+                "--host",
+                "public",
+                "--base",
+                "HEAD",
+                "--out",
+                str(tmp_path / "not-cost"),
+                "--required-tests",
+                "tests/test_cost.py::test_cost_family",
+            ]
+        )
+        assert status == 2
+        assert "pipeline.stage_invalid: required named tests need Change-Kind: cost" in (
+            capsys.readouterr().err
+        )
+        return
     if case == "reader without pytest":
         import subprocess
 
@@ -738,6 +772,7 @@ def test_a_receipt_verifies_only_complete_and_as_asked(
     for i, (old, new) in sorted((spoil or {}).items(), reverse=True):
         s[i : i + bool(old)] = [] if new is None else [s[i].replace(old, new) if old else new]
     _ = path.unlink() if spoil is None else path.write_text("\n".join(s))
+    missing_required = case in {"required missing", "exact missing"}
     if asked.get("required_tests"):  # CLI and the unchanged default summary
         names = asked["required_tests"]
         argv = ["verify", str(path), "--passing", "--head", HEAD, "--within-limits"]
@@ -748,6 +783,8 @@ def test_a_receipt_verifies_only_complete_and_as_asked(
             status = error.code
         out = capsys.readouterr()
         assert status == (2 if code else 0) and (not code or code in out.err)
+        if missing_required:
+            assert "missing required tests" in out.err
         assert code or json.loads(out.out) == receipt.verify(path)
     with pytest.raises(receipt.ReceiptError) if code else contextlib.nullcontext() as refused:
         try:
@@ -808,6 +845,8 @@ def test_a_receipt_verifies_only_complete_and_as_asked(
             ]
             assert {k: v for k, v in standing[RESULT["node"]].items() if v is not None} == cost
     assert not code or refused.value.code == "pipeline." + code
+    if missing_required:
+        assert "missing required tests" in str(refused.value)
 
 
 @pytest.mark.proves("pipeline.receipt_plugin_writes_each_node_once")
@@ -1136,7 +1175,7 @@ def test_the_health_report_counts_the_tree_and_the_stages(
 def _flake_history(root: Path, body: str, move: bool, edited: bool) -> list[str]:
     """Two observations of one test holder, committed; the registries stay working-tree files,
     which the function reads from disk, so only the test's own history is committed."""
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     (root / "tests/a").mkdir(parents=True)
     (root / "tests/a/test_x.py").write_text(body, encoding="utf-8")
     _git(root, "add", "."), _git(root, "commit", "-qm", "first holder")
@@ -1966,6 +2005,13 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def _init_fixture_repo(root: Path) -> None:
+    """Keep a fixture history free of background writers before any commit."""
+    _git(root, "init", "-q", "-b", "develop")
+    _git(root, "config", "--local", "maintenance.auto", "false")
+    _git(root, "config", "--local", "gc.auto", "0")
+
+
 def _code_tree(root: Path) -> str:
     """Three registered packages in two areas, high importing low and gone holding no source,
     committed; returns the day's start."""
@@ -1993,7 +2039,7 @@ def _code_tree(root: Path) -> str:
     (root / "src/alphalattice/control/high/view.py").write_text(
         "from alphalattice.kernel.low import core\n"
     )
-    _git(root, "init", "-q", "-b", "develop")
+    _init_fixture_repo(root)
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "start")
     return _git(root, "rev-parse", "HEAD")

@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8c713c0f2961939e91c6262270e081acdc26809c3c0833ce00f94ce9cbee6ad6",
+   "successor": "blake3:f7391527fca278d56876a1bbbd7fe3d2ef0108b5f1e0b27f8d32e01a4f3b1e83",
+   "change": "Return Task resources and reuse one idle fold executor",
+   "reason": "The Host closes every resource a task opens before the task's final result is written, keeps one warm fold pool only after a committed success, and lets an accepted cancel win; the whole development replay and the parallel fold campaign read every value equal, and the later repairs change only the order of settlement and the receipt, so the three roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:71dcbe4bf42fed1681169f5c2529c2337de8fc564b3cf20ca0064220ad154fbc",
+   "successor": "blake3:6eb44aa6684985c2cb312d559815a0a7fb80a3fb4bc84468b6c46fdbda96b9cb",
+   "change": "Return Task resources and reuse one idle fold executor",
+   "reason": "The Host closes every resource a task opens before the task's final result is written, keeps one warm fold pool only after a committed success, and lets an accepted cancel win; the whole development replay and the parallel fold campaign read every value equal, and the later repairs change only the order of settlement and the receipt, so the three roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e2eeb4c42647c0dda0072fcbe047bc9fd51de922353d1459bb9ec5b983602a22",
+   "successor": "blake3:0669eb445f8b10f30dcc9cdbcc3cf1a97fd0c8ec660c74ee50aa0fae2541e792",
+   "change": "Return Task resources and reuse one idle fold executor",
+   "reason": "The Host closes every resource a task opens before the task's final result is written, keeps one warm fold pool only after a committed success, and lets an accepted cancel win; the whole development replay and the parallel fold campaign read every value equal, and the later repairs change only the order of settlement and the receipt, so the three roles move because their source changed, never a value a user sees"
+  }
+ ]
+}

@@ -115,7 +115,7 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     listing_returns,
     listing_sources,
 )
-from alphalattice.kernel.identity import change_xxh3_128_hex
+from alphalattice.kernel.identity import blake3_from_filename, change_xxh3_128_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
 from .research_experiments import review_requests
@@ -140,18 +140,28 @@ def position_rows(
         positions = portfolio_update_positions(value, history)
         body["schedule"] = positions.schedule.model_dump(mode="json")
         labels = cast(dict[str, str], body["listing_labels"])
-        groups = position_row_groups(
+        groups: dict[str, list[dict[str, Any]]] = position_row_groups(
             positions,
             labels,
             basis=position_basis(positions.basis, positions.schedule.entry_open_at, now),
         )
-        body.update(groups)
-        body["summary"] = position_summary(
-            positions, labels, groups["position_rows"] + groups["exit_rows"]
+        session = (
+            positions.schedule.formation_session
+            if positions.basis == "CONDITIONAL_ESTIMATE"
+            else positions.schedule.entry_session
         )
+        reference = {
+            "unit": "bps",
+            "prior_session": session.isoformat() if positions.preceding is not None else None,
+        }
+        rows = groups["position_rows"] + groups["exit_rows"]
+        for row in rows:
+            row["change_reference"] = reference
+        body.update(groups)
+        body["summary"] = position_summary(positions, labels, rows)
         body["review_selector"] = {
             "update_task_id": body["task_id"],
-            "update_publication_hash": value.content_hash,
+            "update_publication_hash": value.review_name,
             "position_basis": positions.basis,
         }
         body["next_requests"] = {
@@ -166,7 +176,7 @@ def position_rows(
                 standing = review(
                     BookSelector(
                         update_task_id=UUID(str(body["task_id"])),
-                        update_publication_hash=value.content_hash,
+                        update_publication_hash=value.review_name,
                         position_basis=positions.basis,
                     ),
                 )
@@ -185,7 +195,7 @@ def position_rows(
 
 
 def position_summary(
-    positions: PortfolioUpdatePositions, labels: Mapping[str, str], rows: list[dict[str, str]]
+    positions: PortfolioUpdatePositions, labels: Mapping[str, str], rows: list[dict[str, Any]]
 ) -> dict[str, object]:
     """Summarize exact current weights using the already formatted position rows.
 
@@ -242,8 +252,18 @@ def installed_authority(
         ValueError: A bound path escapes the workspace, names another authority, or fails readback.
         OSError: The bound artifact cannot be read.
     """
+    # The research installation, in order: a saved book names its own authority.
+    references = [
+        *(a for a in manifest.strategy_artifacts if a.artifact_key == ARTIFACT_KEY),
+        *(v.artifact for v in manifest.research_strategies or ()),
+    ]
     reference = next(
-        (a for a in manifest.strategy_artifacts if a.artifact_key == ARTIFACT_KEY), None
+        (
+            v
+            for v in references
+            if expected is not None and blake3_from_filename(Path(v.relative_path).stem) == expected
+        ),
+        next(iter(references), None),
     )
     if reference is None:
         return None
@@ -254,11 +274,14 @@ def installed_authority(
         or path.parent.parent.name != "portfolio-strategy-lab"
     ):
         raise ValueError("portfolio_application.lifecycle_manifest_path_invalid")
-    if expected is not None and path.stem != expected:
+    digest = blake3_from_filename(path.stem)
+    if digest is None:
+        raise ValueError("portfolio_application.lifecycle_manifest_path_invalid")
+    if expected is not None and digest != expected:
         raise ValueError("portfolio_application.saved_source_not_installed")
     return path.parents[2], PortfolioResearchArtifactStore(path.parents[2]).load(
         category=CATEGORY,
-        content_hash=path.stem,
+        content_hash=digest,
         model=LifecyclePortfolioAuthority,
         identity_field="authority_hash",
     )
@@ -947,7 +970,18 @@ def _date_risk(
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
     session = positions.schedule.formation_session
-    installed = installed_authority(workspace, manifest)
+    # A drafted strategy's positions read its own authority's Risk; the installed books', the
+    # research slot's.
+    package = readback.get("strategy_package_id")
+    drafted = next(
+        (
+            blake3_from_filename(Path(v.artifact.relative_path).stem)
+            for v in manifest.research_strategies or ()
+            if v.strategy_id == package
+        ),
+        None,
+    )
+    installed = installed_authority(workspace, manifest, drafted)
     if installed is None:
         raise ValueError("risk_research.installed_risk_surface_absent")
     root, authority = installed

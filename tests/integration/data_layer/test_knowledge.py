@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import gc
+import os
 import random
+import sqlite3
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +18,17 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root, knowledge, recall
+from alphalattice.capabilities.domain_contracts import persistence
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
+from alphalattice.capabilities.knowledge import model_store
+from alphalattice.foundation.data_layer import (
+    create_data_root,
+    encoders,
+    experiences,
+    knowledge,
+    recall,
+)
 from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.encoders import Reranker, RerankScores, StaticEncoder
 from alphalattice.foundation.data_layer.knowledge import HybridSearch, KnowledgeStore, SourceOrigin
@@ -23,49 +38,195 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/knowledge.py"
 
 
 @pytest.mark.proves("data_layer.knowledge_embedding_cache_survives_its_readers")
-@pytest.mark.parametrize("precision", ("float16", "int8"), ids=("float16", "per-dimension-int8"))
-def test_another_reader_reuses_the_encoded_chunks(tmp_path: Path, precision: str) -> None:
-    """Duplicate inputs and another store reader never send a held chunk back to the encoder."""
+@pytest.mark.parametrize(
+    ("precision", "initial"),
+    [
+        pytest.param("float16", "empty", id="float16"),
+        pytest.param("int8", "empty", id="per-dimension-int8"),
+        pytest.param("int8", "stop", id="stop-between-chunks-and-vectors"),
+        pytest.param("int8", "legacy", id="legacy-unembedded-reference"),
+        pytest.param("int8", "legacy-experience", id="legacy-unembedded-experience"),
+    ],
+)
+def test_another_reader_reuses_the_encoded_chunks(
+    tmp_path: Path,
+    precision: str,
+    initial: str,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Reference preparation leaves a complete cache for the next reader after any start."""
     create_data_root(tmp_path)
-    keys = (digest(b"shared document"), digest(b"another document"))
-    vectors = np.asarray(((0.25, 0.5, -0.75), (0.0, 1.0, 0.0)), dtype=np.float32)
-    normalized = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+    bodies = ("shared document", "another document", "interrupted prior document")
+    keys = tuple(digest(body.encode()) for body in bodies[:2])
+    legacy_key = digest(bodies[2].encode())
+    dimension = encoders.DIMENSION
+    vectors = np.zeros((3, dimension), dtype=np.float32)
+    vectors[:, :3] = ((0.25, 0.5, -0.75), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    normalized = vectors[:2] / np.linalg.norm(vectors[:2], axis=1, keepdims=True)
     calls: list[tuple[str, ...]] = []
+    by_text = dict(zip(bodies, vectors, strict=True))
 
-    def encode(missing: tuple[str, ...]) -> np.ndarray:
-        """Only the model is doubled; the cache, writer and restart read real SQLite bytes."""
-        calls.append(missing)
-        return vectors[np.asarray([keys.index(key) for key in missing])]
+    class Encoder:
+        def __init__(self, _pack: Path) -> None:
+            pass
+
+        def embed_passages(self, texts: list[str]) -> np.ndarray:
+            calls.append(tuple(digest(text.encode()) for text in texts))
+            return np.asarray([by_text[text] for text in texts], dtype=np.float32)
+
+        def embed_query(self, _query: str) -> np.ndarray:
+            return vectors[0]
+
+    monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "models")
+    monkeypatch.setattr(model_store, "verify_directory", lambda _directory, _pack: None)
+    monkeypatch.setattr(encoders, "StaticEncoder", Encoder)
+    monkeypatch.setattr(encoders, "Reranker", lambda _pack: None)
+    monkeypatch.setattr(recall, "PRECISION", precision)
+    request.addfinalizer(recall.close)
 
     with HostLog.open(tmp_path) as log:
         first = KnowledgeStore(log)
-        recipe = first.recipe({"splitter": "semantic-text-splitter", "version": "0.33.3"})
-        manifest = {"graph": "fixture.onnx", "sha256": "0" * 64}
-        model = first.model(manifest, dimension=3, precision=precision)
-        built = first.embeddings(keys, recipe_id=recipe, model_id=model, encode=encode)
+        log.record("workspace.created", ("workspace", "w1"), {"name": "reference"})
+        origins = {}
+        for document, body in zip(("shared", "another", "prior"), bodies, strict=True):
+            origins[document] = first.publish_revision(
+                workspace_id="w1",
+                metadata={"document": {"document_id": document}, "revision": 1},
+                content=body,
+            )
+        spec = recall.reference_spec()
+        recipe_spec = spec["recipe"]
+        recipe = first.recipe(recipe_spec)
+        manifest = spec["model"]["manifest"]
+        model = first.model(manifest, dimension=dimension, precision=precision)
+        revisions = (("shared", 1), ("another", 1))
+        if initial == "stop":
+            with log.unit() as con:
+                con.execute(
+                    "CREATE TEMP TRIGGER stop_before_vectors BEFORE INSERT ON knowledge_embedding"
+                    " BEGIN SELECT RAISE(ABORT, 'stopped at vectors'); END"
+                )
+            with pytest.raises(sqlite3.IntegrityError, match="stopped at vectors"):
+                recall.index_references(log, workspace="w1", revisions=revisions)
+            assert tuple(
+                log.read(
+                    "SELECT (SELECT count(*) FROM knowledge_chunk),"
+                    " (SELECT count(*) FROM knowledge_fts),"
+                    " (SELECT count(*) FROM knowledge_embedding_batch)"
+                )[0]
+            ) == (0, 0, 0)
+            with log.unit() as con:
+                con.execute("DROP TRIGGER stop_before_vectors")
+            assert calls == [keys]
+            calls.clear()
+        if initial == "legacy":
+            legacy_version = origins["prior"]
+            legacy = first.index_chunks(
+                version_id=legacy_version, recipe_id=recipe, content=bodies[2]
+            )
+        if initial == "legacy-experience":
+            for goal in ("stopped", "unindexed"):
+                log.record(
+                    "goal.set",
+                    ("goal", goal),
+                    {"title": goal},
+                    workspace="w1",
+                    actor=("person", "reader"),
+                )
+                experiences.record_note(
+                    log,
+                    "goal",
+                    goal,
+                    "success",
+                    experiences.note_text(goal, "fixture", goal, []),
+                    workspace="w1",
+                    actor=("agent", "fixture"),
+                )
+            stopped, unindexed = experiences.render_pending(log, tmp_path / "blobs")
+            legacy_version = first.publish_experience(
+                workspace_id="w1", experience_id=stopped, version=1, blobs=tmp_path / "blobs"
+            )
+            rendered = first.experience_body(
+                workspace_id="w1",
+                experience_id=stopped,
+                version=1,
+                blobs=tmp_path / "blobs",
+                cutoff_us=log.clock(),
+            )
+            legacy = first.index_chunks(
+                version_id=legacy_version, recipe_id=recipe, content=rendered
+            )
+            (chunk,) = legacy
+            by_text[rendered[chunk.start : chunk.end]] = vectors[2]
+            legacy_key = chunk.digest
+        built = recall.index_references(log, workspace="w1", revisions=revisions)
         second = KnowledgeStore(log)
-        assert second.recipe({"version": "0.33.3", "splitter": "semantic-text-splitter"}) == recipe
-        assert second.model(manifest, dimension=3, precision=precision) == model
+        assert second.recipe(dict(reversed(tuple(recipe_spec.items())))) == recipe
+        assert second.model(manifest, dimension=dimension, precision=precision) == model
+        recall.close()
+        repeated = recall.index_references(log, workspace="w1", revisions=revisions)
+        assert repeated.chunks == built.chunks
+        assert repeated.vectors == built.vectors
+        assert (built.embedded, built.reused, repeated.embedded, repeated.reused) == (2, 0, 0, 2)
+
+        def must_be_cached(missing: tuple[str, ...]) -> np.ndarray:
+            pytest.fail(f"the next reader sent cached passages back to the encoder: {missing}")
+
         reused = second.embeddings(
-            (keys[1], keys[0], keys[1]), recipe_id=recipe, model_id=model, encode=encode
+            (keys[1], keys[0], keys[1]), recipe_id=recipe, model_id=model, encode=must_be_cached
         )
-        assert calls == [keys]
-        np.testing.assert_allclose(built.vectors, normalized, rtol=0, atol=1 / 127)
-        np.testing.assert_array_equal(reused.vectors, built.vectors[[1, 0, 1]])
-        assert (built.embedded, built.reused, reused.embedded, reused.reused) == (2, 0, 0, 3)
+        np.testing.assert_allclose(reused.vectors, normalized[[1, 0, 1]], rtol=0, atol=1 / 127)
+        assert (reused.embedded, reused.reused) == (0, 3)
+        extra = 0
+        if initial == "legacy-experience":
+            found = recall.search_references(
+                log,
+                tmp_path,
+                "\u6587\u4ef6",
+                workspace="w1",
+                cutoff_us=log.clock(),
+                ranges=(),
+                groups=(),
+                depth=None,
+                limit=2,
+            )
+            assert {item.hit.chunk.digest for item in found.hits} == set(keys)
+            assert not log.read(
+                "SELECT 1 FROM knowledge_source_version WHERE source_id = ?", (unindexed,)
+            )
+            recall.close()
+        if initial.startswith("legacy"):
+            assert calls == [keys, (legacy_key,)]
+            with second.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as index:
+                assert index.matrix.shape == (3, dimension)
+                assert [
+                    row[0]
+                    for row in log.read(
+                        "SELECT chunk_id FROM knowledge_chunk WHERE version_id = ?",
+                        (legacy_version,),
+                    )
+                ] == [legacy[0].chunk_id]
+            extra = 1
+        else:
+            assert calls == [keys]
         with pytest.raises(DataError, match="zero"):
             first.embeddings(
                 (digest(b"zero"),),
                 recipe_id=recipe,
                 model_id=model,
-                encode=lambda missing: np.zeros((len(missing), 3), dtype=np.float32),
+                encode=lambda missing: np.zeros((len(missing), dimension), dtype=np.float32),
             )
         with log.reading() as con:
             count, byte_count, scales = con.execute(
                 "SELECT count(*), sum(length(vectors)), sum(coalesce(length(scales), 0))"
                 " FROM knowledge_embedding_batch"
             ).fetchone()
-            expected = (1, 12, 0) if precision == "float16" else (1, 6, 12)
+            expected = (
+                (1, 4 * dimension, 0)
+                if precision == "float16"
+                else (1 + extra, (2 + extra) * dimension, 4 * (1 + extra) * dimension)
+            )
             assert (count, byte_count, scales) == expected
             ids = con.execute(
                 "SELECT recipe_id FROM knowledge_recipe UNION ALL"
@@ -73,7 +234,7 @@ def test_another_reader_reuses_the_encoded_chunks(tmp_path: Path, precision: str
                 " SELECT batch_id FROM knowledge_embedding_batch UNION ALL"
                 " SELECT embedding_id FROM knowledge_embedding"
             ).fetchall()
-            assert len(ids) == 5 and all(UUID(row[0]).version == 7 for row in ids)
+            assert len(ids) == 5 + 2 * extra and all(UUID(row[0]).version == 7 for row in ids)
 
 
 @pytest.mark.proves("data_layer.knowledge_index_projects_scopes_on_their_events")
@@ -162,14 +323,41 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 == 0
             )
         store.optimize()
+        assert (root / "machine" / "knowledge-lexical-v1" / "meta.json").is_file()
+        log.knowledge_lexical = None  # Reopen the published view from disk.
         assert chunks == store.index_chunks(version_id=first, recipe_id=recipe, content=body)
         assert all(
             digest(body[chunk.start : chunk.end].encode()) == chunk.digest for chunk in chunks
         )
-        assert [
-            hit.source_id
-            for hit in store.lexical("市场风险", store.scope(workspace="w2", cutoff_us=123))
-        ] == [origin.source_id]
+        lexical_reads: list[str] = []
+        refresh = knowledge._LexicalView.refresh
+        with ThreadPoolExecutor(max_workers=1) as writer, monkeypatch.context() as patch:
+
+            def refresh_with_commit(view, con):
+                append = writer.submit(
+                    log.record,
+                    "workspace.created",
+                    ("workspace", "lexical-writer"),
+                    {"name": "concurrent"},
+                )
+                assert wait((append,), timeout=5).done, "the lexical read held the log writer"
+                append.result()
+                writer.submit(log.flush).result(timeout=5)
+                assert (
+                    con.execute(
+                        "SELECT 1 FROM workspace WHERE workspace_id = 'lexical-writer'"
+                    ).fetchone()
+                    is None
+                )
+                con.set_trace_callback(lexical_reads.append)
+                refresh(view, con)
+
+            patch.setattr(knowledge._LexicalView, "refresh", refresh_with_commit)
+            assert [
+                hit.source_id
+                for hit in store.lexical("市场风险", store.scope(workspace="w2", cutoff_us=123))
+            ] == [origin.source_id]
+        assert not any("knowledge_lexical_terms" in sql for sql in lexical_reads)
         assert [
             hit.source_id
             for hit in store.lexical("风险市场", store.scope(workspace="w2", cutoff_us=123))
@@ -272,6 +460,7 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
             assert sum("knowledge_embedding_batch" in sql for sql in opening) == batches
             assert not built.matrix.flags.writeable
             first_hits = built.search(query_vector, first_scope)
+            last_before_replacement = built._last
         stamp = tmp_path / "knowledge-index.npz"
         assert stamp.is_file()
         statements: list[str] = []
@@ -303,6 +492,28 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
             encode=lambda missing: np.asarray([(0.0, 1.0, 0.0)] * len(missing), dtype=np.float32),
         )
         held = log.read("SELECT count(*) FROM knowledge_chunk WHERE recipe_id = ?", (recipe,))[0][0]
+        replacement = os.replace
+        stopped_at: list[int] = []
+
+        class ObservedIndex(knowledge.NumpyVectorIndex):
+            def __init__(self, *args, **kwargs) -> None:
+                try:
+                    super().__init__(*args, **kwargs)
+                finally:
+                    stopped_at.append(self._last)
+
+        def interrupted_replace(source: Path, target: Path) -> None:
+            if target == stamp.with_suffix(".f32"):
+                raise OSError("stopped at the matrix replace")
+            replacement(source, target)
+
+        with monkeypatch.context() as stopped:
+            stopped.setattr(knowledge.os, "replace", interrupted_replace)
+            stopped.setattr(knowledge, "NumpyVectorIndex", ObservedIndex)
+            with pytest.raises(OSError, match="stopped at the matrix replace"):
+                store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path)
+        assert stopped_at == [last_before_replacement]
+
         with store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as grown:
             assert len(tail) <= knowledge.DELTA and grown.matrix.shape[0] == held
             assert grown.search(query_vector, first_scope) == first_hits
@@ -335,9 +546,15 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 ranges=((origin.source_id, first_hit.ordinal, first_hit.ordinal),),
             )
             outside = replace(inside, ranges=((origin.source_id, 999, 999),))
-            assert [hit.chunk for hit in index.search(query_vector, inside)] == [first_hit.chunk]
+            ranked_inside = index.search(query_vector, inside)
+            assert [hit.chunk for hit in ranked_inside] == [first_hit.chunk]
+            overlapping = replace(inside, ranges=inside.ranges * 2)
+            assert index.search(query_vector, overlapping) == ranked_inside
             assert index.search(query_vector, outside) == ()
-            assert [hit.chunk for hit in store.lexical("evidence", inside)] == [first_hit.chunk]
+            assert [hit.chunk for hit in store.lexical("evidence", overlapping)] == [
+                first_hit.chunk
+            ]
+            assert (root / "machine" / "knowledge-lexical-v1" / "meta.json").is_file()
             assert store.lexical("evidence", outside) == ()
             # A per-source window is each source's best, in one order.
             assert len(index.search(query_vector, inside, limit=1, per_source=True)) == 1
@@ -653,7 +870,7 @@ def _corpus(rng: random.Random) -> str:
 
 
 @pytest.mark.proves("data_layer.recall_meets_its_speed_at_100k")
-def test_recall_answers_within_a_second_at_100k_chunks(tmp_path: Path) -> None:
+def test_recall_answers_within_a_second_at_100k_chunks(tmp_path: Path, record_property) -> None:
     """With the installed packs, a store of 100,000 chunks answers its first query in each
     language and the p95 of thirty more within one second, English reranked."""
     encoder_pack, reranker_pack, manifest = recall._packs()  # an absent pack is red, never a skip
@@ -686,6 +903,7 @@ def test_recall_answers_within_a_second_at_100k_chunks(tmp_path: Path) -> None:
             )
             held += len(chunks)
         store.optimize()
+        log.knowledge_lexical = None  # Time a cold view opened from disk.
         with store.vector_index(recipe_id=recipe, model_id=model, directory=root) as index:
             search = HybridSearch(
                 store, index, encoder, Reranker(reranker_pack), lambda hit, _: bodies[hit.source_id]
@@ -703,7 +921,71 @@ def test_recall_answers_within_a_second_at_100k_chunks(tmp_path: Path) -> None:
                     assert found.hits
                 measured[f"{language} cold"] = seconds[0]
                 measured[f"{language} warm p95"] = sorted(seconds[1:])[28]
+    for name, seconds in measured.items():
+        record_property(name.replace(" ", "_") + "_seconds", round(seconds, 3))
     # One verdict naming every measured second, so a nightly red reads as numbers.
     assert all(value < BUDGET for value in measured.values()), {
         name: round(value, 3) for name, value in measured.items()
     }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it a held rename")
+@pytest.mark.proves("data_layer.lexical_commit_waits_out_a_held_meta")
+@pytest.mark.parametrize(
+    ("holder", "released_at", "pauses"),
+    [
+        pytest.param("searcher", None, 0, id="own-reader-holds-the-index"),
+        pytest.param("meta.json", 1, 1, id="foreign-reader-of-meta-under-the-bound"),
+        pytest.param(".managed.json", 1, 1, id="foreign-reader-of-managed-under-the-bound"),
+        pytest.param(
+            ".managed.json", None, len(DURABLE_REPLACE_DELAYS), id="foreign-over-the-bound"
+        ),
+    ],
+)
+def test_a_lexical_commit_waits_out_a_reader_holding_its_meta(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    holder: str,
+    released_at: int | None,
+    pauses: int,
+) -> None:
+    """A second searcher leaves the lexical commit free, a scanner on meta.json or .managed.json is
+    waited out with each chunk committed once, and past the bound it is refused naming the index."""
+    import tantivy
+
+    root = tmp_path / "root"
+    create_data_root(root)
+    meta = root / "machine" / "knowledge-lexical-v1" / "meta.json"
+    paused: list[float] = []
+    scanner: list[int] = []  # os.open shares read and write, never delete
+
+    def pause(seconds: float) -> None:
+        paused.append(seconds)
+        if len(paused) == released_at:
+            os.close(scanner.pop())
+
+    monkeypatch.setattr(persistence, "pause", pause)
+    with HostLog.open(root) as log:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "first"})
+        store = KnowledgeStore(log)
+        store.optimize()  # the empty view: its index and meta.json, no commit
+        body = "Keep the source of each conclusion. 市场风险已经增加。"
+        meta_data = {"document": {"document_id": "reference.held"}, "revision": 1}
+        version = store.publish_revision(workspace_id="w1", metadata=meta_data, content=body)
+        recipe = store.recipe({**recall._recipe(), "capacity": 80})
+        chunks = store.index_chunks(version_id=version, recipe_id=recipe, content=body)
+        searcher = tantivy.Index.open(str(meta.parent)).searcher()  # the product's own reader
+        if holder != "searcher":
+            scanner.append(os.open(meta.parent / holder, os.O_RDONLY))
+        if released_at is None and holder != "searcher":
+            with pytest.raises(WorkspaceConflictError) as refused:
+                store.optimize()
+            code, message = refused.value.failure.code, str(refused.value)
+            del refused  # its traceback holds the refused writer's lock
+            gc.collect()
+            assert (code, str(meta.parent) in message) == ("catalog.replace_blocked", True)
+            os.close(scanner.pop())
+        store.optimize()
+        assert log.knowledge_lexical.index.searcher().num_docs == len(chunks)
+        assert searcher.num_docs == 0  # held open through the commit, at its own snapshot
+    assert len(paused) == pauses

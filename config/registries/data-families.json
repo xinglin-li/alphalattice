@@ -44,7 +44,8 @@
       "bytes": 150208512,
       "covers": [
         "table:market_profile",
-        "table:market_delta"
+        "table:market_delta",
+        "table:market_catalog_anchor"
       ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
@@ -1150,7 +1151,7 @@
       ]
     },
     "task-scratch": {
-      "summary": "temporary child calls and their directory ownership record for one workspace Task",
+      "summary": "temporary child calls, a sealed index's streamed column values, and the directory ownership record for one workspace Task",
       "class": "cache-scratch",
       "tier": 4,
       "home": "staging/task-scratch/<task-id>",
@@ -1161,20 +1162,62 @@
         "task_control.scratch.own_task_scratch"
       ],
       "writers": [
+        "market_data_ops.storage.market_snapshots:_Column",
         "task_control.scratch:own_task_scratch"
       ],
       "readers": [
+        "market_data_ops.storage.market_snapshots",
         "product_host.composition.application_session",
         "task_control.child"
+      ]
+    },
+    "workspace-plugins": {
+      "summary": "a workspace plugin's manifest, entry module, sample slice and test, written into the workspace's plugins folder",
+      "class": "authority-setting",
+      "tier": 4,
+      "home": "outside the data layer: plugins/<name>/ in the workspace folder, the person's own source files, enabled by name and hash in plugins.toml",
+      "location": "workspace-file",
+      "bytes": null,
+      "writers": [
+        "product_host.plugins.authoring:new_plugin"
+      ],
+      "readers": [
+        "product_host.plugins.authoring",
+        "product_host.plugins.registry"
+      ]
+    },
+    "plugin-runs": {
+      "summary": "a verified capability's Arrow transfer and a staging capability's files before the Host checks and commits them",
+      "class": "cache-scratch",
+      "tier": 4,
+      "home": "staging/plugin-runs/<invocation-id> for a staged answer and a Task scratch folder for a read-only Arrow transfer",
+      "location": "workspace-runtime",
+      "bytes": null,
+      "retire": "removed when its run commits, by the atomic replace into the artifact store, or is refused",
+      "authority_owners": [
+        "task_control.plugin_staging.PluginStaging"
+      ],
+      "writers": [
+        "task_control.plugin_guard:_landlock",
+        "task_control.plugin_guard:serve",
+        "task_control.plugin_staging:PluginStaging",
+        "task_control.plugin_staging:write_arrow_output",
+        "task_control.plugin_staging:write_slice"
+      ],
+      "readers": [
+        "task_control.plugin_staging"
       ]
     },
     "task-heartbeats": {
       "summary": "a running Task's lease and deadline on the held log; old sidecars are verified and set aside",
       "class": "cache-scratch",
       "tier": 3,
-      "home": "log wait (a step's lease and deadline)",
+      "home": "log workspace_task_heartbeat (working signal) and retained wait evidence",
       "location": "workspace-runtime",
       "bytes": 24576,
+      "covers": [
+        "table:workspace_task_heartbeat"
+      ],
       "authority_owners": [
         "task_control.upgrade.write_heartbeat"
       ],
@@ -2498,7 +2541,7 @@
         "product_host.research_authoring._bind_factor_inputs"
       ],
       "writers": [
-        "product_host.research_authoring.factor_inputs:_bind_factor_inputs"
+        "product_host.research_authoring.factor_inputs:_seal_factor_inputs"
       ],
       "readers": [
         "product_host.composition.evidence_authority_setup",
@@ -2697,10 +2740,10 @@
       ],
       "writers": [
         "data_layer.inputs:_carry_manifest",
-        "data_layer.inputs:_place",
-        "product_host.research_authoring.factor_inputs:_bind_factor_inputs",
-        "product_host.research_authoring.factor_inputs:_copy_input",
+        "product_host.research_authoring.factor_inputs:_copy_input_bytes",
         "product_host.research_authoring.factor_inputs:_record_input_publication",
+        "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
+        "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
         "product_host.research_authoring.input_revisions:ResearchInputRevisions"
       ],
       "readers": [
@@ -3267,6 +3310,22 @@
         "task_control.runner"
       ]
     },
+    "host-memory-breach": {
+      "summary": "the last Host's named memory breach or native abort beside its endpoint",
+      "class": "event-log",
+      "tier": 3,
+      "retire": "the Host removes its empty abort trace on clean release; the next writer consumes a recorded stop after Task reconciliation",
+      "location": "machine-data-root",
+      "bytes": null,
+      "writers": [
+        "execution.spawn:TreeMemory",
+        "product_host.composition.application_session:WorkspaceApplicationSession"
+      ],
+      "readers": [
+        "local_application.thin_cli",
+        "product_host.composition.application_session"
+      ]
+    },
     "process-output": {
       "summary": "a Task child's, the Host entry's and the web launcher's output streams",
       "class": "cache-scratch",
@@ -3275,8 +3334,10 @@
       "location": "workspace-runtime",
       "bytes": null,
       "writers": [
+        "domain_contracts.spawn:_show_warnings_in",
         "product_host.composition.entry:_run",
         "product_host.composition.web_launcher:_detach",
+        "product_host.composition.web_launcher:_open_launch_log",
         "task_control.child:_call"
       ],
       "readers": [
@@ -3357,7 +3418,6 @@
       "writers": [
         "data_layer.backup:_snapshot",
         "data_layer.backup:backup_data_root",
-        "data_layer.backup:copy_files",
         "data_layer.backup:generation_reads",
         "product_host.storage.backup:WorkspaceBackups",
         "product_host.storage.backup:_Objects",
@@ -3549,6 +3609,21 @@
         "product_host.composition.web_launcher"
       ]
     },
+    "source-identity-cache": {
+      "summary": "source identity's canonical form of each product module, one file per module's bytes in the user's cache folder",
+      "class": "cache-scratch",
+      "tier": 3,
+      "home": "outside the data layer: the user's cache folder, outside every workspace and data root, one folder per canonicaliser and interpreter",
+      "retire": "rebuildable: a missing, unreadable or mismatched entry is parsed again and written beside it; the product removes nothing there, so an older canonicaliser's folder stays until the person deletes it, which loses nothing",
+      "location": "host-home",
+      "bytes": null,
+      "writers": [
+        "domain_contracts.source_identity:_keep"
+      ],
+      "readers": [
+        "domain_contracts.source_identity"
+      ]
+    },
     "cli-launch-counts": {
       "summary": "the CLI's launch count per agent session, one file per session in the system's temporary directory",
       "class": "cache-scratch",
@@ -3639,10 +3714,9 @@
       "location": "workspace-runtime",
       "bytes": null,
       "writers": [
-        "product_host.composition.model_sandbox:_copy",
         "product_host.composition.model_sandbox:_probe",
-        "product_host.composition.saved_object_readback:_copy",
-        "product_host.composition.saved_object_readback:_write_receipt"
+        "product_host.composition.saved_object_readback:_write_receipt",
+        "product_host.composition.saved_object_readback:copy_workspace"
       ],
       "readers": [
         "product_host.composition.entry"
@@ -3752,6 +3826,18 @@
         "product_host.composition.native_usage_reader"
       ]
     },
+    "knowledge-lexical-index": {
+      "summary": "Tantivy lexical view of the log's normalized knowledge terms",
+      "class": "derived",
+      "tier": 4,
+      "home": "machine/knowledge-lexical-v1, committed by the log's Host",
+      "location": "machine-data-root",
+      "bytes": null,
+      "writers": ["data_layer.knowledge:_LexicalView"],
+      "covers": ["table:knowledge_lexical_terms"],
+      "readers": ["data_layer.knowledge:KnowledgeStore"],
+      "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
+    },
     "knowledge-vector-index": {
       "summary": "read-only float32 vector matrix and row metadata for the Host's retrieval index",
       "class": "derived",
@@ -3778,17 +3864,17 @@
         "data_layer.log:replay",
         "data_layer.root:_database",
         "data_layer.root:enable_catalog_wal",
+        "data_layer.root:link_body",
+        "data_layer.root:publish_body",
+        "data_layer.root:stage_body_copy",
+        "data_layer.root:sync_body",
         "data_layer.store:stage",
         "data_layer.backup:restore_data_root",
         "data_layer.backup:_relocate_catalog",
         "data_layer.backup:_snapshot",
         "data_layer.experiences:_keep",
-        "data_layer.arrays:_keep",
         "data_layer.arrays:_place",
-        "data_layer.arrays:_settled",
-        "data_layer.arrays:_columns_body",
-        "data_layer.arrays:_packed_body",
-        "data_layer.arrays:settle",
+        "data_layer.arrays:Described",
         "data_layer.inputs:_keep",
         "data_layer.inputs:keep_binding",
         "data_layer.inputs:view"
@@ -3803,20 +3889,20 @@
   "helpers": {
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
+    "domain_contracts.persistence:replace_durably": "the shared durable atomic replacement; each caller is a family's writer",
     "workspace_runtime.reader_threads:_DuckDB": "the storage port's driver, which opens every DuckDB instance: the workspace database for its repositories, whose tables the storage authorities list, and the in-memory sessions"
   },
   "not_persisting": {
     "data_layer.backup:verify_data_root": "opens the source log with mode=ro to bind the verified backup to its saved history prefix; it reads seals and objects and never writes a store",
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
     "data_layer.backup:_catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
+    "data_layer.backup:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
     "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",
     "factor_research.inputs.execution_target:_table_content_hash": "serializes a table to an in-memory buffer to hash it",
-    "feature_engine.panels.closure_artifacts:arrow_table_logical_hash": "serializes a table to an in-memory buffer to hash it",
-    "market_data_ops.storage.duckdb:_source_prefix_arrow_hash": "serializes a table to an in-memory buffer to hash it",
+    "feature_engine.panels.closure_artifacts:sealed_before_content_hash": "serializes a table to an in-memory buffer to hash it",
     "sector_research.inputs.surface:_payload": "serializes a table to an in-memory buffer; the caller's store publishes the bytes",
-    "portfolio_strategy_lab.application.calibration:_legacy_npz_digest": "writes an npz to an in-memory buffer to hash it",
     "task_control.runner:TaskHeartbeatReader": "opens an unswitched heartbeat SQLite file read-only; otherwise queries the held log or a mode=ro attach",
     "task_control.upgrade:_stored_heartbeats": "opens the old heartbeat SQLite file with mode=ro for equality verification before retiring it",
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
@@ -3824,12 +3910,15 @@
     "model_validation.protected_gate:ProtectedValidationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "product_host.composition.web_launcher:_serve": "opens the person's browser at a URL with webbrowser.open",
     "execution.linux_scope:LinuxScope": "reads Linux cgroup counters and signals the kernel through cgroup.kill without writing application data",
+    "execution.linux_scope:release_limit": "clears the memory cap an unready observer left on its own Host's owned transient Linux scope without writing application data",
     "execution.linux_scope:attach": "sets cgroup controller values and process membership under an owned transient Linux scope without writing application data",
     "execution.linux_scope:worker_scope": "enrolls a worker in its kernel cgroup without writing application data",
     "alternative_evidence.sources.admission:admit_official_source": "opens the SEC campaign ledger through SecCampaignLedger.open, whose class is the sec-campaign-ledger family's writer",
     "feature_engine.panels.development_overlay:_prepared_raw_columns": "reads a formula column by its content hash (ResearchFormulaValues.open)",
     "data_layer.history_runtime:held": "opens the data root through HostLog.open, whose class is the data-root family's writer",
     "data_layer.history_runtime:store": "opens the Host's catalog through StorePort.open, whose class is the data-root family's writer",
-    "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes"
+    "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes",
+    "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens",
+    "data_layer.root:hold_catalog": "keeps catalog.sqlite open idle for StorePort, holding no transaction and writing no row; its close only checkpoints what the writer committed"
   }
 }

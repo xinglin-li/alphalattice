@@ -241,6 +241,15 @@
       "retiring": [],
       "note": "the built-in agent's modules retired with AG2 (2026-09-27)"
     },
+    "the plugin contract": {
+      "description": "The plugin contract is what a capability declares, runs with, is asked and answers, so the Host can key, run and commit any capability the same way in either execution mode.",
+      "covers": "capability specs, run contexts, invocations, receipts and their idempotency keys",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "defined_by": [
+        "alphalattice.protocols.plugin_contract.contracts"
+      ],
+      "folds_in": []
+    },
     "observation": {
       "description": "An observation is a ledger record that binds a runtime event to its source, scope, payload, and recording policy so later views can read what was recorded.",
       "covers": "what ran, recorded",
@@ -1543,7 +1552,6 @@
         "alphalattice.capabilities.data.enums",
         "alphalattice.capabilities.data.errors",
         "alphalattice.capabilities.data.quality",
-        "alphalattice.capabilities.data.table",
         "alphalattice.capabilities.data.universe"
       ],
       "folds_in": [],
@@ -1577,7 +1585,6 @@
           "src/alphalattice/capabilities/data/quality.py:14",
           "src/alphalattice/capabilities/data/quality.py:15",
           "src/alphalattice/capabilities/data/quality.py:16",
-          "src/alphalattice/capabilities/data/table.py:12",
           "src/alphalattice/capabilities/data/universe.py:13",
           "src/alphalattice/capabilities/data/universe.py:14",
           "tests/integration/data/test_current_universe.py:11",
@@ -2407,6 +2414,7 @@
         "alphalattice.control.product_host.composition.entry",
         "alphalattice.control.product_host.composition.application_session",
         "alphalattice.control.product_host.composition.local_web_session",
+        "alphalattice.control.product_host.plugins.registry",
         "alphalattice.control.product_host.composition.local_web_connection",
         "alphalattice.control.product_host.composition.web_launcher",
         "alphalattice.control.product_host.composition.native_usage_reader",

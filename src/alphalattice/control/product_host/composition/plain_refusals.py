@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.foundation.factor_research.experiments.authoring import (
+    FACTOR_HORIZONS,
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
 )
@@ -26,6 +27,7 @@ from alphalattice.interface.local_application.cli_contract import (
     NETWORK_ACCESS_REFUSALS,
     refusal_words,
     schema_request,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.portfolio_research import (
@@ -148,8 +150,7 @@ _PROVIDER_WAIT = frozenset(
         "workspace_data_update.retry_not_due",
     }
 )
-"""A provider that limited the requests or whose session failed: the owners defer the work, which
-resumes after `retry_after_at`. A timeout is not among them."""
+"""Transport deferrals that always name the time the caller can resume."""
 _PROVIDER_UNREADABLE = frozenset(
     {
         "data.provider_fetch_failed",
@@ -320,6 +321,10 @@ _FACTOR_POLICIES = {
         "redundancy_policy",
         INSTALLED_REDUNDANCY_POLICIES,
     ),
+    "factor_research.authoring_prediction_horizon_not_installed": (
+        "prediction_horizon_sessions",
+        FACTOR_HORIZONS,
+    ),
 }
 """A Factor policy field and what is installed for it."""
 
@@ -418,6 +423,7 @@ def forward_availability_words(
 
 _READBACK_WAY = frozenset(
     {
+        "workspace_data_update.installed_binding_mismatch",
         "workspace_data_update.panel_binding_mismatch",
         "workspace_maintenance.membership_owner_unproved",
     }
@@ -514,14 +520,17 @@ def explain(
             ),
         }
     if base == "data.provider_timeout":
-        # The owners record a timed-out listing as failed and go on; a timed-out universe source
-        # stops the step; neither sets a retry time.
         return {
             "detail": (
-                "The market data provider did not answer in time, after its retries. A listing "
-                "that timed out is recorded as failed in this run while the others go on; if the "
-                "universe source itself timed out, the step stopped. No retry time is set: send "
-                "the same plan again once the provider answers."
+                "The market data provider timed out. Send the same plan again at the indicated "
+                "retry time, or once the provider answers if the step gave no time."
+            ),
+        }
+    if base == "data.sentinel.bar_session_not_trading":
+        return {
+            "detail": (
+                "The provider supplied a price on a day the listing's exchange was closed. "
+                "Refresh the provider's history and send the same plan again."
             ),
         }
     if base == "alternative_evidence.unit_not_prepared":
@@ -889,6 +898,12 @@ def explain(
                 }
             },
         }
+    if base == "factor_research.authoring_factor_id_not_in_inventory":
+        return {
+            "detail": worded("factor_research.unknown_factor_choice"),
+            "fields": [["factor", "factor_ids"]],
+            "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}},
+        }
     if base in _FACTOR_POLICIES:
         field, installed = _FACTOR_POLICIES[base]
         way = (
@@ -898,11 +913,18 @@ def explain(
             else "`study controls` writes a new study's declaration with them, and "
             "`study draft` a continuation's."
         )
+        detail = (
+            worded(
+                "factor_research.prediction_horizon_invalid_draft"
+                if origin
+                else "factor_research.prediction_horizon_invalid"
+            )
+            if field == "prediction_horizon_sessions"
+            else f"`factor.{field}` names no installed policy: it is missing or misspelled. "
+            f"Installed: {', '.join(f'`{name}`' for name in installed)}. {way}"
+        )
         return {
-            "detail": (
-                f"`factor.{field}` names no installed policy: it is missing or misspelled. "
-                f"Installed: {', '.join(f'`{name}`' for name in installed)}. {way}"
-            ),
+            "detail": detail,
             "fields": [["factor", field]],
             "next_requests": {"draft": {"operation": "EXPERIMENT_DRAFT", "task_id": origin}}
             if origin
@@ -1115,9 +1137,12 @@ def explain(
                 "`update_publication_hash` and `position_basis` (`CONDITIONAL_ESTIMATE` or "
                 "`OBSERVED_RESEARCH_ENTRY`), as the update's readback offers them -- and one is "
                 "missing or the basis is neither."
+                + (" Read the named update's review_selector." if task_id else "")
             ),
             "next_action": "NAME_THE_UPDATE_TASK_PUBLICATION_AND_BASIS",
-            "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}},
+            "next_requests": {"readback": {"operation": "RESEARCH_UPDATE_READBACK", **task}}
+            if task
+            else {"history": {"operation": "RESEARCH_HISTORY"}},
         }
     if base == "product_host.evidence_review_selector_ambiguous":
         return {

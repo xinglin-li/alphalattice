@@ -31,11 +31,17 @@ from alphalattice.interface.local_application.portfolio_research import (
 
 
 @pytest.mark.parametrize(
-    "operation",
-    ("COMMITTEE_SUBMIT", "EXPERIMENT_CONTROLS", "EXPERIMENT_PLAN", "DATA_UPDATE_READBACK"),
-    ids=("committee-member", "study-controls", "study-plan", "data-update-readback"),
+    ("operation", "extra_key_at"),
+    [
+        pytest.param("COMMITTEE_SUBMIT", None, id="committee-member"),
+        pytest.param("COMMITTEE_SUBMIT", "top", id="undeclared-top"),
+        pytest.param("COMMITTEE_SUBMIT", "message", id="undeclared-nested"),
+        pytest.param("EXPERIMENT_CONTROLS", None, id="study-controls"),
+        pytest.param("EXPERIMENT_PLAN", None, id="study-plan"),
+        pytest.param("DATA_UPDATE_READBACK", None, id="data-update-readback"),
+    ],
 )
-def test_a_committee_document_refusal_keeps_its_members_own_read(operation) -> None:
+def test_a_committee_document_refusal_keeps_its_members_own_read(operation, extra_key_at) -> None:
     """A malformed field offers its own admitted read in the original selection's context."""
     if operation == "COMMITTEE_SUBMIT":
         member = dict(
@@ -71,10 +77,30 @@ def test_a_committee_document_refusal_keeps_its_members_own_read(operation) -> N
             "experiment_kind": "factor.screening-development",
         }
         request_fields = {**read, "input_binding_hash": "?"}
+    if extra_key_at is not None:
+        message = request_fields["committee_message"]
+        del message["positions"]
+        location = ["<unrecognized>"]
+        if extra_key_at == "message":
+            message["private-key"] = "private-value"
+            location.insert(0, "committee_message")
+        else:
+            request_fields["private-key"] = "private-value"
+
     with pytest.raises(ValidationError) as caught:
         PortfolioResearchRequestDocument.model_validate(request_fields)
     answer = located_failure(caught.value, "local_client.request_invalid", request=request_fields)
     assert answer["failure_code"] == "local_client.request_invalid"
+    if extra_key_at is not None:
+        [field] = worded_refusal(answer)["error_info"]["field_violations"]
+        assert field["field"] == location
+        accepted = field.get("accepted_properties", ())
+        if extra_key_at == "message":
+            assert {"kind", "text", "positions"} <= set(accepted)
+        else:
+            assert "committee_message" in accepted and "strategy_package_id" not in accepted
+        assert "private-key" not in json.dumps(answer) and "private-value" not in json.dumps(answer)
+        return
     assert (answer.get("next_requests") or {}).get("valid_values") == read
     PortfolioResearchRequestDocument.model_validate(read)
 
@@ -144,6 +170,7 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
                 ["name"],
                 ["<unrecognized>"],
             ]
+            assert info["field_violations"][2]["accepted_properties"] == ["name", "top_k"]
             assert "private-input-marker" not in json.dumps(info) and "extra" not in json.dumps(
                 info
             )
@@ -159,6 +186,7 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
             ANSWER_LANGUAGE.reset(token)
 
     class Value(BaseModel):
+        model_config = ConfigDict(extra="forbid")
         number: int
 
     class NestedDocument(Document):
@@ -171,7 +199,7 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
                 "name": "known",
                 "items": [
                     {
-                        "private-map-key": {"number": "private-value"},
+                        "private-map-key": {"number": "private-value", "private-field": 1},
                         42: {"number": "private-value"},
                     }
                 ],
@@ -180,9 +208,14 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
     safe = located_failure(
         nested.value, "local_client.request_invalid", schema=NestedDocument.model_json_schema()
     )["error_info"]
-    assert safe["field_violations"][0]["field"] == ["items", 0, "<unrecognized>", "number"]
-    assert safe["field_violations"][1]["field"] == ["items", 0, "<unrecognized>", "number"]
-    assert "private-map-key" not in json.dumps(safe) and "private-value" not in json.dumps(safe)
+    fields = safe["field_violations"]
+    assert fields[0]["field"] == fields[2]["field"] == ["items", 0, "<unrecognized>", "number"]
+    assert fields[1]["field"] == ["items", 0, "<unrecognized>", "<unrecognized>"]
+    assert fields[1]["accepted_properties"] == ["number"]
+    assert not any(
+        marker in json.dumps(safe)
+        for marker in ("private-map-key", "private-field", "private-value")
+    )
     for notice in (
         "native_bridge.bound_in_workspace",
         "risk_research.date_risk_unavailable",
@@ -210,8 +243,8 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
         "track": "model",
     }
     document = {
-        "input_binding_hash": "0" * 64,
-        "base_revision_hash": "0" * 64,
+        "input_binding_hash": "blake3:" + "0" * 64,
+        "base_revision_hash": "blake3:" + "0" * 64,
         "edits": [
             {"operation": "CREATE", "factor_id": "example_factor", "specification": specification}
         ],
@@ -228,11 +261,11 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
     crash = public_failure(
         IndexError("single positional indexer is out-of-bounds"), "local_web.handler_failed"
     )
-    assert crash == "local_web.handler_failed:IndexError:503ea14e" and untyped_failure(crash)
+    assert crash == "local_web.handler_failed:IndexError:3245a96c" and untyped_failure(crash)
     assert not untyped_failure("goal.not_found")
     assert not untyped_failure("feature_extension.extensions_page_out_of_range:2 of 1")
     words = refusal_words(crash)
-    assert "503ea14e" not in words["next_action"] and "IndexError:503ea14e" in words["detail"]
+    assert "3245a96c" not in words["next_action"] and "IndexError:3245a96c" in words["detail"]
     code = "storage.managed_capacity_exceeded"
     marker = "private synthetic payload /never/serve with token=not-a-secret"
     error = StorageInventoryError(code, marker)

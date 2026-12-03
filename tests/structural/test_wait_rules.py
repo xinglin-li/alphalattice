@@ -1,5 +1,5 @@
 """The commit's count ratchets: each wait rule refuses its unbounded wait and passes its repair,
-and a wait finding or a type: ignore only falls (scripts/check_counts.py)."""
+and a wait finding, a type: ignore or a row-wise crossing only falls (scripts/check_counts.py)."""
 
 import json
 import shutil
@@ -8,44 +8,52 @@ import subprocess
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
-from devtools.architecture import type_ignores, waits
+from devtools.architecture import row_crossings, type_ignores, waits
 
 TEST_SCOPE = "whole-tree"
 
-CASES = {  # rule: (a refused form, its repair)
-    "while-true-without-deadline": (
-        "while True:\n    log(time.monotonic())\n",
-        "while True:\n    if time.monotonic() > deadline:\n        break\n",
-    ),
-    "retry-without-bound": (
-        "while True:\n    try:\n        send()\n    except OSError:\n        log()\n",
-        "while True:\n    left = deadline - time.monotonic()\n    if left <= 0:\n        raise X\n"
-        "    try:\n        send(left)\n    except OSError:\n        log()\n",
+CASES = {  # rule: (a refused form, the lines the rule refuses in it, its repair)
+    "while-true": (
+        "while True:\n    if time.monotonic() > deadline:\n        break\n"
+        "while 1:\n    page = fetch(cursor)\n    if not page:\n        break\n",
+        [1, 4],  # even a loop that ends on its data states that end in its test
+        "while time.monotonic() <= deadline:\n    step()\n"
+        "for attempt in range(3):\n    try:\n        send()\n        break\n    except OSError:\n"
+        "        log()\nwhile page := fetch(cursor):\n    keep(page)\n",
     ),
     "busy-wait": (
         "while not ready:\n    pass\nwhile not ready():\n    counter += 1\n",
+        [1, 3],  # an idle poll and a busy one
         "while not stop.wait(0.5):\n    counter += 1\nwhile step():\n    pass\n"
         "while i < end and ready(i):\n    i += 1\n",
     ),
-    "sleep-outside-wait": ("time.sleep(period)\n", "waits.pause(1, stop=stop)\n"),
+    "sleep-outside-wait": (
+        "def wait(pause=time.sleep):\n    pause(period)\ntime.sleep(period)\n",
+        [1, 3],  # a seam's sleep default is the sleep it later calls
+        "def wait(pause=waits.pause):\n    pause(1, stop=stop)\n",
+    ),
     "swallowed-in-loop": (
         "for row in rows:\n    try:\n        f(row)\n    except ValueError:\n        continue\n",
+        [4],
         "for row in rows:\n    try:\n        f(row)\n    except ValueError:\n        n += 1\n",
     ),
     "call-without-timeout": (
         "subprocess.run(argv)\nthread.join()\nq.put(x)\njobs_queue.get()\nf(timeout=None)\n"
         "async def pull():\n    await subscription.fetch(1)\n",
+        [1, 2, 4, 5, 7],
         "subprocess.run(argv, timeout=60)\nthread.join(5)\nlock.acquire(blocking=False)\n"
         "token.get()\nfuture.result(timeout=3)\n"
         "async def pull():\n    await subscription.fetch(1, timeout=5)\n",
     ),
-    "wall-clock-deadline": ("end = time.time() + 30\n", "end = time.monotonic() + 30\n"),
+    "wall-clock-deadline": ("end = time.time() + 30\n", [1], "end = time.monotonic() + 30\n"),
     "deadline-reset-in-loop": (
         "while x < deadline:\n    deadline = time.monotonic() + 5\n",
+        [2],
         "deadline = time.monotonic() + 5\nwhile time.monotonic() < deadline:\n    step()\n",
     ),
     "blocking-under-lock": (
         "with self._lock:\n    time.sleep(period)\n",
+        [2],
         "with self._lock:\n    value = cache.get(key)\n",
     ),
 }
@@ -55,19 +63,14 @@ CASES = {  # rule: (a refused form, its repair)
 @pytest.mark.parametrize("rule", CASES, ids=list(CASES))
 def test_each_wait_rule_refuses_its_case_and_passes_its_repair(rule):
     """requirement: each wait rule refuses its anti-pattern by name and passes its repair."""
-    refused, repaired = CASES[rule]
-    found = {f.rule for f in waits.findings("src/x.py", refused)}
-    assert rule in found and waits.RULES[rule]
+    refused, lines, repaired = CASES[rule]
+    found = waits.findings("src/x.py", refused)
+    assert [f.line for f in found if f.rule == rule] == lines and waits.RULES[rule]
     rules = {f.rule for f in waits.findings("src/x.py", repaired)}
     assert rule not in rules, rules
-    assert waits.findings(waits.PRIMITIVE, "time.sleep(period)\n") == []  # the one way to wait
-    pages = "while True:\n    page = fetch(cursor)\n    if not page:\n        break\n"
-    assert waits.findings("src/x.py", pages) == []  # a loop that ends on its data waits for nothing
-    polls = "while not ready():\n    pass\nwhile not ready():\n    n += 1\n"
-    assert [f.line for f in waits.findings("src/x.py", polls)] == [
-        1,
-        3,
-    ]  # an idle poll and a busy one
+    if rule == "while-true":  # the one way to wait holds the loop and sleep no one else may write
+        owner = "while True:\n    time.sleep(period)\n"
+        assert waits.findings(waits.PRIMITIVE, owner) == []
 
 
 @pytest.mark.proves("architecture.wait_baseline_only_falls")
@@ -78,9 +81,9 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
 
     kind = {"src/b.py": "PRIVATE"}  # the manifest's answer for src/b.py, as for a private file
     _counted(monkeypatch, tmp_path, kind)
-    git = _counted_repo(
-        tmp_path, {name: "import time\ntime.sleep(period)\n" for name in ("src/a.py", "src/b.py")}
-    )
+    rows = "for row in cursor.fetchall():\n    out.append(Bar(*row))\n"  # an object per row
+    files = {name: "import time\ntime.sleep(period)\n" for name in ("src/a.py", "src/b.py")}
+    git = _counted_repo(tmp_path, {**files, "src/alphalattice/c.py": rows})
     sides = [
         json.loads((tmp_path / n).read_text("utf-8"))["counts"] for n in check_counts.WAITS.sides
     ]
@@ -91,9 +94,14 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     (tmp_path / "src/a.py").write_text(
         "import time\ntime.sleep(period)\ntime.sleep(period)\n", "utf-8"
     )
+    seen = "seen = [Seen(*r) for r in cursor.fetchall()]\n"  # one more, on line 3
+    (tmp_path / "src/alphalattice/c.py").write_text(rows + seen)
     spawn.run([*git, "add", "-A"], check=True, timeout=30)
     assert check_counts.main(["--staged"]) == 1
-    assert "src/a.py:3: sleep-outside-wait" in capsys.readouterr().err
+    refused = capsys.readouterr().err
+    assert "src/a.py:3: sleep-outside-wait" in refused
+    assert "src/alphalattice/c.py:3: row-crossing[fetchall]" in refused  # one more than held
+    assert "src/alphalattice/c.py:3: row-conversion[per-row-object]" in refused
     spawn.run([*git, "reset", "-q", "--hard"], check=True, timeout=30)
     baseline = tmp_path / check_counts.WAITS.baseline
     raised = json.loads(baseline.read_text(encoding="utf-8"))
@@ -102,6 +110,21 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     spawn.run([*git, "add", "-A"], check=True, timeout=30)
     assert check_counts.main(["--staged"]) == 1
     assert "rose above its base's count" in capsys.readouterr().err
+
+    crossings = tmp_path / check_counts.ROW_CROSSINGS.baseline
+    ledger = json.loads(crossings.read_text(encoding="utf-8"))
+    kept = "src/alphalattice/c.py::row-crossing[fetchall]"
+    removed = "src/alphalattice/d.py::row-crossing[to_pylist]"
+    ledger["counts"] = {kept: 2, removed: 1}
+    ledger["admissions"] = {
+        kept: {"reason": "paired development replay", "paired_slowdown_ms": {"publish": 0.125}},
+        removed: {"reason": "the conversion has since been removed"},
+    }
+    crossings.write_text(json.dumps(ledger), encoding="utf-8")
+    check_counts.write(check_counts.ROW_CROSSINGS, {kept: 1})
+    lowered = json.loads(crossings.read_text(encoding="utf-8"))
+    assert lowered["counts"] == {kept: 1}
+    assert lowered["admissions"] == {kept: ledger["admissions"][kept]}
 
     calls = []
     monkeypatch.setattr(
@@ -269,6 +292,43 @@ def test_a_type_ignore_count_only_falls(
         assert check_counts.main(["--staged"]) == 0
 
 
+@pytest.mark.proves("architecture.count_classifier_recounts_the_base")
+@pytest.mark.parametrize("added", [False, True], ids=["recognize-existing-call", "refuse-new-call"])
+def test_a_classifier_change_recounts_the_base_before_admitting_a_count(
+    tmp_path, monkeypatch, capsys, added
+):
+    """A classifier change measures the same Git base for the hook and the whole-tree gate."""
+    from scripts import check_counts
+
+    _counted(monkeypatch, tmp_path)
+    classifier = "src/devtools/architecture/row_crossings.py"
+    source = "src/alphalattice/rows.py"
+    loop = "for key in keys:\n    consume(storage.first(cursor.execute(query, [key])))\n"
+    git = _counted_repo(tmp_path, {classifier: "# The prior classifier.\n"})
+    source_path = tmp_path / source
+    source_path.parent.mkdir()
+    source_path.write_text(loop, encoding="utf-8")
+    spawn.run([*git, "add", source], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "existing read"], check=True, timeout=30)
+
+    (tmp_path / classifier).write_text(
+        "# The classifier now counts storage.first.\n", encoding="utf-8"
+    )
+    if added:
+        source_path.write_text(loop * 2, encoding="utf-8")
+    key = f"{source}::row-conversion[fetchone-in-loop]"
+    check_counts.write(check_counts.ROW_CONVERSIONS, {key: 1 + added})
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+
+    expected = int(added)
+    assert check_counts.main(["--staged"]) == expected
+    if added:
+        assert f"{key} rose above its base's count" in capsys.readouterr().err
+
+    spawn.run([*git, "commit", "-qm", "classifier change"], check=True, timeout=30)
+    assert check_counts.main(["--all", "--base", "HEAD^"]) == expected
+
+
 FINDING_CASES = {
     "one-finding-per-code": (
         "x = f()  # type: ignore[arg-type, call-arg]\n",
@@ -284,3 +344,81 @@ FINDING_CASES = {
 def test_a_type_ignore_is_counted_per_error_code(text, found):
     """An ignore comment is one finding per error code, an uncoded one its own; a string none."""
     assert [(f.line, f.rule) for f in type_ignores.findings("a.py", text)] == found
+
+
+X, C = "row-crossing", "row-conversion"
+ROW_CASES = {  # a source and each crossing and conversion in it; a single-record read is credited
+    "a-fetchall-and-each-to_pylist": (
+        "rows = cursor.fetchall()\nids = table.column('id').to_pylist()\n"
+        "kept = other.to_pylist()\n",
+        [(1, f"{X}[fetchall]"), (2, f"{X}[to_pylist]"), (3, f"{X}[to_pylist]")],
+    ),
+    "an-arrow-fetch-or-a-name-in-a-string-is-not-one": (
+        'table = relation.to_arrow_table()\nnote = "fetchall() and to_pylist()"\n',
+        [],
+    ),
+    "a-fetchone-per-loop-turn": (
+        "for key in keys:\n    row = con.execute(q, [key]).fetchone()\n"
+        "while (row := cursor.fetchone()) is not None:\n    use(row)\n",
+        [(2, f"{C}[fetchone-in-loop]"), (3, f"{C}[fetchone-in-loop]")],
+    ),
+    "a-storage-first-read-per-loop-turn": (
+        "for key in keys:\n    row = storage.first(con.execute(q, [key]))\n"
+        "rows = [storage.first(con.execute(q, [key])) for key in keys]\n"
+        "for key in keys:\n    choose(queue.first(key))\n",
+        [(2, f"{C}[fetchone-in-loop]"), (3, f"{C}[fetchone-in-loop]")],
+    ),
+    "single-records-are-credited": (
+        "row = con.execute(q).fetchone()\nfirst = cursor.fetchmany(1)\nvalue = scalar.as_py()\n"
+        "head = {n: c[0].as_py() for n, c in zip(names, columns, strict=True)}\n"
+        "for item in cursor.fetchone():\n    use(item)\n"
+        "row = storage.first(con.execute(q))\n"
+        "for item in storage.first(con.execute(q)):\n    use(item)\n",  # an iterable runs once
+        [],
+    ),
+    "a-page-of-rows": ("page = cursor.fetchmany(500)\n", [(1, f"{C}[fetchmany]")]),
+    "an-as_py-per-value": ("values = [v.as_py() for v in column]\n", [(1, f"{C}[as_py-in-loop]")]),
+    "a-frame-walked": (
+        "for _, r in frame.iterrows():\n    use(r)\nfor r in frame.itertuples():\n    use(r)\n",
+        [(1, f"{C}[iterrows]"), (3, f"{C}[itertuples]")],
+    ),
+    "a-cursor-walked-by-a-loop-or-a-comprehension": (
+        "for a, b in con.execute(q):\n    use(a, b)\nrows = [tuple(r) for r in con.execute(q)]\n"
+        "pairs = [(a, b) for a in con.execute(q) for b in other.execute(q2)]\n",
+        [(1, f"{C}[execute-iteration]"), (3, f"{C}[execute-iteration]")]
+        + [(4, f"{C}[execute-iteration]")] * 2,  # a comprehension's two cursors are two
+    ),
+    "an-object-per-row": (
+        "def read(con):\n    rows = con.execute(q).fetchall()\n"
+        "    return tuple(Bar(*row) for row in rows)\n"
+        "for r in table.to_pylist():\n    out.append(Point(**r))\n",
+        [
+            (2, f"{X}[fetchall]"),
+            (3, f"{C}[per-row-object]"),
+            (4, f"{X}[to_pylist]"),
+            (5, f"{C}[per-row-object]"),
+        ],
+    ),
+    "an-object-per-row-of-zipped-columns": (
+        "columns = [table.column(n) for n in names]\nfor a, b in zip(*columns, strict=True):\n"
+        "    out.append(Bar(a, b))\nfor s, c in zip(frame['s'].tolist(), closes, strict=True):\n"
+        "    out.append(Point(s, c))\n",
+        [(3, f"{C}[per-row-object]"), (5, f"{C}[per-row-object]")],
+    ),
+    "a-refusal-or-a-loop-over-no-rows-is-not-one": (
+        "for row in cursor.fetchall():\n    raise DataError(row)\n"
+        "for key, name in zip(keys, names, strict=True):\n    out.append(Path(key, name))\n",
+        [(1, f"{X}[fetchall]")],
+    ),
+}
+
+
+@pytest.mark.proves("architecture.row_crossings_only_fall")
+@pytest.mark.parametrize(("text", "found"), ROW_CASES.values(), ids=list(ROW_CASES))
+def test_a_row_wise_form_is_counted_by_name_and_a_single_record_is_credited(text, found):
+    """Each call or form that turns columnar data into rows is one finding by name; a single-record
+    read, an Arrow fetch, a refusal and a loop over no table are none (a file with more than its
+    baseline is refused: the commit test above)."""
+    path = "src/alphalattice/a.py"
+    rows = row_crossings.findings(path, text) + row_crossings.conversions(path, text)
+    assert sorted((f.line, f.rule) for f in rows) == found

@@ -23,6 +23,8 @@ The lead runs the Skill's shortest paths "A Factor study" and "A formula factor"
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
+Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study show <factor_task>`: A Factor study, verified: `standing` first.
@@ -43,13 +45,11 @@ EXECUTE (only as authorized):
 - `alphalattice trial run --from "<out>/feature-plan.json" --task <alpha_task> --output "<out>/trial.json"`: Builds and screens the feature against an eligible Alpha study.
 - `alphalattice trial show --from "<out>/trial.json" --wait --output "<out>/trial-show.json"`: Follows the trial; completed, it offers each factor's `review`.
 - `alphalattice feature review --from "<out>/trial-show.json" --output "<out>/review.json"`: The review packet, from the trial's `review`.
-- `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
-  --task: The Task to wait for.
 Graph (operation names; use the complete commands above; references carry over):
 - **workspace show** → **study controls** (input id) | **feature controls** (binding) | **study show** (Task id)
 - **study controls** → edit factor.yaml → **study plan** → **study run** (plan.json) → **curation show** (run.json) → **curation submit** (curation.json, choices.yaml) → **handoff preview** (decision.json) → the Alpha role
 - **feature controls** → edit feature.yaml → **feature plan** → **trial run** (feature-plan.json, an Alpha Task) → **trial show** (trial.json) → **feature review** (trial-show.json) → the lead asks the person to activate it
-- any answer: exit 2 → its `next_requests`; exit 3 → **activity wait** or **task show**
+- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
 
 # Method
 - Screening is statistical and curation a relative choice: keep the full hypothesis
@@ -59,6 +59,18 @@ Graph (operation names; use the complete commands above; references carry over):
 - A curation proposal uses only the factor_ids and roles returned for this receipt, with
   evidence-linked rationale; when no eligible choice supports the request, say so.
 - A trial and its review report what the owner measured: NOT_COMPARED claims no change.
+- Say the study's declared horizon (1, 5 or 21 sessions) when answering the person. Read each evidence
+  class with its `reason_codes`. `DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED` is positive
+  direction without confirmation at the study's false-discovery threshold: newly
+  classified evidence classes it `DIRECTIONAL_NOT_CONFIRMED`, and a study saved before
+  that class keeps it under `POSITIVE_OOS_EVIDENCE`.
+- For an assigned custom factor, follow the custom factor steps in the
+  [research contract](../../.agents/skills/alphalattice-research/references/research-contract.md).
+  In the assigned workspace, scaffold with `plugin new` and check the module with
+  `plugin verify`. On PASSED, put only the returned fingerprint under `[enabled]`
+  in that workspace's `plugins.toml` if your assignment authorizes it. Refer to the
+  factor as `factor.plugin.<name>` in the Feature plan. The person approves effects
+  when the Host asks. A source edit needs a new Verify and fingerprint.
 - Ask for no further Factor experiment when the person asked about an installed strategy
   rather than for exploration.
 
@@ -69,8 +81,8 @@ Graph (operation names; use the complete commands above; references carry over):
 - Cite the actual Task, receipt and result references with the owner's standing; an exit 0, a saved file or a wait event proves nothing succeeded.
 - The reads you run are the owners' projections; a prepared bundle is the whole of what you read when you are given one.
 ## Answer file
-- Given a prepared bundle and a nominated answer path: read README.md and the listed files whole and keep the bundle unchanged. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
+- Given a prepared bundle and a nominated answer path, keep the bundle unchanged. Read README.md in one call. If the assignment gives `read_through`, start at line 1 and stop at that inclusive line. Then read each remaining range listed there once. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
 - As your last action, write only that file (ApplyPatch in Codex, Write in Claude), ANALYZE and REVIEW's one write, and return one line: written. The lead submits it; a correction changes only the named items, never judgment.
 
 # Local method
-Before you start, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_factor.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_factor`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds.
+For a prepared bundle, read `.alphalattice/user/cards/alphalattice_factor.md` once if it exists in your project folder. The person's method refines your work within this shipped card's permissions. For other assignments, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_factor.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_factor`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds.

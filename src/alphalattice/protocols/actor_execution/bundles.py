@@ -1,13 +1,8 @@
-"""What an agent reads: one index and a few Markdown files the Host prepared.
+"""What an agent reads: one Markdown file the Host prepared.
 
-A bundle is an index (`README.md`) and material files packed by size, not one
-per subject: sections -- an issuer each -- are filled into a file in order up
-to the bound and the next file opens when it is full. A section is never split
-across files unless it alone exceeds the bound; then it is split between its
-blocks (a filing each), and a block that alone exceeds the bound between its
-lines. No line is longer than the line bound: a long paragraph wraps at a
-sentence. The index names every file with what it covers and its counts, and
-how to read them (`READING_RULE`): each file whole, one read a file.
+The task comes before the material. Sections are packed in order, keeping a
+filing together when it fits. A short bundle is one whole read. A long bundle
+lists its exact, bounded line ranges at the top of the same file.
 
 What a bundle says is the owning domain's; this module only packs it. What
 the Host keeps about a bundle it wrote -- the directory, the role and the exact
@@ -30,6 +25,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution.answers import SPECIALIST_REFERENCE_COUNT
 
 from .projections import estimate_cl100k_proxy_tokens
@@ -43,18 +39,13 @@ one tool call's output, counted at four bytes a token, and cuts the middle of th
 BUNDLE_FILE_LINES: int = 1500
 BUNDLE_LINE_CHARACTERS: int = 1000
 BUNDLE_INDEX = "README.md"
-PACKING_RULE = (
-    f"Files are packed by size: at most {BUNDLE_FILE_BYTES // 1024} KB or "
-    f"{BUNDLE_FILE_LINES:,} lines a file, whichever comes first, and "
-    f"{BUNDLE_LINE_CHARACTERS:,} characters a line, so each file is one whole read. A section "
-    "is never split across files unless it alone exceeds that bound; then it is split between "
-    "its filings."
-)
+BUNDLE_MATERIAL = "## Material"
+NATIVE_READ_BYTES = 40_000
+NATIVE_READ_LINES = 2_000
+NATIVE_READ_TOKENS = 10_000
+PACKING_RULE = "One Markdown file holds the task and all material."
 READING_RULE = (
-    "Read this index, then every file listed above whole, one tool call a file -- never two "
-    "files in one call; calls may run together. A read that comes back shortened (cut in the "
-    "middle, or missing its end) is not a read: read that file again in parts, by line range, "
-    "until you have all of it. Decide only when every file is read."
+    "Read this file in full before you answer. When it gives line ranges, read each range once."
 )
 ANSWER_READ_FIELD = "read"
 """Beside an external answer's own fields: the names of the bundle files its agent read whole,
@@ -115,7 +106,7 @@ class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     files: tuple[str, ...] = Field(min_length=1, max_length=256)
     allowed_references: tuple[str, ...] = Field(default=(), max_length=SPECIALIST_REFERENCE_COUNT)
     """Exact Task/artifact references this generic specialist bundle admits; never client text."""
-    record_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    record_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _slot_matches(self) -> Self:
@@ -136,6 +127,7 @@ class BundleBlock:
 
     lines: tuple[str, ...]
     counts: Mapping[str, int] = field(default_factory=dict)
+    continuation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +155,8 @@ class AgentBundle:
     """The files of one bundle, the index first."""
 
     files: tuple[tuple[str, str], ...]
+    read_through: int | None = None
+    """For a ranged read, the inclusive last line of the first read."""
 
     def text(self, name: str) -> str:
         """Read one named bundle file.
@@ -298,10 +292,7 @@ def pack_sections(sections: Sequence[BundleSection], *, stem: str) -> tuple[Bund
         lines, covers, counts = [], [], {}
 
     def fits(extra: Sequence[str]) -> bool:
-        added = list(extra) if not lines else ["", *extra]
-        return len(lines) + len(added) <= BUNDLE_FILE_LINES and _bytes([*lines, *added]) <= (
-            BUNDLE_FILE_BYTES
-        )
+        return _within_bound([*lines, "", *extra] if lines else extra)
 
     def add(part: Sequence[str], label: str, part_counts: Mapping[str, int]) -> None:
         if lines:
@@ -351,32 +342,83 @@ def answer_read(answer: Mapping[str, object]) -> tuple[dict[str, object], tuple[
 
 
 def compose_bundle(index_lines: Sequence[str], files: Sequence[BundleFile]) -> AgentBundle:
-    """Compose a bundle with its index before the material files.
-
-    The index lists its own lines, then each file's coverage and counts,
-    followed by the packing rule and the reading rule. Material files follow.
-    """
-    listing = [
-        f"- `{value.name}` -- {'; '.join(value.covers)}"
-        + (
-            ""
-            if not value.counts
-            else " (" + ", ".join(f"{count} {key}" for key, count in value.counts.items()) + ")"
-        )
-        for value in files
-    ]
-    index = [*index_lines, "", "## Files", "", *listing, "", PACKING_RULE, "", READING_RULE]
+    """Compose the task and packed material as one document."""
+    title, *task = index_lines
+    index = [title, "", READING_RULE, "", *task]
     wrapped = [
         row
         for line in index
         for row in ([line] if len(line) <= BUNDLE_LINE_CHARACTERS else wrap_text(line))
     ]
-    return AgentBundle(
-        files=(
-            (BUNDLE_INDEX, "\n".join(wrapped).rstrip("\n") + "\n"),
-            *((value.name, value.text) for value in files),
-        )
+    if files:
+        wrapped.extend(("", BUNDLE_MATERIAL))
+    return single_file_bundle("\n".join(wrapped), tuple(value.text for value in files))
+
+
+def single_file_bundle(task: str, materials: Sequence[str]) -> AgentBundle:
+    """Write the task and native-bounded material in one file, with inclusive ranges."""
+    task = task.rstrip("\n") + "\n"
+    material = ["\n" + value.rstrip("\n") + "\n" for value in materials]
+    body = task + "".join(material)
+    if _native_read_fits(body):
+        return AgentBundle(((BUNDLE_INDEX, body),))
+
+    parts = [*_task_reading_parts(task), *material]
+    lead = "## Read ranges\n\nRead this file once per inclusive line range, in order.\n\n"
+    digits = len(str(body.count("\n") + len(parts) + lead.count("\n") + 1))
+    # Reserve each range row at its widest possible spelling, so the real table fits.
+    example = f"- Lines {'9' * digits}-{'9' * digits}\n"
+    prefix = ""
+    groups = _read_groups(parts, prefix)
+    range_count = 0
+    while range_count != len(groups):
+        range_count = len(groups)
+        prefix = lead + example * range_count + "\n"
+        groups = _read_groups(parts, prefix)
+
+    first = 1
+    ranges = []
+    for group in groups:
+        last = first + group.count("\n") - 1
+        ranges.append((first, last))
+        first = last + 1
+    header = lead + "".join(f"- Lines {start}-{end}\n" for start, end in ranges) + "\n"
+    first_group, *remaining = groups
+    first_read = header + first_group.removeprefix(prefix)
+    return AgentBundle(((BUNDLE_INDEX, first_read + "".join(remaining)),), ranges[0][1])
+
+
+def _native_read_fits(text: str) -> bool:
+    return (
+        text.count("\n") <= NATIVE_READ_LINES
+        and len(text.encode("utf-8")) <= NATIVE_READ_BYTES
+        and estimate_cl100k_proxy_tokens(text) <= NATIVE_READ_TOKENS
     )
+
+
+def _read_groups(parts: Sequence[str], prefix: str) -> list[str]:
+    groups = []
+    current = prefix
+    for part in parts:
+        if current and not _native_read_fits(current + part):
+            groups.append(current)
+            current = ""
+        current += part
+    groups.append(current)
+    return groups
+
+
+def _task_reading_parts(text: str) -> list[str]:
+    """Keep the task together when it fits, and otherwise its paragraphs."""
+    if _native_read_fits(text):
+        return [text]
+    parts = []
+    for paragraph in re.split(r"(?<=\n\n)(?=[^\n])", text):
+        if _native_read_fits(paragraph):
+            parts.append(paragraph)
+        else:
+            parts.extend(paragraph.splitlines(keepends=True))
+    return parts
 
 
 def _section_lines(heading: str, blocks: Sequence[BundleBlock]) -> list[str]:
@@ -400,35 +442,41 @@ def _bytes(lines: Sequence[str]) -> int:
 
 
 def _within_bound(lines: Sequence[str]) -> bool:
-    return len(lines) <= BUNDLE_FILE_LINES and _bytes(lines) <= BUNDLE_FILE_BYTES
+    return (
+        len(lines) <= BUNDLE_FILE_LINES
+        and _bytes(lines) <= BUNDLE_FILE_BYTES
+        and _native_read_fits("\n".join(lines) + "\n\n")
+    )
 
 
 def _split(section: BundleSection) -> list[tuple[BundleBlock, ...]]:
     """Split a section that exceeds one file's bounds.
 
-    Whole blocks stay together when possible. An oversized block splits by
-    line. Each part reserves four lines and a kilobyte for its heading.
+    A citation block stays whole when it fits a native read. A citation that
+    alone exceeds that limit repeats its alias on continuation reads.
     """
-    lines_bound, bytes_bound = BUNDLE_FILE_LINES - 4, BUNDLE_FILE_BYTES - 1024
+    digits = len(str(sum(len(block.lines) for block in section.blocks)))
+    number = "9" * digits
+    heading = f"{section.heading} (part {number} of {number})"
     pieces: list[BundleBlock] = []
     for block in section.blocks:
-        if len(block.lines) + 1 <= lines_bound and _bytes(block.lines) <= bytes_bound:
+        if _native_read_fits("\n".join(_section_lines(heading, (block,))) + "\n\n"):
             pieces.append(block)
             continue
         chunk: list[str] = []
         first = True
         for line in block.lines:
-            if chunk and (len(chunk) + 1 > lines_bound or _bytes([*chunk, line]) > bytes_bound):
+            if chunk and not _within_bound([heading, "", *chunk, line]):
                 pieces.append(BundleBlock(tuple(chunk), block.counts if first else {}))
-                chunk, first = [], False
+                chunk = [block.continuation] if block.continuation else []
+                first = False
             chunk.append(line)
         if chunk:
             pieces.append(BundleBlock(tuple(chunk), block.counts if first else {}))
     parts: list[list[BundleBlock]] = [[]]
     for piece in pieces:
         candidate = [*parts[-1], piece]
-        size = _section_lines(section.heading, candidate)
-        if parts[-1] and (len(size) > lines_bound or _bytes(size) > bytes_bound):
+        if parts[-1] and not _within_bound(_section_lines(heading, candidate)):
             parts.append([piece])
         else:
             parts[-1] = candidate
@@ -441,6 +489,7 @@ __all__ = [
     "BUNDLE_FILE_LINES",
     "BUNDLE_INDEX",
     "BUNDLE_LINE_CHARACTERS",
+    "BUNDLE_MATERIAL",
     "PACKING_RULE",
     "READING_RULE",
     "AgentBundle",
@@ -454,5 +503,6 @@ __all__ = [
     "bundle_slot",
     "compose_bundle",
     "pack_sections",
+    "single_file_bundle",
     "wrap_text",
 ]

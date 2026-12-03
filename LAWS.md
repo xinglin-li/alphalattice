@@ -333,9 +333,9 @@ it does not establish every route and observer combination.
 Network/providers default closed: admit only a person's version-1 control or a version-2 first-use delegation, which expires on every read without a write; one kernel reader enforces `ALPHALATTICE_NETWORK_DISABLED=1` for tests/probes/product runs except admitted live access or a switch test with local-only guards. Research remains `held_offline` regardless of workspace permission, so an update's network cannot prevent a study.
 
 *Held by:*
-`test: tests/integration/workspace_runtime/test_network_access.py::test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed`,
-`test: tests/integration/workspace_runtime/test_network_access.py::test_the_written_control_opens_and_closes_the_network`,
-`test: tests/integration/workspace_runtime/test_network_access.py::test_a_delegated_setting_holds_until_its_end_with_no_write`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_the_written_control_opens_and_closes_the_network`,
+`test: tests/unit/workspace_runtime/test_network_access.py::test_a_delegated_setting_holds_until_its_end_with_no_write`,
 `test: tests/integration/research_program/test_program_execution.py::test_a_run_is_held_offline_and_a_plan_over_budget_is_refused_at_plan`, review.
 
 **OP6. Reads remain read-only.**
@@ -567,7 +567,7 @@ Every operation completes from at most one sentence to the agent, never a requir
 - *Source:* classic: blackboard architecture.
 - *Adapted:* One role-keyed committee floor keeps stances blind until disclosure and preserves the sealed positions.
 
-The lead as PM convenes Alpha, Risk and CRO on one floor per dated update. The Host derives bundles/tension points from publication/Evidence, supplies each specialist's key in its bundle and the PM's only to the opening session, and admits figures only as aliases except relayed person words. Stances stay blind until all four arrive or time expires; event-driven challenges/replies and PM-only rulings respect specialist caps until verdict/timebox closes the floor, marking silence unaddressed. Revealed messages join the lead goal's reserved channel, which no client may take. Positions never change; the closed floor supplies attributed delivery commentary, standing CRO dissent verbatim and person decisions through OP23.
+The lead as PM convenes Alpha, Risk and CRO on one floor per dated update. The Host derives bundles/tension points from publication/Evidence and supplies each specialist's key in its bundle and the PM's only to the opening session. Floor figures are cited by alias. Stances, replies and relayed person words can include figures in their prose. Stances stay blind until all four arrive or time expires. Event-driven challenges/replies and PM-only rulings respect specialist caps until verdict/timebox closes the floor, marking silence unaddressed. Revealed messages join the lead goal's reserved channel, which no client may take. Positions never change. The closed floor supplies attributed delivery commentary, standing CRO dissent verbatim and person decisions through OP23.
 
 *Held by:*
 `test: tests/integration/product_host/test_committee.py::test_the_stances_stay_blind_until_all_four_are_in`,

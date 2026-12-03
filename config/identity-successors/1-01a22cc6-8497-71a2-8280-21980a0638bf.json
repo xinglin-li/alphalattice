@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:2c5a5d3122cb67388be9d466fb0737aff88d2c15a87a10bff53d07fae63c0131",
+   "successor": "blake3:12d728ce0e63b735e7c439081649e0f5b11da09569a89a4074e1beb48eb18629",
+   "change": "Sealing a first use's inputs no longer holds its market index in memory",
+   "reason": "A sealed market index is hashed in batches, and every spill now lives under the workspace writer lease that reclaims it. The replay at this head gave every record family equal. (carried across composition on 24ca0b710f7f7d4db75d744329ac9a9b435a2aec)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:45e7cf5386d28a66b011e4675214f49730c96675a2842c770027a4d4ef2899e9",
+   "successor": "blake3:c430434fd8988287f214e6bc740b1cbcb9bfae012a816a87f55aa1d6fcc4bd6d",
+   "change": "Sealing a first use's inputs no longer holds its market index in memory",
+   "reason": "A sealed market index is hashed in batches, and every spill now lives under the workspace writer lease that reclaims it. The replay at this head gave every record family equal. (carried across composition on 24ca0b710f7f7d4db75d744329ac9a9b435a2aec)"
+  }
+ ]
+}

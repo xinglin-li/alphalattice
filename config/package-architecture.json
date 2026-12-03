@@ -43,6 +43,19 @@
       "physical_namespace_target": "alphalattice.capabilities.knowledge"
     },
     {
+      "package_id": "plugin_contract",
+      "product_area": "protocols",
+      "capability_owner": "Plugin Contract Protocol",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": 0,
+      "authority_kind": "PLUGIN_ACTION_CONTRACT",
+      "allowed_peer_dependencies": [
+        "domain_contracts"
+      ],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.protocols.plugin_contract"
+    },
+    {
       "package_id": "portfolio_backtesting",
       "product_area": "capabilities",
       "capability_owner": "Portfolio Backtesting",
@@ -705,8 +718,29 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.capabilities.domain_contracts.environment": "Read the existing file-trust switch only when proving the editable Host build.",
+    "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
+    "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
+    "alphalattice.control.observation_runtime.telemetry.process_metrics": "Read the Host's effective processor allowance when preparing native startup.",
+    "alphalattice.evidence.alternative_evidence.runtime.execution": "Read the workspace's CPU setting before numerical imports or open Evidence execution on first use.",
+    "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
+    "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations only when the full Host composes.",
+    "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
+    "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
+    "alphalattice.control.task_control.plugin_child": "Start a guarded plugin child only when a plugin is run or verified.",
+    "alphalattice.control.task_control.plugin_staging": "Read or write Arrow only during a verified capability invocation.",
+    "alphalattice.control.task_control.scratch": "Open a scratch folder for a verified read-only capability.",
+    "alphalattice.foundation.data_layer.history_runtime": "Read the Host catalog only when a capability is invoked on request.",
+    "alphalattice.interface.local_application.capability_options": "Build a capability command's options from its input schema only when that command runs with them.",
+    "alphalattice.interface.local_application.cli_invocation": "Diagnose a closed stream on the CLI error path without loading invocation support on the thin startup path.",
+    "alphalattice.control.workspace_runtime.verified_facts": "Read verified plugin source bytes when a capability is requested.",
+    "alphalattice.kernel.execution": "Report cancellation inside a kept capability worker.",
     "alphalattice.kernel.egress.http -> httpx": "Load the outbound HTTP backend only when a source opens or reads its session.",
+    "alphalattice.kernel.egress.http -> requests": "Load the Requests backend only when a sender opens a direct session.",
+    "alphalattice.kernel.execution.pool -> joblib": "Load the Loky memmapping backend only when a Task starts parallel panel folds.",
     "alphalattice.evidence.alternative_evidence.analysis.contracts": "Read the Evidence topic declaration only when a view request names a topic.",
+    "alphalattice.evidence.alternative_evidence.publication.analysis": "Compose the Evidence publication owner on its first read or write.",
+    "alphalattice.evidence.alternative_evidence.publication.usage": "Record provider usage when Evidence analysis runs.",
     "alphalattice.interface.local_application.portfolio_request_fields.data": "Validate Data and preparation requests using their declared fields.",
     "alphalattice.interface.local_application.portfolio_request_fields.feature": "Validate Feature and trial requests using their declared fields.",
     "alphalattice.interface.local_application.portfolio_request_fields.goals": "Validate Goal and committee requests and their nested message.",
@@ -729,7 +763,7 @@
     "alphalattice.control.product_host.composition.evidence_review_projection": "Project Evidence and CRO responses when their readers ask.",
     "alphalattice.control.product_host.composition.evidence_review_workspace": "Admit a workspace's saved Evidence authority if bound.",
     "alphalattice.control.product_host.composition.feature_operations": "Dispatch only Feature and trial requests.",
-    "alphalattice.control.product_host.composition.feature_trials": "Open the Feature trial store on a trial request or resume retained trials.",
+    "alphalattice.control.product_host.composition.feature_trials": "Load Feature trial readback during full Host composition so its first Query can use the trial projection immediately.",
     "alphalattice.control.product_host.composition.host_answer_submission": "Bound and submit a keyed agent answer on its request.",
     "alphalattice.control.product_host.composition.native_usage_reader": "Attach native usage when the full workspace Host composes.",
     "alphalattice.control.product_host.composition.operation_route_families": "Wire first-use route dispatch when the full workspace Host composes.",
@@ -774,6 +808,7 @@
     "alphalattice.oversight.chief_risk_officer.decision.portfolio_review": "Decode a sealed CRO review when history includes the publication.",
     "alphalattice.oversight.chief_risk_officer.publication.portfolio_review": "Open the CRO publication owner when Evidence review is admitted.",
     "alphalattice.oversight.chief_risk_officer.runtime.portfolio_review_task": "Recover a retained CRO review Task.",
+    "alphalattice.protocols.actor_execution.answers": "Loaded to file an accepted answer; a CLI call that reads a Session binding runs none of it.",
     "alphalattice.control.workspace_runtime.artifacts": "Resolve the workspace artifact store in the Sector publication command.",
     "alphalattice.control.workspace_runtime.database": "Hand a held market database off to a child process only when a call goes to one; task control imports no DuckDB otherwise.",
     "alphalattice.control.workspace_runtime.storage.footprint": "Load the file-ownership registry when a storage status read needs its categories.",
@@ -809,6 +844,7 @@
     "alphalattice.control.product_host.composition.retrieval_pack_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.control.product_host.composition.rolling_portfolio_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.web_launcher": "Load the Host launcher only for the CLI serve command.",
+    "alphalattice.control.product_host.composition.workspace_folder": "Read the manifest data-root metadata when a command selects a workspace.",
     "alphalattice.control.product_host.maintenance.daily_health": "Load the catalog health writer and Task receipt reader when verifying or reading a Daily.",
     "alphalattice.control.product_host.maintenance.data_update": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.control.product_host.publication.goals": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -818,12 +854,13 @@
     "alphalattice.control.product_host.research_authoring.model_extensions": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.research_authoring.panel_methodology_sources": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.storage.backup": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
+    "alphalattice.control.workspace_runtime.mutation_gate": "Load the mutation gate only when a command relocates a missing workspace data root.",
     "alphalattice.control.workspace_runtime.network_access": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.workspace_runtime.writer_lease": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.foundation.causal_outcomes.execution.readers": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.foundation.factor_research.experiments.authoring": "Load Factor experiment models only for declaration schemas and study readback.",
     "alphalattice.foundation.factor_research.experiments.development_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
-    "alphalattice.foundation.factor_research.programs.program": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
+    "alphalattice.foundation.factor_research.programs.program": "Load the Factor program readback at full Host composition so its first Query can read the existing program projection; dependencies: pyarrow.",
     "alphalattice.foundation.feature_engine.panels.development_overlay": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.foundation.feature_engine.runtime.closure_genesis": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.foundation.market_data_ops.publication.session_marks": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -833,7 +870,8 @@
     "alphalattice.interface.local_application.activity": "Load the activity contract only while its build-time operation checks are requested.",
     "alphalattice.interface.local_application.answers": "Load typed answer models only for schema or readback commands that need them.",
     "alphalattice.interface.local_application.cli": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
-    "alphalattice.interface.local_application.cli_contract": "Read localized CLI refusal words only if its output pipe closes.",
+    "alphalattice.interface.local_application.cli_contract": "Read CLI refusal words at startup refusal or when its output pipe closes.",
+    "alphalattice.interface.local_application.cli_profile": "Read CLI composition only after the launcher selects the full command path.",
     "alphalattice.interface.local_application.client": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.experiment_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.goals": "Load research goal orchestration when the first-use command runs.",
@@ -843,6 +881,7 @@
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
+    "alphalattice.interface.local_application.request_offers": "Quote the data-root repair option only on a conflicting workspace invocation.",
     "alphalattice.interface.local_application.retrieval_environment": "Read the declared retrieval interpreter only when starting the Host.",
     "alphalattice.investment.alpha_research.experiments.authoring": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.investment.alpha_research.experiments.comparison": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
@@ -887,7 +926,7 @@
     "alphalattice.foundation.data_layer.kept_files": "Load a workspace's kept files only when one is read, written, carried or named at admission; it loads the array door.",
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
-    "alphalattice.foundation.data_layer.root": "Name the data root's variable only when a kept worker's call is handed over or run; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
+    "alphalattice.foundation.data_layer.root": "Preflight the Host log or name the data root when a kept worker's call is handed over or run. Loading the data-layer package brings blake3 and DuckDB, which a worker's start does not need.",
     "alphalattice.foundation.data_layer.store": "Open the DuckDB/DuckLake writer only when a Host admits world rows or receives or reads native telemetry; ordinary history and CLI startup need no catalog.",
     "alphalattice.foundation.data_layer.telemetry": "Load decoding only for Host ingest; the data-layer package imports numerical storage dependencies that a spawned launcher must not load before its worker budget.",
     "alphalattice.foundation.data_layer.spans": "Defer this optional implementation until a Host or a traced worker call records a span; dependencies: opentelemetry-sdk.",
@@ -896,7 +935,70 @@
     "alphalattice.oversight.chief_risk_officer.decision.book_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.protocols.research_authoring.selection": "Read and write the declaration dialect for commands that use YAML documents.",
     "devtools.architecture.git_inputs": "Read exact Git identity only when historical test evidence is requested.",
-    "alphalattice.foundation.data_layer.encoders": "Load the retrieval models only when a recall runs; dependencies: onnxruntime, tokenizers and the installed retrieval-store packs."
+    "alphalattice.foundation.data_layer.encoders": "Load the retrieval models only when a recall runs; dependencies: onnxruntime, tokenizers and the installed retrieval-store packs.",
+    "alphalattice.control.data_platform.maintenance.orphaned_bind": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.data_platform.maintenance.reconciliation": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.evidence_analysis_submit": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.experience_read": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.research_experiment_projection": "Load the experiment projection before the full Host publishes its endpoint so its first Query can read it immediately.",
+    "alphalattice.control.product_host.composition.research_prerequisites": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.result_standing": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.retrieval_recipe": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.data_preparation.host": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.authority": "Load the research authority before the full Host publishes its endpoint so its first Query can read it immediately.",
+    "alphalattice.control.product_host.research_authoring.factor_authoring": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.factor_curation": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.factor_handoff": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.feature_activations": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.lifecycle_handoff": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.portfolio_handoff": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.qualification_handoff": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.risk_handoff": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.timing": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.storage.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.research_program.authoring.dispatcher": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.research_program.authoring.document": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.research_program.authoring.workflow": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.evidence.alternative_evidence.documents.workspace": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.evidence.alternative_evidence.retrieval.service": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.evidence.alternative_evidence.runtime.reuse": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.evidence.alternative_evidence.sources.acquisition": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.factor_research.research_loop.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.factor_research.research_loop.development_curation": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.feature_engine.panels.retention_residue": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.candidates.qualification_task": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.development_evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.development_execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.experiments.development": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.experiments.replay_identity": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.capabilities.portfolio_inputs.signed_score.execution_events": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.capabilities.portfolio_inputs.tradability.readback": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.research_authoring.model_training": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.evidence.alternative_evidence.analysis.read_model": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.causal_outcomes.selection.listing_set": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.factor_research.evaluation.oos_evidence": "Load the evidence policy when the Host plans or reopens a longer Factor study.",
+    "alphalattice.foundation.factor_research.experiments.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.factor_research.inputs.execution_target": "Load the method-bound target policy when a longer Factor study resolves its sealed outcome.",
+    "alphalattice.foundation.factor_research.programs.sealed": "Seal the longer Factor evidence policy when the Host composes that study.",
+    "alphalattice.foundation.factor_research.programs.walk_forward": "Load the horizon-specific split policy when the Host composes a longer Factor study.",
+    "alphalattice.foundation.feature_engine.panels.observation_clock_authority": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.feature_engine.storage.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.market_data_ops.sources.sector_forward": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.campaign_evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.campaign_execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.development_chunk_identity": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.fit_plan": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.panel_methodology_authoring": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.experiments.target_preprocessing": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.alpha_research.scaling.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.portfolio_strategy_lab.evaluation.evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.portfolio_strategy_lab.research_loop.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.experiments.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.surfaces.artifacts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.surfaces.factors": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.surfaces.grouped": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.surfaces.producer": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.sector_research.targets.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it."
   },
   "private_import_fences": {
     "alphalattice.control.product_host.composition.decision_advancement::<module>": {
@@ -927,6 +1029,9 @@
     "alphalattice.control.product_host.maintenance.data_update::<module>": {
       "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
     },
+    "alphalattice.control.product_host.plugins.factor_slot::<module>": {
+      "alphalattice.foundation.feature_engine.producers.base_materializer._REQUIRED_COLUMNS": "A custom factor's slice fields are the materialization's projected columns, the same column contract and equality fence feature materialization reads."
+    },
     "alphalattice.control.product_host.research_authoring.feature_materialization::<module>": {
       "alphalattice.foundation.feature_engine.producers.base_materializer._REQUIRED_COLUMNS": "The existing materialization column contract remains the equality fence."
     },
@@ -936,7 +1041,6 @@
     "alphalattice.foundation.feature_engine.storage.repositories::<module>": {
       "alphalattice.foundation.market_data_ops.storage.duckdb._canonical_hash": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._selected_providers": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
-      "alphalattice.foundation.market_data_ops.storage.duckdb._source_prefix_arrow_hash": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._utc_aware": "The existing Arrow, UTC and storage hash bytes remain the equality fence.",
       "alphalattice.foundation.market_data_ops.storage.duckdb._utc_naive": "The existing Arrow, UTC and storage hash bytes remain the equality fence."
     },
@@ -1124,5 +1228,427 @@
     "workspace_runtime.pre_research_reconciliation": "retired by a cutover; its absence was asserted by test_factor_and_research_foundation_package_cutover_is_complete",
     "workspace_runtime.process_metrics": "retired by a cutover; its absence was asserted by test_data_feature_package_cutover_is_complete",
     "workspace_runtime.storage_contracts": "retired by a cutover; its absence was asserted by test_data_feature_package_cutover_is_complete"
+  },
+  "owner_bypasses": {
+    "src/alphalattice/capabilities/alpha_modeling/model_contract.py::contract_key::file-verification": {
+      "count": 1,
+      "reason": "a model module's source bytes hashed into its contract key: the trust door holds stamped store files, not source modules"
+    },
+    "src/alphalattice/capabilities/alpha_modeling/runtime/lightgbm_threads.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "the sealed LightGBM thread canaries' pinned digests"
+    },
+    "src/alphalattice/capabilities/knowledge/catalog.py::SystemResourceCatalog._load_from_root::file-verification": {
+      "count": 2,
+      "reason": "shipped resources checked against the package's declared digests: a release boundary"
+    },
+    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.publish_chunk::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.publish_json::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.resolve_chunk::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore.resolve_chunk::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/control/guanyin/tasks/supervision.py::IncidentStore.put::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/composition/evidence_review_bundles.py::EvidenceReviewBundles.prepare_specialist_bundle::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/composition/strategy_score_inputs.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/composition/verification_sweep.py::StudyVerificationSweep._seal::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/publication/goals.py::GoalStore.declare::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::FactorInputBundle::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::_record_input_publication::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/research_authoring/feature_activations.py::_keep::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/research_authoring/input_revisions.py::ResearchInputRevisions.publish::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/research_authoring/model_training.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture::connect": {
+      "count": 1,
+      "reason": "the backup reads the decisions door's file read-only in one transaction while it hashes and copies it: a copy of the file, not a use of the door"
+    },
+    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._generation::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._generation_file_refusal::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/control/product_host/storage/plan_previews.py::PreviewRegistry._seal::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/product_host/storage/retention.py::BoundedStorageRetentionOwner._publish::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/research_program/authoring/workflow.py::ResearchProgramStore.publish::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/task_control/runner.py::TaskHeartbeatReader._read_store::connect": {
+      "count": 1,
+      "reason": "reads a Task heartbeat file another process writes, read-only, outside any workspace store"
+    },
+    "src/alphalattice/control/task_control/upgrade.py::_stored_heartbeats::connect": {
+      "count": 1,
+      "reason": "the upgrade reads an older heartbeat store once to carry its rows"
+    },
+    "src/alphalattice/control/task_control/upgrade.py::carry_tasks::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._load_feature_panel_lifecycle_projection::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._load_feature_panel_lifecycle_projection::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
+      "count": 2,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_lifecycle_projection::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_lifecycle_projection::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_manifest::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/control/workspace_runtime/artifacts.py::_metadata_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/control/workspace_runtime/content_store.py::ContentAddressedStore.load_document::file-verification": {
+      "count": 1,
+      "reason": "a document read by its content name and proved in full against it, the store's full proof (EV2)"
+    },
+    "src/alphalattice/evidence/alternative_evidence/documents/library.py::EvidenceLibrary.read_revision::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::AlternativeEvidenceRetrievalSession._read_table_views::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::AlternativeEvidenceRetrievalSession._table_view_refusals::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_verify_table_view::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/sources/campaign.py::_line_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::source_object_bytes::file-verification": {
+      "count": 2,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world.py::_import_original::file-verification": {
+      "count": 2,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world.py::carry_originals::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world.py::original_locator_bodies::file-verification": {
+      "count": 2,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::body::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::exact::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::locator_body::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::workspace_body::file-verification": {
+      "count": 1,
+      "reason": "an Evidence body read from the World store or a source object and checked as read: the trust door holds files on disk, not stored bodies"
+    },
+    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
+      "count": 2,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_chunk::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_json::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/foundation/data_layer/arrays.py::_prove::file-verification": {
+      "count": 1,
+      "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
+    },
+    "src/alphalattice/foundation/data_layer/experiences.py::_keep::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/foundation/data_layer/knowledge.py::KnowledgeStore._experience_body::digest-tag": {
+      "count": 2,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/foundation/data_layer/store.py::StorePort.telemetry_batch::catalog-write": {
+      "count": 1,
+      "reason": "a native export's one atomic catalog snapshot, which owes no admission event and so has nothing for repair to append, named by design"
+    },
+    "src/alphalattice/foundation/data_layer/store.py::feature_table::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/foundation/factor_research/experiments/development_evidence.py::_publish_json::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/foundation/feature_engine/panels/materialization_identity.py::_canonical_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::_metadata_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/feature_engine/panels/retention_residue.py::PanelRetentionResidueOwner._publish_receipt::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/foundation/market_data_ops/publication/projection.py::<module>::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/publication/projection.py::action_set_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/publication/projection.py::provider_adjusted_close_evidence_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::_metadata_identity::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/returns/sector_revision_identity.py::sector_revision_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/runtime/remediation.py::canonical_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::CurrentUniverseOnboarding._defer_hydration::canonical-json": {
+      "count": 2,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::CurrentUniverseOnboarding._quality_admission_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/sources/manifest.py::_canonical_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/sources/providers.py::<module>::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/sources/providers.py::YFinanceMarketDataProvider.fetch_current_sector::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/sources/universe.py::_canonical_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/foundation/market_data_ops/storage/rebase.py::RawBarRebase.receipt_hash::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/interface/local_application/client.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/interface/local_application/native_bridge.py::_digest::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._frozen_payload_with_identity::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.import_packed::file-verification": {
+      "count": 1,
+      "reason": "the development artifact store, which no Daily reads"
+    },
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_panel_score_authority_group::file-verification": {
+      "count": 1,
+      "reason": "the development artifact store, which no Daily reads"
+    },
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_staged_development::file-verification": {
+      "count": 1,
+      "reason": "the development artifact store, which no Daily reads"
+    },
+    "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/investment/alpha_research/scores/product_recipe.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
+    },
+    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_chunk::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_chunk::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.publish_manifest::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.resolve_chunk::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore.resolve_chunk::file-verification": {
+      "count": 1,
+      "reason": "the chunk's metadata digest re-derived inside its proof, which the trust record keeps as a fact of the chunk file while its stamp holds (verified_source_proof)"
+    },
+    "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.publish::file-verification": {
+      "count": 1,
+      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
+    },
+    "src/alphalattice/oversight/chief_risk_officer/publication/portfolio_review.py::PortfolioReviewPublicationService._write_register::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+    },
+    "src/alphalattice/oversight/chief_risk_officer/publication/portfolio_review.py::_digest::canonical-json": {
+      "count": 1,
+      "reason": "an identity recorded in its own JSON encoding, not proved equal to canonical_json; a move would move recorded identities"
+    },
+    "src/alphalattice/protocols/actor_execution/projections.py::<module>::digest-tag": {
+      "count": 1,
+      "reason": "the shipped tiktoken rank file's pinned digest"
+    },
+    "src/alphalattice/protocols/actor_execution/projections.py::verified_rank_bytes::file-verification": {
+      "count": 1,
+      "reason": "the shipped tiktoken rank file checked against its pinned digest: a release boundary"
+    }
   }
 }

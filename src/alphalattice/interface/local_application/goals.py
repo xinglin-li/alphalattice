@@ -11,6 +11,7 @@ import re
 import struct
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
+from functools import cache
 from importlib import import_module
 from typing import Any, Final, Literal, Self, cast
 from uuid import UUID
@@ -27,6 +28,10 @@ from pydantic import (
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_scoped_model,
+)
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.portfolio_research import (
     PersonConfirmation,
@@ -34,14 +39,14 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import person_question, relayed_question
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import identity_blake3
+from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 type ResearchStage = Literal[
     "DATA_FEATURES", "FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO", "EVIDENCE_CRO"
 ]
 type GoalKind = Literal["RESEARCH", "DATA", "OPERATIONS", "REVIEW", "FIRST_USE"]
 _ID = r"^[a-z][a-z0-9_-]{0,63}$"
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 FIRST_USE_HOURS: Final = 24
 """How long a first-use goal's delegation lasts from its opening."""
@@ -78,8 +83,17 @@ _DAILY_REQUESTS: Final = (
         {"operation": "EVIDENCE_CONSENT_SET", "evidence_documents_per_issuer": 3},
     ),
 )
-DAILY_NETWORK_DECISIONS: Final = frozenset(decision_hash(r) for _words, r in _DAILY_REQUESTS)
-"""The two requests a yes to `DAILY_NETWORK_ASK` answers, each once; the Host takes no other."""
+
+
+@cache
+def daily_network_decisions() -> frozenset[str]:
+    """The two requests a yes to `DAILY_NETWORK_ASK` answers, each once; the Host takes no other.
+
+    Hashed on the first relay rather than at import: validating them loads request families a
+    Host start never reads.
+    """
+    return frozenset(decision_hash(r) for _words, r in _DAILY_REQUESTS)
+
 
 DAILY_NETWORK_RELAY: Final = tuple(
     (
@@ -109,7 +123,7 @@ Narrow on purpose: a person's own yes is never refused for its phrasing."""
 def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirmation) -> str:
     """The decision a relayed yes answers: the one it was bound to.
 
-    For the daily question it is only one of its two (`DAILY_NETWORK_DECISIONS`).
+    For the daily question it is only one of its two (`daily_network_decisions`).
 
     Raises:
         ValueError: `person_confirmation.not_the_persons_words`, `.decision_mismatch`,
@@ -125,7 +139,7 @@ def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirma
     if (
         confirmation.question == DAILY_NETWORK_ASK
         or confirmation.question_code == "network.daily_updates"
-    ) and decision not in DAILY_NETWORK_DECISIONS:
+    ) and decision not in daily_network_decisions():
         raise ValueError("person_confirmation.beyond_its_question")
     return decision
 
@@ -284,7 +298,7 @@ def declaration_hash(declaration: GoalDeclaration, opener: object) -> str:
     DECLARATION_ENCODING, never JSON text; the digest is BLAKE3's."""
     head = b"alphalattice.goal-declaration" + bytes(1) + DECLARATION_ENCODING.to_bytes(2, "big")
     body = _typed(declaration.model_dump(mode="python")) + _typed(opener)
-    return identity_blake3(head + body).hexdigest()
+    return tagged_blake3(identity_blake3(head + body))
 
 
 def _typed(value: object) -> bytes:
@@ -458,11 +472,11 @@ def _earliest_entry(formation: date) -> str | None:
     if history_floor(formation) >= floor:
         return None
     named = date(floor.year + 10, floor.month, min(floor.day, 28))
-    while True:
-        reading = target_sessions(named)
-        if history_floor(date.fromisoformat(str(reading["formation_session"]))) >= floor:
-            return str(reading["entry_session"])
+    reading = target_sessions(named)
+    while history_floor(date.fromisoformat(str(reading["formation_session"]))) < floor:
         named += timedelta(days=1)
+        reading = target_sessions(named)
+    return str(reading["entry_session"])
 
 
 class GoalReferenceRequest(GoalContract):
@@ -686,10 +700,7 @@ class Goal(GoalContract):
     @classmethod
     def seal(cls, **values: Any) -> Self:
         """Seal a revision with the canonical hash of its payload."""
-        payload = cls.model_construct(**values, goal_hash="0" * 64).model_dump(
-            mode="json", exclude={"goal_hash"}
-        )
-        return cls(**payload, goal_hash=canonical_hash(payload))
+        return seal_scoped_model(cls, values, field="goal_hash", digest=canonical_hash)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def identity(self) -> Self:
@@ -699,7 +710,7 @@ class Goal(GoalContract):
             for v in (self.recorded_at, self.intent_registered_at)
         ):
             raise ValueError("goal.clock_invalid")
-        if self.goal_hash != canonical_hash(self.model_dump(mode="json", exclude={"goal_hash"})):
+        if self.goal_hash != scoped_model_digest(self, "goal_hash", digest=canonical_hash):
             raise ValueError("goal.identity_mismatch")
         for values, field in (
             (self.references, "reference_id"),

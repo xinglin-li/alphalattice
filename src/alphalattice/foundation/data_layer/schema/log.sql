@@ -828,6 +828,15 @@ CREATE TABLE workspace_task_heartbeat_at (
   last_heartbeat_us INTEGER NOT NULL  -- the registry's clock
 ) STRICT, WITHOUT ROWID;
 
+-- The latest sealed operational heartbeat from one runner for each execution. This is
+-- working state, like the business clock above. Existing wait events retain their history.
+CREATE TABLE workspace_task_heartbeat (
+  source TEXT NOT NULL,
+  execution_id TEXT NOT NULL,
+  signal_json TEXT NOT NULL CHECK (json_valid(signal_json)),
+  PRIMARY KEY (source, execution_id)
+) STRICT, WITHOUT ROWID;
+
 -- A cache: each Task's latest safe projection, computed from its records for a fast listing and recomputed from them
 -- when its row is missing or damaged; its record hash names the record it was computed from.
 CREATE TABLE workspace_task_projection (

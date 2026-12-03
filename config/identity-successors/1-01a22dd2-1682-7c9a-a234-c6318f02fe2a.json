@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:00bc681ab10ae7c1d957b54aa61b15b5a637c1a21f061f8eb1e96cd5556c91b1",
+   "successor": "blake3:34b1e42446cff311d7f270bb417d6aff06491dcee3663109f2e671e1654f5618",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:12d728ce0e63b735e7c439081649e0f5b11da09569a89a4074e1beb48eb18629",
+   "successor": "blake3:79c3761d8277bc49bae77e195ef104908a24af814491c5973945f20562d754ff",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:0bacec068cff6a1cd7c6f70c8cfbc4bf929cfaf138aea6c0cd5a6ef72a3e19c3",
+   "successor": "blake3:e9e5957480ab9b45e342878edc6e9bc66444f3f00d1f98af331cce7417fa2be0",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b200fcdcfbe8c550d955f12d62964b394b02fc5fc2d7891e310a8ec99b0bc1b4",
+   "successor": "blake3:5711968c223748a9c7e5f8a8ef2ef8e881d0b1564486ebc9e05af16b6c745806",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b200fcdcfbe8c550d955f12d62964b394b02fc5fc2d7891e310a8ec99b0bc1b4",
+   "successor": "blake3:5711968c223748a9c7e5f8a8ef2ef8e881d0b1564486ebc9e05af16b6c745806",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:9fda78dd55de3b819db29fa6deae878115f6bb6c8f26ffd51f2154b53d48a90f",
+   "successor": "blake3:83f0f3748759daf14eee66b8d37bde671756d39e0aae9bf728a23bb981a44669",
+   "change": "Unconfirmed positive factor evidence now has its own class",
+   "reason": "Six roles change only their source fingerprint as a favorable direction the false-discovery check does not confirm gets its own evidence class; every stored value is unchanged, read equal over 47,424 records of fresh workspaces at this exact version."
+  }
+ ]
+}

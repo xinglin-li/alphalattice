@@ -3,22 +3,25 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+import uuid
+from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, BinaryIO, Final, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Self, cast
 from uuid import UUID
 
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     current_allowed_logical_processors,
@@ -32,27 +35,36 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
-from alphalattice.control.product_host.research_authoring.authority import (
-    WorkspaceResearchAuthorityResolver,
-)
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.retention import require_available_input
-from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
+from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.control.workspace_runtime.verified_facts import file_sha256
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_fact,
+    full_proof,
+    record_file_fact,
+    verified_file_digest,
+)
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.causal_outcomes.execution.methods import ONE_SESSION_RECIPE_ID
+from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    DevelopmentOnlyExecutionOutcomeManifest,
+)
+from alphalattice.foundation.causal_outcomes.execution.methods import (
+    FIVE_SESSION_RECIPE_ID,
+    ONE_SESSION_RECIPE_ID,
+    TWENTY_ONE_SESSION_RECIPE_ID,
+    build_installed_execution_outcome_method_catalog,
+    build_installed_execution_outcome_publication_policy_catalog,
+)
 from alphalattice.foundation.causal_outcomes.execution.publication import (
     CausalExecutionOutcomePublisher,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
-)
-from alphalattice.foundation.causal_outcomes.selection.listing_set import (
-    resolve_published_execution_outcome,
+    DevelopmentOnlyExecutionOutcomeReader,
 )
 from alphalattice.foundation.data_layer import history, inputs
 from alphalattice.foundation.data_layer.backup import (
@@ -61,32 +73,26 @@ from alphalattice.foundation.data_layer.backup import (
     verify_data_root,
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
+from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
     INSTALLED_REDUNDANCY_POLICIES,
     INSTALLED_SCREENING_POLICIES,
     FactorExperimentCompiler,
+    FactorHorizon,
+    FactorOutcomePreparation,
+    factor_horizon,
     factor_inventory_from_panel_manifest,
-)
-from alphalattice.foundation.factor_research.experiments.execution import (
-    FactorExperimentExecutor,
-    factor_policies_at_scale,
 )
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
 from alphalattice.foundation.feature_engine.panels.closure_files import FolderFiles
-from alphalattice.foundation.feature_engine.panels.development_input import (
-    ResolvedDevelopmentFeatureInput,
-)
 from alphalattice.foundation.feature_engine.panels.logical_identity import (
     PanelLogicalArtifactStore,
     PanelLogicalIdentityPublisher,
-)
-from alphalattice.foundation.feature_engine.panels.observation_clock_authority import (
-    FeaturePanelObservationClockVerifier,
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.feature_engine.producers.factors.registry import FeatureKernelRegistry
@@ -94,10 +100,18 @@ from alphalattice.foundation.feature_engine.storage.repositories import PanelSta
 from alphalattice.foundation.market_data_ops.sources.universe import (
     bootstrap_from_candidate_manifest_document,
 )
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel import storage
+from alphalattice.kernel import clock, storage
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    FileDigestTrust,
+    Stamp,
+    blake3_filename,
+    blake3_from_filename,
+    is_blake3,
+)
 from alphalattice.kernel.resources import worker_width
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
@@ -105,7 +119,29 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResolvedResearchAuthority,
 )
 
+if TYPE_CHECKING:
+    from alphalattice.control.research_program.authoring.workflow import (
+        ResearchProgramWorkflow,
+    )
+    from alphalattice.foundation.factor_research.experiments.execution import (
+        FactorExperimentExecutor,
+    )
+    from alphalattice.foundation.feature_engine.panels.development_input import (
+        ResolvedDevelopmentFeatureInput,
+    )
+
 PROFILE = "us-current-index-research"
+_NON_SELECTION_TABLES = frozenset({"onboarding_raw_stage", "onboarding_action_stage"})
+"""The pending onboarding feed is never selected. Stored feature values stay: a training read of
+the binding takes its formula rows from them (strategy_score_inputs `_rows_since`)."""
+_SEALED_INPUT_DOCUMENTS = (
+    "artifacts/feature-panel/manifests/",
+    "artifacts/feature-panel/semantic-index/",
+    "artifacts/data-operations/execution-outcomes/manifests/",
+    "artifacts/data-operations/execution-outcomes/markers/",
+    "artifacts/data-operations/execution-outcomes/method-bindings/",
+    "artifacts/data-operations/execution-outcomes/method-seal-markers/",
+)
 
 
 def _windows_long_path(path: Path) -> Path:
@@ -150,95 +186,110 @@ def confined(root: Path, relative: str) -> Path:
 
 
 def file_digest(path: Path) -> str:
-    """The file's SHA-256 identity, through the trust record: hashed only when its stamp changed.
+    """The file's BLAKE3 identity, through the trust record: hashed only when its stamp changed.
 
     Args:
         path: Explicit file to read.
 
     Returns:
-        Lowercase SHA-256 digest.
+        Tagged BLAKE3 digest.
     """
-    digest: str = file_sha256(path)
+    digest: str = verified_file_digest(path)
     return digest
 
 
 _DIGEST_WORKERS = 4
 
 
-def _file_object(stream: BinaryIO) -> tuple[int, int] | None:
-    """The identity of the file object behind an open handle, or None where none is reported.
+_FileProof = tuple[str, Stamp]
 
-    Read off the handle, never off the path: a path can be pointed at another
-    object at any time, an open handle cannot. Identity says two handles read
-    the same bytes; it is never a substitute for reading them.
-    """
 
-    stat = os.fstat(stream.fileno())
-    return (stat.st_dev, stat.st_ino) if stat.st_ino else None
+def _stat_identity(stat: os.stat_result) -> tuple[int, int, int, int]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
+    """Hash each representative once, checking the same handle before and after."""
+    try:
+        initial = {path: os.stat(path) for path in paths}
+    except FileNotFoundError as error:
+        raise AuthoringError("research_experiment.input_file_unavailable") from error
+    identities = {path: _stat_identity(stat) for path, stat in initial.items()}
+    representative: dict[tuple[int, int, int, int], Path] = {}
+    first_of = {
+        path: representative.setdefault(key, path) if key[1] else path
+        for path, key in identities.items()
+    }
+
+    def digest(path: Path) -> _FileProof | None:
+        try:
+            stream = path.open("rb")
+        except FileNotFoundError as error:
+            raise AuthoringError(
+                "research_experiment.input_file_removed_during_verification"
+            ) from error
+        with stream as handle:
+            stamp = FileDigestTrust.stamp(path, handle=handle)
+            if stamp[:4] != identities[path] or (
+                os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
+            ):
+                return None
+            answer = verified_file_digest(path, handle=handle)
+            return (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
+
+    distinct = tuple(dict.fromkeys(first_of.values()))
+    if len(distinct) <= 1:
+        digests = {path: digest(path) for path in distinct}
+    else:
+        with execution_port().register_pool(
+            ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
+            name="factor-inputs",
+        ) as pool:
+            digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
+    return {path: digests[first_of[path]] for path in paths}
+
+
+def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
+    # Removing a hard link can change the surviving file's change time.
+    # Check for removed paths before refusing any changed version.
+    same = True
+    for path, proof in proofs.items():
+        try:
+            current = path.stat()
+            matches = (
+                proof is not None
+                and _stat_identity(current) == proof[1][:4]
+                and (
+                    FileDigestTrust.stamp(path) == proof[1]
+                    if os.name == "nt"
+                    else current.st_ctime_ns == proof[1][4]
+                )
+            )
+        except FileNotFoundError as error:
+            raise AuthoringError(
+                "research_experiment.input_file_removed_during_verification"
+            ) from error
+        same &= matches
+    return same
+
+
+def _proved_digests(proofs: Mapping[Path, _FileProof | None]) -> dict[Path, str]:
+    digests = {}
+    for path, proof in proofs.items():
+        if proof is None:
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+        digests[path] = proof[0]
+    return digests
 
 
 def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
-    """Digest several files at once; every file object by the same digest, through the trust
-    record, so an object whose stamp holds is not read again.
-
-    Every path is opened first and held open until the call returns; the
-    grouping, the reads and the check below all concern those open objects,
-    and nothing outlives the call. Two handles that report one file object --
-    the pooled DuckDB object and the bundle's link to it -- are read once
-    and answer the same digest, because one object holds one set of bytes
-    while it is held open; a platform that reports no object identity reads
-    every path itself. The paths are read outside the engine (`storage.outside`), so
-    a workspace database instance of this process that would deny the reads is let
-    go first.
-    Hashing releases the interpreter lock, so the objects
-    of one verification are read in parallel.
-
-    The boundary of what a returned digest states: at the end of the call
-    every path still names the object whose bytes were read. A path that
-    then names another object (replaced beneath the call) or no object
-    (removed) is refused by name rather than answered with another object's
-    digest; a caller wanting the new object verifies again.
-    """
+    """Return each digest only after every path still matches its worker's proof."""
     ordered = tuple(dict.fromkeys(paths))
-    with ExitStack() as stack:
-        streams: dict[Path, BinaryIO] = {}
-        stack.enter_context(storage.outside(*ordered))
-        for path in ordered:
-            try:
-                streams[path] = stack.enter_context(path.open("rb"))
-            except FileNotFoundError as error:
-                raise AuthoringError("research_experiment.input_file_unavailable") from error
-        objects = {path: _file_object(stream) for path, stream in streams.items()}
-        representative: dict[tuple[int, int], Path] = {}
-        first_of: dict[Path, Path] = {}
-        for path in ordered:
-            identity = objects[path]
-            first_of[path] = path if identity is None else representative.setdefault(identity, path)
-        distinct = tuple(dict.fromkeys(first_of.values()))
-        if len(distinct) <= 1:
-            digests = {path: file_sha256(path, handle=streams[path]) for path in distinct}
-        else:
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
-                name="factor-inputs",
-            ) as pool:
-                digests = dict(
-                    zip(
-                        distinct,
-                        pool.map(lambda path: file_sha256(path, handle=streams[path]), distinct),
-                        strict=True,
-                    )
-                )
-        for path in ordered:
-            try:
-                current = path.stat()
-            except FileNotFoundError as error:
-                raise AuthoringError(
-                    "research_experiment.input_file_removed_during_verification"
-                ) from error
-            if objects[path] is not None and (current.st_dev, current.st_ino) != objects[path]:
-                raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return {path: digests[first_of[path]] for path in ordered}
+    with storage.outside(*ordered):
+        proofs = _read_file_proofs(ordered)
+        if not _file_proofs_match_paths(proofs):
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+    return _proved_digests(proofs)
 
 
 def _closed_files(root: Path) -> set[str]:
@@ -261,19 +312,33 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
     """Manifest-last local bytes, not new scientific authority."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    panel_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    outcome_snapshot_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    panel_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
+    outcome_snapshot_hash: str = Field(pattern=BLAKE3_PATTERN)
     sessions: tuple[date, ...]
     files: tuple[tuple[str, str], ...]
     database_snapshot_hash: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
     # A 0.2.7 file-bound bundle's manifest carries no binding version.
-    binding_version: Literal[2] | None = Field(default=None, exclude_if=lambda v: v is None)
+    binding_version: Literal[2, 3] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # A version 3 binding names the catalog selection it read and that selection's snapshot.
+    market_selection_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        exclude_if=lambda v: v is None,
+    )
+    market_catalog_snapshot: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda v: v is None
+    )
+    # A version 3 binding's sealed index, by what it holds (`market_snapshots.content_hash`): the
+    # rows a reader of it reads, Feature values among them, without the engine file's padding.
+    market_index_hash: str | None = Field(
+        default=None, pattern=r"^blake3:[0-9a-f]{64}$", exclude_if=lambda v: v is None
+    )
     outcomes: tuple[tuple[str, str], ...] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
-    binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def create(cls, **values: Any) -> Self:
@@ -290,10 +355,31 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
             pydantic.ValidationError: Fields or declared consistency violate the concrete model.
         """
         draft = cls.model_construct(**values, binding_hash="0" * 64)
-        return cls(
-            **values,
-            binding_hash=canonical_hash(draft.model_dump(mode="json", exclude={"binding_hash"})),
+        identity = draft._binding_key()
+        stage_digest(
+            ("factor-bundle", identity),
+            draft,
+            lambda _: identity,
+            snapshot=lambda bundle: bundle.model_dump_json(exclude={"binding_hash"}),
         )
+        return cls(**values, binding_hash=identity)
+
+    @property
+    def market_selection(self) -> tuple[str, int] | None:
+        """The catalog selection and snapshot a version 3 binding read, or None."""
+        if self.market_selection_id is None or self.market_catalog_snapshot is None:
+            return None
+        return self.market_selection_id, self.market_catalog_snapshot
+
+    def _binding_key(self) -> str:
+        payload = self.model_dump(mode="json", exclude={"binding_hash"})
+        if self.market_selection is not None:
+            # The selection is the index's identity. Its engine-file seal is held by the input
+            # door along with this document, so nondeterministic DuckDB padding moves no binding.
+            payload["files"] = [
+                item for item in payload["files"] if item[0] != "market-data.duckdb"
+            ]
+        return str(canonical_hash(payload))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -313,11 +399,26 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
             or self.files != tuple(sorted(set(self.files)))
             or len({p for p, _ in self.files}) != len(self.files)
             or self.binding_hash
-            != canonical_hash(self.model_dump(mode="json", exclude={"binding_hash"}))
+            != stage_digest(
+                ("factor-bundle", self.binding_hash),
+                self,
+                lambda bundle: bundle._binding_key(),
+                snapshot=lambda bundle: bundle.model_dump_json(exclude={"binding_hash"}),
+            )
         ):
             raise AuthoringError("research_experiment.input_manifest_invalid")
         if (self.binding_version is None) != (self.outcomes is None):
             raise AuthoringError("research_experiment.input_manifest_invalid")
+        if (
+            (self.market_selection_id is None) != (self.market_catalog_snapshot is None)
+            or (self.binding_version == 3) != (self.market_selection is not None)
+            or (self.market_index_hash is None) != (self.market_selection is None)
+        ):
+            raise AuthoringError("research_experiment.input_manifest_invalid")
+        if self.market_selection is not None and (
+            self.database_snapshot_hash is not None or "market-data.duckdb" not in dict(self.files)
+        ):
+            raise AuthoringError("research_experiment.input_database_binding_mismatch")
         if self.outcomes is not None and (
             not self.outcomes
             or self.outcomes != tuple(sorted(set(self.outcomes)))
@@ -327,8 +428,7 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
                     r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
                     artifact,
                 )
-                or len(content) != 64
-                or any(character not in "0123456789abcdef" for character in content)
+                or not is_blake3(content)
                 for artifact, content in self.outcomes
             )
         ):
@@ -344,6 +444,7 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
 def input_absent(error: BaseException) -> bool:
     """Whether a read failed because the binding, or a file of it, is not there: absent from the
     workspace's copies, or not kept on this data root (`data_layer.input_missing`)."""
+
     return isinstance(error, FileNotFoundError) or (
         isinstance(error, DataError) and error.failure.code == "data_layer.input_missing"
     )
@@ -368,10 +469,10 @@ def read_factor_bundle(
             differ.
     """
     workspace = _windows_long_path(workspace)
-    if len(binding_hash) != 64 or any(v not in "0123456789abcdef" for v in binding_hash):
+    if not is_blake3(binding_hash):
         raise AuthoringError("research_experiment.input_hash_invalid")
     inputs = _inputs_root(workspace, binding_hash)
-    root = confined(inputs, binding_hash)
+    root = confined(inputs, blake3_filename(binding_hash))
     manifest = confined(root, "manifest.json")
     try:
         manifest_bytes = manifest.read_bytes()
@@ -382,7 +483,14 @@ def read_factor_bundle(
     bundle = FactorInputBundle.model_validate_json(manifest_bytes)
     if bundle.binding_hash != binding_hash:
         raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
+    selection = bundle.market_selection
+    if selection is not None and not history.research_input_manifest_held(
+        binding_hash, manifest_bytes
+    ):
+        raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
     if verify:
+        if selection is not None and not world_reads.market_selection_held(*selection):
+            raise AuthoringError("research_experiment.input_market_selection_unavailable")
         source = confined(root, "source")
         for name, _expected in bundle.files:
             target = confined(source, name)
@@ -393,30 +501,107 @@ def read_factor_bundle(
         database: Path | None = None
         if bundle.database_snapshot_hash is not None:
             database = confined(
-                inputs, f"databases/{bundle.database_snapshot_hash}/market-data.duckdb"
+                inputs,
+                f"databases/{blake3_filename(bundle.database_snapshot_hash)}/market-data.duckdb",
             )
             if not database.is_file():
                 require_available_input(workspace, _released_name(inputs, database))
                 raise AuthoringError("research_experiment.input_database_unavailable")
         targets = {name: confined(source, name) for name, _expected in bundle.files}
-        digests = file_digests((*targets.values(), *((database,) if database else ())))
-        for name, expected in bundle.files:
-            if digests[targets[name]] != expected:
-                raise AuthoringError("research_experiment.input_file_tampered")
-        if database is not None and digests[database] != bundle.database_snapshot_hash:
-            raise AuthoringError("research_experiment.input_database_tampered")
+        _verify_sealed_files(bundle, targets, database)
     return cast(FactorInputBundle, bundle)
+
+
+def _verify_sealed_files(
+    bundle: FactorInputBundle, targets: Mapping[str, Path], database: Path | None
+) -> None:
+    """Each file the bundle names holds the bytes it seals, and its pooled database the snapshot
+    it names (`read_factor_bundle`, `carried_binding_check`)."""
+    digests = file_digests((*targets.values(), *((database,) if database else ())))
+    for name, expected in bundle.files:
+        if digests[targets[name]] != expected:
+            raise AuthoringError("research_experiment.input_file_tampered")
+    if database is not None and digests[database] != bundle.database_snapshot_hash:
+        raise AuthoringError("research_experiment.input_database_tampered")
+
+
+def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> None:
+    """A copy's carried binding, before its open keeps it or logs the selection it names
+    (`inputs.import_carried`): its document is a bundle sealed under `binding_hash`; its files
+    are exactly those the bundle names, with the bytes it seals, as `read_factor_bundle` verifies
+    them; and its index holds the logical content `market_index_hash` names, the index's seal in
+    the key. `members` maps each path under the binding's folder to its carried body."""
+    document = members.get("manifest.json")
+    if document is None:
+        raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
+    try:
+        bundle = FactorInputBundle.model_validate_json(document.read_bytes())
+    except ValueError as error:
+        raise AuthoringError("research_experiment.input_manifest_invalid") from error
+    if bundle.binding_hash != binding_hash:
+        raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
+    source = {
+        relative.removeprefix("source/"): body
+        for relative, body in members.items()
+        if relative.startswith("source/")
+    }
+    if set(source) != {name for name, _expected in bundle.files}:
+        raise AuthoringError("research_experiment.input_file_set_changed")
+    _verify_sealed_files(bundle, source, None)
+    if bundle.market_index_hash is not None:
+        index = source["market-data.duckdb"]
+        # its freeze recorded the index's content; a full proof, or a copy no fact names, reads it
+        held = None if full_proof() else file_fact(index, market_snapshots.CONTENT_FACT)
+        if held is None:
+            observed = os.stat(index)  # the version the read proves; a replaced file keeps nothing
+            alias = f"carried_{uuid.uuid4().hex}"
+            with storage.memory() as cursor:
+                cursor.execute(f"ATTACH '{sql_path(index)}' AS {alias} (READ_ONLY)")
+                try:
+                    held = market_snapshots.content_hash(
+                        cursor, alias, scratch=task_scratch_directory()
+                    )
+                finally:
+                    cursor.execute(f"DETACH {alias}")
+            if held == bundle.market_index_hash:
+                record_file_fact(index, market_snapshots.CONTENT_FACT, held, stat=observed)
+        if held != bundle.market_index_hash:
+            raise AuthoringError("research_experiment.input_file_tampered")
+
+
+def carried_binding_checker(workspace: Path) -> Callable[[str, Mapping[str, Path]], None]:
+    """`carried_binding_check` for a Host's admission of the copy at `workspace`, before its
+    session holds the writer lease: each check takes the lease, nonblocking, and spills in a
+    scratch it covers, since only the lease's holder reclaims a scratch. A workspace another
+    process writes is refused by name (`workspace_runtime.writer_already_owned`)."""
+
+    def check(binding_hash: str, members: Mapping[str, Path]) -> None:
+        lease = WorkspaceWriterLease.acquire(workspace)
+        try:
+            with own_task_scratch(workspace, uuid.uuid4(), str(uuid.uuid4())):
+                carried_binding_check(binding_hash, members)
+        finally:
+            lease.close()
+
+    return check
 
 
 def factor_input_paths(workspace: Path, binding_hash: str) -> tuple[Path, Path]:
     """Resolve legacy inline and referenced snapshots through one path owner."""
     workspace = _windows_long_path(workspace)
-    if len(binding_hash) != 64 or any(v not in "0123456789abcdef" for v in binding_hash):
+    if not is_blake3(binding_hash):
         raise AuthoringError("research_experiment.input_hash_invalid")
-    source = confined(_inputs_root(workspace, binding_hash), f"{binding_hash}/source")
+    source = confined(
+        _inputs_root(workspace, binding_hash), f"{blake3_filename(binding_hash)}/source"
+    )
     # Referenced bundles expose a local alias of a sealed DB object. No alias
     # ever points at the mutable market database or another workspace.
     return source, source / "artifacts"
+
+
+def factor_input_baseline(binding_hash: str) -> str:
+    """The workspace-relative source of a bound Factor input."""
+    return f"research-inputs/{blake3_filename(binding_hash)}/source"
 
 
 def _released_name(inputs: Path, path: Path) -> str:
@@ -437,6 +622,7 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> None:
     anything else (the mutable database first) copied, read outside the engine (`storage.outside`).
     The binding is then kept on the data root, which keeps equal bytes once
     (kernel.data_layer.inputs), so the workspace pools nothing."""
+
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
         try:
@@ -444,9 +630,39 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> None:
             return
         except OSError:  # another volume, or no links: a copy
             pass
+    _copy_input_bytes(workspace, source, target)
+
+
+def _copy_input_bytes(workspace: Path, source: Path, target: Path) -> None:
     require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
     with storage.outside(source):
         shutil.copy2(source, target)
+
+
+def _share_bound_artifacts(
+    workspace: Path,
+    kept: Path,
+    source_files: tuple[tuple[str, str], ...],
+    bundle: FactorInputBundle,
+) -> None:
+    """Share bytes of sealed files between the workspace and its verified binding."""
+    sealed = dict(bundle.files)
+    for relative, digest in source_files:
+        sealed_document = relative.startswith(_SEALED_INPUT_DOCUMENTS) and (
+            relative.endswith(".json") and blake3_from_filename(Path(relative).stem) is not None
+        )
+        if sealed.get(relative) != digest or not (relative.endswith(".parquet") or sealed_document):
+            continue
+        local, body = confined(workspace, relative), confined(kept, relative)
+        try:
+            if not local.samefile(body):
+                with staging_directory(local.parent) as pending:
+                    alias = Path(pending) / local.name
+                    os.link(body, alias)
+                    os.replace(alias, local)
+        except OSError as error:
+            # The binding stays readable when the filesystem cannot share an inode.
+            logging.getLogger(__name__).warning("research_input.content_sharing_held: %s", error)
 
 
 def logical_panel_owner(source: Path) -> PanelLogicalIdentityPublisher:
@@ -458,6 +674,7 @@ def logical_panel_owner(source: Path) -> PanelLogicalIdentityPublisher:
     Returns:
         Panel logical identity owner with its deterministic artifact store.
     """
+
     resolver = ArtifactResolver(source / "artifacts")
     return PanelLogicalIdentityPublisher(
         resolver=resolver, store=PanelLogicalArtifactStore(PanelClosureArtifactStore(resolver))
@@ -466,6 +683,7 @@ def logical_panel_owner(source: Path) -> PanelLogicalIdentityPublisher:
 
 def _logical_files(source: Path, snapshot: str) -> tuple[Path, ...]:
     """Copy only this verified snapshot's closure, never its current pointer."""
+
     closure = PanelClosureArtifactStore(ArtifactResolver(source / "artifacts"))
     store = PanelLogicalArtifactStore(closure)
     marker = store.marker_for_snapshot(snapshot)
@@ -486,9 +704,12 @@ def _logical_files(source: Path, snapshot: str) -> tuple[Path, ...]:
     )
     refs["content-manifests"] = str(revision["logical_manifest_hash"])
     paths = [
-        closure.root / "logical" / kind / f"{identity}.json" for kind, identity in refs.items()
+        closure.root / "logical" / kind / f"{blake3_filename(identity)}.json"
+        for kind, identity in refs.items()
     ]
-    paths.append(closure.root / "logical/operational/snapshot-mappings" / f"{snapshot}.json")
+    paths.append(
+        closure.root / "logical/operational/snapshot-mappings" / f"{blake3_filename(snapshot)}.json"
+    )
     return tuple(confined(source, p.relative_to(source).as_posix()) for p in paths)
 
 
@@ -512,8 +733,13 @@ def compatible_factor_inputs(
         original.panel_snapshot_hash == candidate.panel_snapshot_hash
         and original.outcome_snapshot_hash == candidate.outcome_snapshot_hash
         and original.sessions == candidate.sessions
-        and dict(original.files).get("market-data.duckdb", original.database_snapshot_hash)
-        == dict(candidate.files).get("market-data.duckdb", candidate.database_snapshot_hash)
+        and original.market_selection == candidate.market_selection
+        and original.market_index_hash == candidate.market_index_hash
+        and (
+            original.market_selection is not None
+            or dict(original.files).get("market-data.duckdb", original.database_snapshot_hash)
+            == dict(candidate.files).get("market-data.duckdb", candidate.database_snapshot_hash)
+        )
     ):
         return False
     if original.outcomes is None and candidate.outcomes is None:
@@ -532,7 +758,14 @@ def compatible_factor_inputs(
         return False
     legacy = original if original.outcomes is None else candidate
     current = candidate if original.outcomes is None else original
-    files = {Path(name).stem: name for name, _ in legacy.files if outcome_file(name)}
+    files: dict[str, str] = {}
+    for name, _ in legacy.files:
+        if not outcome_file(name):
+            continue
+        digest = blake3_from_filename(Path(name).stem)
+        if digest is None or digest in files:
+            return False
+        files[digest] = name
     artifacts = {digest: artifact for artifact, digest in current.outcomes or ()}
     return (
         bool(files)
@@ -555,12 +788,14 @@ def bind_factor_inputs(
     outcome_snapshot_hash: str | None = None,
     include_alpha_handoff: bool = False,
 ) -> ResearchWorkspaceExperimentInput:
-    """Copy only the selected public-development input graph while both writers are stopped."""
+    """Copy only the selected public-development input graph while both writers are stopped,
+    its sealed index's spill in a scratch the workspace's lease covers."""
     workspace, source = workspace.resolve(), source.resolve()
     with ExitStack() as stack:
         for root in sorted({workspace, source}):
             lease = WorkspaceWriterLease.acquire(root, keep_facts=root == workspace)
             stack.callback(lease.close)
+        stack.enter_context(own_task_scratch(workspace, uuid.uuid4(), str(uuid.uuid4())))
         return _bind_factor_inputs(
             workspace=_windows_long_path(workspace),
             source=_windows_long_path(source),
@@ -585,6 +820,7 @@ def publish_prepared_factor_inputs(
 ) -> ResearchWorkspaceExperimentInput:
     """One Outcome/logical-Panel/bundle handoff for first use and later capture; `claim` records
     the Host's ownership of the manifest that binds it, under the gate before it is written."""
+
     task = session.task_control_registry.task(task_id)
     expected_kind = "workspace_preparation" if bind_configuration else "research_input_capture"
     if not session.writer_lease.held or task.task_kind != expected_kind:
@@ -631,6 +867,15 @@ def _bind_factor_inputs(
     bind_configuration: bool = True,
     claim: Callable[[ResearchWorkspaceManifest], None] | None = None,
 ) -> ResearchWorkspaceExperimentInput:
+
+    from ....foundation.causal_outcomes.selection.listing_set import (  # lazy: not at start
+        resolve_published_execution_outcome,
+    )
+    from ....foundation.feature_engine.panels.observation_clock_authority import (  # lazy: on use
+        FeaturePanelObservationClockVerifier,
+    )
+    from .feature_activations import panel_feature_catalog  # lazy: on Panel binding
+
     manifest = read_research_workspace_manifest(workspace)
     if not confined(source, "market-data.duckdb").is_file():
         raise AuthoringError("research_experiment.source_database_absent")
@@ -661,7 +906,9 @@ def _bind_factor_inputs(
             source,
             str(resolver._feature_panel_chunk_path(chunk["chunk_hash"]).relative_to(source)),
         )
-    verified = FeaturePanelObservationClockVerifier(resolver=resolver).verify(panel_snapshot_hash)
+    verified = FeaturePanelObservationClockVerifier(
+        resolver=resolver, catalog=panel_feature_catalog(source, panel_snapshot_hash)
+    ).verify(panel_snapshot_hash)
     if not verified.verified:
         raise AuthoringError(str(verified.failure_code))
     found = resolver.find_feature_panel_semantic_index(panel_snapshot_hash=panel_snapshot_hash)
@@ -700,14 +947,15 @@ def _bind_factor_inputs(
         resolver.feature_panel_manifest_uri(panel_snapshot_hash)
     )
     paths.append(resolver._feature_panel_lifecycle_path())
-    for chunk in panel["chunks"]:
-        paths.append(
-            resolver.resolve_feature_panel_chunk_ref(
-                uri=chunk["uri"],
-                content_hash=chunk["chunk_hash"],
-                metadata_hash=chunk["metadata_hash"],
-            )
-        )
+    panel_chunks = tuple(
+        resolver.resolve_feature_panel_chunk_ref(
+            uri=chunk["uri"],
+            content_hash=chunk["chunk_hash"],
+            metadata_hash=chunk["metadata_hash"],
+        ).resolve()
+        for chunk in panel["chunks"]
+    )
+    paths.extend(panel_chunks)
     store = reader.artifacts
     outcome_refs = []
     for chunk in outcome.development_chunks:
@@ -724,91 +972,209 @@ def _bind_factor_inputs(
             store._json_path("method-seal-markers", seal.seal_marker.seal_marker_hash),
         )
     )
-    if include_alpha_handoff:
-        paths.extend(_logical_files(source, panel_snapshot_hash))
-    source_digests = file_digests(paths)
-    files = tuple(
-        sorted({(p.resolve().relative_to(source).as_posix(), source_digests[p]) for p in paths})
-    )
-    bundle = FactorInputBundle.create(
-        panel_snapshot_hash=panel_snapshot_hash,
-        outcome_snapshot_hash=outcome.snapshot_hash,
-        sessions=tuple(sorted(set(sessions))),
-        files=files,
-        database_snapshot_hash=dict(files)["market-data.duckdb"],
-        binding_version=2,
-        outcomes=tuple(sorted(outcome_refs)),
-    )
-    # The explicitly named installed input is the idempotency anchor, not a
-    # search for a latest compatible directory. Verify it before reuse.
+    logical_files = _logical_files(source, panel_snapshot_hash) if include_alpha_handoff else ()
+    paths.extend(logical_files)
+    sources = {p.resolve().relative_to(source).as_posix(): p for p in paths}
+    universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
+    parent = confined(workspace, "research-inputs")
+    parent.mkdir(parents=True, exist_ok=True)
+    with market.database.read_transaction() as connection:
+        snapshot = market_snapshots.closed_selection(connection, market.path)
+    index_hash: str | None = None
+    with staging_directory(parent, ".selection-") if snapshot else nullcontext() as temporary:
+        if temporary is not None:
+            index = Path(temporary) / "market-data.duckdb"
+            require_storage_capacity(workspace, additional_bytes=0)
+            with market.database.connect(read_only=False) as connection:
+                *selected, index_hash = market_snapshots.write_selection_index(
+                    connection,
+                    market.path,
+                    index,
+                    omit=_NON_SELECTION_TABLES,
+                    scratch=task_scratch_directory(),
+                    archive=world.universe_archive_tables(market.path, connection),
+                )
+            snapshot = (selected[0], selected[1])
+            sources["market-data.duckdb"] = index
+        return _seal_factor_inputs(
+            workspace=workspace,
+            source=source,
+            sources=sources,
+            panel_chunks=panel_chunks,
+            manifest=manifest,
+            input_id=input_id,
+            panel_snapshot_hash=panel_snapshot_hash,
+            outcome_snapshot_hash=outcome.snapshot_hash,
+            sessions=sessions,
+            outcome_refs=tuple(sorted(outcome_refs)),
+            universe=universe,
+            snapshot=snapshot,
+            index_hash=index_hash if snapshot else None,
+            include_alpha_handoff=include_alpha_handoff,
+            has_logical_files=bool(logical_files),
+            gate=gate,
+            bind_configuration=bind_configuration,
+            claim=claim,
+        )
+
+
+def _seal_factor_inputs(
+    *,
+    workspace: Path,
+    source: Path,
+    sources: Mapping[str, Path],
+    panel_chunks: tuple[Path, ...],
+    manifest: ResearchWorkspaceManifest,
+    input_id: str,
+    panel_snapshot_hash: str,
+    outcome_snapshot_hash: str,
+    sessions: tuple[date, ...],
+    outcome_refs: tuple[tuple[str, str], ...],
+    universe: str,
+    snapshot: tuple[int, int] | None,
+    index_hash: str | None,
+    include_alpha_handoff: bool,
+    has_logical_files: bool,
+    gate: WorkspaceMutationGate,
+    bind_configuration: bool,
+    claim: Callable[[ResearchWorkspaceManifest], None] | None,
+) -> ResearchWorkspaceExperimentInput:
+    """Verify and keep the selected input files, then publish one binding."""
+
+    # The named prior binding may create hard links to the same immutable files.
+    # Resolve and verify its view before observing the source versions.
+    candidate = prior_source = None
     if include_alpha_handoff:
         prior = next((v for v in manifest.experiment_inputs or () if v.input_id == input_id), None)
         if prior is not None:
             candidate = read_factor_bundle(workspace, prior.binding_hash)
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
+    index = sources["market-data.duckdb"]
+    index_stat = index.stat() if index_hash is not None else None
+    source_proofs = None
+    if os.name == "nt":
+        ordered = tuple(dict.fromkeys(sources.values()))
+        with storage.outside(*ordered):
+            source_proofs = _read_file_proofs(ordered)
+        source_digests = _proved_digests(source_proofs)
+    else:
+        source_digests = file_digests(sources.values())
+    files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
+    database_hash = source_digests[index]
+    if index_hash is not None:
+        record_file_fact(
+            index,
+            market_snapshots.CONTENT_FACT,
+            index_hash,
+            written=True,
+            stat=index_stat,
+            _content=database_hash,
+        )
+    selection_id, number = None, None
+    if snapshot is not None:
+        number, cutoff = snapshot
+        window = inputs.market_selection_window(
+            cutoff_us=cutoff,
+            universe=universe,
+            first=min(sessions).isoformat(),
+            last=max(sessions).isoformat(),
+            snapshot=number,
+            recipes={
+                "feature_panel": panel_snapshot_hash,
+                "execution_outcome": outcome_snapshot_hash,
+            },
+        )
+        selection_id = history.selection(window, actor=("host", "host"))
+        if selection_id is None:
+            raise AuthoringError("research_experiment.input_market_selection_unavailable")
+    bundle = FactorInputBundle.create(
+        panel_snapshot_hash=panel_snapshot_hash,
+        outcome_snapshot_hash=outcome_snapshot_hash,
+        sessions=tuple(sorted(set(sessions))),
+        files=files,
+        database_snapshot_hash=database_hash if selection_id is None else None,
+        binding_version=2 if selection_id is None else 3,
+        market_selection_id=selection_id,
+        market_catalog_snapshot=number,
+        market_index_hash=index_hash if selection_id is not None else None,
+        outcomes=outcome_refs,
+    )
+    if candidate is not None and prior_source is not None:
 
-            def legacy_rows(name: str) -> Any:
-                return pq.read_table(confined(prior_source, name))
+        def legacy_rows(name: str) -> Any:
+            return pq.read_table(confined(prior_source, name))
 
-            def catalog_rows(artifact: str) -> Any:
-                digests = dict(bundle.outcomes or candidate.outcomes or ())
-                return history.read_execution_outcome(digests[artifact])
+        def catalog_rows(artifact: str) -> Any:
+            digests = dict(bundle.outcomes or candidate.outcomes or ())
+            return history.read_execution_outcome(digests[artifact])
 
-            if compatible_factor_inputs(
-                bundle,
-                candidate,
-                read_legacy=legacy_rows,
-                read_catalog=catalog_rows,
-            ) and _logical_files(prior_source, panel_snapshot_hash):
-                bundle = candidate
+        if compatible_factor_inputs(
+            bundle,
+            candidate,
+            read_legacy=legacy_rows,
+            read_catalog=catalog_rows,
+        ) and _logical_files(prior_source, panel_snapshot_hash):
+            bundle = candidate
+            has_logical_files = True
     binding = ResearchWorkspaceExperimentInput(input_id=input_id, binding_hash=bundle.binding_hash)
     parent = confined(workspace, "research-inputs")  # the binding's staging place only
-    parent.mkdir(parents=True, exist_ok=True)
-    kept = history.research_input_kept(bundle.binding_hash)
-    needs_logical = include_alpha_handoff and not _logical_files(
-        factor_input_paths(workspace, bundle.binding_hash)[0] if kept else source,
-        panel_snapshot_hash,
-    )
+    kept = history.research_input_kept(bundle.binding_hash, workspace)
+    needs_logical = include_alpha_handoff and not has_logical_files
     if kept and not needs_logical:
+        if source_proofs is not None:
+            with storage.outside(*source_proofs):
+                if not _file_proofs_match_paths(source_proofs):
+                    raise AuthoringError("research_experiment.source_changed_during_binding")
         read_factor_bundle(workspace, bundle.binding_hash)
     else:
-        market.load_universe_manifest_revision(
-            str(panel["safe_summary"]["lineage"]["manifest_revision"])
-        )
-        with staging_directory(parent) as probe:
-            first = Path(probe) / "first"
-            first.write_bytes(b"")
-            try:
-                os.link(first, Path(probe) / "second")
-                links_available = True
-            except OSError:
-                links_available = False
-        # The staged copy: a workspace-owned Parquet is linked where the volume allows
-        # (`_copy_input`); the binding is then kept on the data root, never pooled here.
-        staged_items = (confined(source, name) for name, _digest in files)
+        MarketDataRepository(source).load_universe_manifest_revision(universe)
+        links_available = False
+        if os.name != "nt":
+            with staging_directory(parent) as probe:
+                first = Path(probe) / "first"
+                first.write_bytes(b"")
+                try:
+                    os.link(first, Path(probe) / "second")
+                    links_available = True
+                except OSError:
+                    pass
+        # A Windows hard link can change live ChangeTime before the final proof.
+        stage_input = _copy_input_bytes if os.name == "nt" else _copy_input
         required = sum(
             0
             if links_available and item.suffix == ".parquet" and item.is_relative_to(workspace)
             else item.stat().st_size
-            for item in staged_items
+            for item in sources.values()
         )
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
-            # Every staged file is verified once by reading the bytes it will
-            # keep (a link's are the source's own). The source is read again,
-            # whole, at the end of the binding; a change to it anywhere in
-            # between is refused there.
+            pending_chunks: dict[Path, str] = {}
             for name, expected in files:
-                src = confined(source, name)
+                src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                _copy_input(workspace, src, target)
-                if file_digest(target) != expected:
+                stage_input(workspace, src, target)
+                if include_alpha_handoff and src in panel_chunks:
+                    pending_chunks[target] = expected
+                elif file_digest(target) != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
             if include_alpha_handoff:
+
+                def check_chunk(path: Path, observed: str) -> None:
+                    expected = pending_chunks.pop(path.resolve(), None)
+                    if expected is not None and observed != expected:
+                        raise AuthoringError("research_experiment.source_changed_during_binding")
+
                 owner = logical_panel_owner(staged / "source")
-                owner.publish_snapshot(resolver.feature_panel_manifest_uri(panel_snapshot_hash))
+                owner.publish_snapshot(
+                    ArtifactResolver.feature_panel_manifest_uri(panel_snapshot_hash),
+                    on_chunk_digest=check_chunk,
+                )
+                # An existing logical marker may be reused without reading its bodies.
+                for path, expected in pending_chunks.items():
+                    if file_digest(path) != expected:
+                        raise AuthoringError("research_experiment.source_changed_during_binding")
                 owner.verify_snapshot(panel_snapshot_hash)
                 # The publisher adds the logical files under the staged
                 # artifacts; the copied objects were verified above and are
@@ -840,6 +1206,9 @@ def _bind_factor_inputs(
                     files=files_with_logical,
                     database_snapshot_hash=bundle.database_snapshot_hash,
                     binding_version=bundle.binding_version,
+                    market_selection_id=bundle.market_selection_id,
+                    market_catalog_snapshot=bundle.market_catalog_snapshot,
+                    market_index_hash=bundle.market_index_hash,
                     outcomes=bundle.outcomes,
                 )
                 binding = ResearchWorkspaceExperimentInput(
@@ -847,25 +1216,38 @@ def _bind_factor_inputs(
                 )
             if (source / "market-data.duckdb.wal").exists():
                 raise AuthoringError("research_experiment.source_changed_during_binding")
-            final_digests = file_digests(confined(source, name) for name, _expected in files)
-            if any(final_digests[confined(source, name)] != expected for name, expected in files):
+            if source_proofs is not None:
+                # One named Windows stamp per input, after staging, against the
+                # version the worker observed on both sides of the digest.
+                with storage.outside(*source_proofs):
+                    sources_match = _file_proofs_match_paths(source_proofs)
+            else:
+                # The private selection index's copied bytes already proved their digest.
+                live_sources = tuple(
+                    (sources[name], expected)
+                    for name, expected in files
+                    if snapshot is None or name != "market-data.duckdb"
+                )
+                final_digests = file_digests(path for path, _ in live_sources)
+                sources_match = all(
+                    final_digests[path] == expected for path, expected in live_sources
+                )
+            if not sources_match:
                 raise AuthoringError("research_experiment.source_changed_during_binding")
             require_storage_capacity(workspace, additional_bytes=0)
             (staged / "manifest.json").write_text(
                 bundle.model_dump_json(indent=2), encoding="utf-8"
             )
-            if not history.research_input_kept(bundle.binding_hash):
+            if not history.research_input_kept(bundle.binding_hash, workspace):
                 history.keep_research_input(
                     bundle.binding_hash, _kept_files(staged, bundle.binding_hash, bundle)
                 )
             read_factor_bundle(workspace, bundle.binding_hash)
     history.hold_research_input(bundle.binding_hash)  # kept for another workspace: held here too
-    select_research_inputs(
-        factor_input_paths(workspace, bundle.binding_hash)[0].parent,
-        source,
-        bundle,
-        str(panel["safe_summary"]["lineage"]["manifest_revision"]),
-    )
+    bound_source, _ = factor_input_paths(workspace, bundle.binding_hash)
+    if source == workspace:
+        _share_bound_artifacts(workspace, bound_source, files, bundle)
+    select_research_inputs(bound_source.parent, source, bundle, universe)
     if not bind_configuration:
         return binding
 
@@ -887,17 +1269,21 @@ def _kept_files(
     """A binding's files at their paths under `research-inputs/`: its folder, and the database
     the bundle names at the pooled path the door reads it from, while the folder holds it (a
     0.2.7 copy a cleanup released keeps only what it has; the door refuses the rest by name)."""
-    files = [(f"{binding_hash}/{relative}", path) for relative, path in folder_files(staged)]
+    binding_name = blake3_filename(binding_hash)
+    files = [(f"{binding_name}/{relative}", path) for relative, path in folder_files(staged)]
     database = confined(staged / "source", "market-data.duckdb")
     if bundle.database_snapshot_hash is not None and database.is_file():
-        files.append((f"databases/{bundle.database_snapshot_hash}/market-data.duckdb", database))
+        database_name = blake3_filename(bundle.database_snapshot_hash)
+        files.append((f"databases/{database_name}/market-data.duckdb", database))
     return files
 
 
 def legacy_bindings(workspace: Path) -> list[tuple[str, list[tuple[str, Path]]]]:
-    """Each 0.2.7 binding `workspace` copied under `research-inputs/<binding_hash>/`, with its
-    files laid out as the door keeps them. The pools those copies link, and the publication
-    records (`publications/`, which stay in the workspace), are not bindings."""
+    """Read current-format bindings placed in the previous workspace-local layout.
+
+    Return each binding with the paths the data-root owner uses to keep its files.
+    Pooled files and publication records are outside the binding directories.
+    """
     folder = _windows_long_path(workspace) / "research-inputs"
     try:
         names = sorted(os.listdir(folder))
@@ -905,22 +1291,32 @@ def legacy_bindings(workspace: Path) -> list[tuple[str, list[tuple[str, Path]]]]
         return []
     found = []
     for name in names:
-        if len(name) != 64 or any(c not in "0123456789abcdef" for c in name):
+        binding_hash = blake3_from_filename(name)
+        if binding_hash is None:
             continue
         tree = folder / name
         if tree.is_symlink() or not tree.is_dir():
             raise AuthoringError("research_experiment.input_link_not_admitted")
         bundle = FactorInputBundle.model_validate_json((tree / "manifest.json").read_bytes())
-        if bundle.binding_hash != name:
+        if bundle.binding_hash != binding_hash:
             raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
-        found.append((name, _kept_files(tree, name, bundle)))
+        found.append((binding_hash, _kept_files(tree, binding_hash, bundle)))
     return found
 
 
-def _reads_equal(root: Path, read: Any, binding_hash: str, files: list[tuple[str, Path]]) -> bool:
-    """Whether the binding kept on `root` (as `read` records it) is the copy's files, byte for
-    byte: the same paths, each body's BLAKE3 the copy's own."""
-    kept = inputs.members(root, read, binding_hash)
+def _reads_equal(
+    root: Path,
+    read: Any,
+    binding_hash: str,
+    files: list[tuple[str, Path]],
+    holder: str | None = None,
+    *,
+    generation: Collection[str] | None = None,
+) -> bool:
+    """Whether the binding kept on `root` (as `read` records it) where `holder` reads it, or in
+    the pool of a verified generation whose file set `generation` names, is the copy's files,
+    byte for byte: the same paths, each body's BLAKE3 the copy's own."""
+    kept = inputs.members(root, read, binding_hash, holder, generation=generation)
     copy = dict(files)
     return [relative for relative, _ in kept] == sorted(copy) and all(
         inputs.file_digest(body) == inputs.file_digest(copy[relative]) for relative, body in kept
@@ -951,13 +1347,15 @@ def research_input_upgrade_family(holder: Callable[[Path], str | None]) -> Famil
 
     def verify(runner: Any) -> bool:
         return all(
-            _reads_equal(runner.root, runner.log.read, binding_hash, files)
+            _reads_equal(runner.root, runner.log.read, binding_hash, files, holder(workspace))
             for workspace in runner.workspaces
             for binding_hash, files in legacy_bindings(workspace)
         )
 
     def holds(workspace: Path) -> bool:
-        return any(not history.research_input_kept(b) for b, _ in legacy_bindings(workspace))
+        return any(
+            not history.research_input_kept(b, workspace) for b, _ in legacy_bindings(workspace)
+        )
 
     return Family("research-inputs", step, verify, holds)
 
@@ -979,7 +1377,13 @@ def _remove_copies(folder: Path, binding_hashes: list[str]) -> None:
     recorded before its first move, so a stop leaves each tree at its old name or retired, never
     part of one, and a resumed removal finishes the recorded set first; then it is deleted. The
     pools name only the copies they link, so they go with the set."""
-    set_aside(folder, [*(folder / pool for pool in _POOLS), *(folder / b for b in binding_hashes)])
+    set_aside(
+        folder,
+        [
+            *(folder / pool for pool in _POOLS),
+            *(folder / blake3_filename(b) for b in binding_hashes),
+        ],
+    )
     shutil.rmtree(folder / RETIRED_DIRECTORY)
 
 
@@ -1001,11 +1405,12 @@ def research_input_copies_family(repository: Path) -> Family:
             return
         runner.log.flush()  # the generation holds every kept body and its pin
         generation = backup_data_root(runner.root, repository)
-        verify_data_root(generation, source=runner.root)
+        verified = verify_data_root(generation, source=runner.root)
+        listed = frozenset(entry["path"] for entry in verified["files"])  # what it alone holds
         with generation_reads(generation) as (pool, read):
             for _workspace, bindings in held:
                 for binding_hash, files in bindings:
-                    if not _reads_equal(pool, read, binding_hash, files):
+                    if not _reads_equal(pool, read, binding_hash, files, generation=listed):
                         raise DataError(
                             f"the backup of research input {binding_hash} does not read back as "
                             "its copy; every copy is kept",
@@ -1030,6 +1435,8 @@ def select_research_inputs(
     Host, or while world does not hold them as of now (the source's tables, which their stages
     publish, are not the copy's, or world holds another value of one of their keys, another
     workspace's later one), and the copy reads its own tables."""
+    if bundle.market_selection is not None:
+        return
     host = history.opened_log()
     copy = MarketDataRepository(destination / "source")
     if host is None or world_reads.selected(copy.path) is not None:
@@ -1072,7 +1479,7 @@ def _record_input_publication(
     identity = canonical_hash(values)
     folder = parent / "publications"
     folder.mkdir(exist_ok=True)
-    target = folder / f"{identity}.json"
+    target = folder / f"{blake3_filename(identity)}.json"
     payload = json.dumps(
         {**values, "receipt_hash": identity}, sort_keys=True, separators=(",", ":")
     )
@@ -1118,6 +1525,7 @@ def factor_workflow(
     document: Mapping[str, Any],
     bundle: FactorInputBundle | None = None,
     feature_input: ResolvedDevelopmentFeatureInput | None = None,
+    mutation_gate: WorkspaceMutationGate | None = None,
 ) -> tuple[ResearchProgramWorkflow, ResolvedResearchAuthority, dict[str, Any]]:
     """Resolve once; compiler, executor and caller consume this same authority.
 
@@ -1126,6 +1534,9 @@ def factor_workflow(
     caller that has not read it leaves it unset and it is read here. It must
     be the bundle of ``binding_hash``.
     """
+
+    from .authority import WorkspaceResearchAuthorityResolver  # lazy: not at start
+
     if bundle is None:
         bundle = read_factor_bundle(workspace, binding_hash)
     elif bundle.binding_hash != binding_hash:
@@ -1153,11 +1564,20 @@ def factor_workflow(
         else dict(resolver.load_feature_panel_manifest(str(authority.panel_manifest_ref)))
     )
     inventory = factor_inventory_from_panel_manifest(panel)
+    section = document.get("factor")
+    if not isinstance(section, dict):
+        raise AuthoringError("factor_research.authoring_section_missing")
+    horizon = factor_horizon(section)
     executor = build_factor_executor(
         workspace=source,
         artifact_root=source / "artifacts",
         envelope=envelope,
         causal_outcome_snapshot_handle=bundle.outcome_snapshot_hash,
+        horizon=horizon,
+        outcome_artifact_root=workspace / "artifacts" if horizon != 1 else None,
+        outcome_source_panel_ref=resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash),
+        source_input_binding_hash=bundle.binding_hash,
+        mutation_gate=mutation_gate,
         resolved_panel=panel,
         feature_input=feature_input,
     )
@@ -1207,9 +1627,22 @@ def build_factor_executor(
     resolved_panel: dict[str, Any] | None = None,
     feature_input: ResolvedDevelopmentFeatureInput | None = None,
     walk_forward_policy: Any | None = None,
+    horizon: FactorHorizon = 1,
+    outcome_source_panel_ref: str | None = None,
+    source_input_binding_hash: str | None = None,
+    mutation_gate: WorkspaceMutationGate | None = None,
 ) -> FactorExperimentExecutor:
     """The Factor factory shared by legacy Desk installation and Local Web. A caller that
     states no policy gets the workspace standard's (`factor_scale_policies`)."""
+    from alphalattice.foundation.factor_research.experiments.execution import (  # lazy: Factor
+        FactorExperimentExecutor,
+    )
+
+    from ....foundation.causal_outcomes.selection.listing_set import (  # lazy: not at start
+        resolve_published_execution_outcome,
+    )
+    from .authority import WorkspaceResearchAuthorityResolver  # lazy: not at start
+
     if evidence_policy is None and redundancy_policy is None and walk_forward_policy is None:
         scale = factor_scale_policies(workspace, envelope.universe_handle)
         evidence_policy = scale.get("evidence_policy")
@@ -1235,24 +1668,122 @@ def build_factor_executor(
             )
         )
     outcome_root = outcome_artifact_root or artifact_root
-    reader = CausalExecutionOutcomeDevelopmentReader(outcome_root)
-    outcome = resolve_published_execution_outcome(
-        artifact_root=outcome_root,
+    source_root = outcome_root if horizon == 1 else artifact_root
+    source_reader = CausalExecutionOutcomeDevelopmentReader(source_root)
+    source_outcome = resolve_published_execution_outcome(
+        artifact_root=source_root,
         listing_set_hash=str(resolved_panel.get("listing_set_hash", "")),
         snapshot_handle=causal_outcome_snapshot_handle,
     )
+    source_snapshot_hash = source_outcome.snapshot_hash
+    reader: CausalExecutionOutcomeDevelopmentReader | DevelopmentOnlyExecutionOutcomeReader
+    reader = source_reader
+    target_policy = None
+    outcome_preparation = None
+    prepare_outcome: Callable[[], tuple[str, str]] | None = None
+    if horizon != 1:
+        if (
+            outcome_source_panel_ref is None
+            or source_input_binding_hash is None
+            or mutation_gate is None
+        ):
+            raise AuthoringError("factor_research.horizon_outcome_source_required")
+        from ....foundation.factor_research.evaluation.oos_evidence import (  # lazy: long horizon
+            FactorEvidencePolicy,
+        )
+        from ....foundation.factor_research.inputs.execution_target import (  # lazy: long horizon
+            build_factor_target_policy_for_method,
+        )
+        from ....foundation.factor_research.programs.sealed import (  # lazy: long horizon
+            seal_contract,
+        )
+        from ....foundation.factor_research.programs.walk_forward import (  # lazy: long horizon
+            build_factor_walk_forward_policy,
+        )
+
+        recipe_id = FIVE_SESSION_RECIPE_ID if horizon == 5 else TWENTY_ONE_SESSION_RECIPE_ID
+        catalog = build_installed_execution_outcome_method_catalog(recipe_id)
+        recipe = catalog.resolve(recipe_id)
+        policies = build_installed_execution_outcome_publication_policy_catalog(recipe_id)
+        policy = policies.resolve(recipe_id)
+        policy.admit(recipe)
+        prepared_source = FactorOutcomePreparation(
+            source_outcome_snapshot_hash=source_snapshot_hash,
+            source_panel_ref=outcome_source_panel_ref,
+            recipe_catalog_hash=catalog.binding.catalog_hash,
+            publication_policy_hash=policy.policy_hash,
+            source_input_binding_hash=source_input_binding_hash,
+        )
+        outcome_preparation = prepared_source
+        target_policy = build_factor_target_policy_for_method(recipe)
+        development_reader = DevelopmentOnlyExecutionOutcomeReader(outcome_root)
+        reader = development_reader
+
+        def publish_outcome(
+            gate: WorkspaceMutationGate = mutation_gate,
+        ) -> tuple[str, str]:
+            published = CausalExecutionOutcomePublisher(
+                store=MarketDataRepository(workspace),
+                resolver=ArtifactResolver(artifact_root),
+                artifact_root=outcome_root,
+                mutation_gate=gate,
+            ).publish_daily(
+                panel_manifest_ref=prepared_source.source_panel_ref,
+                completed_at=clock.utc_now(),
+                recipe_id=recipe_id,
+                source_input_binding_hash=prepared_source.source_input_binding_hash,
+            )
+            if not isinstance(
+                published.manifest, DevelopmentOnlyExecutionOutcomeManifest
+            ) or not prepared_source.matches_seal(
+                published.manifest.source_input_binding_hash, published.method_binding
+            ):
+                raise AuthoringError("research_authoring.factor_evidence_outcome_mismatch")
+            if published.manifest.listing_set_hash != resolved_panel.get("listing_set_hash"):
+                raise AuthoringError("research_experiment.outcome_panel_listing_mismatch")
+            snapshot_hash = published.manifest.snapshot_hash
+            return snapshot_hash, development_reader.manifest_uri(snapshot_hash)
+
+        prepare_outcome = publish_outcome
+        evidence = evidence_policy or FactorEvidencePolicy.model_construct()
+        evidence_policy = seal_contract(
+            FactorEvidencePolicy,
+            "policy_hash",
+            **(
+                evidence.model_dump(exclude={"policy_hash"})
+                | {"prediction_horizon_sessions": horizon}
+            ),
+        )
+        walk_forward = walk_forward_policy or build_factor_walk_forward_policy()
+        walk_forward_policy = build_factor_walk_forward_policy(
+            **{
+                name: getattr(walk_forward, name)
+                for name in (
+                    "train_sessions",
+                    "validation_sessions",
+                    "step_sessions",
+                    "embargo_sessions",
+                    "sealed_holdout_sessions",
+                    "minimum_folds",
+                )
+            },
+            prediction_horizon_sessions=horizon,
+        )
     return FactorExperimentExecutor(
         panel_manifest=resolved_panel,
         feature_reader=feature_input.reader
         if feature_input
         else FeaturePanelReader(ArtifactResolver(artifact_root)),
         outcome_reader=reader,
-        outcome_snapshot_hash=outcome.snapshot_hash,
-        outcome_manifest_ref=reader.manifest_uri(outcome.snapshot_hash),
+        outcome_snapshot_hash=source_snapshot_hash,
+        outcome_manifest_ref=source_reader.manifest_uri(source_snapshot_hash),
+        outcome_preparation=outcome_preparation,
+        prepare_outcome=prepare_outcome,
         frozen_at=datetime.combine(
             envelope.sessions.as_of.session, datetime.min.time(), tzinfo=UTC
         ),
         inventory=factor_inventory_from_panel_manifest(resolved_panel),
+        target_policy=target_policy,
         evidence_policy=evidence_policy,
         redundancy_policy=redundancy_policy,
         walk_forward_policy=walk_forward_policy,
@@ -1263,6 +1794,10 @@ def factor_scale_policies(workspace: Path, market_profile_id: str) -> dict[str, 
     """The Factor policies of the workspace's active universe standard: its listing floor and
     history years (`factor_policies_at_scale`); none for a workspace with no active candidate set,
     or at the shipped scale."""
+    from alphalattice.foundation.factor_research.experiments.execution import (  # lazy: Factor
+        factor_policies_at_scale,
+    )
+
     record = MarketDataRepository(workspace).readiness.load(market_profile_id)
     document = record.active_candidate_manifest_document if record else None
     if document is None:
@@ -1316,6 +1851,12 @@ def normalize_input_document(
     if set(value) != {"experiment", section_name} or not isinstance(value["experiment"], dict):
         raise AuthoringError("research_experiment.document_invalid")
     section = value["experiment"]
+    if (
+        section_name == "factor"
+        and isinstance(factor := value["factor"], dict)
+        and factor_horizon(factor) == 1
+    ):
+        factor.pop("prediction_horizon_sessions", None)
     handles = (
         {source_handle}
         if source_handle is not None
@@ -1327,8 +1868,8 @@ def normalize_input_document(
     output = section.pop("output_workspace", "managed")
     baseline = section.pop("baseline_workspace", "managed")
     key = canonical_hash({"document": value, "input": binding.binding_hash})
-    expected_output = f"research-experiments/{key}"
-    expected_baseline = baseline_path or f"research-inputs/{binding.binding_hash}/source"
+    expected_output = f"research-experiments/{blake3_filename(key)}"
+    expected_baseline = baseline_path or factor_input_baseline(binding.binding_hash)
     if output not in {"managed", expected_output} or baseline not in {"managed", expected_baseline}:
         raise AuthoringError("research_experiment.output_not_host_managed")
     section.update(output_workspace=expected_output, baseline_workspace=expected_baseline)

@@ -519,6 +519,7 @@ def _memory_checks_read_no_host():
         call_seconds = {
             "own-bad": "float('nan')",
             "own-over": "0.7",
+            "own-over-public": "0.7",
             "own-boundary": "0.6",
         }.get(case, "0.4")
         (tmp_path / "phase_probe.py").write_text(
@@ -531,6 +532,10 @@ def _memory_checks_read_no_host():
             encoding="utf-8",
         )
         phase_args = ["-p", "phase_probe", "--log-file", str(tmp_path / "events.log")]
+        if case == "own-over-public":  # the public shard stops hangs; budgets are the commit's
+            shard = root / "scripts/release/public_test_shard.py"
+            (tmp_path / shard.name).write_bytes(shard.read_bytes())
+            phase_args += ["-p", shard.stem]
     result = _layer_child(
         root,
         tmp_path,
@@ -627,8 +632,7 @@ def _memory_checks_read_no_host():
         assert not (tmp_path / "unexpected-test-run").exists()
         return
     if case == "size-live-large-merge":
-        assert result.returncode == 5 and "1 deselected" in output, output
-        assert "NIGHTLY_EXECUTED" not in output
+        assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
         return
     if case == "size-live-large-nightly":
         assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
@@ -740,11 +744,7 @@ def _memory_checks_read_no_host():
             assert '"heavy_place_holders": [{"line": "probe", "path": "h"}]' in logged, logged
 
 
-GUARD_TIME = {
-    "timeout": (6000, None),
-    "guard-runs": (10, 7),
-}  # the guard scale and the test's sleep
-"""`None` is a hang: the child blocks on an event that never sets, so only the guard ends it."""
+GUARD_SCALE = {"timeout": 6000, "guard-runs": 10}
 
 
 @pytest.mark.parametrize(
@@ -1003,7 +1003,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
                 )
                 return git("rev-parse", "HEAD")
 
-            # an edited move with no row in the move's table is new; with one, the same test
+            # The move row carries the unchanged family and pairs edited bodies.
             (repo / "tests/test_a.py").unlink()
             moved = repo / "tests/unit/x/test_a.py"
             moved.parent.mkdir(parents=True)
@@ -1015,7 +1015,10 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
                 json.dumps({"schema": "alphalattice.test-layout.v1", "files": row}),
                 encoding="utf-8",
             )
-            assert changed(repo, base, commit("paired")) == []
+            assert changed(repo, base, commit("paired")) == [
+                "tests/unit/x/test_a.py::test_new",
+                "tests/unit/x/test_a.py::test_param",
+            ]
             git("reset", "-q", "--hard", base)
             (repo / "tests/test_a.py").write_text(new, encoding="utf-8")
             (repo / "tests/extra_test.py").write_text(
@@ -1402,11 +1405,11 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         with pytest.raises(ValueError, match=rf"test_size\.{refusal}"):
             validate_policy(policy)
         return
-    if case in GUARD_TIME:  # the live medium guard and budget in scaled time: 600 s hung, 70 s run
+    if case in GUARD_SCALE:  # scale the live medium guard and budget together
         live = json.loads((root / "config/registries/test-sizes.json").read_bytes())
         policy["limits"], policy["admission_limits"] = live["limits"], live["admission_limits"]
-        policy["limits"]["medium"] /= GUARD_TIME[case][0]
-        policy["admission_limits"]["medium"]["seconds"] /= GUARD_TIME[case][0]
+        policy["limits"]["medium"] /= GUARD_SCALE[case]
+        policy["admission_limits"]["medium"]["seconds"] /= GUARD_SCALE[case]
     if lane:  # a mandatory Large file runs in the merge lane; only named files are mandatory
         policy["mandatory"].append("tests/structural/test_mandatory.py*")
     policy_file.write_text(json.dumps(policy), encoding="utf-8")
@@ -1422,9 +1425,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         + 'def test_example():\n    """Exercise the resolved execution limit."""\n'
         + (
             "    import threading; threading.Event().wait()\n"
-            if case in GUARD_TIME and GUARD_TIME[case][1] is None
-            else f"    import time; time.sleep({GUARD_TIME[case][1]})\n"
-            if case in GUARD_TIME
+            if case == "timeout"
             else "    pass\n"
         ),
         encoding="utf-8",
@@ -1446,6 +1447,17 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
     if registered:
         target = str(root / "tests/integration/product_host/test_strategy_activation.py")
         target += "::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session"
+    guard_runs = case == "guard-runs"
+    bare = case in GUARD_SCALE  # the live guard alone: no suite conftest to start (11-28)
+    call_duration = (
+        " @pytest.hookimpl(tryfirst=True)\n"
+        " def pytest_runtest_makereport(self,call):\n"
+        "  if call.when == 'call': call.duration=7\n"
+        " def pytest_runtest_logreport(self,report):\n"
+        "  if report.when == 'call': print(f'GUARD_CALL={report.duration}')\n"
+        if guard_runs
+        else ""
+    )
     script = (
         "import pytest,json,sys\nfrom pathlib import Path\n"
         "from devtools.testing import sizes as test_sizes\nread=test_sizes.load_policy\n"
@@ -1462,7 +1474,8 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         " def pytest_timeout_set_timer(self,item,settings):\n"
         f"  Path({str(tmp_path / 'timer.json')!r}).write_text(json.dumps(\n"
         "    dict(nodeid=item.nodeid,seconds=settings.timeout)),encoding='utf-8')\n"
-        "raise SystemExit(pytest.main(sys.argv[1:],plugins=[Reader()]))\n"
+        + call_duration
+        + "raise SystemExit(pytest.main(sys.argv[1:],plugins=[Reader()]))\n"
     )
     if case == "sibling-race":
         sibling = tmp_path.parent / (tmp_path.name + "-sibling")
@@ -1486,7 +1499,19 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
             "_pytest.main.Session._collect_path=collect_owned\n"
         ) + script
     command = [sys.executable, "-c", script]
-    if not registered:
+    if bare:
+        command += [
+            "-p",
+            "devtools.testing.collection",
+            "-p",
+            "pytest_timeout",
+            "--noconftest",
+            "-o",
+            "addopts=",
+            "--rootdir",
+            str(tmp_path),
+        ]
+    elif not registered:
         command += [
             "-p",
             "tests.conftest",
@@ -1499,8 +1524,8 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         ]
     command += ["-c", str(root / "pyproject.toml")]
     command += ["--basetemp", str(tmp_path / "child-temp")]
-    command += ["-vv"] if case in GUARD_TIME else ["--collect-only", "-q"]
-    command += ["--no-cov", str(target)]
+    command += ["-vv"] if case in GUARD_SCALE else ["--collect-only", "-q"]
+    command += [str(target)] if bare else ["--no-cov", str(target)]
     if lane:
         command += ["--keep-duplicates", str(target), str(mandatory)]
     result = spawn.run(
@@ -1511,6 +1536,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
             # the registered node is nightly_only (the person, 11-19): collected in its own lane
             ALPHALATTICE_TEST_LANE=lane or ("nightly" if registered else ""),
             ALPHALATTICE_PIPELINE_STAGE=post_stage,
+            **({"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_PLUGINS": ""} if bare else {}),
         ),
         capture_output=True,
         text=True,
@@ -1532,10 +1558,15 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
             "seconds": pytest.approx(policy["limits"]["medium"]),  # the live guard, scaled
         }, result.stdout + result.stderr
         assert result.returncode != 0 and "test_example PASSED" not in result.stdout
-    elif case == "guard-runs":  # 70 s, over the 30 s budget and under the 300 s guard: it ends
+    elif guard_runs:
+        assert result.returncode == 0 and "test_example PASSED" in result.stdout, (
+            result.stdout + result.stderr
+        )
         row = json.loads(result.stdout.split("SIZE_ITEMS=")[1].splitlines()[0])[0]
+        elapsed = float(result.stdout.split("GUARD_CALL=")[1].splitlines()[0])
+        timer = json.loads((tmp_path / "timer.json").read_text(encoding="utf-8"))
         assert (row["timeout_marker"], row["speed_budget_seconds"]) == (30, 3), result.stdout
-        assert result.returncode == 0 and "test_example PASSED" in result.stdout, result.stdout
+        assert row["speed_budget_seconds"] < elapsed < timer["seconds"] == row["timeout_marker"]
     elif len(set(declared)) > 1:
         assert result.returncode != 0 and "test_size.conflicting" in result.stderr
     else:

@@ -116,13 +116,18 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/web_launcher.py", "main"): (
             "the Local Web launcher script's own option"
         ),
+        ("control/product_host/plugins/authoring.py", "<module>"): (
+            "a scaffolded plugin's own test verifies it in the workspace it sits in"
+        ),
         ("evidence/alternative_evidence/runtime/policy.py", "<module>"): (
             "the source setup script's command template"
         ),
-        ("interface/local_application/cli.py", "<module>"): "`session bind`'s help",
         ("interface/local_application/cli.py", "_command"): "serve's arguments to its launcher",
         ("control/product_host/composition/web_launcher.py", "_detach"): (
             "a detached Host's arguments to its own launcher"
+        ),
+        ("control/product_host/composition/web_launcher.py", "stop_command"): (
+            "the stop line: the person's own launch and this workspace's host stop"
         ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",
         ("interface/local_application/cli.py", "_repair"): (
@@ -158,6 +163,7 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("interface/local_application/native_bridge.py", "declaration_setup"): (
             "a missing declaration's bind, the step after its configure"
         ),
+        ("interface/local_application/cli_profile.py", "<module>"): "`session bind`'s help",
         ("interface/local_application/native_setup.py", "main"): "the bridge setup's bind option",
         (
             "interface/local_application/portfolio_research.py",

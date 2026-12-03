@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -55,19 +56,23 @@ def _rows(axis: tuple[str, ...], sessions: tuple[date, ...], *, seed: int = 7) -
 
 def _binding(*, current: bool = False) -> FeaturePanelBinding:
     return FeaturePanelBinding.create(
-        manifest_revision="1" * 64,
-        sector_revision="2" * 64,
-        catalog_hash="3" * 64,
-        spy_revision="4" * 64,
-        policy_hash=cross_section_policy_hash() if current else "5" * 64,
+        manifest_revision="blake3:" + "1" * 64,
+        sector_revision="blake3:" + "2" * 64,
+        catalog_hash="blake3:" + "3" * 64,
+        spy_revision="blake3:" + "4" * 64,
+        policy_hash=cross_section_policy_hash() if current else "blake3:" + "5" * 64,
     )
 
 
 SESSIONS = tuple(date(2026, 1, 5) + timedelta(days=offset) for offset in range(8))
 
 
-def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_them(tmp_path):
+def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_them(
+    tmp_path, monkeypatch
+):
 
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.control.workspace_runtime import artifacts
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,
@@ -78,6 +83,7 @@ def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_th
     from alphalattice.foundation.feature_engine.producers.cross_section import (
         clip_observation_record,
     )
+    from alphalattice.foundation.feature_engine.producers.preprocessing import contracts
 
     axis = _axis(60)
     sectors = _sectors(axis)
@@ -95,18 +101,38 @@ def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_th
     )
     retained = (sessions[0], sessions[-1])
     resolver = ArtifactResolver(tmp_path / "artifacts")
-    record = clip_observation_record(original)
-    payload = record.model_dump(mode="json")
-    published = resolver.publish_panel_clip_observation(
-        payload=payload, receipt_hash=record.receipt_hash
-    )
-    # A batch replayed under its receipt republishes the same document; another is refused.
-    assert (
-        resolver.publish_panel_clip_observation(payload=payload, receipt_hash=record.receipt_hash)
-        == published
-    )
+    verified = []
+
+    def count(value):
+        identity = canonical_hash(value)
+        if isinstance(value, dict) and value.get("kind") == "PanelClipObservationRecord":
+            verified.append(identity)
+        return identity
+
+    with monkeypatch.context() as probe, stage_digests():
+        probe.setattr(contracts, "canonical_hash", count)
+        probe.setattr(artifacts, "canonical_hash", count)
+        record = clip_observation_record(original)
+        payload = record.model_dump(mode="json")
+        published = resolver.publish_panel_clip_observation(
+            payload=payload, receipt_hash=record.receipt_hash
+        )
+        assert (
+            resolver.publish_panel_clip_observation(
+                payload=payload, receipt_hash=record.receipt_hash
+            )
+            == published
+        )
+        changed = {**payload, "transformed_identity": "blake3:" + "0" * 64}
+        with pytest.raises(ValueError, match="panel clip observation identity is invalid"):
+            resolver.publish_panel_clip_observation(
+                payload=changed, receipt_hash=record.receipt_hash
+            )
+    assert len(verified) == 2 and verified[0] == record.record_hash != verified[1]
     other = {key: value for key, value in payload.items() if key != "record_hash"}
-    other["transformed_identity"] = "0" * 64  # another transformation under the same receipt
+    other["transformed_identity"] = (
+        "blake3:" + "0" * 64
+    )  # another transformation under the same receipt
     other["record_hash"] = canonical_hash(other)
     with pytest.raises(ValueError, match="receipt was reused"):
         resolver.publish_panel_clip_observation(payload=other, receipt_hash=record.receipt_hash)
@@ -121,11 +147,17 @@ def test_legacy_replay_keeps_single_row_epochs_when_the_retained_slice_merges_th
         ),
         members=current_members.__getitem__,
     )
-    attributed = [
-        {**row, "materialization_receipt_hash": original.receipt_hash}
-        for row in original.availability
-        if date.fromisoformat(row["session_date"]) in retained
-    ]
+    attributed = pa.Table.from_pylist(
+        [
+            {
+                **row,
+                "session_date": date.fromisoformat(row["session_date"]),
+                "materialization_receipt_hash": original.receipt_hash,
+            }
+            for row in original.availability
+            if date.fromisoformat(row["session_date"]) in retained
+        ]
+    )
     reader = ArtifactOnlyPanelRematerializer(
         resolver=resolver, store=PanelClosureArtifactStore(resolver)
     )
@@ -162,10 +194,10 @@ def test_dated_quality_exclusion_preserves_nominal_members_and_old_reference_bit
     prior = kernel.materialize(
         **inputs,
         binding=FeaturePanelBinding.create(
-            manifest_revision="1" * 64,
-            sector_revision="2" * 64,
-            catalog_hash="3" * 64,
-            spy_revision="4" * 64,
+            manifest_revision="blake3:" + "1" * 64,
+            sector_revision="blake3:" + "2" * 64,
+            catalog_hash="blake3:" + "3" * 64,
+            spy_revision="blake3:" + "4" * 64,
             policy_hash=SESSION_LOCAL_POLICY_HASH,
         ),
     )
@@ -184,7 +216,7 @@ def test_dated_quality_exclusion_preserves_nominal_members_and_old_reference_bit
                 excluded,
                 SESSIONS[4],
                 SESSIONS[5],
-                "a" * 64,
+                "blake3:" + "a" * 64,
                 ("SOURCE_QUALITY_UNAVAILABLE",),
             ),
         ),
@@ -240,7 +272,9 @@ def test_dated_quality_exclusion_preserves_nominal_members_and_old_reference_bit
     )
     relabelled = replace(
         qualified,
-        source_exclusions=(replace(qualified.source_exclusions[0], evidence_hash="b" * 64),),
+        source_exclusions=(
+            replace(qualified.source_exclusions[0], evidence_hash="blake3:" + "b" * 64),
+        ),
     )
     assert qualified.cross_sections(SESSIONS, sectors) == relabelled.cross_sections(
         SESSIONS, sectors

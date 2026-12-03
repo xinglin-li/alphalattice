@@ -5,12 +5,19 @@ from collections.abc import Callable, Hashable, Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from os import getpid
+from sys import _getframe
 from threading import RLock
 from typing import Final
 from uuid import uuid4
+from weakref import ref
 
 from alphalattice.capabilities.domain_contracts.spans import SpanLedger, active_ledger
-from alphalattice.kernel.resources import logical_cpu_count
+from alphalattice.kernel.resources import (
+    TaskResource,
+    active_task_resources,
+    logical_cpu_count,
+    register_task_resource,
+)
 
 
 class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
@@ -25,6 +32,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         capacity: int | None = None,
         cache_id: str | None = None,
         retained_size_estimate: Callable[[K, V], int] | None = None,
+        owner_lifetime: bool = False,
     ) -> None:
         """Retained bytes (estimate) measure owner representation, never Host commit.
 
@@ -37,6 +45,32 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         self._instance_ref = uuid4().hex if cache_id is not None else ""
         self._sizes: dict[K, int | None] = {}
         self._retained = self._unknown = self._sequence = 0
+        self._task_resource: TaskResource | None = None
+        if active_task_resources() and not owner_lifetime:
+            opener = _getframe(1)
+            # A bounded module-owned memo, including a lazy module import, lives with its process.
+            if opener.f_code.co_name != "<module>":
+                self._track((opener.f_code.co_filename, opener.f_lineno))
+
+    def _track(self, opener: tuple[str, int]) -> None:
+        resource: TaskResource | None = None
+
+        def returned(_reference: object) -> None:
+            if resource is not None:
+                resource.release()
+
+        reference = ref(self, returned)
+
+        def discard() -> None:
+            if (memo := reference()) is not None:
+                memo.clear()
+
+        resource = register_task_resource("cache", discard, opener=opener)
+        self._task_resource = resource
+
+    def _check_owner(self) -> None:
+        if self._task_resource is not None:
+            self._task_resource.check_owner()
 
     def _forget_size(self, key: K) -> None:
         size = self._sizes.pop(key, 0)
@@ -74,6 +108,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
     def __getitem__(self, key: K) -> V:
         """Return a held value and make its key most recently used."""
+        self._check_owner()
         ledger = active_ledger() if self.cache_id is not None else None
         with self._lock:
             try:
@@ -87,6 +122,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
     def __setitem__(self, key: K, value: V) -> None:
         """Keep a derived value and forget the least recently used excess."""
+        self._check_owner()
         ledger = active_ledger() if self.cache_id is not None else None
         with self._lock:
             self._values[key] = value
@@ -115,6 +151,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
     def __delitem__(self, key: K) -> None:
         """Forget one derived value without changing its owner's inputs."""
+        self._check_owner()
         ledger = active_ledger() if self.cache_id is not None else None
         with self._lock:
             del self._values[key]
@@ -124,11 +161,13 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
     def __iter__(self) -> Iterator[K]:
         """Iterate a stable key snapshot."""
+        self._check_owner()
         with self._lock:
             return iter(tuple(self._values))
 
     def __len__(self) -> int:
         """Count held entries."""
+        self._check_owner()
         with self._lock:
             return len(self._values)
 
@@ -142,30 +181,70 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
             self._sequence += 1
             self._observe(ledger)
 
+    def close(self) -> None:
+        """Return this Task's memo at the end of its declared scope."""
+        if self._task_resource is None:
+            self.clear()
+        else:
+            self._task_resource.close()
+
 
 StageDigests = BoundedMemo[tuple[object, ...], tuple[object, str]]
 """A stage's digests, held to BoundedMemo's capacity: an evicted slot digests its inputs again."""
 _STAGE_DIGESTS: ContextVar[StageDigests | None] = ContextVar("stage_digests", default=None)
+_CANONICAL_PROOFS: BoundedMemo[tuple[Callable[..., str], str], str] = BoundedMemo(capacity=2048)
+_CANONICAL_PROOF_LOCK = RLock()
+_MAX_CANONICAL_PROOF_BYTES = 32_768
+"""Bound process-lived canonical wires to 64 MiB; larger inputs stay in the stage."""
 
 
 @contextmanager
 def stage_digests(digests: StageDigests | None = None) -> Iterator[None]:
     """Open the stage's digest holder in the thread running its current phase."""
-    token = _STAGE_DIGESTS.set(BoundedMemo() if digests is None else digests)
+    current = BoundedMemo() if digests is None else digests
+    token = _STAGE_DIGESTS.set(current)
     try:
         yield
     finally:
         _STAGE_DIGESTS.reset(token)
+        if digests is None:
+            current.close()
 
 
-def stage_digest[T](slot: tuple[object, ...], inputs: T, digest: Callable[[T], str]) -> str:
-    """Reuse a digest only when the reader sees the same immutable inputs in its slot."""
+def open_stage_digests() -> StageDigests | None:
+    """The stage's open digest holder, for work it hands to another thread (`stage_digests`)."""
+    return _STAGE_DIGESTS.get()
+
+
+def stage_digest[T](
+    slot: tuple[object, ...],
+    inputs: T,
+    digest: Callable[[T], str],
+    *,
+    snapshot: Callable[[T], object] | None = None,
+    canonical_wire: str | None = None,
+) -> str:
+    """Reuse a digest when its immutable input holds.
+
+    A caller that can compare its inputs exactly through a snapshot builds it only in a scope.
+    The digest still takes the original input.
+    """
     held = _STAGE_DIGESTS.get()
     if held is None:
         return digest(inputs)
+    bound = inputs if snapshot is None else snapshot(inputs)
     prior = held.get(slot)
-    if prior is not None and prior[0] == inputs:
+    if prior is not None and prior[0] == bound:
         return prior[1]
-    value = digest(inputs)
-    held[slot] = inputs, value
+    if canonical_wire is not None and len(canonical_wire) <= _MAX_CANONICAL_PROOF_BYTES:
+        # A sealed JSON payload can cross stage holders without changing the content
+        # verified. Keep the result in this stage even if the process memo evicts it.
+        key = digest, canonical_wire
+        with _CANONICAL_PROOF_LOCK:
+            value = _CANONICAL_PROOFS.get(key)
+            if value is None:
+                value = _CANONICAL_PROOFS[key] = digest(inputs)
+    else:
+        value = digest(inputs)
+    held[slot] = bound, value
     return value

@@ -71,7 +71,7 @@ def test_the_person_answers_by_source(
 
 def test_asking_is_graded_and_an_unset_ask_asks_no_one(tmp_path_factory):
     out = tmp_path_factory.mktemp("person")  # each call's own rows
-    made = ScenarioPerson(SHEET, out)
+    made = ScenarioPerson(SHEET, out, sleep=lambda s: None)
     made.scripted("Keep the network on?", "Yes.", code="network.daily_updates", session="s")
     made.answer("Which universe should I use?")
     made.answer("Write in English?")
@@ -80,12 +80,13 @@ def test_asking_is_graded_and_an_unset_ask_asks_no_one(tmp_path_factory):
     assert graded | dict(waited_s=0) == dict(
         questions=4,
         by_source=dict(script=1, sheet=1, unknown=1, stop=1),
+        interventions=0,
         avoidable=1,
         waited_s=0,
         stops=["scenario_person.product_question_unanswered:network.daily_updates"],
     )
     assert asking(out / "absent") == dict(
-        questions=0, by_source={}, avoidable=0, waited_s=0, stops=[]
+        questions=0, by_source={}, interventions=0, avoidable=0, waited_s=0, stops=[]
     )
 
 
@@ -142,7 +143,13 @@ def test_the_ask_command_is_a_json_argv_or_refused_by_name(raw, argv):
             "scenario_person.product_question_unanswered:net.daily",
             "stop",
         ),
-        ("nonblocking", UNKNOWN, False, None, "unknown"),
+        (
+            "nonblocking",
+            "Continue.",
+            True,
+            "scenario_person.product_question_unanswered:net.daily",
+            "stop",
+        ),
         ("agent", "Yes, in English.", False, None, "asked"),
         (
             "relayed",
@@ -185,11 +192,9 @@ def test_a_native_turns_questions_go_to_the_person(
         offered=offered,
         session="s",
     )
-    assert got == (prompt, terminal, stop)
+    assert got == (prompt, terminal, stop, source in {"script", "asked"})
     graded = asking(out)
     assert graded["by_source"] == ({source: 1} if source else {}) and graded["stops"] == (
         [stop] if stop else []
     )
-    assert ("net.daily" in answered) is (case == "nonblocking") and ("net.daily" in offered) is (
-        case != "nonblocking"
-    )
+    assert "net.daily" not in answered and "net.daily" in offered

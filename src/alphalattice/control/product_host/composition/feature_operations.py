@@ -11,6 +11,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     invalid_plan_document,
     refused,
 )
+from alphalattice.control.product_host.plugins.factor_slot import unconfirmed_custom_factor
 from alphalattice.control.product_host.research_authoring.feature_research import (
     ResearchFeatureDefinitions,
 )
@@ -33,6 +34,20 @@ def execute(
     match request.operation:
         case "FEATURE_CATALOG_BUILD":
             assert request.feature_plan_hash is not None
+            plan = operations.feature_builds.definitions().read(request.feature_plan_hash)
+            unconfirmed = unconfirmed_custom_factor(
+                operations.workspace_session.workspace,
+                (feature.specification for feature in plan.candidate.features),
+                attended=caller != "SERVICE_AUTOMATION",
+            )
+            if unconfirmed is not None:  # its values would be recorded: a person confirms first
+                code, asked = unconfirmed
+                if asked is None:
+                    return {**refused(code), "task_id": None, "next_requests": {}}
+                from .pending_decisions import plugin_activation_question  # lazy: attended question
+
+                question = plugin_activation_question(asked)
+                return {**refused(code), "task_id": None, **question}
             return operations.feature_builds.build(
                 request.feature_plan_hash,
                 caller=caller,

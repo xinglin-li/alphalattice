@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
+import pyarrow.compute as pc
 import pytest
 
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -25,6 +25,8 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
 
@@ -38,41 +40,6 @@ def _bar(day: date, scale: float = 1.0, close: float | None = None) -> RawDailyB
 
 def _split(day: date, ratio: float) -> CorporateActionEvent:
     return CorporateActionEvent("L", "p", day, "SPLIT", ratio)
-
-
-def test_rebases_compose_in_session_order_and_refuse_what_no_split_explains() -> None:
-    """requirement: each bar before an ex-date is the stored one times the factors after it, in
-    session order, for any ratio; a move no split explains is not a rebase and restates."""
-    from alphalattice.foundation.market_data_ops.storage.rebase import recognize
-
-    stored = tuple(_bar(day) for day in SESSIONS[:10])
-    first, second = SESSIONS[4], SESSIONS[8]
-
-    def sent(bar: RawDailyBar, ratios: tuple[float, float]) -> RawDailyBar:
-        scale = (1 / ratios[0] if bar.session_date < first else 1.0) * (
-            1 / ratios[1] if bar.session_date < second else 1.0
-        )
-        return _bar(bar.session_date, scale) if scale != 1.0 else bar
-
-    splits = (_split(second, 2.0), _split(first, 4.0))
-    resent = [sent(b, (4.0, 2.0)) for b in stored]
-    agreement = (1e-6, 1e-12)
-    bars, rebases, whole = recognize(stored, resent, splits, agreement, NOW)  # type: ignore[misc]
-    assert whole and [r.ex_date for r in rebases] == [first, second]
-    factors = [0.125] * 4 + [0.5] * 4 + [1.0] * 2  # before both ex-dates, before the second
-    assert [bar.close for bar in bars] == [
-        b.close * f for b, f in zip(stored, factors, strict=True)
-    ]
-    gap = resent[:2] + resent[3:]  # a stored session the resend left out
-    assert recognize(stored, gap, splits, agreement, NOW)[2] is False  # type: ignore[index]
-    for ratios in ((3.0, 2.0), (4.0, 0.5)):  # a 3-for-1, a 1-for-2 reverse: rebased as well
-        odd = (_split(second, ratios[1]), _split(first, ratios[0]))
-        assert recognize(stored, [sent(b, ratios) for b in stored], odd, agreement, NOW)
-    moved = list(resent)
-    moved[2] = replace(moved[2], close=moved[2].close * 1.01)
-    assert recognize(stored, moved, splits, agreement, NOW) is None
-    assert recognize(stored, resent, (), agreement, NOW) is None
-    assert recognize(stored, resent, splits, (0.0, 0.0), NOW) is None
 
 
 @pytest.mark.parametrize(
@@ -154,7 +121,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
             rebase_agreement=(1e-6, 1e-12), full_history_escalation_listing_ids=escalate,
         ).run(observed_at=NOW + timedelta(days=at))  # fmt: skip
 
-    prior = {b.session_date: b for b in store.raw_bars("listing-aapl", through=SESSIONS[-1])}
+    prior = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
     # The rebase reaches the full history, by approval; a retry, its new session stored, waits too.
     assert [run(frozenset()).failed for _ in range(2)] == [1, 1]
     if crash:
@@ -172,12 +139,14 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
         store.apply_validated_batch = apply  # type: ignore[method-assign]
     outcome = run(frozenset({"listing-aapl"}))
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
-    stored = {b.session_date: b for b in store.raw_bars("listing-aapl", through=SESSIONS[-1])}
-    for day, before in prior.items():
+    stored = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
+    aligned = stored.take(pc.index_in(prior["session_date"], value_set=stored["session_date"]))
+    assert aligned["session_date"].equals(prior["session_date"])
+    for i, day in enumerate(prior["session_date"].to_pylist()):
         scale = 1 / ratio if day < ex_date else 1.0
-        assert (stored[day].close, stored[day].volume) == (
-            before.close * scale,
-            round(before.volume / scale),
+        assert (aligned["close"][i].as_py(), aligned["volume"][i].as_py()) == (
+            prior["close"][i].as_py() * scale,
+            round(prior["volume"][i].as_py() / scale),
         )
     assert store.revision_count("listing-aapl") == 0  # no correction a session
     # A build that recovers its changes since a point reads the split from its rebase row.
@@ -228,7 +197,12 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: 
     build_and_publish, BUILT = fixture.build_and_publish, fixture.NOW
     manifest, as_of, agreement = fixture.fixture_manifest(), fixture.SESSIONS[300], (1e-6, 1e-12)
     listing = manifest.listings[0].listing_id
-    build = {"spy": "a" * 64, "as_of": as_of, "observed_at": BUILT, "refresh_sector": False}
+    build = {
+        "spy": fixture_digest("a"),
+        "as_of": as_of,
+        "observed_at": BUILT,
+        "refresh_sector": False,
+    }
     prices = ", ".join(f"{n} = {n} * ?" for n in ("open", "high", "low", "close"))
     exact = manifest.listings[1].listing_id  # a 2-for-1 beside it: a power of two moves nothing
 
@@ -245,13 +219,16 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: 
 
     def panel(space, published):  # type: ignore[no-untyped-def]
         chunks = space.market_data.workspace / "artifacts/feature-panel/chunks"
-        frames = [pq.read_table(chunks / f"{c['chunk_hash']}.parquet") for c in published["chunks"]]
+        frames = [
+            pq.read_table(chunks / f"{blake3_filename(c['chunk_hash'])}.parquet")
+            for c in published["chunks"]
+        ]
         frame = pd.concat(item.to_pandas() for item in frames).set_index(
             ["session_date", "listing_id"]
         )
         return frame.sort_index()[sorted(space.service.catalog.factor_ids)]
 
-    spaces = [fixture.panel_workspace(tmp_path / name, manifest, end=as_of, spy="a" * 64)
+    spaces = [fixture.panel_workspace(tmp_path / name, manifest, end=as_of, spy=fixture_digest("a"))
               for name in ("kept", "cold")]  # fmt: skip
     for space in spaces:  # a thinly traded listing: a 3-for-2's whole-share rounding moves it
         stored(space, "UPDATE raw_daily_bar_current SET volume = CASE WHEN session_date >= ?"
@@ -264,7 +241,7 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: 
         before = kept
         if len(ratios) == 2:
             cold = fixture.panel_workspace(
-                tmp_path / "cold-next", manifest, end=as_of, spy="a" * 64
+                tmp_path / "cold-next", manifest, end=as_of, spy=fixture_digest("a")
             )
             stored(cold, "UPDATE raw_daily_bar_current SET volume = CASE WHEN session_date >= ?"
                    " THEN 101 + volume % 997 ELSE 2 * floor(volume / 2) END WHERE listing_id = ?",
@@ -348,7 +325,7 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
         ],
         columns=["listing_id", "session_date", "volume"],
     )
-    spaces = [fixture.panel_workspace(tmp_path / name, manifest, end=day, spy="a" * 64)
+    spaces = [fixture.panel_workspace(tmp_path / name, manifest, end=day, spy=fixture_digest("a"))
               for name in ("kept", "cold")]  # fmt: skip
     for space in spaces:
         with space.market_data.database.transaction() as db:
@@ -360,7 +337,7 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
             db.unregister("narrow")
     space, cold = spaces
     service = space.service
-    build = dict(spy="a" * 64, as_of=day, observed_at=fixture.NOW, refresh_sector=True)
+    build = dict(spy=fixture_digest("a"), as_of=day, observed_at=fixture.NOW, refresh_sector=True)
     _, held = fixture.build_and_publish(space, manifest, **build)
     for target in spaces:
         with target.market_data.database.transaction() as db:
@@ -379,14 +356,14 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
         )
         chunks = target.market_data.workspace / "artifacts/feature-panel/chunks"
         table = pq.read_table(
-            chunks / f"{chunk['chunk_hash']}.parquet",
+            chunks / f"{blake3_filename(chunk['chunk_hash'])}.parquet",
             columns=[factor],
             filters=[("listing_id", "=", listing), ("session_date", "=", day)],
         )
         return table.column(factor)[0].as_py(), target.feature_state.feature_rows(
             listing_ids=(listing,), catalog_hash=service.catalog.binding.catalog_hash,
             start=day, end=day, factor_ids=(factor,),
-        )[0][factor]  # fmt: skip
+        ).to_pylist()[0][factor]  # fmt: skip
 
     expected, expected_feature = value(cold, fresh)
     assert not np.isclose(value(space, held)[0], expected, rtol=2e-6, atol=1e-12)
@@ -473,7 +450,7 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
     start = fixture.SESSIONS[0]
     listing, agreement = manifest.listings[0].listing_id, (1e-6, 1e-12)
     listings = (listing, manifest.listings[1].listing_id)
-    space = fixture.panel_workspace(tmp_path / "real", manifest, end=as_of, spy="a" * 64)
+    space = fixture.panel_workspace(tmp_path / "real", manifest, end=as_of, spy=fixture_digest("a"))
     store, service = space.market_data, space.service
     with store.database.transaction() as db:
         db.execute(
@@ -481,7 +458,7 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
             "WHERE listing_id IN (?, ?)",
             listings,
         )
-    build = dict(spy="a" * 64, as_of=as_of, observed_at=fixture.NOW, refresh_sector=True)
+    build = dict(spy=fixture_digest("a"), as_of=as_of, observed_at=fixture.NOW, refresh_sector=True)
     _, initial = fixture.build_and_publish(space, manifest, **build)
     panel = space.panel_state.active_feature_panel(manifest.profile.market_profile_id)
     at = panel["activated_at"].replace(tzinfo=UTC) + timedelta.resolution
@@ -506,7 +483,7 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
     arguments = dict(
         market_profile_id=manifest.profile.market_profile_id, target_market_session=as_of,
         trigger=contracts.MaintenanceTrigger.STARTUP, membership_revision=manifest.revision_sha256,
-        data_policy_hash="d" * 64, feature_policy_hash="e" * 64,
+        data_policy_hash=fixture_digest("d"), feature_policy_hash=fixture_digest("e"),
     )  # fmt: skip
     cycle = registry.admit(
         contracts.WorkspaceMaintenanceRequest.create(**arguments, knowledge_cutoff_at=at),
@@ -537,7 +514,8 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
 
     request = FeatureBuildRequest.create(
         manifest_revision=manifest.revision_sha256, catalog=service.catalog.binding,
-        spy_revision="a" * 64, history_start=start, as_of_session=as_of, invalidations=plan(changes)
+        spy_revision=fixture_digest("a"), history_start=start, as_of_session=as_of,
+        invalidations=plan(changes),
     )  # fmt: skip
     outcome = service.build(request, observed_at=at, refresh_sector=False)
     assert outcome.status is FeatureBuildStatus.COMPLETED

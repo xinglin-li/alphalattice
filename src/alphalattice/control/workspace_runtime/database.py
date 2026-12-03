@@ -31,27 +31,36 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
+import sys
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
-from typing import Any, NamedTuple, cast
+from typing import Any, Final, NamedTuple, cast
 from uuid import uuid4
 
 import duckdb
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.control.workspace_runtime.reader_threads import configure_duckdb, connect_duckdb
+from alphalattice.control.workspace_runtime.reader_threads import (
+    configure_duckdb,
+    connect_duckdb,
+    install_blake3_sql,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.resources import TaskResource, register_task_resource
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
 """The market/feature/sector store. Named so other owners can refuse it by name."""
@@ -135,6 +144,9 @@ def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnecti
     with span("read", "duckdb_instance_open"):
         raw = _connect(path, read_only=read_only)
     try:
+        # Layered Feature views persist across closes. Reattach to an already
+        # open instance through _attached_connection, which inherits the function.
+        install_blake3_sql(raw)
         record = _seal_record(path)
         epoch = record.get("epoch")
         if not isinstance(epoch, str) or record.get("fingerprint") != before:
@@ -185,7 +197,8 @@ class WorkspaceConnection:
     the same code; everything else (fetching, registering a frame, session
     functions and types) passes through, and a method that returns the
     engine's connection hands back the guarded handle instead. A relation
-    built on the handle runs inside the same transaction; writing a
+    built on the handle runs inside the same transaction and is read under
+    the same guard (``GuardedRelation``); writing a
     relation to a file is an export, not a database write, and is not
     refused. ``snapshot()`` keeps one transaction open across several
     statements for a consistent read.
@@ -197,15 +210,24 @@ class WorkspaceConnection:
         "_ddl",
         "_guarded",
         "_instance",
+        "_on_use",
         "_owner",
         "_path",
         "_pinned",
         "_raw",
         "_root",
+        "_since",
+        "_task_relations",
+        "_task_resource",
         "_top",
         "_transacted",
+        "_transaction_binds",
         "_view",
     )
+
+    BLAKE3_SQL_INSTALLED: Final = True
+    """Every instance this owner opens installs the digest at its open (`_fresh_connection`),
+    and its connections share it, so `install_blake3_sql` asks no catalog for them."""
 
     def __init__(
         self,
@@ -233,6 +255,8 @@ class WorkspaceConnection:
         self._owner = threading.get_ident()
         self._pinned = False
         self._closed = False
+        self._task_relations: storage.TaskRelations | None = None
+        self._task_resource: TaskResource | None = None
         self._ddl = False  # a schema change since this handle's last revision mark
         # A guarded snapshot's: the file's schema revision when it began; None while each statement
         # sees the file's latest catalog (`table_columns`).
@@ -240,7 +264,14 @@ class WorkspaceConnection:
         # A writer's: a transaction statement ran (the engine's parser says so) since the engine
         # last reported no transaction open on this handle (`in_transaction`).
         self._transacted = False
+        # A writer's: the file's schema revision when its last transaction statement ran, None
+        # when that statement also changed the schema. While the revision stays there, no schema
+        # statement ran on the file since, so its transaction sees the latest committed catalog.
+        self._since: int | None = None
         self._root: duckdb.DuckDBPyConnection | None = None  # the instance's, closed after this
+        # What runs before the first statement that names its relation (`bind_on_use`).
+        self._on_use: dict[str, tuple[Callable[[], None], bool]] = {}
+        self._transaction_binds: dict[str, tuple[Callable[[], None], bool]] = {}
         if guarded:
             self._raw.execute("BEGIN TRANSACTION READ ONLY")
 
@@ -260,12 +291,187 @@ class WorkspaceConnection:
         self._end_transaction()
         self._raw.execute("BEGIN TRANSACTION READ ONLY")
 
-    def _refuse_unguardable(self, query: object) -> set[duckdb.StatementType]:
+    def attach_market_catalog(self, root: Path) -> None:
+        """Attach the installed read-only market catalog once to this workspace instance."""
+        if root == self._instance.catalog_named and self._instance.catalog_attached:
+            return
+        with self._instance.catalog_lock:
+            self._market_root(root)
+            if self._instance.catalog_attached:
+                return
+            if self._pinned or self.in_transaction():
+                raise RuntimeError("workspace_database.market_catalog_attach_in_transaction")
+            if self._guarded:
+                self._end_transaction()
+            try:
+                self._attach_catalog()
+            finally:
+                if self._guarded:
+                    self._arm()
+
+    def _market_root(self, named: Path) -> None:
+        """Hold `named` as the one catalog root this instance reads market rows from, refused by
+        name, whether or not a transaction is open, when the instance reads another root's or
+        the root has no catalog. Called under the instance's catalog lock."""
+        if named == self._instance.catalog_named:  # every open asks: no path resolution once held
+            return
+        root = named.resolve()
+        if self._instance.catalog_root == root:
+            return
+        if self._instance.catalog_root is not None:
+            raise ValueError("workspace_database.market_catalog_root_changed")
+        if not (root / "machine" / "catalog.sqlite").is_file():
+            raise ValueError("workspace_database.market_catalog_unavailable")
+        self._instance.catalog_root = root
+        self._instance.catalog_named = named
+
+    def _attach_catalog(self) -> None:
+        """Load the catalog's extensions into the instance and attach its catalog: about a
+        tenth of a second, since the engine checks each extension's signature at every load.
+        Called under the instance's catalog lock, outside any transaction on this handle."""
+        root = cast(Path, self._instance.catalog_root)
+        catalog_name = (root / "machine" / "catalog.sqlite").as_posix().replace("'", "''")
+        data_path = (root / "data").as_posix().replace("'", "''")
+        for _, binary in ducklake_extensions():
+            self._raw.execute(f"LOAD '{binary}'").complete()
+        self._raw.execute(
+            f"ATTACH 'ducklake:sqlite:{catalog_name}' AS workspace_market"
+            f" (DATA_PATH '{data_path}/', READ_ONLY)"
+        ).complete()
+        self._instance.catalog_attached = True
+
+    def bind_on_use(
+        self, binds: Mapping[str, Callable[[], None]], *, before_transaction: bool = True
+    ) -> None:
+        """Bind a relation on the first statement that names it. A bind that attaches a store
+        must also be tried before a transaction. A temporary relation that can be created
+        inside the transaction is bound only for statements that use it."""
+        if binds:
+            self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
+        else:
+            self._on_use.clear()
+            self._transaction_binds.clear()
+
+    def _finish_binds(self) -> None:
+        # A rollback can discard a relation bound after BEGIN.
+        self._on_use.update(self._transaction_binds)
+        self._transaction_binds.clear()
+
+    def _bind_used(self, args: tuple[Any, ...], kwargs: dict[str, Any], *, now: bool) -> None:
+        """Run the binds reached by the statement, or the binds that need to precede BEGIN."""
+        if not self._on_use:
+            return
+        names: Iterable[str] = self._on_use
+        texts: list[str] = []
+        if not now:
+            texts = [
+                text.lower()
+                for value in (*args, *kwargs.values())
+                for text in (
+                    value
+                    if isinstance(value, str)
+                    else value.query
+                    if isinstance(value, duckdb.Statement)
+                    else "",
+                )
+                if text
+            ]
+            now = any(_BEGINS.search(text) for text in texts)
+            if not now:
+                names = [name for name in names if any(name in text for text in texts)]
+        for name in list(names):
+            binding = self._on_use.get(name)
+            if binding is None:
+                continue
+            bind, before_transaction = binding
+            if now and not before_transaction and not any(name in text for text in texts):
+                continue
+            # A bind's own statement may run another bind.
+            del self._on_use[name]
+            try:
+                bind()
+            except (ValueError, RuntimeError, duckdb.Error):
+                if now or not before_transaction:
+                    self._on_use.setdefault(name, binding)
+                if not now:
+                    raise
+            else:
+                if not before_transaction and (self._pinned or self._transacted):
+                    self._transaction_binds[name] = binding
+
+    def market_fact(self, fact: str, probe: Callable[[], bool]) -> bool:
+        """Whether `fact` holds of this file's market tables, `probed` until it does, once per
+        instance: a fact named here, once committed, is never undone while the file is open (its
+        version index installed, its selection published). A probe in a transaction may see its
+        own uncommitted change, so only one outside it is kept."""
+        if fact in self._instance.market_facts:
+            return True
+        found = probe()
+        if found and not self.in_transaction():
+            self._instance.market_facts.add(fact)
+        return found
+
+    def hold_market_selection(
+        self,
+        cache: str,
+        selection: Callable[[Any], object],
+        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
+        root: Path,
+    ) -> bool:
+        """Keep the published market selection of the catalog at `root` in the instance's
+        in-memory database `cache`, attached once: `build` refills it, in a transaction of its
+        own, when the `selection` read there differs from the one it holds. `build` is told
+        whether the instance has attached the catalog, and answers False, having written
+        nothing, when the refill must read it: the catalog is attached then and the refill runs
+        again, so an instance whose selection this process has read already attaches none. A
+        connection in a transaction cannot refill it and answers False unless it holds that
+        selection already; its reads then take the live rows."""
+        with self._instance.catalog_lock:
+            self._market_root(root)
+            held = self._instance.market_selection
+            if self._instance.market_cache_attached and selection(self) == held:
+                return True
+            if self._pinned or self.in_transaction():
+                return False
+            if self._guarded:
+                self._end_transaction()
+            try:
+                if not self._instance.market_cache_attached:
+                    self._raw.execute(f"ATTACH ':memory:' AS {cache} (READ_WRITE)").complete()
+                    self._instance.market_cache_attached = True
+                held, filled = self._refill(selection, build)
+                if not filled:  # with the catalog attached, `build` fills the copy or raises
+                    self._attach_catalog()
+                    held, _ = self._refill(selection, build)
+                self._instance.market_selection = held
+            finally:
+                if self._guarded:
+                    self._arm()
+        return True
+
+    def _refill(
+        self,
+        selection: Callable[[Any], object],
+        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
+    ) -> tuple[object, bool]:
+        """One refill transaction (`hold_market_selection`): the selection read in it, and whether
+        `build` filled the copy, committed, or answered that it needs the catalog, rolled back."""
+        with storage.transaction(self._raw) as transaction:
+            held = selection(self._raw)
+            filled = build(self._raw, self._instance.catalog_attached)
+            if not filled:
+                transaction.discard()
+        return held, filled
+
+    def _refuse_unguardable(
+        self, query: object
+    ) -> tuple[set[duckdb.StatementType], duckdb.Statement | None]:
         """Refuse, by the engine's classification, what its read-only transaction cannot stop.
 
         The exposed methods accept SQL text (one or several statements) or a
         statement object the engine extracted earlier; both are classified
-        here before anything reaches the transaction.
+        here before anything reaches the transaction. A single text statement carries
+        its parsed form into execution.
         """
 
         if isinstance(query, str):
@@ -273,7 +479,7 @@ class WorkspaceConnection:
         elif isinstance(query, duckdb.Statement):
             statements = [query]
         else:
-            return set()
+            return set(), None
         for statement in statements:
             if not self._guarded and statement.type == duckdb.StatementType.LOAD:
                 raise RuntimeError(
@@ -285,7 +491,8 @@ class WorkspaceConnection:
                 raise RuntimeError(
                     f"workspace_database.read_only_handle_refuses_statement:{statement.type.name}"
                 )
-        return {statement.type for statement in statements}
+        single = statements[0] if isinstance(query, str) and len(statements) == 1 else None
+        return {statement.type for statement in statements}, single
 
     def _began(self, began: bool) -> None:
         """A guarded snapshot began on this handle, reading the file's catalog now, or ended."""
@@ -303,8 +510,8 @@ class WorkspaceConnection:
             return False
         self._raw.complete()
         try:
-            first = self._raw.execute("SELECT txid_current()").fetchone()
-            held: bool = first == self._raw.execute("SELECT txid_current()").fetchone()
+            first = storage.first(self._raw.execute("SELECT txid_current()"))
+            held: bool = first == storage.first(self._raw.execute("SELECT txid_current()"))
         except duckdb.TransactionException:
             return True
         self._transacted = held
@@ -323,6 +530,8 @@ class WorkspaceConnection:
     @contextmanager
     def snapshot(self) -> Iterator[WorkspaceConnection]:
         """Read several statements from one consistent snapshot."""
+        self._check_owner()
+        self._bind_used((), {}, now=True)
         if self._guarded:
             self._arm()
             self._pinned = True
@@ -333,25 +542,29 @@ class WorkspaceConnection:
                 self._pinned = False
                 self._began(False)
                 self._arm()
+                self._finish_binds()
             return
-        self._raw.execute("BEGIN TRANSACTION")
-        self._transacted = True
+        began = False
         try:
-            yield self
-        except BaseException:
-            with suppress(duckdb.Error):
-                self._raw.execute("ROLLBACK")
-            raise
-        else:
-            self._raw.execute("COMMIT")
+            with storage.transaction(self._raw):
+                began = True
+                self._began_writing(set())
+                yield self
         finally:
-            self._mark({duckdb.StatementType.TRANSACTION})
+            if began:
+                self._mark({duckdb.StatementType.TRANSACTION})
+                self._finish_binds()
 
     # -- the one dispatch ------------------------------------------------
 
     def _call(self, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
         """Run one of the engine's methods on this handle under the guard."""
 
+        self._check_owner()
+        if self._task_relations is not None:
+            args = tuple(storage.raw_relation(value) for value in args)
+            kwargs = {name: storage.raw_relation(value) for name, value in kwargs.items()}
+        self._bind_used(args, kwargs, now=name == "begin")
         attribute = getattr(self._raw, name)
         if not self._guarded and name in {"install_extension", "load_extension"}:
             raise RuntimeError(
@@ -366,7 +579,12 @@ class WorkspaceConnection:
                 self._raw.complete()
         kinds: set[duckdb.StatementType] = set()
         if name in _SQL_DOORS:
-            kinds = self._refuse_unguardable(args[0] if args else kwargs.get("query"))
+            kinds, parsed = self._refuse_unguardable(args[0] if args else kwargs.get("query"))
+            if parsed is not None:
+                if args:
+                    args = (parsed, *args[1:])
+                else:
+                    kwargs = {**kwargs, "query": parsed}
         elif name in {"begin", "commit", "rollback"}:
             kinds = {duckdb.StatementType.TRANSACTION}
         if self._guarded:
@@ -396,8 +614,56 @@ class WorkspaceConnection:
         finally:
             if not self._guarded:
                 self._mark(kinds)
-                self._transacted |= duckdb.StatementType.TRANSACTION in kinds
+                if duckdb.StatementType.TRANSACTION in kinds:
+                    self._began_writing(kinds)
+                    self._finish_binds()
+        if isinstance(result, duckdb.DuckDBPyRelation):
+            return GuardedRelation(self, result)
         return self if result is self._raw else result
+
+    def _read(
+        self,
+        name: str,
+        relation: duckdb.DuckDBPyRelation,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Any:
+        """Run one method of a relation this handle returned (``GuardedRelation``) under the
+        handle's interruption; a failed read re-arms a guarded reader, a relation it returns is
+        guarded too, and an Arrow reader stays under the same interruption until its last batch."""
+        args = tuple(item._value() if isinstance(item, GuardedRelation) else item for item in args)
+        try:
+            with interruptible(self._raw.interrupt):
+                result = getattr(relation, name)(*args, **kwargs)
+        except duckdb.Error:
+            self._recover()
+            raise
+        if isinstance(result, duckdb.DuckDBPyRelation):
+            return GuardedRelation(self, result)
+        if name in _ARROW_READERS:
+            import pyarrow as pa  # lazy: the optional data extra, as DuckDB's Arrow output
+
+            return pa.RecordBatchReader.from_batches(result.schema, self._batches(result))
+        return result
+
+    def _batches(self, reader: Any) -> Iterator[Any]:
+        """A streamed reader's batches, its query registered for interruption from the first
+        batch to the last: the query runs while they are read. A failed read re-arms a guarded
+        reader only once the reader is closed and its registration ended, so no interrupt meant
+        for the stream reaches the recovery's statements."""
+        self._check_owner()
+        try:
+            with reader, interruptible(self._raw.interrupt):
+                yield from reader
+        except (duckdb.Error, OSError):  # the reader raises DuckDB's error as Arrow's OSError
+            self._recover()
+            raise
+
+    def _began_writing(self, kinds: set[duckdb.StatementType]) -> None:
+        """A transaction statement ran on this writer: note the file's schema revision then."""
+        self._transacted = True
+        with _STATE:
+            self._since = None if kinds & _SCHEMA_STATEMENTS else _REVISIONS.get(self._path, 0)
 
     def _recover(self) -> None:
         # A refused write or a conversion error aborts the read-only
@@ -407,6 +673,10 @@ class WorkspaceConnection:
             self._arm()
 
     # -- statements ------------------------------------------------------
+
+    def interrupt(self) -> None:
+        """Interrupt a running engine call without waiting for its result."""
+        self._raw.interrupt()
 
     def execute(self, query: Any, *args: Any, **kwargs: Any) -> WorkspaceConnection:
         """Execute one statement through the access-mode guard.
@@ -476,7 +746,7 @@ class WorkspaceConnection:
 
     def cursor(self) -> WorkspaceConnection:
         """Its own transaction context on the same instance; closed with this connection."""
-        return self._child(self._guarded)
+        return self._child(self._guarded)._track("cursor")
 
     def duplicate(self) -> WorkspaceConnection:
         """Create another cursor with the same read-only guard policy.
@@ -484,9 +754,10 @@ class WorkspaceConnection:
         Returns:
             Child wrapped connection; the caller closes it independently.
         """
-        return self._child(self._guarded)
+        return self._child(self._guarded)._track("cursor")
 
     def _child(self, guarded: bool) -> WorkspaceConnection:
+        self._check_owner()
         return WorkspaceConnection(
             self._raw.cursor(),
             path=self._path,
@@ -495,8 +766,30 @@ class WorkspaceConnection:
             top_level=False,
         )
 
+    def _track(self, kind: str, *, stacklevel: int = 2) -> WorkspaceConnection:
+        caller = sys._getframe(stacklevel)
+        self._task_resource = register_task_resource(
+            kind, self.close, opener=(caller.f_code.co_filename, caller.f_lineno)
+        )
+        if self._task_resource is not None:
+            self._task_relations = storage.TaskRelations()
+        return self
+
+    def _check_owner(self) -> None:
+        if self._task_resource is not None:
+            self._task_resource.check_owner()
+
     def close(self) -> None:
         """Close once and release tracked top-level ownership even if engine close raises."""
+        try:
+            if self._task_relations is not None:
+                self._task_relations.close()
+        finally:
+            self._close()
+        if self._task_resource is not None:
+            self._task_resource.release()
+
+    def _close(self) -> None:
         if self._closed:
             return
         self._closed = True
@@ -582,6 +875,9 @@ class WorkspaceConnection:
         return guarded_call
 
 
+_BEGINS = re.compile(r"\b(?:begin|start\s+transaction)\b")
+"""A statement text that opens a transaction (`bind_on_use`)."""
+
 _SQL_DOORS = frozenset({"execute", "executemany", "sql", "query", "from_query"})
 """The engine's methods that take SQL: text or a statement object, positionally or as ``query=``."""
 
@@ -659,6 +955,57 @@ _SCHEMA_STATEMENTS = frozenset(
 """The statements that change a table's schema, which move the file's schema revision."""
 
 
+class GuardedRelation:
+    """A relation a ``WorkspaceConnection`` returned, read under that handle's guard.
+
+    DuckDB runs a relation that only reads each time it is read, so the read, not the door, runs
+    the query: each method runs through the handle (``WorkspaceConnection._read``), and a relation
+    passed back to DuckDB is unwrapped there. Taking Arrow from it is the form DuckDB streams
+    (``to_arrow_table``, ``to_arrow_reader``); an ``execute()`` result copies every row once more.
+    """
+
+    __slots__ = ("__weakref__", "_handle", "_raw", "_resource")
+
+    def __init__(self, handle: WorkspaceConnection, raw: duckdb.DuckDBPyRelation) -> None:
+        """Enroll this relation when its connection is borrowed by a Task."""
+        self._handle, self._raw = handle, raw
+        self._resource: TaskResource | None = None
+        if handle._task_relations is not None:
+            caller = sys._getframe(3)
+            self._resource = handle._task_relations.track(
+                self, raw, (caller.f_code.co_filename, caller.f_lineno)
+            )
+
+    def _value(self) -> duckdb.DuckDBPyRelation:
+        if self._resource is not None:
+            self._resource.check_owner()
+        return self._raw
+
+    def close(self) -> None:
+        """Return this relation before its connection when the caller is finished."""
+        if self._resource is None:
+            self._handle._read("close", self._raw, (), {})
+        else:
+            self._resource.close()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        attribute = getattr(self._value(), name)
+        if not callable(attribute):
+            return attribute
+
+        def guarded_read(*args: Any, **kwargs: Any) -> Any:
+            return self._handle._read(name, self._value(), args, kwargs)
+
+        return guarded_read
+
+
+_ARROW_READERS = frozenset({"to_arrow_reader", "fetch_record_batch", "fetch_arrow_reader", "arrow"})
+"""A relation's methods that return an Arrow reader, which ``GuardedRelation`` reads batch by
+batch under its handle's interruption."""
+
+
 @dataclass
 class _Instance:
     """The connections alive on the process's instance of one file, and the owner's own root
@@ -667,6 +1014,18 @@ class _Instance:
     read_only: bool
     handles: set[WorkspaceConnection] = field(default_factory=set)
     root: duckdb.DuckDBPyConnection | None = None
+    catalog_root: Path | None = None
+    """The one catalog root the instance reads market rows from, attached or not."""
+    catalog_lock: threading.Lock = field(default_factory=threading.Lock)
+    market_facts: set[str] = field(default_factory=set)
+    catalog_named: Path | None = None  # `catalog_root` as its first reader named it
+    catalog_attached: bool = False
+    """Whether the instance has attached the catalog at `catalog_root`: only once one of its
+    reads must read the catalog itself (`hold_market_selection`)."""
+    market_cache_attached: bool = False
+    market_selection: object = None
+    """The published market selection held by the instance's in-memory copy
+    (`hold_market_selection`)."""
 
     def held_by(self, thread: int) -> bool:
         return any(handle._owner == thread for handle in self.handles)
@@ -832,12 +1191,14 @@ def _release_top_level(handle: WorkspaceConnection) -> tuple[bool, _Instance | N
         return True, kept
 
 
-def _let_go(path: Path) -> None:
+def _let_go(path: Path, *, unheld_only: bool = False) -> None:
     """Close the file's idle instance, if one is kept: the engine checkpoints and releases the
     file, and the close is counted as any other (`_closed`). A close of the file still in flight
     is waited for first, since it may yet keep its instance idle."""
     with _STATE:
         _STATE.wait_for(lambda: not _CLOSING.get(path))
+        if unheld_only and _HOLDS.get(path):
+            return
         idle = _IDLE.pop(path, None)
         if idle is None or idle.root is None:
             return
@@ -855,9 +1216,11 @@ def _closed(path: Path, kept: _Instance | None = None) -> None:
     opener took the file meanwhile, else its root closes now, as this close's last step. Then the
     close is counted down, and the openers waiting on the file are woken when no close is in
     flight any more. A writable instance is kept only once its writes are checkpointed into the
-    file, so the file at rest holds them as a close would leave it."""
+    file, so the file at rest holds them as a close would leave it; inside a held unit they are
+    checkpointed once, at the unit's end (`hold_workspace_database`), and stay in the engine's
+    durable log until then."""
     root = None if kept is None else kept.root
-    folded = root is None or cast(_Instance, kept).read_only or _folded(root)
+    folded = root is None or cast(_Instance, kept).read_only or _unit_holds(path) or _folded(root)
     with _STATE:
         idle = (
             root is not None
@@ -874,6 +1237,26 @@ def _closed(path: Path, kept: _Instance | None = None) -> None:
             root.close()
     finally:
         _counted_down(path)
+
+
+def _unit_holds(path: Path) -> bool:
+    """Whether a unit holds the file now (`hold_workspace_database`): its writes are checkpointed
+    at its end, not at each close or explicit checkpoint within it."""
+    with _STATE:
+        return bool(_HOLDS.get(path))
+
+
+def _fold(path: Path) -> None:
+    """Checkpoint the file's kept instance once a held unit ends while the session still keeps
+    it: the instance leaves the books as for a close (`_let_go`), and `_closed` folds its writes
+    and keeps it idle again. A close of the file still in flight is waited for first."""
+    with _STATE:
+        _STATE.wait_for(lambda: not _CLOSING.get(path))
+        idle = _IDLE.pop(path, None)
+        if idle is None or idle.root is None:
+            return
+        _CLOSING[path] = _CLOSING.get(path, 0) + 1
+    _closed(path, idle)
 
 
 def _folded(root: duckdb.DuckDBPyConnection) -> bool:
@@ -938,8 +1321,14 @@ def _acquire(
 
     with _STATE:
         try:
-            while True:
+            connection: WorkspaceConnection | None = None
+            while connection is None:
                 instance = _INSTANCES.get(path)
+                # DuckDB can join the same engine even after the last handle left our
+                # books. It still owns its attached catalogs until that close returns.
+                if instance is None and _CLOSING.get(path):
+                    wait(_HELD)
+                    continue
                 idle = _IDLE.get(path)
                 if instance is None and idle is not None:
                     if idle.read_only and not read_only:  # a writer: the file reopens writable
@@ -952,7 +1341,10 @@ def _acquire(
                     _INSTANCES[path] = idle
                     # the instance takes the threads applied now, as a fresh open would
                     raw = configure_duckdb(cast(duckdb.DuckDBPyConnection, idle.root).cursor())
-                    return _register(idle, raw, path, guarded=read_only and not idle.read_only)
+                    connection = _register(
+                        idle, raw, path, guarded=read_only and not idle.read_only
+                    )
+                    break
                 if instance is None:
                     if read_only and _WRITERS_WAITING.get(path, 0):
                         wait(_HELD)
@@ -963,9 +1355,10 @@ def _acquire(
                         continue
                     instance = _Instance(read_only=opened_read_only)
                     _INSTANCES[path] = instance
-                    return _register(
+                    connection = _register(
                         instance, raw, path, guarded=read_only and not opened_read_only
                     )
+                    break
                 if instance.read_only == read_only:
                     if read_only and _WRITERS_WAITING.get(path, 0) and not instance.held_by(me):
                         wait(_HELD)
@@ -973,18 +1366,21 @@ def _acquire(
                     raw = _open(path, read_only=read_only, wait=wait)
                     if raw is None:
                         continue
-                    return _register(instance, raw, path, guarded=False)
+                    connection = _register(instance, raw, path, guarded=False)
+                    break
                 if not instance.read_only:
                     raw = _open(path, read_only=False, wait=wait)
                     if raw is None:
                         continue
-                    return _register(instance, raw, path, guarded=True)
+                    connection = _register(instance, raw, path, guarded=True)
+                    break
                 if instance.held_by(me):
                     raise RuntimeError("workspace_database.access_mode_conflict_on_this_thread")
                 if not waiting_as_writer:
                     _WRITERS_WAITING[path] = _WRITERS_WAITING.get(path, 0) + 1
                     waiting_as_writer = True
                 wait(_HELD)
+            return connection
         finally:
             if waiting_as_writer:
                 _WRITERS_WAITING[path] -= 1
@@ -1038,6 +1434,20 @@ def _register(
     return handle
 
 
+_CONNECTION_BINDS: list[Callable[[duckdb.DuckDBPyConnection, Path], None]] = []
+"""What each connection a `WorkspaceDatabase` opens runs first (`bind_each_connection`)."""
+
+
+def bind_each_connection(bind: Callable[[duckdb.DuckDBPyConnection, Path], None]) -> None:
+    """Run `bind(connection, path)` on each connection a `WorkspaceDatabase` opens from now on,
+    before its caller's first statement: an owner whose relations read through per-connection
+    views (the market version index) binds them for every repository reading the file, whichever
+    opened the connection. A direct open (`open_workspace_database`: a backup, the maintenance
+    registry, world's publish) reads the stored tables."""
+    if bind not in _CONNECTION_BINDS:
+        _CONNECTION_BINDS.append(bind)
+
+
 def open_workspace_database(
     path: Path, *, read_only: bool, wait_seconds: float = RETENTION_WAIT_SECONDS
 ) -> duckdb.DuckDBPyConnection:
@@ -1060,11 +1470,11 @@ def open_workspace_database(
         root = retention.root
         return cast(
             duckdb.DuckDBPyConnection,
-            root._child(read_only and not root._instance.read_only),
+            root._child(read_only and not root._instance.read_only)._track("cursor"),
         )
     return cast(
         duckdb.DuckDBPyConnection,
-        _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds),
+        _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds)._track("connection"),
     )
 
 
@@ -1102,7 +1512,9 @@ def retain_workspace_database(
     with _STATE:
         retention = _RETENTIONS.get(key)
     if retention is None:
-        root = _acquire(resolved, read_only=read_only, wait_seconds=wait_seconds, unit=proves_bytes)
+        root = _acquire(
+            resolved, read_only=read_only, wait_seconds=wait_seconds, unit=proves_bytes
+        )._track("connection", stacklevel=3)
         with _STATE:
             retention = _Retention(root, [(scope, read_only)])
             _RETENTIONS[key] = retention
@@ -1133,7 +1545,7 @@ def hold_workspace_database(path: Path) -> Iterator[None]:
     this process attaches the file (`release_workspace_database`); while a call runs in another
     process (`hand_off`); and when a writer meets a kept read-only instance. While a Host's
     session keeps every file (`keep_workspace_databases`), the last scope's end leaves the
-    instance kept."""
+    instance kept, its writes then checkpointed into the file."""
     resolved = _book_key(path)
     with _STATE:
         _HOLDS[resolved] = _HOLDS.get(resolved, 0) + 1
@@ -1149,6 +1561,8 @@ def hold_workspace_database(path: Path) -> Iterator[None]:
             let_go = last and not _KEEPS[0]
         if let_go:
             _let_go(resolved)
+        elif last:
+            _fold(resolved)
 
 
 def release_workspace_database(path: Path) -> None:
@@ -1287,12 +1701,17 @@ def keep_workspace_databases(writes: Iterable[Path] = ()) -> Callable[[], None]:
     return end
 
 
-def _let_go_every_file() -> None:
-    """The storage sessions' teardown: every kept instance closes, its file sealed."""
+def release_idle_workspace_databases() -> None:
+    """Release instances left idle by the Host's Tasks while preserving explicit unit holds."""
+    _let_go_every_file(unheld_only=True)
+
+
+def _let_go_every_file(*, unheld_only: bool = False) -> None:
+    """Close idle instances, including held ones only during storage teardown."""
     with _STATE:
-        idle = list(_IDLE)
+        idle = [path for path in _IDLE if not unheld_only or not _HOLDS.get(path)]
     for path in idle:
-        _let_go(path)
+        _let_go(path, unheld_only=unheld_only)
 
 
 storage.on_teardown(_let_go_every_file)
@@ -1364,7 +1783,11 @@ def _workspace_catalog_read[T](
         return read()
     with _STATE:
         revision = _REVISIONS.get(connection._path, 0)
-    private = connection.in_transaction() or connection._view not in (None, revision)
+    # A writer's open transaction reads its own catalog once a schema statement ran on the file
+    # after it began (its own uncommitted change among them); until then it is the latest one.
+    private = (
+        connection.in_transaction() and connection._since != revision
+    ) or connection._view not in (None, revision)
     catalog_input = (
         connection._path,
         key,
@@ -1381,6 +1804,15 @@ def _workspace_catalog_read[T](
     if private:
         return measured()
     return storage.schema(str(catalog_input[0]), key, revision, measured)
+
+
+def catalog_answer[T](
+    connection: duckdb.DuckDBPyConnection, question: str, read: Callable[[], T]
+) -> T:
+    """`read`'s answer about the connection's catalog, by its `question` name: a workspace
+    file's is kept as `table_columns` keeps its columns, until a schema change moves its
+    revision."""
+    return _workspace_catalog_read(connection, ("question", question), read)
 
 
 def table_info(
@@ -1450,8 +1882,11 @@ def checkpoint_workspace_database(connection: duckdb.DuckDBPyConnection) -> bool
     forcing it would abort the reader. The log is durable as written and the
     engine folds it at the next unblocked checkpoint or when the instance
     closes, so the writer's unit goes on; False says the fold was deferred.
-    Any other refusal is the writer's own and is raised.
+    Inside a held unit the fold is the unit's, once at its end (`hold_workspace_database`), and
+    this one is deferred to it. Any other refusal is the writer's own and is raised.
     """
+    if isinstance(connection, WorkspaceConnection) and _unit_holds(connection._path):
+        return False
     try:
         connection.execute("CHECKPOINT")
     except duckdb.TransactionException as error:
@@ -1459,6 +1894,26 @@ def checkpoint_workspace_database(connection: duckdb.DuckDBPyConnection) -> bool
             raise
         return False
     return True
+
+
+_STORED_TIMES: Final = (
+    ("data_remediation_failure_receipt", "observed_at"),
+    ("workspace_maintenance_cycle", "updated_at"),
+    ("sector_reference_receipt", "observed_at"),
+    ("feature_panel_snapshot_manifest", "created_at"),
+    ("feature_input_admission", "created_at"),
+    ("feature_input_agent_case", "created_at"),
+    ("feature_universe_rebuild_requirement", "created_at"),
+    ("universe_source_observation", "observed_at"),
+    ("current_universe_onboarding", "updated_at"),
+    ("current_universe_hydration_deferred", "created_at"),
+    ("provider_adjusted_series_revision", "observed_at"),
+    ("provider_attempt", "observed_at"),
+    ("action_audit_receipt", "observed_at"),
+    ("bar_revision", "observed_at"),
+    ("corporate_action_revision", "observed_at"),
+)
+"""The stored times the workspace's latest-row reads order by, each a naive UTC TIMESTAMP."""
 
 
 class WorkspaceDatabase:
@@ -1483,7 +1938,14 @@ class WorkspaceDatabase:
         Returns:
             Tracked connection; the caller is responsible for closing it.
         """
-        return open_workspace_database(self.path, read_only=read_only)
+        connection = open_workspace_database(self.path, read_only=read_only)
+        try:
+            for bind in _CONNECTION_BINDS:
+                bind(connection, self.path)
+        except BaseException:
+            connection.close()
+            raise
+        return connection
 
     @contextmanager
     def retain(
@@ -1508,6 +1970,38 @@ class WorkspaceDatabase:
         """The epoch whose seals this store's contents vouch for (`seal_epoch`)."""
         return seal_epoch(self.path)
 
+    def latest_stored_time(self) -> datetime | None:
+        """The latest stored time the workspace's latest-row reads order by, over the tables this
+        store holds, read from its committed rows; None for a store with none, and for a file no
+        DuckDB reader opens, whose rows no latest-row read returns either (its owner refuses it)."""
+        if not self.path.is_file():
+            return None
+        try:
+            connection = open_workspace_database(self.path, read_only=True)
+        except duckdb.IOException:
+            return None
+        try:
+            listed = storage.first(
+                connection.execute(
+                    "SELECT list(table_name) FROM duckdb_tables() WHERE schema_name = 'main'"
+                )
+            )
+            held = set(listed[0] or ()) if listed is not None else set()
+            reads = [
+                f"SELECT max({column}) AS stamp FROM {table}"
+                for table, column in _STORED_TIMES
+                if table in held
+            ]
+            if not reads:
+                return None
+            union = " UNION ALL ".join(reads)
+            latest = storage.first(
+                connection.execute(f"SELECT max(stamp) FROM ({union}) AS stored")
+            )
+        finally:
+            connection.close()
+        return None if latest is None or latest[0] is None else latest[0].replace(tzinfo=UTC)
+
     @contextmanager
     def transaction(self) -> Iterator[duckdb.DuckDBPyConnection]:
         """Yield a writable transaction, commit on success and roll back on failure.
@@ -1517,12 +2011,8 @@ class WorkspaceDatabase:
         """
         connection = self.connect(read_only=False)
         try:
-            connection.execute("BEGIN TRANSACTION")
-            yield connection
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+            with storage.transaction(connection):
+                yield connection
         finally:
             connection.close()
 
@@ -1582,6 +2072,7 @@ __all__ = [
     "WorkspaceConnection",
     "WorkspaceDatabase",
     "WorkspaceRepository",
+    "catalog_answer",
     "checkpoint_workspace_database",
     "hand_off",
     "hold_workspace_database",
@@ -1589,6 +2080,7 @@ __all__ = [
     "keep_workspace_databases",
     "live_workspace_connections",
     "open_workspace_database",
+    "release_idle_workspace_databases",
     "release_workspace_database",
     "retain_workspace_database",
     "retained_workspace_database",

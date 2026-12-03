@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
-from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -32,7 +31,13 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    ProviderAdjustedClosePoint,
+    RawDailyBar,
+)
+from alphalattice.foundation.market_data_ops.sources.price_integrity import (
+    evaluate_price_action_integrity_sentinels,
+)
 from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CandidateMembershipEvidence,
@@ -46,6 +51,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
+from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import blake3_digest
+from tests._support.identity_fixtures import fixture_digest
+from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
 
 _SIMPLE_NAMESPACE = SimpleNamespace
@@ -164,9 +173,9 @@ def _bootstrap(symbols: tuple[str, ...], *, observed_at: datetime) -> CurrentUni
         data_validity_class=provisional.data_validity_class,
         sources=provisional.sources,
         candidates=provisional.candidates,
-        content_hash=sha256(
+        content_hash=blake3_digest(
             json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest(),
+        ),
     )
     return CurrentUniverseBootstrap(
         source_manifest=manifest,
@@ -362,11 +371,20 @@ def test_readiness_gates_initialization_and_activates_only_completed_transitions
     assert feature_rebuild.lifecycle == "REQUIRED"
     assert feature_rebuild.prior_manifest_revision == old_manifest.revision_sha256
     assert feature_rebuild.next_manifest_revision == new_ready.manifest.revision_sha256
+    for name, readings in stepped_walls(changed_at).items():  # "z" wins a tie on its id DESC
+        with writer_wall(tmp_path / name, readings), foundation_state._connect() as connection:
+            for at, transition in ((utc_now(), "z"), (utc_now(), "a")):
+                ids = dict(transition_id=name + transition, next_manifest_revision=name)
+                foundation_state.require_rebuild(
+                    connection, **ids, prior_manifest_revision=None, at=at
+                )
+        latest = foundation_state.feature_universe_rebuild_for_manifest(name)
+        assert latest is not None and latest.transition_id == name + "a"
     running = foundation_state.start_feature_universe_rebuild(
         pending.proposal.transition_id, observed_at=changed_at
     )
     assert running.lifecycle == "RUNNING"
-    child_hashes = tuple(f"{index:x}" * 64 for index in range(1, 7))
+    child_hashes = tuple(fixture_digest(index) for index in range(1, 7))
     fulfilled = foundation_state.fulfill_feature_universe_rebuild(
         pending.proposal.transition_id,
         panel_snapshot_hash=child_hashes[0],
@@ -432,7 +450,7 @@ def test_readiness_gates_initialization_and_activates_only_completed_transitions
     )
     assert (
         fresh._carry_forward_source(
-            replace(recovered, active_membership_fingerprint="f" * 64),
+            replace(recovered, active_membership_fingerprint=fixture_digest("f")),
             observed_at=recovered_at + timedelta(days=1),
         )
         is None
@@ -545,11 +563,11 @@ def test_source_change_with_short_history_addition_keeps_active_set_and_avoids_r
             cohort_hash="",
             manifest_revision=original.manifest.revision_sha256,
             candidate_manifest_hash=initial.source_manifest.content_hash,
-            qualification_policy_hash="1" * 64,
-            feature_input_policy_hash="2" * 64,
+            qualification_policy_hash=fixture_digest("1"),
+            feature_input_policy_hash=fixture_digest("2"),
             source_observed_at=STARTED_AT,
             admitted_at=STARTED_AT,
-            panel_snapshot_hash="3" * 64,
+            panel_snapshot_hash=fixture_digest("3"),
             derivation="FIRST_QUALIFIED_PUBLICATION",
         )
     )
@@ -648,7 +666,10 @@ class RecoveringHistoryProvider(ShortHistoryAdditionProvider):
 def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transition(tmp_path):
     """Control: Feature recheck scope resolves only across request own raw transition."""
 
-    from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
+    from alphalattice.foundation.feature_engine.inputs.contracts import (
+        FeatureCandidateRecheck,
+        ListingQuarantine,
+    )
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         build_quality_filtered_research_manifest,
     )
@@ -697,11 +718,11 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
             cohort_hash="",
             manifest_revision=original.manifest.revision_sha256,
             candidate_manifest_hash=initial.source_manifest.content_hash,
-            qualification_policy_hash="1" * 64,
-            feature_input_policy_hash="2" * 64,
+            qualification_policy_hash=fixture_digest("1"),
+            feature_input_policy_hash=fixture_digest("2"),
             source_observed_at=STARTED_AT,
             admitted_at=STARTED_AT,
-            panel_snapshot_hash="3" * 64,
+            panel_snapshot_hash=fixture_digest("3"),
             derivation="FIRST_QUALIFIED_PUBLICATION",
         )
     )
@@ -718,8 +739,41 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
         qualification_obligations=planned_parent.obligations_for_derivation(),
     )
     market_data.bootstrap(prior)
-    scope = FeatureCandidateRecheck(planned_parent.revision_sha256, (newq,))
-    # Planned and resolved against the parent of its day.
+    readiness = market_data.readiness.load(gate.market_profile_id)
+    assert readiness is not None
+    market_data.readiness.save(
+        market_profile_id=readiness.market_profile_id,
+        status=readiness.status,
+        active_manifest_id=prior.manifest_id,
+        active_manifest_revision=prior.revision_sha256,
+        active_membership_fingerprint=readiness.active_membership_fingerprint,
+        active_candidate_manifest_document=readiness.active_candidate_manifest_document,
+        pending_membership_fingerprint=readiness.pending_membership_fingerprint,
+        pending_candidate_manifest_document=readiness.pending_candidate_manifest_document,
+        last_checked_at=readiness.last_checked_at,
+        last_changed_at=readiness.last_changed_at,
+        failure_code=readiness.failure_code,
+        observed_at=changed_at,
+    )
+    due = changed_at + timedelta(days=1)
+    first_daily = due - timedelta(hours=8)
+    gate.panel_state.record_listing_quarantines(
+        candidate_manifest_revision=planned_parent.revision_sha256,
+        quarantines=(
+            ListingQuarantine.create(
+                listing_id=newq,
+                reason_codes=("SECTOR_CLASSIFICATION_UNAVAILABLE",),
+                evidence_hash=fixture_digest("newq-sector-evidence"),
+                execution_receipt_hash=fixture_digest("newq-quarantine-receipt"),
+                recheck_after_at=due,
+            ),
+        ),
+        observed_at=changed_at,
+    )
+
+    # The first Daily plans the Feature and Raw retries before the old elapsed-day cutoff.
+    scope = gate.plan_feature_candidate_recheck(observed_at=first_daily)
+    assert scope == FeatureCandidateRecheck(planned_parent.revision_sha256, (newq,))
     assert (
         gate.resolve_feature_candidate_recheck(scope, prior_revision=prior.revision_sha256)
         == planned_parent
@@ -727,8 +781,7 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
 
     # The raw retry falls due; the provider has caught up, so it admits IPO
     # and the parent moves through the retry's own transition.
-    due = changed_at + timedelta(days=1)
-    raw_scope = gate.candidate_data.plan(observed_at=due, target_session=due.date())
+    raw_scope = gate.candidate_data.plan(observed_at=first_daily, target_session=due.date())
     assert (
         raw_scope is not None
         and raw_scope.qualified_parent_revision == scope.parent_manifest_revision
@@ -761,7 +814,7 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
         gate.resolve_feature_candidate_recheck(scope, prior_revision=prior.revision_sha256)
     # 2. A wrong or stale planned parent is refused although the scope's
     # listings are a subset of the merged parent.
-    for wrong_parent in (prior.revision_sha256, "f" * 64):
+    for wrong_parent in (prior.revision_sha256, fixture_digest("f")):
         with pytest.raises(ValueError, match="candidate_recheck_source_changed"):
             gate.resolve_feature_candidate_recheck(
                 FeatureCandidateRecheck(wrong_parent, (newq,)),
@@ -829,17 +882,17 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
             cohort_listing_ids=tuple(item.listing_id for item in original.listings),
             cohort_hash="",
             manifest_revision=original.revision_sha256,
-            candidate_manifest_hash="1" * 64,
-            qualification_policy_hash="2" * 64,
-            feature_input_policy_hash="3" * 64,
+            candidate_manifest_hash=fixture_digest("1"),
+            qualification_policy_hash=fixture_digest("2"),
+            feature_input_policy_hash=fixture_digest("3"),
             source_observed_at=STARTED_AT,
             admitted_at=STARTED_AT,
-            panel_snapshot_hash="4" * 64,
+            panel_snapshot_hash=fixture_digest("4"),
             derivation="FIRST_QUALIFIED_PUBLICATION",
         )
     )
     now = STARTED_AT + timedelta(days=8)
-    source = _bootstrap(("AAPL", "NEW"), observed_at=now)
+    source = _bootstrap(("AAPL", "LATER", "NEW"), observed_at=now)
     acquisition = build_current_index_acquisition_manifest(PROFILE, source)
     new = acquisition.listing_for_symbol("NEW")
     raw_qualified = build_quality_filtered_research_manifest(
@@ -858,7 +911,7 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
     market.complete_current_universe_onboarding(
         onboarding_id="source-refresh",
         research_manifest=raw_qualified,
-        quality_admission_hash="5" * 64,
+        quality_admission_hash=fixture_digest("5"),
         observed_at=now,
     )
     market.record_manifest_transition(
@@ -866,7 +919,7 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
         market_profile_id=profile,
         prior_manifest_revision=original.revision_sha256,
         membership_fingerprint=acquisition.membership_fingerprint,
-        additions=("NEW",),
+        additions=("LATER", "NEW"),
         removals=("MSFT",),
         lifecycle="ONBOARDING_IN_PROGRESS",
         approved_at=now,
@@ -893,8 +946,47 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
         == result.manifest
     )
 
+    # A retry admits one more candidate's raw data. Cancelling its preparation
+    # restores the preceding Panel; its lineage survives this additive source revision.
+    recovered = build_quality_filtered_research_manifest(
+        acquisition,
+        eligible_listing_ids=tuple(item.listing_id for item in acquisition.listings),
+        qualification_obligations=(),
+    )
+    retried = now + timedelta(days=1)
+    market.record_manifest_transition(
+        transition_id="candidate-retry",
+        market_profile_id=profile,
+        prior_manifest_revision=result.manifest.revision_sha256,
+        membership_fingerprint=acquisition.membership_fingerprint,
+        additions=("LATER",),
+        removals=(),
+        lifecycle="ONBOARDING_IN_PROGRESS",
+        approved_at=retried,
+        created_at=retried,
+    )
+    market.activate_workspace_manifest(
+        transition_id="candidate-retry",
+        manifest=recovered,
+        membership_fingerprint=acquisition.membership_fingerprint,
+        candidate_manifest_document=candidate_manifest_document(source.source_manifest),
+        checked_at=now,
+        changed_at=retried,
+        within_activation=ResearchFoundationStateRepository.require_rebuild,
+    )
+    with market._connect() as connection:
+        connection.execute(
+            "UPDATE workspace_readiness SET active_manifest_id=?, active_manifest_revision=?",
+            [result.manifest.manifest_id, result.manifest.revision_sha256],
+        )
+    assert market.source_admission_manifest(market_profile_id=profile) == recovered
+    assert (
+        market.current_quality_filtered_research_manifest(market_profile_id=profile)
+        == result.manifest
+    )
+
     # A pointer outside the activated root and its admission lineage still refuses.
-    foreign = replace(result.manifest, manifest_id="foreign", revision_sha256="f" * 64)
+    foreign = replace(result.manifest, manifest_id="foreign", revision_sha256=fixture_digest("f"))
     market.bootstrap(foreign)
     with market._connect() as connection:
         connection.execute(
@@ -911,6 +1003,8 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
     """Universe and benchmark divergence preflight combines qualified inputs through the Host
     without changing either lane."""
 
+    import pyarrow as pa
+
     import alphalattice.control.data_platform.preflight as readiness
 
     formations = (date(2026, 1, 5), date(2026, 1, 6))
@@ -923,7 +1017,7 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
     class StubStore:
         # Preflight holds one read-only database instance across every
         # listing's frame; the stubbed reads need no instance behind it.
-        database = SimpleNamespace(retain=lambda *, read_only: nullcontext())
+        database = SimpleNamespace(retain=lambda *, read_only, proves_bytes=True: nullcontext())
 
         def current_quality_filtered_research_manifest(self, *, market_profile_id: str):
             assert market_profile_id == "us-current-index-research"
@@ -932,20 +1026,24 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
                     SimpleNamespace(listing_id="listing-a"),
                     SimpleNamespace(listing_id="listing-b"),
                 ),
-                revision_sha256="r" * 64,
+                revision_sha256=fixture_digest("r"),
             )
 
-        def projected_feature_frame(self, manifest, *, listing_id, through, start):
+        def projected_feature_frames(self, manifest, listing_ids, *, through, start):
             del manifest, through, start
-            rows = [
-                {
-                    "session_date": session,
-                    "open_split_adjusted": open_paths[listing_id][index],
-                    "cash_dividend": 0.0,
-                }
-                for index, session in enumerate(axis)
-            ]
-            return rows, f"raw-{listing_id}", f"action-{listing_id}"
+            for listing_id in listing_ids:
+                yield (
+                    listing_id,
+                    pa.table(
+                        {
+                            "session_date": axis,
+                            "open_split_adjusted": open_paths[listing_id],
+                            "cash_dividend": (0.0,) * len(axis),
+                        }
+                    ),
+                    f"raw-{listing_id}",
+                    f"action-{listing_id}",
+                )
 
     # Two seams, because preflight uses two owners: Market Data answers for the
     # frozen manifest, and the Feature state answers for the projected frame.
@@ -955,6 +1053,11 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
     monkeypatch.setattr(readiness, "MarketDataRepository", lambda _root: store)
     monkeypatch.setattr(
         readiness, "FeatureStateRepository", lambda _root, *, market_data: market_data
+    )
+    monkeypatch.setattr(
+        readiness,
+        "projected_feature_frames",
+        lambda feature, *args, **named: feature.projected_feature_frames(*args, **named),
     )
 
     # listing-a: +1% then +2%; listing-b: +3% then +4% -> equal weight 2%, 3%.
@@ -969,7 +1072,7 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
         assert formation_sessions == formations
         return SimpleNamespace(
             simple_returns=spy_by_scenario[scenario["name"]],
-            surface_hash="5" * 64,
+            surface_hash=fixture_digest("5"),
         )
 
     monkeypatch.setattr(readiness, "build_portfolio_benchmark_surface", _stub_surface)
@@ -979,7 +1082,7 @@ def test_universe_spy_divergence_preflight_composes_qualified_inputs(
     )
     assert consistent.classification == "CONSISTENT"
     assert consistent.attribution == "UNATTRIBUTED"
-    assert consistent.spy_source_identity == "5" * 64
+    assert consistent.spy_source_identity == fixture_digest("5")
     assert consistent.session_count == 2
 
     scenario["name"] = "breach"
@@ -1098,3 +1201,49 @@ def test_resolved_session_authority_excludes_weekends_and_is_content_addressed()
         start=date(2026, 1, 2), end=date(2026, 1, 16), as_of_timestamp=stamp
     )
     assert narrower.authority_hash != first.authority_hash
+
+    start, end = date(2026, 1, 3), date(2026, 1, 17)
+    boundary = resolve_trading_session_authority(start=start, end=end, as_of_timestamp=stamp)
+    days = (date(2026, 1, 2), start, date(2026, 1, 5), end, date(2026, 1, 18))
+    bars = tuple(
+        RawDailyBar(
+            listing_id="listing-aapl",
+            provider="fixture",
+            session_date=day,
+            open=100.0,
+            high=101.0,
+            low=99.0,
+            close=100.0,
+            volume=1_000_000,
+        )
+        for day in days
+    )
+    report = evaluate_price_action_integrity_sentinels(
+        bars=bars,
+        actions=(),
+        provider="fixture",
+        as_of=end,
+        trading_sessions=boundary,
+    )
+    assert [(row.code, row.session_date) for row in report.findings] == [
+        ("data.sentinel.bar_session_not_trading", start),
+        ("data.sentinel.bar_session_not_trading", end),
+    ]
+
+    session_range = resolve_trading_session_authority(
+        start=boundary.first_session, end=boundary.last_session, as_of_timestamp=stamp
+    )
+    assert session_range.sessions == boundary.sessions
+    assert session_range.authority_hash == boundary.authority_hash
+    clean_reports = tuple(
+        evaluate_price_action_integrity_sentinels(
+            bars=(bars[2],),
+            actions=(),
+            provider="fixture",
+            as_of=end,
+            trading_sessions=authority,
+        )
+        for authority in (boundary, session_range)
+    )
+    assert all(report.findings == () for report in clean_reports)
+    assert clean_reports[0].report_hash != clean_reports[1].report_hash

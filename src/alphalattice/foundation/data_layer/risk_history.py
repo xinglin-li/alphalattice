@@ -193,8 +193,6 @@ def write_risk_covariance(
     import numpy as np  # lazy: Risk admission needs the optional data extra
     import pyarrow as pa  # lazy: only catalog admission builds the Arrow rows
 
-    from alphalattice.foundation.data_layer.store import stage  # lazy: data extra at admission
-
     names = {
         "storage": "table",
         "table": "results.risk_covariance_cell",
@@ -296,9 +294,13 @@ def write_risk_covariance(
         values = packed if len(pending) == len(identities) else packed[pending]
         cells = pa.table(
             {
-                "artifact_id": ids.take(np.repeat(groups, width)),
-                "listing_i": names.take(np.tile(row, len(pending))),
-                "listing_j": names.take(np.tile(col, len(pending))),
+                "artifact_id": pa.DictionaryArray.from_arrays(np.repeat(groups, width), ids),
+                "listing_i": pa.DictionaryArray.from_arrays(
+                    np.tile(row.astype(np.int32), len(pending)), names
+                ),
+                "listing_j": pa.DictionaryArray.from_arrays(
+                    np.tile(col.astype(np.int32), len(pending)), names
+                ),
                 "value": values.ravel(),
             }
         )
@@ -309,7 +311,4 @@ def write_risk_covariance(
                 "listing_id": names.take(np.tile(np.arange(len(listings)), len(pending))),
             }
         )
-        with stage(
-            port.root, {"risk_covariance_cell": cells, "risk_covariance_order": order}
-        ) as staged:
-            port.commit(staged)
+        port.publish_results({"risk_covariance_cell": cells, "risk_covariance_order": order})

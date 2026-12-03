@@ -1121,7 +1121,7 @@ class EvidenceNeed:
     One thing a complete reading of a filing's litigation regions needs.
     A need with a range and a priority is read as a window of its own
     (`LEAD`: a named matter's opening; `CONTINUATION`: a later part of a
-    matter or of a statement; `REGION_STATEMENT`: a region-level paragraph;
+    matter; `REGION_STATEMENT`: a part of a region-level paragraph;
     `REFERENCE` with a range: the located target of an explicit reference
     outside the regions). A need with priority zero is derived: a matter's
     `QUALIFICATION` is the region statement that says it applies to the
@@ -1223,8 +1223,19 @@ def required_reference_needs(
         and need.region_heading in headings
         and need.kind in {"LEAD", "REGION_STATEMENT", "CONTINUATION"}
     )
-    core = tuple(need for need in windows if need.priority in {1, 2})
-    return core or windows
+    core_priorities = {1, 2}
+    core = tuple(need for need in windows if need.priority in core_priorities)
+    multipart = {
+        need.disclosure for need in core if need.kind == "REGION_STATEMENT" and need.part_count > 1
+    }
+    if not multipart:
+        return core or windows
+    return tuple(
+        need
+        for need in windows
+        if need.priority in core_priorities
+        or (need.kind == "REGION_STATEMENT" and need.disclosure in multipart)
+    )
 
 
 def _section_number(text: str) -> tuple[str, str] | None:
@@ -1494,6 +1505,18 @@ def document_needs(
     """
     statements = region_statements(text, inventory, cue=cue, refers=refers)
     references = cross_references(text, inventory)
+    statement_windows = tuple(
+        (
+            statement,
+            _window_ranges(
+                text,
+                ((statement.character_start, statement.character_end),),
+                window_bytes=window_bytes,
+                overlap_bytes=overlap_bytes,
+            ),
+        )
+        for statement in statements
+    )
     needs: list[EvidenceNeed] = []
     for matter in inventory.matters:
         if not matter.named:
@@ -1519,24 +1542,27 @@ def document_needs(
                     disclosure=matter.handle,
                 )
             )
-        for statement in statements:
-            if statement.region_heading == matter.region_heading and statement.refers_to_matters:
+        for statement, windows in statement_windows:
+            if statement.region_heading != matter.region_heading or not statement.refers_to_matters:
+                continue
+            detail = (
+                f"{statement.position.lower()} statement of the region: "
+                f"'{statement.reference_text[:60]}'"
+            )
+            for part, (start, end) in enumerate(windows, start=1):
                 needs.append(
                     EvidenceNeed(
                         document_key=document_key,
                         matter_handle=matter.handle,
                         kind="QUALIFICATION",
                         priority=0,
-                        character_start=statement.character_start,
-                        character_end=statement.character_end,
+                        character_start=start,
+                        character_end=end,
                         source_bytes=0,
-                        part=1,
-                        part_count=1,
+                        part=part,
+                        part_count=len(windows),
                         region_heading=matter.region_heading,
-                        detail=(
-                            f"{statement.position.lower()} statement of the region: "
-                            f"'{statement.reference_text[:60]}'"
-                        ),
+                        detail=detail,
                         refers_to_matters=True,
                         family=family,
                         disclosure=matter.handle,
@@ -1555,12 +1581,16 @@ def document_needs(
         elif statement.position == "TRAILING":
             closing[statement.region_heading] = statement
     region_level = {id(s) for s in (*opening.values(), *closing.values())}
-    for statement in statements:
-        windows = _window_ranges(
-            text,
-            ((statement.character_start, statement.character_end),),
-            window_bytes=window_bytes,
-            overlap_bytes=overlap_bytes,
+    for statement, windows in statement_windows:
+        scope = (
+            f"refers to the matters: '{statement.reference_text[:60]}'"
+            if statement.refers_to_matters
+            else "scope not stated"
+        )
+        detail = (
+            f"{statement.position.lower()} statement"
+            + (f" under '{statement.group[:40]}'" if statement.group else "")
+            + f"; {scope}"
         )
         for part, (start, end) in enumerate(windows, start=1):
             if part > 1:
@@ -1571,16 +1601,11 @@ def document_needs(
                 priority = 3
             else:
                 priority = 4 if statement.cued else 6
-            scope = (
-                f"refers to the matters: '{statement.reference_text[:60]}'"
-                if statement.refers_to_matters
-                else "scope not stated"
-            )
             needs.append(
                 EvidenceNeed(
                     document_key=document_key,
                     matter_handle=None,
-                    kind="REGION_STATEMENT" if part == 1 else "CONTINUATION",
+                    kind="REGION_STATEMENT",
                     priority=priority,
                     character_start=start,
                     character_end=end,
@@ -1588,11 +1613,7 @@ def document_needs(
                     part=part,
                     part_count=len(windows),
                     region_heading=statement.region_heading,
-                    detail=(
-                        f"{statement.position.lower()} statement"
-                        + (f" under '{statement.group[:40]}'" if statement.group else "")
-                        + f"; {scope}"
-                    ),
+                    detail=detail,
                     refers_to_matters=statement.refers_to_matters,
                     family=family,
                     disclosure=f"S:{statement.character_start}",
@@ -1893,7 +1914,8 @@ def service_order(
     turn = dict.fromkeys(issuers, 0)
     started: set[str] = set()
     order: list[EvidenceNeed] = []
-    while True:
+    served_any = True
+    while served_any:
         served_any = False
         for issuer in issuers:
             members = by_issuer[issuer]
@@ -1908,8 +1930,6 @@ def service_order(
                     started |= _opens(need)
                 served_any = True
                 break
-        if not served_any:
-            break
     return tuple(order)
 
 

@@ -73,6 +73,8 @@ from .evidence_review_application import (
     ResolvedBookScope,
     ReviewOutcome,
     _CurrentEvidenceSelection,
+    _PreparedAnalystWork,
+    with_analyst_bundles,
 )
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .evidence_source_ways import source_ways
@@ -374,7 +376,9 @@ class EvidenceCroProjector:
         }
         # Eligible earlier readings can support a dossier even when every unit
         # lacks a current analysis. The dossier owner decides their eligibility.
-        dossier = self.app._resolve_review_dossier(chosen)
+        dossier, _cutoff, awaiting = self.app._review_dossier_read(
+            chosen, resolved=resolved, for_review=True
+        )
         if isinstance(dossier, ReviewOutcome) and dossier.disposition in DOSSIER_STANDINGS:
             # A dossier these analyses cannot make is the book's standing, said with its way on;
             # the book's read never fails on it.
@@ -655,7 +659,7 @@ class EvidenceCroProjector:
             # Published analyses would be readable; preparing one is not
             # possible until the source package and runtime are admitted.
             return source_authority_not_admitted(book=book)
-        packets = self._unit_packets(resolved, bound=bound, now=now)
+        packets = self._unit_packets(resolved, bound=bound, now=now, awaiting=awaiting)
         dispositions = {value.disposition for value in selections.values()}
         if packets:
             first = next(iter(packets.values()))
@@ -669,12 +673,13 @@ class EvidenceCroProjector:
                 coverage_progress=progress,
                 source_ways=self._unit_source_ways(chosen, resolved, progress),
             )
+            requests = {
+                **{key: packet.request for key, packet in packets.items()},
+                "preview": bound("EVIDENCE_PREVIEW"),
+            }
             return finish(
                 projection,
-                next_requests={
-                    **{key: packet.request for key, packet in packets.items()},
-                    "preview": bound("EVIDENCE_PREVIEW"),
-                },
+                next_requests=with_analyst_bundles(requests) if current else requests,
                 refresh=True,
             )
         if "EXPIRED" in dispositions or "SUPERSEDED" in dispositions:
@@ -924,6 +929,7 @@ class EvidenceCroProjector:
         bound: Callable[..., dict[str, str]],
         now: datetime,
         exclude: frozenset[str] = frozenset(),
+        awaiting: _PreparedAnalystWork | None = None,
     ) -> dict[str, _UnitPacket]:
         """A packet request per prepared unit whose packet still reads, keyed
         `packet_<unit>`, each beside the cutoff and expiry it was prepared
@@ -933,35 +939,41 @@ class EvidenceCroProjector:
         if adapter is None:
             return {}
         requests: dict[str, _UnitPacket] = {}
-        for task in self.app._run_tasks(resolved.scope):
-            run = adapter.run_of(task)
-            if run is None or adapter.stale_authority(task) is not None:
+        tasks = self.app._run_tasks(resolved.scope) if awaiting is None else (awaiting.task,)
+        for task in tasks:
+            if (awaiting is None and adapter.run_of(task) is None) or adapter.stale_authority(
+                task
+            ) is not None:
                 # A run prepared under authority the Host no longer holds offers no packet, which
                 # the Host would refuse; its rows say so, with the preview.
                 continue
-            states = adapter.unit_states(task)
-            for unit in run.units:
-                key = f"packet_{unit.unit_id}"
-                if (
-                    key in requests
-                    or unit.unit_id in exclude
-                    or states[unit.unit_id]["state"] != "PREPARED"
-                ):
+            units = (
+                awaiting.units
+                if awaiting is not None
+                else tuple(
+                    unit_id
+                    for unit_id, state in adapter.unit_states(task).items()
+                    if state["state"] == "PREPARED"
+                )
+            )
+            for unit_id in units:
+                key = f"packet_{unit_id}"
+                if key in requests or unit_id in exclude:
                     continue
                 try:
-                    evidence_as_of, expires_at = adapter.preparation_window(task, unit.unit_id)
+                    evidence_as_of, expires_at = adapter.preparation_window(task, unit_id)
                 except ValueError:
                     continue
                 if now > expires_at:
                     continue
                 requests[key] = _UnitPacket(
                     request=bound(
-                        "EVIDENCE_PACKET", task_id=str(task.task_id), evidence_unit_id=unit.unit_id
+                        "EVIDENCE_PACKET", task_id=str(task.task_id), evidence_unit_id=unit_id
                     ),
                     evidence_as_of=evidence_as_of.isoformat(),
                     evidence_expires_at=expires_at.isoformat(),
                 )
-        return dict(sorted(requests.items()))
+        return requests
 
     def _coverage_progress(
         self,

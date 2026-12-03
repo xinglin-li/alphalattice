@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
+    projected_feature_frames,
     projected_feature_rows,
 )
 from alphalattice.foundation.market_data_ops.publication import projection
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_storage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel.identity import blake3_digest
+from tests._support.identity_fixtures import fixture_digest
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
 )
@@ -48,7 +52,7 @@ def _frozen_raw_evidence_hash(connection, listing, provider, start, end):
         separators=(",", ":"),
         default=str,
     )
-    return sha256(payload.encode("utf-8")).hexdigest()
+    return blake3_digest(payload.encode("utf-8"))
 
 
 def test_one_read_for_every_listing_equals_each_listings_own_read(
@@ -81,8 +85,8 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
                 [
                     f"r{revision}",
                     session,
-                    "a" * 64,
-                    "b" * 64,
+                    fixture_digest("a"),
+                    fixture_digest("b"),
                     datetime(2026, 7, 1, tzinfo=UTC),
                     listing,
                 ],
@@ -152,7 +156,7 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
         connection.execute(
             "UPDATE raw_daily_bar_current SET payload_hash = ? "
             "WHERE listing_id = ? AND provider = ? AND session_date = ?",
-            ["c" * 64, first, provider, first_session],
+            [fixture_digest("c"), first, provider, first_session],
         )
         after = feature.feature_source_inputs_by_listing(
             starts, through=through, _connection=connection
@@ -164,7 +168,25 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
         )
         assert all(after[key].raw_hash == before[key].raw_hash for key in before if key != first)
 
-    source = together[first]
+    source = after[first]
+    projected = projected_feature_rows(source)
+    columns = ("session_date", "open_split_adjusted", "cash_dividend")
+    ((listing, table, raw_hash, action_hash),) = projected_feature_frames(
+        feature, manifest, (first,), through=through, start=starts[first][1]
+    )
+    assert (listing, raw_hash, action_hash) == (first, source.raw_hash, source.action_hash)
+    assert table.to_pylist() == [{name: row[name] for name in columns} for row in projected]
+    partial = replace(source, adjusted_close=source.adjusted_close.slice(1))
+    with pytest.raises(ValueError, match="does not cover the feature input sessions"):
+        projected_feature_rows(partial)
+    available = projected_feature_rows(replace(partial, allow_missing_adjusted=True))
+    assert math.isnan(available[0]["provider_adjusted_close"])
+    assert available[1:] == projected[1:]
+    outside = source.adjusted_close.slice(0, 1).set_column(
+        0, "session_date", pa.array([through + timedelta(days=1)], pa.date32())
+    )
+    with pytest.raises(ValueError, match="does not cover the feature input sessions"):
+        projected_feature_rows(replace(source, adjusted_close=outside, allow_missing_adjusted=True))
     in_window = CorporateActionEvent(
         first, provider, first_session, "CASH_DIVIDEND", cash_amount=0.1
     )

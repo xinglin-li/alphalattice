@@ -19,25 +19,28 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any, Final
+from typing import Any, Final, Literal
+from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.environment import (
-    package_versions,
-)
+from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
+from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
 from alphalattice.kernel.resources import cpu_width
 
-SCHEMA_VERSION: Final = 16
+SCHEMA_VERSION: Final = 17
+_SQLITE_HEADER_BYTES: Final = 100
 """`PRAGMA user_version` of the databases this code creates; it refuses any other. A change to
 any schema file, or to how world derives the rows a root holds, takes the next number, so a root
 an earlier build made is refused by name."""
@@ -53,6 +56,8 @@ SPEC_FIELDS: Final = {
 """Each seed list's definition family and the fields its rows keep as their spec."""
 LAKE_THREAD_CEILING: Final = 8
 """The lake's small statements pay more in fan-out past eight than their scans gain."""
+COMPARE_BLOCK_BYTES: Final = 1_048_576
+"""How much of a held file `link_body` reads at a time to compare it with the expected bytes."""
 READ_AHEAD: Final = 0
 """Scan jobs an instance opened over the lake reads ahead of decoding: none. DuckDB's default is
 bounded only by memory, and each queued job holds its Parquet file open. The lake's files are many
@@ -147,46 +152,220 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
     yield from statements(schema_text("views.sql"))
 
 
-def _database(path: Path, build) -> bool:
-    """Whether the database at `path` was made now: built whole under a temporary name and moved
-    into place, so a crash leaves none or all of it. An existing one is only read, and refused
-    unless it is this schema's version; the read is immutable, so a WAL database gains no -shm or
-    -wal file."""
-    if path.exists():
-        uri = f"file:{path.as_posix()}?mode=ro&immutable=1"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+def require_log_schema(path: Path, connection: sqlite3.Connection | None = None) -> None:
+    """Refuse another log format before a writable open or attachment.
+
+    The user version is committed in the main database before the log is published and never
+    changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
+    Before admitting a log, still check its version through SQLite's live read lock and WAL.
+    """
+    with path.open("rb") as stream:
+        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
+    found = (
+        int.from_bytes(header[60:64], "big", signed=True)
+        if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
+        else None
+    )
+    if found in (None, SCHEMA_VERSION):
+        if connection is None:
+            uri = sqlite_read_only_uri(path.absolute())
+            with closing(sqlite3.connect(uri, uri=True)) as reader:
+                found = reader.execute("PRAGMA user_version").fetchone()[0]
+        else:
             found = connection.execute("PRAGMA user_version").fetchone()[0]
-        if found != SCHEMA_VERSION:
-            raise DataError(
-                f"{path} is schema version {found}; this product reads version {SCHEMA_VERSION}",
-                code="data_layer.schema_mismatch",
-            )
+    if found != SCHEMA_VERSION:
+        raise DataError(
+            f"{path} is schema version {found}. This product reads version {SCHEMA_VERSION}. "
+            "Open it with the original release, or start a fresh data root to use this version.",
+            code="data_layer.schema_mismatch",
+        )
+
+
+def make_body_directory(path: Path) -> None:
+    """Create a body folder and sync its new entries on POSIX, or remove them on refusal."""
+    if os.name == "nt":
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    if path.is_dir():
+        return
+    missing = [path]
+    for parent in path.parents:
+        if parent.is_dir():
+            break
+        missing.append(parent)
+    created = []
+    try:
+        for directory in reversed(missing):
+            try:
+                directory.mkdir()
+            except FileExistsError:
+                if not directory.is_dir():
+                    raise
+            else:
+                created.append(directory)
+        for directory in missing:
+            fsync_directory(directory.parent)
+    except BaseException:
+        for directory in reversed(created):
+            directory.rmdir()
+        raise
+
+
+def sync_body(body: Path) -> None:
+    """Make a closed staged body and its directory entry durable before it is named."""
+    with body.open("r+b", buffering=0) as handle:
+        os.fsync(handle.fileno())
+    fsync_directory(body.parent)
+
+
+def publish_body(
+    staged: Path, target: Path, *, manifest: str | None = None, synced: bool = False
+) -> None:
+    """Publish a staged body or generation. A log writer syncs before it records the body."""
+    if not synced:
+        sync_body(staged if manifest is None else staged / manifest)
+    if manifest is None:
+        os.replace(staged, target)
+    else:
+        os.rename(staged, target)
+    fsync_directory(target.parent)
+
+
+def stage_body_copy(
+    source: Path, staged: Path, *, verify: Callable[[Path], None] | None = None
+) -> None:
+    """Copy to a durable stage, verifying the copied bytes when the body owner supplies a seal."""
+    try:
+        shutil.copyfile(source, staged)
+        if verify is not None:
+            verify(staged)
+        sync_body(staged)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
+    """Copy through a durable sibling and publish it under the final name."""
+    make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+    stage_body_copy(source, staged, verify=verify)
+    try:
+        publish_body(staged, target, synced=True)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def link_body(
+    source: Path,
+    target: Path,
+    *,
+    verify: Callable[[Path], None] | None = None,
+    equal_to: bytes | memoryview | None = None,
+) -> bool:
+    """Name a published body again: a link verified and synced before it is named, where the
+    volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
+    published body in place, so a link holds its bytes. A link shares its body's permissions, so
+    the write-open is the body's own, taken before any link: any refusal of it (a read-only
+    attribute, an ACL that withholds writes, a read-only mount) leaves no link, which Windows could
+    not remove from a read-only body without changing the body, and the body is copied with its
+    permissions kept. Only that open falls back: a verification, sync or publication error
+    raises. With `equal_to`, a body whose bytes are not exactly those is named nowhere and the
+    answer is False, compared block by block so no second body is held; True once named."""
+    if equal_to is not None and not _holds(source, equal_to):
+        return False
+    make_body_directory(target.parent)
+    try:
+        written = source.open("r+b", buffering=0)  # the durable write-open the link would need
+    except OSError:  # any refusal of the write-open: a permission, an ACL, a read-only mount
+        copy_body(source, target, verify=verify)
+        return True
+    with written:
+        staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+        try:
+            os.link(source, staged)
+        except OSError:  # another volume, or a file system without links
+            copy_body(source, target, verify=verify)
+            return True
+        try:
+            if verify is not None:
+                verify(staged)
+            os.fsync(written.fileno())  # the link's body: one file under two names
+            fsync_directory(staged.parent)
+            publish_body(staged, target, synced=True)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+    return True
+
+
+def _holds(path: Path, expected: bytes | memoryview) -> bool:
+    """Whether a file's bytes are exactly `expected`, read in bounded blocks."""
+    view, offset = memoryview(expected).cast("B"), 0
+    with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size != len(view):
+            return False
+        for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
+            if block != view[offset : offset + len(block)]:
+                return False
+            offset += len(block)
+    return offset == len(view)
+
+
+def _database(path: Path, build) -> bool:
+    """Whether the log was made now, built whole before it moves into place."""
+    if path.exists():
+        require_log_schema(path)
         return False
     partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
     partial.unlink(missing_ok=True)
     with closing(sqlite3.connect(partial, isolation_level=None)) as connection:
         build(connection)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-    os.replace(partial, path)
+    publish_body(partial, path)
     return True
+
+
+EXTENSION_REPAIR: Final = {
+    "checkout": "Restore the locked data dependencies with uv sync --locked --extra data.",
+    "uvx": "Run your uvx launch again with --reinstall after uvx, which rebuilds its environment; "
+    "a uv cache on a deep path (UV_CACHE_DIR) can make an extension's file name too long to load.",
+    "wheel": "Reinstall this release as you installed it, with uv tool install --reinstall and "
+    "its runtime requirements and overrides.",
+    "windows_wheel_long_path": (
+        "The extension path is too long for Windows. In PowerShell set "
+        r'$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"'
+        ". From the release files' directory, run "
+        "uv tool install --reinstall --python 3.14 <release-wheel> "
+        "--with-requirements alphalattice-runtime-requirements.txt "
+        "--constraints alphalattice-runtime-requirements.txt "
+        "--overrides alphalattice-runtime-overrides.txt, replacing <release-wheel> "
+        "with the same wheel's filename."
+    ),
+}
+"""A data extension's repair by installation (`project_layout.installation`): only a checkout
+has the locked environment `uv sync` restores."""
 
 
 def load_extensions(connection) -> None:
     """Load engine-matched binaries from the installed wheels, never INSTALL or a repository."""
     import duckdb  # lazy: data is optional; log creation works without DuckDB
 
-    version = dict(package_versions(("duckdb",)))["duckdb"]
-    for name in ("sqlite_scanner", "ducklake"):
-        path = resources.files(f"duckdb_extension_{name}").joinpath(
-            "extensions", f"v{version}", f"{name}.duckdb_extension"
-        )
-        quoted = str(path).replace("\\", "/").replace("'", "''")
+    for name, quoted in ducklake_extensions():
         try:
             connection.execute(f"LOAD '{quoted}'").complete()
         except duckdb.Error as error:
+            kind = installation()
+            if (
+                kind == "wheel"
+                and os.name == "nt"
+                and "filename or extension is too long" in str(error).casefold()
+            ):
+                kind = "windows_wheel_long_path"
+            repair = EXTENSION_REPAIR[kind]
             raise DataError(
-                f"The installed {name} extension could not load. "
-                "Restore the locked data dependencies with uv sync --locked --extra data.",
+                f"The installed {name} extension could not load. {repair}",
                 code="data_layer.extension_unavailable",
             ) from error
 
@@ -220,9 +399,8 @@ def sqlite_read_only_uri(path: PurePath) -> str:
 
 
 def configure_read_cache(connection: Any) -> None:
-    """Keep local Parquet data and its metadata in DuckDB's own caches."""
+    """Keep Parquet metadata in DuckDB and reuse the OS cache for local file data."""
     connection.execute("SET parquet_metadata_cache = true").complete()
-    connection.execute("SET cache_local_files = true").complete()
 
 
 def lake_thread_config(threads: int | None = None) -> dict[str, int]:
@@ -231,7 +409,9 @@ def lake_thread_config(threads: int | None = None) -> dict[str, int]:
     return {"threads": width, "async_threads": width}
 
 
-def duckdb_session(root: Path, *, threads: int | None = None) -> Any | None:
+def duckdb_session(
+    root: Path, *, threads: int | None = None, owner_lifetime: bool = False
+) -> Any | None:
     """An in-memory DuckDB session with the SQLite scanner and DuckLake loaded from their installed
     wheels, every download off; None without the data extra. The caller closes it."""
     try:
@@ -240,6 +420,7 @@ def duckdb_session(root: Path, *, threads: int | None = None) -> Any | None:
         return None
     connection = storage.connect(
         storage.MEMORY,
+        owner_lifetime=owner_lifetime,
         config={
             "extension_directory": str(root / "extensions"),
             "autoinstall_known_extensions": False,
@@ -270,14 +451,61 @@ def enable_catalog_wal(root: Path) -> None:
             )
 
 
-def attach_catalog(connection: Any, root: Path) -> None:
-    """Attach the writable catalog to an instance whose extensions are already loaded."""
+def hold_catalog(root: Path) -> sqlite3.Connection | None:
+    """An idle connection that keeps the writable catalog open between its writer's transactions,
+    on Windows; None elsewhere. Close it after the writer.
+
+    DuckDB's SQLite extension opens the catalog for each transaction and closes it after, and the
+    last connection to close a WAL database checkpoints it: on Windows three more FlushFileBuffers
+    after each commit's own. Held open, holding no transaction, it leaves the checkpoint to SQLite's
+    automatic one and to its own close; each commit is synced as before. Only Windows, where locks
+    belong to a handle: on POSIX one process's locks never conflict, so it would not keep a close
+    from being the last, and a second SQLite library closing a descriptor drops the other's locks.
+    """
+    if os.name != "nt":
+        return None
+    path = root / "machine" / "catalog.sqlite"
+    # The port's close may run on another thread than its open; the connection is never used.
+    held = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    try:
+        held.execute("SELECT count(*) FROM sqlite_master").fetchone()  # opens the WAL index
+    except BaseException:
+        held.close()
+        raise
+    return held
+
+
+def attach_catalog(
+    connection: Any,
+    root: Path,
+    *,
+    name: Literal["lake", "read_lake"] = "lake",
+    read_only: bool = False,
+) -> None:
+    """Attach the catalog at its own root with the extensions already loaded."""
     catalog_path = sql_path(root / "machine" / "catalog.sqlite")
     data = sql_path(root / "data")
-    connection.execute(
-        f"ATTACH 'ducklake:sqlite:{catalog_path}' AS lake"
-        f" (DATA_PATH '{data}/', DATA_INLINING_ROW_LIMIT 1000)"
-    ).complete()
+    mode = "READ_ONLY" if read_only else "DATA_INLINING_ROW_LIMIT 1000"
+    try:
+        connection.execute(
+            f"ATTACH 'ducklake:sqlite:{catalog_path}' AS {name} (DATA_PATH '{data}/', {mode})"
+        ).complete()
+    except Exception as error:
+        from duckdb import Error  # lazy: only a DuckLake error can name the stored path
+
+        if not isinstance(error, Error):
+            raise
+        _, mismatch, recorded = str(error).partition(
+            'does not match existing data path in the catalog "'
+        )
+        if not mismatch:
+            raise
+        original_data, _, _ = recorded.rpartition('".')
+        raise DataError(
+            f"The data root at {root} has a catalog bound to {original_data}. "
+            f"Point {DATA_ROOT_ENV} at the original root or restore a machine backup here.",
+            code="data_layer.root_moved",
+        ) from error
 
 
 def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bool | None:
@@ -289,7 +517,7 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
     path = root / "machine" / "catalog.sqlite"
     if path.exists():
         return False
-    connection = duckdb_session(root) if owner is None else owner.cursor()
+    connection = duckdb_session(root) if owner is None else storage.cursor(owner)
     if connection is None:
         return None
     attached = created = False
@@ -298,26 +526,24 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
         attach_catalog(connection, root)
         attached = True
         connection.execute("USE lake").complete()
-        # Each run of DDL commits once, in file order: a DuckLake commit per statement made a
-        # catalog in two seconds. An option call stands alone, after its schema or table commits.
-        run: list[str] = []
-        for statement in [*statements(schema_text("catalog.sql")), None]:
-            if statement is not None and not statement.upper().startswith("CALL "):
-                run.append(statement)
-                continue
-            if run:
-                connection.execute("BEGIN TRANSACTION").complete()
-                for ddl in run:
-                    connection.execute(ddl).complete()
-                connection.execute("COMMIT").complete()
-                run = []
-            if statement is not None:
-                connection.execute(statement).complete()
+        # Three commits, each in file order: every schema, then every table, then every option
+        # call. A table made in its schema's own commit is stored at the absolute data path, so a
+        # backup or copy of the root would read the first root's files; made after it, its path
+        # stays relative to the root's. A commit per statement made a catalog in two seconds.
+        written = statements(schema_text("catalog.sql"))
+        runs: dict[str, list[str]] = {"CREATE SCHEMA": [], "": [], "CALL ": []}
+        for statement in written:
+            kind = next((kind for kind in runs if kind and statement.upper().startswith(kind)), "")
+            runs[kind].append(statement)
+        for run in runs.values():
+            with storage.transaction(connection):
+                for statement in run:
+                    connection.execute(statement).complete()
         created = True
     finally:
         connection.close()
         if owner is not None and attached and not (keep_attached and created):
-            with closing(owner.cursor()) as detach:
+            with closing(storage.cursor(owner)) as detach:
                 detach.execute("DETACH lake").complete()
     return True
 
@@ -325,7 +551,6 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
 def catalog_matches(lake: Any, *, name: str = "lake") -> None:
     """Refuse catalog tables whose columns differ from catalog.sql.
 
-    Older 0.2.8 roots may lack an additive results table until its writer opens it.
     Tables a later step adds (a feature set's) are not catalog.sql's and are not compared.
     """
     declared = {
@@ -341,18 +566,11 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
         (name,),
     ).fetchall():
         held.setdefault(f"{schema}.{table}", []).append(column)
-    moved = sorted(
-        name
-        for name, columns in declared.items()
-        if held.get(name) != columns
-        and not (
-            name in {"results.validation_receipt", "results.sector_evaluation"} and name not in held
-        )
-    )
+    moved = sorted(name for name, columns in declared.items() if held.get(name) != columns)
     if moved:
         raise DataError(
             f"the data root's catalog was made by another catalog schema ({', '.join(moved)}"
-            " differ); it is never migrated in place: admit its workspaces into a new data root",
+            " differ). To use this version, start a fresh data root.",
             code="data_layer.schema_mismatch",
         )
 
@@ -360,10 +578,16 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
 def create_data_root(path: Path) -> DataRoot:
     """Make the data root at `path`, or find it whole; running it again changes nothing."""
     created = []
-    for folder in FOLDERS:
-        if not (path / folder).is_dir():
-            (path / folder).mkdir(parents=True, exist_ok=True)
+    machine = path / "machine"
+    if not machine.is_dir():
+        make_body_directory(machine)
+        created.append("machine")
+    made_log = _database(machine / "log.sqlite", build_log)
+    for folder in FOLDERS[1:]:
+        directory = path / folder
+        if not directory.is_dir():
+            make_body_directory(directory)
             created.append(folder)
-    if _database(path / "machine" / "log.sqlite", build_log):
+    if made_log:
         created.append("machine/log.sqlite")
     return DataRoot(path=path, created=tuple(created))

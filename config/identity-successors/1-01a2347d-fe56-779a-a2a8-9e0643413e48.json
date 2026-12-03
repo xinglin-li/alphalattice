@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7c40c87cec082f4f749e99873852c9c0ef29612c6ae34faeacfff55186a4af12",
+   "successor": "blake3:a4b18e55e530dd8ad4903ba8b43128af9ffad15cde5ea9d6800487900ec5ab73",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:afa109804944e16f159397200b44aef05ec1f62fa553294d169c56c6b3bcacb3",
+   "successor": "blake3:0c0180739a777069f6e57f3067179c1cc6d1b35eae7aa5a8b0f2ed8954f49625",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:09d74cd9f3ff08c9c83aa55909e96483c4cfb67395462fb9daebca6491d851ea",
+   "successor": "blake3:77d16b8a8d64a7a6110941e082351419c13c5b30581b0f077ed84d76c84bc8c9",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6effd0b8f0195db788d414ce7398f5eb8c87ae1575fe04581c795d2360a334c5",
+   "successor": "blake3:e8da6fe8d5e36df46b0b3d337a174f5ba7a4d32b4bd603f430fc345771835b5a",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:cf178bef825d421c2f6febc1a059bbb719b07f17103c6498f10332d22c13fcae",
+   "successor": "blake3:49de421c867e99a0a802d588641ed2d4b5905062a1dd0bd062eb89cace1bf015",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:87c09195b2abb0ef9acb6378d15dfe702c90b34a950fe20725b3511736ac8e64",
+   "successor": "blake3:7e694a49354179536b72650ea6ab07382361fb86f9983bed22bfc11eb8cb2afe",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:6fd505a2ac62fcd9660b4dfe5e19c2d3deba3db81d263734ea08de0b2b0d05e7",
+   "successor": "blake3:e5e326c3ea64c50a9d79e17894364f6db653b13ad9e53b1ccd5f9e8366e8c408",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:feee1d9815ae9fbc2ebb391a5a1123e90ef8cef63e4882f498275054992bdd36",
+   "successor": "blake3:042f67a379b2ce5f99336827ed40e50e8fd933a0ddba0064a2fcc0253d1feded",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f5e5357373ec47655436a9ff5707a5fe6c149ce5d732bfdb53e43523ff080556",
+   "successor": "blake3:ee87b2508aa9cb116860b1d043c750a8bfec6e9fb83c2ed58a80e04b8c1c7dcf",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:aa2b1e0d8d28bb5bd4a2af4ef00f5c2350aa6bd79019d464118b8c4756e6cec4",
+   "successor": "blake3:305b942db0db83752e155ec1d91c596001548dca410840b2aeb4e695aa72fcc5",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:9fa85c5b20e5f9b03621000b34fd9b1813f5930292846fc66b86c2d503e8974d",
+   "successor": "blake3:a4b83f4a713b826e4c49eef55cda4b0a680b5f829e558fda731d1c1ba81a5484",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0ff38a40177648c822974dfc231daa6a24b60493c0520763855f52594e4a42e7",
+   "successor": "blake3:201fa67ea100ff0ee43be7a18e01e2dc15c10449c708994e391ac908f530405e",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:15ab732c215247219714159c64455d0c5df18efb73bdb2767bbd012bb13eacb3",
+   "successor": "blake3:1cac5bffe956cfc730b57b840d4e996761b5b06fabcd06e0977fa6e12d3e888c",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:cb3b08b3b47f37af91aa09a51351da7e0931df6a0e1bd933e6c51ed5da5b6d3d",
+   "successor": "blake3:f2dae924b3b0e03546d5fe26b7c31d828d5f52671cba8c11e3ea5127595cf8c4",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:493889793b112f3573160c506e1d929e8f97379bf642c479884479a9461c924c",
+   "successor": "blake3:2a27c0dadfed9873ca3adc4178abd8808b9d342522a59342eebf5e6c27b625f0",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:ca487996b6bcebe3d4bb2f15e769652b46e661e377b486d83f89a9e425488d4e",
+   "successor": "blake3:4db94f3f8527ba4bf42d29110c4010c341831bab582750ed7e01d782d19d054b",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:ca487996b6bcebe3d4bb2f15e769652b46e661e377b486d83f89a9e425488d4e",
+   "successor": "blake3:4db94f3f8527ba4bf42d29110c4010c341831bab582750ed7e01d782d19d054b",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:67d75cfa69afd9f61e7cff1a4b01371fba83c41c65d55eae0bc7015ea30306ac",
+   "successor": "blake3:88b90cac7fcb32a3cf63036d555a9bda9c950086b5b5d98ac97023c1e7626da6",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:1419b268e0b019d0599045bea0a82422645762b0676a1074195a6876690d755f",
+   "successor": "blake3:ff25b9c6ddab1cdabdb98790846e597ba66c3854e1e97cd94ea53861daa241a7",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:be4e433df37b20bd48b7a02f7a05435e9ef00829a04569acbeb8744f4f42bd25",
+   "successor": "blake3:90444f6637aa21117af0cdf6570a43ea1b09d006ff6dd145d32f1e4e9f776541",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:dc1c7e5c482d4a1e11871ceec8a1b344160f8766d05d55843673a84a5c07f465",
+   "successor": "blake3:2ef9a78fd999b04facc2b18858d11988a920a8a30e6912bbfe67dee54b18ae50",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:6365a8e67454392d1cb772486f7ea47330d227f31f0f2cf1bd0f69783f34f988",
+   "successor": "blake3:d56a6f23bb5e86c2fa3cc2f22dfb19c3d3a1c5603238afd0e6927966426a613c",
+   "change": "Table hashes read values, not file bytes, and stay fixed per process",
+   "reason": "Equal values: table content hashes read logical values, a closure is held once per process, and the source identity ignores the order of independent imports. Twenty-two roles take new implementation identities. A workspace sealed before the change and taken through the upgrade and a Daily stores no body twice. A clean replay on fresh development workspaces compared 47,370 records across 11 listing families, all equal. Since then only tests, a reuse counter and the successor record changed, beside develop's merges, which move no value."
+  }
+ ]
+}

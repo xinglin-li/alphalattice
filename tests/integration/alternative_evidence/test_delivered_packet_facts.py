@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.evidence.alternative_evidence.analysis.packet import (
-    EVIDENCE_QUERY_PROGRAM_ID,
     QUERY_TOP_K,
+    query_program_hash,
 )
 from tests.alternative_evidence_desk.document_intelligence_support import _open_recorded
 from tests.alternative_evidence_desk.planted_corpus import _recorded_document
@@ -92,7 +92,7 @@ def test_a_quiet_issuer_keeps_its_places_beside_a_verbose_one(tmp_path: Path) ->
     assert len(operations.hit_span_handles) > QUERY_TOP_K, "per-issuer twenties, not one twenty"
     assert any("18 percent" in text for text in _delivered(spans, "AAPL"))
     assert len(_delivered(spans, "MSFT")) >= 10
-    assert receipt.query_program_hash and EVIDENCE_QUERY_PROGRAM_ID.endswith("v3")
+    assert receipt.query_program_hash == query_program_hash()
 
 
 def test_compliance_and_non_compliance_are_two_facts(tmp_path: Path) -> None:

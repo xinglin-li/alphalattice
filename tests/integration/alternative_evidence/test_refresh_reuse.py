@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.evidence.alternative_evidence.analysis import packet
 from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     AlternativeEvidenceRetrievalAccessReceipt,
 )
@@ -35,6 +36,8 @@ from alphalattice.evidence.alternative_evidence.runtime.service import (
 )
 from alphalattice.evidence.alternative_evidence.sources import sec_edgar
 from alphalattice.foundation.data_layer import history
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.incremental_acquisition_support import (
     AAPL,
     LATER_EIGHT_K,
@@ -260,7 +263,7 @@ def test_a_changed_source_reuses_the_unchanged_derivations_and_selects_afresh(
 
         other_policy = SealedSelections(
             runtime.artifacts,
-            selection_policy_hash="f" * 64,
+            selection_policy_hash=fixture_digest("changed selection policy"),
             program_hash=first["receipt"].query_program_hash,
         )
         production = first["request"].matter_selection_id
@@ -379,7 +382,7 @@ def test_a_reused_selection_is_the_span_set_the_receipt_names(
         receipt = first["receipt"]
         assert receipt.span_set_hash is not None
         store = runtime.artifacts
-        named = store.root / "resolved-span-sets" / f"{receipt.span_set_hash}.json"
+        named = store.root / "resolved-span-sets" / f"{blake3_filename(receipt.span_set_hash)}.json"
         assert named.is_file()
         original_bytes = named.read_bytes()
         substitute = _shifted_span_set(runtime, first)
@@ -513,9 +516,10 @@ def test_an_unchanged_refresh_reuses_a_sealed_selection_without_building_its_ind
         assert runtime.artifacts.exists("retrieval-generations", built.generation_hash)
         # A request under another policy hash builds and selects afresh.
         policy = runtime.analysis_policy_hash
-        monkeypatch.setattr(runtime, "analysis_policy_hash", "0" * 64)
+        policy_hash = fixture_digest("changed analysis policy")
+        monkeypatch.setattr(runtime, "analysis_policy_hash", policy_hash)
         runtime.sealed_selections = SealedSelections(
-            runtime.artifacts, selection_policy_hash="0" * 64, program_hash=query_program_hash()
+            runtime.artifacts, selection_policy_hash=policy_hash, program_hash=query_program_hash()
         )
         third = refresh(NOW + timedelta(hours=2))
         assert len(builds) == 3 and sessions.opened == 2  # the control build above, then this
@@ -527,7 +531,9 @@ def test_an_unchanged_refresh_reuses_a_sealed_selection_without_building_its_ind
         # A named span set that is not the one delivered: refused by name at
         # the build stage, never taken for a miss.
         named = (
-            runtime.artifacts.root / "resolved-span-sets" / f"{first['receipt'].span_set_hash}.json"
+            runtime.artifacts.root
+            / "resolved-span-sets"
+            / f"{blake3_filename(first['receipt'].span_set_hash)}.json"
         )
         original = named.read_bytes()
         substitute = _shifted_span_set(runtime, first)
@@ -542,7 +548,7 @@ def test_an_unchanged_refresh_reuses_a_sealed_selection_without_building_its_ind
         runtime.close()
 
 
-@pytest.mark.parametrize("scan", ["ascending", "descending"])
+@pytest.mark.parametrize("scan", ["ascending", "descending", "earlier-program"])
 def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str
 ) -> None:
@@ -550,12 +556,21 @@ def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
 
     _Extractions(monkeypatch)
     transport = _transport()
+    with monkeypatch.context() as program:
+        if scan == "earlier-program":
+            program.setattr(
+                packet, "EVIDENCE_QUERY_PROGRAM_ID", "alternative-evidence.query-program.v3"
+            )
+        runtime = _runtime(tmp_path)
+        try:
+            first = _prepare(runtime, transport, as_of=NOW)
+            second = _prepare(
+                runtime, transport, as_of=NOW + timedelta(hours=1), registry=first["registry"]
+            )
+        finally:
+            runtime.close()
     runtime = _runtime(tmp_path)
     try:
-        first = _prepare(runtime, transport, as_of=NOW)
-        second = _prepare(
-            runtime, transport, as_of=NOW + timedelta(hours=1), registry=first["registry"]
-        )
         assert second["receipt"].reused_from_receipt_hash == first["receipt"].receipt_hash
         assert second["receipt"].span_set_hash != first["receipt"].span_set_hash
 
@@ -573,6 +588,17 @@ def test_a_fresh_index_holds_the_origin_whatever_the_scan_order(
             generation=second["generation"],
             matter_selection_id=second["request"].matter_selection_id,
         )
+        if scan == "earlier-program":
+            assert fresh.spans_of(first["receipt"]) == first["spans"]
+            assert found is None
+            current, _spans = runtime.select_evidence(
+                request=second["request"],
+                document_set=second["document_set"],
+                generation=second["generation"],
+            )
+            assert current.query_program_hash == query_program_hash()
+            assert current.reused_from_receipt_hash is None
+            return
         assert found is not None
         assert found[0].receipt_hash == first["receipt"].receipt_hash
         assert fresh.scanned == 2

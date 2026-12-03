@@ -92,8 +92,7 @@ from alphalattice.kernel.door import (
     answer_bytes,
     refusal_fields,
 )
-from alphalattice.kernel.identity import integrity_sha256
-from alphalattice.protocols.research_authoring.selection import rewrite_in_declaration_dialect
+from alphalattice.kernel.identity import integrity_sha256_browser_style
 
 if TYPE_CHECKING:
     from socket import socket
@@ -190,6 +189,8 @@ class Route:
     """Native signal and catalog workspace id, supplied together by the serving Host."""
     traced: bool = True
     """Whether a client's call opens a step span; a call's own end opens none."""
+    workspace_admission: bool = True
+    """Whether the transport admits this route before calling its handler."""
 
     def admits_read(self, operation: object, declared_reads: Collection[str]) -> bool:
         """Recognize a registered read or the bounded carrier at its authenticated door."""
@@ -349,6 +350,7 @@ class LocalWebApplication:
         session: bool = False,
         otlp: tuple[str, str] | None = None,
         traced: bool = True,
+        workspace_admission: bool = True,
     ) -> Callable[
         [Callable[[Mapping[str, list[str]], dict[str, Any]], object]],
         Callable[[Mapping[str, list[str]], dict[str, Any]], object],
@@ -364,6 +366,7 @@ class LocalWebApplication:
                 cookie (the session read, which hands that browser its token).
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
+            workspace_admission: Whether the transport handles workspace admission for the route.
 
         Returns:
             A decorator that records the handler without changing it.
@@ -381,6 +384,7 @@ class LocalWebApplication:
                 session=session,
                 otlp=otlp,
                 traced=traced,
+                workspace_admission=workspace_admission,
             )
             return handler
 
@@ -692,7 +696,7 @@ class LocalWebApplication:
             action = partial(route.handler, admitted.query, payload)
             operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
-            if self.admission is not None:
+            if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)
             if admitted.call is not None and route.traced and not route.otlp:
                 record(admitted.call, admitted.provenance)
@@ -739,6 +743,10 @@ class LocalWebApplication:
         if isinstance(answer, dict) and isinstance(answer.get("yaml"), str):
             # An exported declaration must read back as it was written. Until W12 moves
             # each exporter onto `dump_declaration`, the answer is rewritten here, once.
+            from alphalattice.protocols.research_authoring.selection import (  # lazy: exports
+                rewrite_in_declaration_dialect,
+            )
+
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
         return LocalWebResponse(
             HTTPStatus.OK,
@@ -795,7 +803,7 @@ def report_policy(page: str) -> str:
     """
     digests = [
         "'sha256-"
-        + base64.b64encode(integrity_sha256(block.encode("utf-8")).digest()).decode()
+        + base64.b64encode(integrity_sha256_browser_style(block.encode("utf-8"))).decode()
         + "'"
         for block in re.findall(r"<style[^>]*>(.*?)</style>", page, flags=re.DOTALL)
     ]
@@ -984,15 +992,15 @@ def bind_browser_safe[B: _Bound](bind: Callable[[], B], *, assigned: bool) -> B:
     """
     refused: list[B] = []
     try:
-        while True:
-            server = bind()
-            if (
-                not assigned
-                or int(server.server_address[1]) not in BROWSER_REFUSED_PORTS
-                or len(refused) >= BROWSER_SAFE_REBINDS
-            ):
-                return server
+        server = bind()
+        while (
+            assigned
+            and int(server.server_address[1]) in BROWSER_REFUSED_PORTS
+            and len(refused) < BROWSER_SAFE_REBINDS
+        ):
             refused.append(server)
+            server = bind()
+        return server
     finally:
         for held in refused:
             held.server_close()

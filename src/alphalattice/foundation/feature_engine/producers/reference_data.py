@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid5
 
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
@@ -38,10 +43,13 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import blake3_filename
 from alphalattice.kernel.resources import worker_width
 
 _REFERENCE_NAMESPACE = UUID("15bf0e17-4d4f-4a5e-8aae-026a01aa7f0d")
 SPY_REFERENCE_ID = "SPY"
+# State Street's published inception date for SPY.
+_SPY_MANIFEST_AS_OF = date(1993, 1, 22)
 SECTOR_SOURCE = "YAHOO_CURRENT_SECTOR"
 SECTOR_BUCKET_ID = "yahoo-current-sector"
 
@@ -58,7 +66,8 @@ class MarketReference:
     @classmethod
     def spy(cls, parent: UniverseManifest) -> MarketReference:
         """Derive the SPY reference manifest from the parent market profile."""
-        listing_id = str(uuid5(_REFERENCE_NAMESPACE, f"{parent.profile.market_profile_id}:SPY"))
+        profile = replace(parent.profile, manifest_as_of=_SPY_MANIFEST_AS_OF)
+        listing_id = str(uuid5(_REFERENCE_NAMESPACE, f"{profile.market_profile_id}:SPY"))
         listing = ManifestListing(
             listing_id=listing_id,
             symbol="SPY",
@@ -69,14 +78,13 @@ class MarketReference:
             {
                 "kind": "market-reference",
                 "reference": SPY_REFERENCE_ID,
-                "profile": parent.profile.market_profile_id,
-                "provider": parent.profile.provider,
+                "profile": asdict(profile),
                 "listing": listing.__dict__,
             }
         )
         manifest = UniverseManifest(
-            manifest_id=f"{parent.profile.market_profile_id}:market-reference:SPY",
-            profile=parent.profile,
+            manifest_id=f"{profile.market_profile_id}:market-reference:SPY:{blake3_filename(revision)}",
+            profile=profile,
             listings=(listing,),
             revision_sha256=revision,
             universe_membership_basis="MARKET_REFERENCE_ONLY",
@@ -124,10 +132,10 @@ class MarketReferenceMaintainer:
         if parent_range is None:
             return ReferenceRefreshOutcome("blocked", None, "feature.parent_raw_history_missing")
         start = parent_range[0]
-        bars = self.market_data.raw_bars(reference.listing_id, through=as_of_session)
-        full_backfill = not bars or bars[0].session_date > parent_range[0]
-        if bars and not full_backfill:
-            start = max(start, bars[-1].session_date - timedelta(days=45))
+        known = self.market_data.raw_bar_sessions(reference.listing_id, through=as_of_session)
+        full_backfill = not known or known[0] > parent_range[0]
+        if known and not full_backfill:
+            start = max(start, known[-1] - timedelta(days=45))
         payload = None
         hydration = None
         last_error: ProviderFetchError | None = None
@@ -174,8 +182,10 @@ class MarketReferenceMaintainer:
                     ),
                     observed_at=observed_at,
                 )
-                bars = self.market_data.raw_bars(reference.listing_id, through=as_of_session)
-                if not bars:
+                bars = self.market_data.raw_bar_tables(
+                    {reference.listing_id: None}, through=as_of_session
+                )[reference.listing_id]
+                if not bars.num_rows:
                     raise ValueError("SPY refresh persisted no bars")
                 receipt = self.market_data.reusable_action_audit_receipt(
                     reference.manifest,
@@ -184,11 +194,10 @@ class MarketReferenceMaintainer:
                     requested_as_of=as_of_session,
                     now=observed_at,
                 )
+                sessions = bars.column("session_date").to_numpy().tolist()
                 if receipt is None:
                     scoped_sessions = {
-                        item.session_date
-                        for item in bars
-                        if start <= item.session_date <= as_of_session
+                        session for session in sessions if start <= session <= as_of_session
                     }
                     if (
                         hydration is not None
@@ -225,7 +234,12 @@ class MarketReferenceMaintainer:
             revision = canonical_hash(
                 {
                     "reference": SPY_REFERENCE_ID,
-                    "raw_sessions": [(bar.session_date.isoformat(), bar.close) for bar in bars],
+                    "raw_sessions": [
+                        (session.isoformat(), close)
+                        for session, close in zip(
+                            sessions, bars.column("close").to_numpy().tolist(), strict=True
+                        )
+                    ],
                     "action_receipt": receipt.receipt_hash,
                 }
             )
@@ -236,7 +250,7 @@ class MarketReferenceMaintainer:
                 symbol=reference.symbol,
                 revision_hash=revision,
                 action_audit_receipt_hash=receipt.receipt_hash,
-                latest_session=bars[-1].session_date,
+                latest_session=sessions[-1],
                 observed_at=observed_at,
             )
         except ActionAuditScopeInsufficient:
@@ -390,7 +404,7 @@ class SectorRefreshStager:
     @property
     def path(self) -> Path:
         """Return the private JSON artifact path for this staging identifier."""
-        return self.artifact_root / f"{self.staging_id}.json"
+        return self.artifact_root / f"{blake3_filename(self.staging_id)}.json"
 
     def acquire(self, *, observed_at: datetime) -> SectorRefreshOutcome:
         """Fetch and validate current-sector evidence into resumable JSON staging.
@@ -402,15 +416,15 @@ class SectorRefreshStager:
             raise ValueError("sector staging observed_at must be timezone-aware")
         if self.provider.name != self.manifest.profile.provider:
             raise ValueError("sector provider is not bound to the active manifest")
-        payload = self._load_or_create(observed_at)
+        payload, content_hash = self._load_or_create(observed_at)
         if payload["status"] == "COMPLETED":
-            return self._outcome(payload)
+            return self._outcome(payload, content_hash)
         if payload["status"] == "BLOCKED":
-            return self._outcome(payload)
+            return self._outcome(payload, content_hash)
         if payload["status"] == "DEFERRED":
             retry_after = self._datetime(payload.get("retry_after_at"))
             if retry_after is not None and observed_at < retry_after:
-                return self._outcome(payload)
+                return self._outcome(payload, content_hash)
 
         observations = {str(item["listing_id"]): item for item in payload.get("observations", [])}
         failures = {str(item["listing_id"]): item for item in payload.get("failures", [])}
@@ -474,8 +488,7 @@ class SectorRefreshStager:
             cursor_listing_id=None,
             next_workers=None,
         )
-        self._write(payload)
-        return self._outcome(payload)
+        return self._outcome(payload, self._write(payload))
 
     def commit(
         self,
@@ -485,8 +498,8 @@ class SectorRefreshStager:
         observed_at: datetime,
     ) -> SectorRefreshOutcome:
         """Import one validated staging artifact at the fan-in boundary."""
-        payload = self._load()
-        outcome = self._outcome(payload)
+        payload, content_hash = self._load()
+        outcome = self._outcome(payload, content_hash)
         if outcome.status != "completed":
             if outcome.status == "blocked" and outcome.failure_code == (
                 "sector.partial_current_sector"
@@ -550,11 +563,17 @@ class SectorRefreshStager:
             observations=tuple(payload["observations"]),
             observed_at=observed_at,
         )
+        # The admitted revision and receipt now own the evidence. The resumable
+        # transport body has no reader after successful activation.
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as error:
+            logging.getLogger(__name__).warning("sector.staging_cleanup_held: %s", error)
         return SectorRefreshOutcome(
             "completed", revision, receipt, failure_code="sector.changed" if changed else None
         )
 
-    def _load_or_create(self, observed_at: datetime) -> dict[str, object]:
+    def _load_or_create(self, observed_at: datetime) -> tuple[dict[str, object], str]:
         if self.path.exists():
             return self._load()
         payload: dict[str, object] = {
@@ -574,15 +593,16 @@ class SectorRefreshStager:
             "observations": [],
             "failures": [],
         }
-        self._write(payload)
-        return payload
+        return payload, self._write(payload)
 
-    def _load(self) -> dict[str, object]:
+    def _load(self) -> tuple[dict[str, object], str]:
         loaded = json.loads(self.path.read_text(encoding="utf-8"))
         if not isinstance(loaded, dict):
             raise ValueError("sector staging artifact must be a JSON mapping")
         content_hash = loaded.pop("content_hash", None)
-        if content_hash != canonical_hash(loaded):
+        if not isinstance(content_hash, str) or content_hash != scoped_payload_digest(
+            loaded, "content_hash", content_hash, digest=canonical_hash
+        ):
             raise ValueError("sector staging artifact content hash mismatch")
         expected = {
             "schema": "alphalattice-sector-refresh-staging",
@@ -631,11 +651,11 @@ class SectorRefreshStager:
             raise ValueError("sector staging status is invalid")
         if loaded.get("status") == "COMPLETED" and observation_ids != allowed_ids:
             raise ValueError("completed sector staging must cover the active manifest")
-        return loaded
+        return loaded, content_hash
 
     def _write(self, payload: dict[str, object]) -> str:
         document = dict(payload)
-        content_hash = canonical_hash(document)
+        content_hash = seal_payload_digest("content_hash", document, digest=canonical_hash)
         document["content_hash"] = content_hash
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(".json.tmp")
@@ -730,8 +750,7 @@ class SectorRefreshStager:
             observed_workers=workers,
             next_workers=1,
         )
-        self._write(payload)
-        return self._outcome(payload)
+        return self._outcome(payload, self._write(payload))
 
     @staticmethod
     def _datetime(value: object) -> datetime | None:
@@ -742,11 +761,11 @@ class SectorRefreshStager:
             raise ValueError("sector staging timestamp must be timezone-aware")
         return parsed.astimezone(UTC)
 
-    def _outcome(self, payload: dict[str, object]) -> SectorRefreshOutcome:
+    def _outcome(self, payload: dict[str, object], content_hash: str) -> SectorRefreshOutcome:
         return SectorRefreshOutcome(
             str(payload["status"]).casefold(),
             None,
-            canonical_hash(payload),
+            content_hash,
             (str(payload["deferred_retry_id"]) if payload.get("deferred_retry_id") else None),
             self._datetime(payload.get("retry_after_at")),
             str(payload["failure_code"]) if payload.get("failure_code") else None,

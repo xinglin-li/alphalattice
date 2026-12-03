@@ -133,7 +133,6 @@
   "src/alphalattice/foundation/market_data_ops/storage/rebase.py::fetchall-rows-into-python": 1,
   "src/alphalattice/foundation/market_data_ops/storage/universe_workspace.py::fetchall-rows-into-python": 1,
   "src/alphalattice/foundation/market_data_ops/storage/world.py::fetchall-rows-into-python": 22,
-  "src/alphalattice/foundation/market_data_ops/storage/world_upgrade.py::fetchall-rows-into-python": 1,
   "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::glob-suppresses-oserror": 1,
   "src/alphalattice/interface/local_application/client.py::call-without-timeout": 1,
   "src/alphalattice/interface/local_application/client.py::glob-suppresses-oserror": 1,

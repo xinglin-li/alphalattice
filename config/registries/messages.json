@@ -2,6 +2,47 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "alpha_research.negative_holm_confirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Negative in direction · confirmed under Holm", "zh-CN": "方向为负 · 经 Holm 确认" }
+    },
+    "alpha_research.positive_holm_confirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Positive in direction · confirmed under Holm", "zh-CN": "方向为正 · 经 Holm 确认" }
+    },
+    "alpha_research.positive_holm_unconfirmed": {
+      "owner": "alphalattice.investment.alpha_research",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
+    },
+    "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
+    "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
+    "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
+    "factor_research.prediction_horizon_invalid": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study controls` to write a declaration.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study controls` 生成研究声明。"}},
+    "factor_research.prediction_horizon_invalid_draft": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study draft` to revise the declaration and plan again.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study draft` 修改研究声明，再据此制定计划。"}},
+    "portfolio_update.position_rows": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication.",
+        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。仅在存在发布记录时提供。"
+      }
+    },
+    "portfolio_update.exit_rows": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication.",
+        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。仅在存在发布记录时提供。"
+      }
+    },
     "door.operation_unknown": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose a registered operation from operation list.", "zh-CN": "请从操作列表中选择已注册的操作。"}},
     "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Two families registered the same operation. Repair the Host installation.", "zh-CN": "两个模块组注册了同一操作。请修复 Host 安装。"}},
     "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host is missing a registered operation. Repair the Host installation.", "zh-CN": "Host 缺少已注册的操作。请修复 Host 安装。"}},
@@ -12,6 +53,8 @@
     "door.paid_run_approval_required": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person must approve this paid run before it can start.", "zh-CN": "这次付费运行须经用户本人批准后才能开始。"}},
     "door.decision_not_pending": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "This decision is no longer pending. Read the current decision before answering.", "zh-CN": "此决定已不再待处理。请先查看当前决定，再作答。"}},
     "door.decisions_unavailable": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace's decision file could not be opened or written. Check the workspace before retrying.", "zh-CN": "无法打开或写入工作区的决定文件。请检查工作区后重试。"}},
+    "data.conflicting_session_rows": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The provider returned conflicting rows for one listing and session. Read the update's current record for the listing, session and differing fields. Retry the same approved update when the provider returns consistent rows.", "zh-CN": "行情提供方返回了同一标的、同一交易日的冲突记录。请查看当前的数据更新记录，确认标的、交易日和存在差异的字段。待提供方返回一致的数据后，重试同一个已获批准的更新。"}},
+    "data.sentinel.bar_session_not_trading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The provider supplied a price on a day the listing's exchange was closed. Refresh the provider's history and send the same plan again.", "zh-CN": "行情提供方在该标的所属交易所休市的日期提供了价格。请刷新提供方的历史行情，然后重新提交同一个计划。"}},
     "data.health.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Daily data health", "zh-CN": "日更数据健康"}},
     "data.health.passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Passed", "zh-CN": "通过"}},
     "data.health.source_freshness": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Source freshness", "zh-CN": "来源新鲜度"}},
@@ -38,14 +81,147 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The Host's endpoint record is not a plain file in the data root's machine/host-endpoints folder, so it is not used.", "zh-CN": "Host 的端点记录不是数据根目录 machine/host-endpoints 文件夹中的普通文件，因此不予使用。"}
     },
+    "local_client.plugin_unavailable": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Writing and verifying plugins is the entry's own: run `plugin new <name>` or `plugin verify <name>` through the installed command.", "zh-CN": "编写和验证插件属于入口自身：请通过已安装的命令运行 `plugin new <name>` 或 `plugin verify <name>`。"}
+    },
+    "plugin.workspace_absent": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Serve this research workspace before retrying the plugin command.", "zh-CN": "请先启动这个研究工作区，再重试插件命令。"}
+    },
+    "plugin_new.exists": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify <name>`.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify <name>`。"}
+    },
+    "plugin_new.name_invalid": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A plugin's name is lowercase letters, digits, '-', '_' and '.', starting with a letter.", "zh-CN": "插件名称由小写字母、数字、'-'、'_' 和 '.' 组成，并以字母开头。"}
+    },
+    "plugin_new.outside_workspace": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The workspace's plugins folder, or the plugin's, is a link out of the workspace: make it a plain folder inside the workspace, then run `plugin new <name>` again.", "zh-CN": "工作区的插件文件夹或该插件的文件夹是指向工作区外的链接：请把它改为工作区内的普通文件夹，然后再次运行 `plugin new <name>`。"}
+    },
+    "plugin_verify.check_failed": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The plugin failed a check: the answer names what is wrong and what to change; change it and run `plugin verify <name>` again.", "zh-CN": "插件未通过一项检查：回答指出了问题所在和应作的修改；修改后请再次运行 `plugin verify <name>`。"}
+    },
     "local_client.connection_owner_mismatch": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This workspace's endpoint record names another workspace's Host: stop that Host, then start this workspace's Host, which replaces the record.", "zh-CN": "此工作区的端点记录指向另一个工作区的 Host：请先停止那个 Host，再启动此工作区的 Host，新 Host 会替换该记录。"}
+    },
+    "execution.memory_allocation_refused": {
+      "owner": "alphalattice.control.task_control",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The operation stopped because its allocator could not obtain memory. Read the Task's recovery view for the verified work it kept and the next step.",
+        "zh-CN": "所需内存分配失败，操作已停止。请查看任务恢复视图，了解已保留的验证结果和下一步操作。"
+      }
+    },
+    "spawn.host_aborted.delivery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host aborted while the request was in flight. Restart the Host and inspect the same Task before trying again.",
+        "zh-CN": "请求处理期间，Host 异常终止。请重启 Host，先查看同一个任务，再决定是否重试。"
+      }
+    },
+    "spawn.host_aborted.recovery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The previous Host aborted while this Task was running. The Task's recovery view shows which work was verified and how to resume.",
+        "zh-CN": "此任务运行时，Host 异常终止。请查看任务恢复视图，了解哪些工作已验证以及如何恢复。"
+      }
+    },
+    "spawn.tree_memory_limit.delivery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host reached its memory budget and was ended with the work it was running; nothing it had not recorded was kept. Its Task stops with this code when the Host is served again: read that Task before sending the work again.",
+        "zh-CN": "Host 达到内存上限并被终止，正在运行的工作也已停止，未记录的内容没有保留。Host 重新启动后，该任务会以此代码标记为停止。再次发送工作前，请先查看该任务。"
+      }
+    },
+    "spawn.tree_memory_limit.recovery": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host reached its memory budget and was ended while this Task ran, so the stage it was in was not recorded. Its verified stages are kept; read this Task's recovery view before resuming it.",
+        "zh-CN": "此任务运行时，Host 达到内存上限并被终止，因此当时正在运行的阶段未记录。已验证的阶段仍会保留。恢复前请查看此任务的恢复视图。"
+      }
+    },
+    "task_control.child_stop_deadline": {
+      "owner": "alphalattice.control.task_control",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A child worker was still running when the Task's stop deadline expired. Read the Task's recovery view and check that the worker has ended before resuming.",
+        "zh-CN": "任务的停止期限已到，但仍有子进程在运行。请查看任务恢复视图，确认子进程已退出后再恢复任务。"
+      }
+    },
+    "local_client.flow_deadline": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This command reached its wait deadline before sending the next request. Read the state of any Task it already started.",
+        "zh-CN": "命令的等待期限已到，下一条请求尚未发送。请查看此前已启动的任务状态。"
+      }
+    },
+    "local_client.request_deadline_ambiguous": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The request reached its deadline before the Host answered. Its outcome is unknown. Read the Task's state before sending work again.",
+        "zh-CN": "请求期限已到，但 Host 尚未答复，结果未知。再次提交工作前，请先查看任务状态。"
+      }
+    },
+    "local_web.host_stop_unavailable": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This Host cannot accept a stop request. Stop it through the launcher that started it.",
+        "zh-CN": "此 Host 无法接受停止请求。请通过启动它的程序停止它。"
+      }
+    },
+    "local_web_session.writer_still_live": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host still owns work in this workspace. Read Task status before retrying the stop request.",
+        "zh-CN": "此 Host 仍有工作占用此工作区。重试停止请求前，请先查看任务状态。"
+      }
     },
     "activity.storage_unavailable": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This Host's history is not recording, so it records no events and answers no activity; the Host that alphalattice serve starts records its history or refuses to start.", "zh-CN": "这个 Host 的历史没有在记录，因此不记录事件，也不回答活动；alphalattice serve 启动的 Host 会记录它的历史，否则拒绝启动。"}
     },
+    "plugins.label.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Plugins", "zh-CN": "插件"}},
+    "plugins.label.all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "All plugins", "zh-CN": "所有插件"}},
+    "plugins.label.not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Plugins not read", "zh-CN": "未读取插件"}},
+    "plugins.label.run_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run refused", "zh-CN": "执行被拒绝"}},
+    "plugins.label.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "List plugins", "zh-CN": "列出插件"}},
+    "plugins.label.run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a capability", "zh-CN": "执行能力"}},
+    "plugins.label.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each installed capability, as its manifest declares it: its effect, its state and its parameters. Reading this page runs no plugin.", "zh-CN": "每项已安装的能力，按其清单所声明：其效果、状态与参数。读取此页不会执行任何插件。"}},
+    "plugins.label.receipt_json": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Exact receipt (JSON)", "zh-CN": "精确的回执（JSON）"}},
+    "plugins.label.idempotency_key": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Idempotency key", "zh-CN": "幂等键"}},
+    "plugins.label.none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No capability is installed.", "zh-CN": "未安装任何能力。"}},
+    "plugins.label.other_params": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Other parameters (JSON)", "zh-CN": "其他参数（JSON）"}},
+    "plugins.label.form_note": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The fields are the capability's input schema; the Host checks them before it runs.", "zh-CN": "这些字段来自该能力的输入结构；执行前 Host 会检查它们。"}},
+    "plugins.label.gone": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This capability is not in the list now.", "zh-CN": "此能力现在不在列表中。"}},
+    "plugins.label.array_hint": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Values separated by commas", "zh-CN": "以逗号分隔的值"}},
+    "plugins.activation.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Plugin activation", "zh-CN": "插件激活"}},
+    "plugins.activation.approve": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Approve", "zh-CN": "批准"}},
+    "plugins.activation.decline": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decline", "zh-CN": "拒绝"}},
+    "plugins.activation.recorded": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Activation decision recorded", "zh-CN": "已记录激活决定"}},
+    "plugins.activation.answer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Answer plugin activation", "zh-CN": "回复插件激活请求"}},
     "experience.label.trials": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Trial experience", "zh-CN": "试验经验"}},
     "experience.label.class": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Trial class", "zh-CN": "试验类别"}},
     "experience.label.recall": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Experience recall", "zh-CN": "经验召回"}},
@@ -61,6 +237,11 @@
     "experience.brief_budget_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A brief's budget is 100 to 32,000 tokens.", "zh-CN": "简报的预算为 100 到 32,000 个 token。"}},
     "experience.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is unavailable, so its trial experience could not be read.", "zh-CN": "Host 的研究历史不可用，因此无法读取试验经验。"}},
     "experience.recall_models_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The retrieval models are not installed, so experiences cannot be recalled. Install the retrieval-store packs with scripts/install_retrieval_pack.py --install retrieval-store --network.", "zh-CN": "检索模型未安装，因此无法召回经验。请运行 scripts/install_retrieval_pack.py --install retrieval-store --network 安装 retrieval-store 模型包。"}},
+    "experience.label.sql": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Experience SQL", "zh-CN": "经验 SQL"}},
+    "experience.sql_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One SELECT of 1 to 8,192 characters is read; any other statement, or more than one, is refused.", "zh-CN": "只读取一条 SELECT，长 1 到 8,192 个字符；其他语句或多条语句一律拒绝。"}},
+    "experience.sql_names_a_path": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The answer held a path of this machine, which is never given.", "zh-CN": "结果中含有本机的路径，路径从不给出。"}},
+    "experience.sql_off_the_surface": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement read past the history's views: it may name the views and their macros, its own CTEs and range, generate_series or unnest, and no engine setting or catalog function.", "zh-CN": "该语句越出了历史视图：只能引用这些视图及其宏、自身的 CTE 以及 range、generate_series 或 unnest，不能调用读取引擎设置或目录的函数。"}},
+    "experience.sql_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "DuckDB refused or failed the statement; its kind is in statement_error, its words withheld.", "zh-CN": "DuckDB 拒绝或未能执行该语句；statement_error 中给出其错误类别，原话不予给出。"}},
     "experience.recall_query_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A recall query is 1 to 512 characters and its limit 1 to 20.", "zh-CN": "召回的查询为 1 到 512 个字符，数量上限为 1 到 20。"}},
     "experience.note_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence.", "zh-CN": "笔记要写明它的假设、做法和结论，每项一句话，每条教训也是一句话。"}},
     "experience.layer_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A note reviews a trial, a Task or a goal.", "zh-CN": "笔记复盘的是一个试验、一个任务或一个目标。"}},
@@ -135,9 +316,17 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "workspace_preparation.task_not_found": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No preparation Task has this id in this workspace, or the workspace has none yet; name a preparation Task `alphalattice task list` shows, or name none to read the latest.", "zh-CN": "此工作区中没有这个 id 的准备任务，或者工作区还没有准备任务；请指定 `alphalattice task list` 列出的某个准备任务，或者不指定任务以读取最新的准备任务。"}
+    },
     "research_update.stage_missing": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
+    },
+    "retrieval_environment.locked_setup_disclosure": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "I will install the retrieval packages listed in config/requirements-retrieval.lock, at the versions this installation pins, downloading any missing packages as part of this setup.", "zh-CN": "我将安装 `config/requirements-retrieval.lock` 中列出的检索依赖包，版本以本安装锁定的为准，并在本次设置中下载缺失的包。"}
     },
     "retrieval.legacy_canary_rebuild": {
       "owner": "alphalattice.capabilities.knowledge", "kind": "MESSAGE", "arguments": ["subject"],
@@ -148,8 +337,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "An installed data extension could not load. Restore the engine-matched data dependencies with uv sync --locked --extra data.",
-        "zh-CN": "已安装的数据扩展无法加载。请运行 uv sync --locked --extra data，恢复与数据库引擎版本匹配的数据依赖。"
+        "en": "An installed data extension could not load. Reinstall the product the way it was installed, then retry.",
+        "zh-CN": "已安装的数据扩展无法加载。请按原来的安装方式重新安装本产品，然后重试。"
       }
     },
     "workspace_database.runtime_extension_refused": {
@@ -193,6 +382,15 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "Authenticated Hosts in this project's workspaces: {subject}.", "zh-CN": "此项目工作区中已验证的 Host：{subject}。"}
     },
+    "committee.agenda.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "This message's positions do not fit the agenda of {subject} points. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
+        "zh-CN": "此消息的立场不符合包含 {subject} 个议题的议程。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
+      }
+    },
     "committee.daily": {
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
@@ -216,7 +414,7 @@
     },
     "evidence_review.analyst_reads_human_only": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "How a review's Analyst bundles are read is the person's decision: ask them the review's question and relay their answer with --person-said and --question-code review.analyst_reads. Nothing was changed.", "zh-CN": "审核中分析师材料如何阅读由本人决定：请向本人提出该审核的问题，并用 --person-said 和 --question-code review.analyst_reads 转达其答复。没有做任何更改。"}
+      "words": {"en": "How a review's Analyst bundles are read is the person's decision. Ask with the review's exact question and relay their answer using the offered command.", "zh-CN": "审核中分析师材料如何阅读由本人决定。请按审核给出的原文提问，并用它提供的命令转达本人的答复。"}
     },
     "review.analyst_reads": {
       "owner": "alphalattice.interface.local_application",
@@ -242,6 +440,33 @@
       "words": {
         "en": "For ACHIEVED, fill a declared slot with verified references; if none was declared, use result.",
         "zh-CN": "标记为 ACHIEVED 时，请在已声明的交付项中填写已验证的引用；若未声明交付项，请使用 result。"
+      }
+    },
+    "goal.experience.optional_recording": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; then tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读。然后用一句话告知用户新增、合并或删除了什么。"
+      }
+    },
+    "goal.schema.refusal_action": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An offered next action to address a refusal, when available.",
+        "zh-CN": "如有可用的后续操作，会给出处理拒绝的方法。"
+      }
+    },
+    "goal.schema.sealing_detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An optional experience recording offer, present only on the sealing answer.",
+        "zh-CN": "可选的经验记录提示，仅在封存目标的回答中提供。"
       }
     },
     "goal.time.title": {
@@ -394,6 +619,144 @@
         "zh-CN": "工作区正忙于另一项更改。请先查看最近活动和任务状态，再决定下一步。"
       }
     },
+    "workbench.preparation_preview.operation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Preview a running preparation",
+        "zh-CN": "预览进行中的数据准备"
+      }
+    },
+    "workbench.preparation_preview.title": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "What you can see now",
+        "zh-CN": "现在可以看到的内容"
+      }
+    },
+    "workbench.preparation_preview.preliminary": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "k",
+        "n"
+      ],
+      "words": {
+        "en": "{k} of {n} listings loaded; preliminary, not research inputs, and it changes as listings load.",
+        "zh-CN": "已载入 {k}/{n} 只证券；这是初步结果，不是研究输入，会随载入继续变化。"
+      }
+    },
+    "workbench.preparation_preview.ready": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Research inputs ready; this view is over the listings the preparation loaded.",
+        "zh-CN": "研究输入已就绪；此视图覆盖本次准备载入的证券。"
+      }
+    },
+    "workbench.preparation_preview.up_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Up over a month",
+        "zh-CN": "近一个月上涨的比例"
+      }
+    },
+    "workbench.preparation_preview.median_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Median 1-month move",
+        "zh-CN": "一个月涨跌幅中位数"
+      }
+    },
+    "workbench.preparation_preview.symbol": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Symbol",
+        "zh-CN": "代码"
+      }
+    },
+    "workbench.preparation_preview.last_close": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Last close",
+        "zh-CN": "最近收盘价"
+      }
+    },
+    "workbench.preparation_preview.one_month": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "1 month",
+        "zh-CN": "一个月"
+      }
+    },
+    "workbench.preparation_preview.twelve_months": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "12 months",
+        "zh-CN": "十二个月"
+      }
+    },
+    "workbench.preparation_preview.note": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The ten loaded listings with the largest 12-month move, on adjusted closes where given.",
+        "zh-CN": "已载入证券中十二个月涨幅最大的十只，有复权收盘价时按复权价计算。"
+      }
+    },
+    "workbench.preparation_preview.status_preview": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Preliminary view",
+        "zh-CN": "初步视图"
+      }
+    },
+    "workbench.preparation_preview.status_waiting": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Waiting for the frozen sources",
+        "zh-CN": "等待来源冻结"
+      }
+    },
+    "workbench.preparation_preview.status_reused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Reuses the qualified local data",
+        "zh-CN": "复用已合格的本地数据"
+      }
+    },
+    "workbench.preparation_preview.reused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This preparation reuses the workspace's qualified local data, so no listings load and there is no preliminary view; its inputs are read when it ends.",
+        "zh-CN": "本次准备复用工作区已合格的本地数据，不会载入证券，因此没有初步视图；准备结束后读取其输入。"
+      }
+    },
     "workbench.session_unknown": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -542,6 +905,15 @@
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
     },
+    "feature.catalog.binding_mismatch": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Feature catalog this step reads is not the one its inputs were bound under: a Feature was activated or retired since, or the installed product changed its catalog. Nothing was written. Run the workspace's data update, which binds the current catalog, then send the Task's offered resume request; its verified stages are kept.",
+        "zh-CN": "此步骤读取的特征目录与其输入绑定时的目录不同：此后有特征被启用或停用，或安装的产品更改了目录。没有写入任何内容。请运行工作区的数据更新以绑定当前目录，然后发送任务提供的恢复请求；已验证的阶段会保留。"
+      }
+    },
     "feature.input.case_store_unavailable": {
       "owner": "alphalattice.foundation.feature_engine",
       "kind": "MESSAGE",
@@ -618,6 +990,33 @@
         "zh-CN": "?????????????????????????? SEC ????????????????"
       }
     },
+    "first_use.setup_missing.checkout": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This checkout's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此检出的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
+      }
+    },
+    "first_use.setup_missing.uvx": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This uvx run's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此 uvx 运行的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
+      }
+    },
+    "first_use.setup_missing.wheel": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This installed release's first use lacks setup its agent fills, so nothing was opened: the specialists' routes run the product's own command in fresh shells of their own, and the Evidence review reads the retrieval environment. Run each item's `commands` under `missing`, disclosing them (ask the person once, in one line, for an item that is theirs), then run the same command again.",
+        "zh-CN": "此已安装发行版的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
+      }
+    },
     "native_setup.complete_prerequisites": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -632,8 +1031,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Run the locked retrieval setup online as the agent's act, disclosing it in one line. An empty cache needs no second person question or renewed first-use network consent. Only software outside the lock needs the person's permission. Then use install_retrieval_pack --install retrieval-store. Keep packs outside the workspace; network acquisition still needs its permission.",
-        "zh-CN": "由智能体联网运行已锁定的检索环境设置，并用一句话告知用户。缓存为空时，无需再次询问用户，也无需重新取得首次使用的联网同意。锁定清单之外的软件仍须经用户许可。然后运行 `install_retrieval_pack --install retrieval-store`。将模型包保存在工作区之外；联网获取仍需相应许可。"
+        "en": "Run the locked retrieval setup online as the agent's act, disclosing it in one line. An empty cache needs no second person question or renewed first-use network consent. Only software outside the lock needs the person's permission. With download permission, run python -m alphalattice.control.product_host.composition.retrieval_pack_setup --install retrieval-store --network using the product's interpreter. Keep packs outside the workspace; network acquisition still needs its permission.",
+        "zh-CN": "由智能体联网运行已锁定的检索环境设置，并用一句话告知用户。缓存为空时，无需再次询问用户，也无需重新取得首次使用的联网同意。锁定清单之外的软件仍须经用户许可。获得下载许可后，使用产品的 Python 解释器运行 `python -m alphalattice.control.product_host.composition.retrieval_pack_setup --install retrieval-store --network`。将模型包保存在工作区之外；联网获取仍需相应许可。"
       }
     },
     "native_setup.workbench_build": {
@@ -686,8 +1085,8 @@
       "kind": "MESSAGE",
       "arguments": ["command"],
       "words": {
-        "en": "AlphaLattice is set up; if the tool lists the role, start that specialist here; if the tool does not list the role, open a fresh session with `{command}` so the host can load it, then resume the research; if the role is still missing, stop and report it.",
-        "zh-CN": "AlphaLattice 已设置完成；如果工具列出了该角色，就在此启动该专家；如果工具没有列出该角色，请用 `{command}` 打开新会话，让宿主加载角色后继续研究；如果角色仍然缺失，请停止并报告。"
+        "en": "AlphaLattice is set up. If the tool lists the role, start it here. If the tool does not list the role, open a fresh session headlessly with `{command}`, then resume the returned session ID with the research handoff. If the role is still missing, stop and report it.",
+        "zh-CN": "AlphaLattice 已设置完成。如果工具列出了该角色，就在此启动该专家。如果工具未列出该角色，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
       }
     },
     "native_setup.serve_agent": {
@@ -847,10 +1246,28 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This launch could not prove escape from Windows Job containment, so it left no detached Host running. On Claude Code desktop, first run terminal_command yourself in an available agent-driven Terminal panel; Codex uses the same route when its panel is available. Only without such a panel, give the person that command for a terminal they own and wait for their word. Both routes keep the same escape and readiness checks; the app may ask approval for the line.",
-        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，因此没有留下独立运行的 宿主。在 Claude Code 桌面应用中，优先自行通过可用的代理工具在 Terminal 面板运行 terminal_command；Codex 的面板可用时也走同一路径。只有没有这种面板时，才把同一命令交给本人在其持有的终端运行，并等待本人的话。两条路径都保留相同的脱离约束和就绪检查；应用可能要求批准这一行命令。"
+        "en": "The launch could not prove escape from the Windows Job and left no detached Host running. Use an available agent-driven Terminal panel. Without one, give the person these steps for their terminal and wait for their word. Set any variables in terminal_environment in that terminal, then run terminal_command. Escape and readiness checks still apply. The app may ask for approval.",
+        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的宿主。请使用可由代理操作的 Terminal 面板。若没有这样的面板，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先在该终端设置其中的环境变量，再运行 terminal_command。脱离约束和就绪检查仍然适用，应用可能要求批准。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
+    },
+    "local_application.wait_seconds_invalid.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "`--wait-seconds` is one Host read of up to 20 seconds. Follow this Task with the offered `--wait` command. Set `--max-wait` for a shorter deadline than one hour.",
+        "zh-CN": "`--wait-seconds` 指定宿主单次读取的等待时间，最多 20 秒。请用提供的 `--wait` 命令继续跟踪此任务。若要将等待上限设为一小时以内，请设置 `--max-wait`。"
+      }
+    },
+    "goal.reference_operation_not_admitted.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+        "zh-CN": "所选阶段不允许附上此读取请求。请在提供的目标结构说明中查看 `grammar.stage_reads`，其中列出了各阶段允许的读取请求。"
+      }
     },
     "cli.confirmation.question_code": {
       "owner": "alphalattice.interface.local_application",
@@ -877,6 +1294,24 @@
       "words": {
         "en": "A cancelled update had left its candidate list active before its Panel published it; the active membership was returned to the Panel's own, and the step recorded once.",
         "zh-CN": "一次已取消的更新在其 Panel 发布前留下了处于生效状态的候选名单；生效成员已恢复为 Panel 自身的成员，这一步只记录一次。"
+      }
+    },
+    "workspace_data_update.human_confirmation_required": {
+      "owner": "alphalattice.control.data_platform",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This update plan needs a person's confirmation. Read the update plan for its confirmation request, then have a person confirm that exact plan before running it.",
+        "zh-CN": "这份数据更新计划需要由本人确认。请先查看计划中的确认请求，待本人确认这份计划后再运行。"
+      }
+    },
+    "workspace_data_update.installed_binding_mismatch": {
+      "owner": "alphalattice.control.data_platform",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's Data binding differs from the installed market profile, Data policy or Feature catalog. Read the current Data update and resolve the binding it reports before planning again.",
+        "zh-CN": "工作区的数据绑定与当前安装的市场配置、数据政策或特征目录不一致。请查看当前的数据更新记录，解决其中指出的绑定问题，再重新规划。"
       }
     },
     "workspace_maintenance.membership_owner_unproved": {
@@ -911,8 +1346,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This question is asked in your own words, so the relay needs the line you asked the person. Give it with --asked beside --question-code.",
-        "zh-CN": "此问题由你用自己的话提问，因此转达时需要附上你向本人提出的那句话。请用 --asked 与 --question-code 一同给出。"
+        "en": "Relay the exact question you asked the person with --asked. Include --question-code when the offer gives one.",
+        "zh-CN": "请用 --asked 逐字转达你向本人提出的问题。若提示提供了问题代码，请一并用 --question-code 给出。"
       }
     },
     "person_confirmation.question_words_differ": {
@@ -922,6 +1357,15 @@
       "words": {
         "en": "The question you relayed differs from its registered words. Relay the registered question exactly as written, in English or Chinese, or give only --question-code.",
         "zh-CN": "你转达的问题与其登记的措辞不同。请按原文（英文或中文）一字不差地转达登记的问题，或只给出 --question-code。"
+      }
+    },
+    "person_confirmation.analyst_offer_changed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This answer does not match the pending Analyst reading question, its bundle count, or its offered choices. Read the current review's question and relay the person's answer using the command it offers.",
+        "zh-CN": "此答复与待回答的分析师阅读问题、材料数量或可选方式不符。请查看当前审核的问题，并用其中提供的命令转达本人的答复。"
       }
     },
     "person_confirmation.question_code_required": {
@@ -942,6 +1386,15 @@
         "zh-CN": "转达的问题在发送任何请求之前即被拒绝。请读取所提供的问题，然后将其代码与本人的原话一同转达。"
       }
     },
+    "host.resident_invalid": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "ALPHALATTICE_HOST_RESIDENT must be unset, 0, or 1. Use 1 to keep the Host resident.",
+        "zh-CN": "请取消设置 ALPHALATTICE_HOST_RESIDENT，或将它设为 0 或 1。设为 1 可让 Host 常驻。"
+      }
+    },
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -951,6 +1404,17 @@
       "words": {
         "en": "A detached Host stays while a held update, Task, request or enabled automation needs it; otherwise it stops after {seconds} idle seconds (0 disables idle shutdown).",
         "zh-CN": "分离运行的主机在待执行的更新、任务、请求或已启用的自动更新仍需要它时会继续运行；否则，空闲 {seconds} 秒后会自动停止（0 表示禁用空闲自动停止）。"
+      }
+    },
+    "host.memory_observed": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "reason"
+      ],
+      "words": {
+        "en": "Memory budget observed, not enforced: {reason}",
+        "zh-CN": "内存预算仅观察、未强制执行：{reason}"
       }
     },
     "host.start.not_a_workspace": {
@@ -968,8 +1432,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The declared Terminal panel is the first offered route after this launch could not prove escape from Windows Job containment and left no detached Host running. On Claude Code desktop, run terminal_command yourself through the available panel tool; Codex follows the same route when available. Only without an agent-driven panel, give the person the same command for their terminal and wait for their word. The escape and readiness checks still apply; the app may ask approval for the line.",
-        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的 宿主；已声明的 Terminal 面板是优先提供的路径。在 Claude Code 桌面应用中，自行通过可用的面板工具运行 terminal_command；Codex 可用时也走同一路径。只有没有可由代理操作的面板时，才将同一命令交给本人在其终端运行，并等待本人的话。脱离约束和就绪检查仍然适用；应用可能要求批准这一行命令。"
+        "en": "The launch could not prove escape from the Windows Job and left no detached Host running. Use the declared Terminal panel first. If no agent-driven panel is available, give the person these steps for their terminal and wait for their word. Set any variables in terminal_environment in that terminal, then run terminal_command. Escape and readiness checks still apply. The app may ask for approval.",
+        "zh-CN": "本次启动无法证明已脱离 Windows Job 的约束，未留下独立运行的宿主。请优先使用已声明的 Terminal 面板。若没有可由代理操作的面板，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先在该终端设置其中的环境变量，再运行 terminal_command。脱离约束和就绪检查仍然适用，应用可能要求批准。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
@@ -1002,6 +1466,59 @@
       "words": {
         "en": "A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.",
         "zh-CN": "即使当前命令环境无法另起独立进程，仍可复用经过验证、匹配的已有宿主。ALREADY_SERVING 只复用经过验证、属于此工作区及实例的 宿主，并保留其权限和空闲策略。工作区活动的观察信息会列出其实例、进程和启动时间；工作台显示同一个 宿主。若连接描述过期或无法验证，请先读取所指出的 宿主 日志并确认持有它的进程，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
+      }
+    },
+    "workspace_backup.generation_before_blake3.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This backup uses the earlier format. Restore it with the original release.",
+        "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
+      }
+    },
+    "research_workspace.data_root_conflict.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root"
+      ],
+      "words": {
+        "en": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
+        "zh-CN": "此工作区使用的数据根目录为 {root}。请从原命令中去掉 `--data-root` 及其参数值，再重试。"
+      }
+    },
+    "research_workspace.data_root_missing.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root",
+        "option"
+      ],
+      "words": {
+        "en": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
+        "zh-CN": "工作区的数据根目录 {root} 不存在。请创建该目录，或使用 {option} 指定新的绝对路径。"
+      }
+    },
+    "research_workspace.data_root_relocated.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "before",
+        "after"
+      ],
+      "words": {
+        "en": "Workspace data root moved from {before} to {after}.",
+        "zh-CN": "工作区的数据根目录已从 {before} 改为 {after}。"
+      }
+    },
+    "research_workspace.manifest_before_blake3.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace uses the earlier format. Open it with the earlier release, or start a fresh data root and research workspace to use this release.",
+        "zh-CN": "此工作区使用旧版格式。请用旧版本打开它，或新建数据根目录和研究工作区以使用此版本。"
       }
     },
     "goal.profile.operation": {
@@ -1204,6 +1721,51 @@
       "words": {
         "en": "The Host stopped this Task at a safe point. Verified work is kept; serve the Host again to resume the same Task.",
         "zh-CN": "Host 已在安全位置停止此任务。已验证的工作会保留；再次启动 Host 即可继续同一任务。"
+      }
+    },
+    "factor_research.directional_not_confirmed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Positive direction out of sample, not confirmed",
+        "zh-CN": "样本外方向为正，未经确认"
+      }
+    },
+    "alpha_research.study_adapter_not_refittable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
+        "zh-CN": "这项研究的模型无法向前重新拟合，因此不能成为策略：生命周期只以固定迭代次数重新拟合动态面板 LightGBM 模型。请用该模型重新规划这项研究，或按 docs/public-source/extending.md 的说明在源码检出中加入你自己的模型。"
+      }
+    },
+    "research_strategy.drafted_strategy_active.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+        "zh-CN": "由这项研究较早起草的策略正在向前运行，因此较晚的策略没有安装：安装它会使正在运行的策略退役。请先询问用户是否停用正在运行的策略。"
+      }
+    },
+    "research_strategy.drafted_strategy_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
+        "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
+      }
+    },
+    "research_strategy.parent_kind_or_component_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read `alphalattice strategy controls`. For one promoted Alpha development study, follow its `study_strategies` request through training and its Alpha lifecycle study. Plan with that lifecycle Task and a covering Risk covariance Task. The installed-component route needs one Alpha lifecycle Task per required component. Use Portfolio study controls for minimum-variance weighting or a score/Risk/cost policy with turnover regularization.",
+        "zh-CN": "请运行 `alphalattice strategy controls`。如果从一项已晋级的 Alpha 开发研究开始，请按其 `study_strategies` 请求完成训练和 Alpha 生命周期研究。用该生命周期任务和覆盖相应期间的风险协方差任务制定计划。使用已安装组件时，每个必需组件都需要一项 Alpha 生命周期任务。要研究低换手率，请在 Portfolio 研究控制项中选择最小方差加权，或选择带换手率正则化的评分、风险与成本策略。"
       }
     }
   }

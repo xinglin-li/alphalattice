@@ -42,15 +42,29 @@ from time import monotonic
 from typing import Literal, Protocol, TypeVar, cast
 from uuid import UUID
 
-from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    open_stage_digests,
+    stage_digests,
+)
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS, host_stop_scope
+from alphalattice.capabilities.domain_contracts.source_identity import source_role_acquisition
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
     TaskSafeProjection,
 )
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
+from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import EVENTS, ExecutionLane, ExecutionPool, prefer_task
+from alphalattice.kernel.execution import (
+    EVENTS,
+    ExecutionLane,
+    ExecutionPool,
+    child_process,
+    prefer_task,
+)
 
 
 class _DispatcherClosed(RuntimeError):
@@ -286,10 +300,15 @@ class LocalBackgroundDispatcher:
     _closed: bool = field(default=False, init=False, repr=False)
     _admitting: int = field(default=0, init=False, repr=False)
     _serving: int = field(default=0, init=False, repr=False)
-    _foreground_wake: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    _foreground_wakes: list[Callable[[], None]] = field(
+        default_factory=list, init=False, repr=False
+    )
+    _idle_resume: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    _deep_trimmed: bool = field(default=False, init=False, repr=False)
     _generation: int = field(default=0, init=False, repr=False)
     _depth: threading.local = field(default_factory=threading.local, init=False, repr=False)
     _last_needed: float = field(default_factory=lambda: monotonic(), init=False, repr=False)
+    _reader_leases: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     admissions: int = field(default=0, init=False)
     executions: int = field(default=0, init=False)
     _idle: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
@@ -308,22 +327,28 @@ class LocalBackgroundDispatcher:
         with self._lock:
             if self._closed and not depth and (activity or not self.stop_requested()):
                 raise _DispatcherClosed("local_application.dispatcher_closed")
+            self._resume_if_suspended()
             self._admitting += 1
             self._generation += activity
         self._depth.value = depth + 1
         try:
-            return action()
+            # An admission hashes each payload once, sharing its caller's digests.
+            with stage_digests(open_stage_digests()):
+                return action()
         finally:
             self._depth.value = depth
             self._release_admission(activity)
 
     @contextmanager
-    def serving_request(self) -> Iterator[None]:
+    def serving_request(self, *, resume_writer: bool = True) -> Iterator[None]:
         """Keep idle work out of the whole served request, including its response."""
         with self._lock:
+            if resume_writer:
+                self._resume_if_suspended()
             self._serving += 1
         try:
-            yield
+            with stage_digests(), verified_array_read_scope(), verified_file_scope():
+                yield
         finally:
             with self._lock:
                 self._serving -= 1
@@ -340,12 +365,14 @@ class LocalBackgroundDispatcher:
     def watch_foreground_idle(self, wake: Callable[[], None]) -> None:
         """Install the idle signal and offer the same handoff at startup."""
         with self._lock:
-            self._foreground_wake = wake
-            self._wake_if_idle()
+            self._foreground_wakes.append(wake)
+            if self._foreground_idle():
+                wake()
 
     def _wake_if_idle(self) -> None:
-        if self._foreground_wake is not None and self._foreground_idle():
-            self._foreground_wake()
+        if self._foreground_idle():
+            for wake in self._foreground_wakes:
+                wake()
 
     def admit_request(self, action: Callable[[], _Value], activity: bool = True) -> _Value:
         """Keep request admission on its caller and mark its queued work interactive."""
@@ -361,17 +388,31 @@ class LocalBackgroundDispatcher:
         if self.closing:
             raise _DispatcherClosed("local_application.dispatcher_closed")
 
-    def _begin_drain(self) -> None:
-        """Refuse new top-level work while admitted handoffs finish."""
-        with self._lock:
+    def _begin_drain(self, *, timeout: float = HOST_STOP_SECONDS) -> list[str] | None:
+        """Refuse new top-level work while admitted handoffs finish. The drain is an event for each
+        executing Task: a work item waiting on its Task's events reads the Host's stop at once."""
+        if not self._lock.acquire(timeout=max(0.0, timeout)):
+            return None
+        try:
             self._closed = True
+            executing = tuple(self._executing)
+        finally:
+            self._lock.release()
+        for task_id in executing:
+            EVENTS.publish(("task", str(task_id)))
+        return sorted(str(task_id) for task_id in executing)
 
     def run_between_tasks(self, action: Callable[[], None]) -> None:
         """Try for an exclusive idle slice while the caller holds its owner's guards."""
         if not self._lock.acquire(blocking=False):
             return
         try:
-            if not self._closed and not self._running and self._admitting == 1:
+            if (
+                not self._closed
+                and not self._running
+                and not self._serving
+                and self._admitting == 1
+            ):
                 action()
         finally:
             self._lock.release()
@@ -381,10 +422,80 @@ class LocalBackgroundDispatcher:
         with self._lock:
             return sorted(str(task_id) for task_id in self._executing)
 
-    def _foreground_idle(self) -> bool:
+    def _foreground_idle(self, *, suspended: bool = False) -> bool:
         return not (
-            self._closed or self._running or self._waiting or self._admitting or self._serving
+            self._closed
+            or (self._idle_resume is not None and not suspended)
+            or self._running
+            or self._waiting
+            or self._admitting
+            or self._serving
         )
+
+    def suspend_when_idle(
+        self, seconds: float, suspend: Callable[[], None], reopen: Callable[[], None]
+    ) -> bool:
+        """Reserve a quiescent writer turn until suspension finishes."""
+        with self._lock:
+            if (
+                not self._foreground_idle()
+                or self._idle_busy()
+                or monotonic() < self._last_needed + seconds
+            ):
+                return False
+            self._idle_resume = reopen
+            suspend()
+            return True
+
+    def deepen_when_idle(self, seconds: float, release: Callable[[], None]) -> bool:
+        """Trim reusable resources with no admitted work, including during suspension."""
+        with self._lock:
+            if (
+                self._deep_trimmed
+                or not self._foreground_idle(suspended=True)
+                or self._idle_busy()
+                or monotonic() < self._last_needed + seconds
+            ):
+                return False
+            release()
+            scope, self._threads = self._threads, None
+            if scope is not None:
+                scope.close()
+            self._deep_trimmed = True
+            return True
+
+    def seconds_to_trim(self, light: float, deep: float) -> float | None:
+        """Give the resident launcher its next deadline, or wait for an idle signal."""
+        with self._lock:
+            if not self._foreground_idle(suspended=True) or self._idle_busy():
+                return None
+            if self._idle_resume is None:
+                seconds = light
+            elif not self._deep_trimmed:
+                seconds = deep
+            else:
+                return None
+            return max(0.0, self._last_needed + seconds - monotonic())
+
+    def _resume_if_suspended(self) -> None:
+        resumed = self._idle_resume is not None or self._deep_trimmed
+        if self._idle_resume is not None:
+            self._idle_resume()
+            self._idle_resume = None
+        if resumed:
+            self._deep_trimmed = False
+            self._last_needed = monotonic()
+
+    def observe_while_awake(self, action: Callable[[], object]) -> None:
+        """Reserve an incidental background read without reopening a suspended workspace."""
+        with self._lock:
+            if self._closed or self._idle_resume is not None:
+                return
+            self._admitting += 1
+        try:
+            action()
+        finally:
+            self._release_admission(activity=False)
 
     def foreground_idle(self) -> bool:
         """Observe an idle turn before beginning a non-writing slice."""
@@ -411,6 +522,27 @@ class LocalBackgroundDispatcher:
             )
         )
 
+    def admit_reader(self, reference: str, *, seconds: float) -> None:
+        """Hold idle retirement for an external reader while the Host is open."""
+        with self._lock:
+            if self._closed:
+                return  # an admitted handoff can finish as an explicit stop drains it
+            now = monotonic()
+            self._expire_readers(now)
+            self._reader_leases[reference] = now + seconds
+
+    def release_reader(self, reference: str) -> None:
+        """Release only the external read whose owner accepted its answer."""
+        with self._lock:
+            self._reader_leases.pop(reference, None)
+
+    def _expire_readers(self, now: float) -> bool:
+        """Discard elapsed leases and say whether any remain, under the admission lock."""
+        for reference, deadline in tuple(self._reader_leases.items()):
+            if now >= deadline:
+                del self._reader_leases[reference]
+        return bool(self._reader_leases)
+
     def _idle_expired(self, seconds: int, needed: Callable[[], bool]) -> bool:
         """Claim idle shutdown only after owner reads and admission facts agree."""
         now = monotonic()
@@ -418,6 +550,8 @@ class LocalBackgroundDispatcher:
             if not seconds or self._closed or self._idle_busy():
                 return False
             if now < self._last_needed + seconds:
+                return False
+            if self._expire_readers(now):
                 return False
             generation, owned = self._generation, self._owned_tasks.difference(self._failures)
         try:
@@ -439,7 +573,8 @@ class LocalBackgroundDispatcher:
                 self._last_needed = max(self._last_needed, now)
             if keep or self._closed or self._generation != generation or self._idle_busy():
                 return False
-            if monotonic() < self._last_needed + seconds:
+            ended = monotonic()
+            if ended < self._last_needed + seconds or self._expire_readers(ended):
                 return False
             self._closed = True
             return True
@@ -492,16 +627,33 @@ class LocalBackgroundDispatcher:
     def close(self, *, timeout: float | None = None) -> bool:
         """Refuse new admissions and wait for the dispatcher's own commands to settle."""
         deadline = None if timeout is None else time.monotonic() + timeout
-        with self._lock:
+        if not self._lock.acquire(timeout=-1.0 if timeout is None else max(0.0, timeout)):
+            return False
+        try:
             self._closed = True
             while self._admitting or self._pending:
                 left = None if deadline is None else deadline - time.monotonic()
                 if getattr(self._depth, "worker", False) or (left is not None and left <= 0):
                     return False
                 self._lock.wait(left)
-            scope, self._threads = self._threads, None
+            scope = self._threads
+        finally:
+            self._lock.release()
         if scope is not None:
-            scope.close()
+            try:
+                scope.close(deadline=deadline)
+            except child_process.TreeNotStopped:
+                return False
+            # Admissions are closed. The owner stays reachable if this caller has no time
+            # left to clear it; a later close can reap the same already-closed scope.
+            left = -1.0 if deadline is None else max(0.0, deadline - time.monotonic())
+            if not self._lock.acquire(timeout=left):
+                return False
+            try:
+                if self._threads is scope:
+                    self._threads = None
+            finally:
+                self._lock.release()
         return True
 
     @property
@@ -585,7 +737,8 @@ class LocalBackgroundDispatcher:
     @_admitted
     def resume(
         self,
-        commands: Mapping[str, LocalApplicationCommand],
+        commands: Mapping[str, LocalApplicationCommand]
+        | Callable[[], Mapping[str, LocalApplicationCommand]],
         *,
         only_task_id: UUID | None = None,
         expected_task_hash: str | None = None,
@@ -597,7 +750,10 @@ class LocalBackgroundDispatcher:
         A service that comes back up inherits whatever the last one left
         `RECOVERY_REQUIRED` or still `QUEUED`. Re-enqueuing is not re-admitting: the task, its
         identity and its verified stage prefix are already durable, and the
-        command supplied here only has to know how to drive it.
+        command supplied here only has to know how to drive it. A factory
+        loads the command registry only when there are Task records to own.
+        A Task stopped by the Host's memory budget or native abort remains available
+        to read and recover explicitly.
 
         `expected_task_hash` (with `only_task_id`) is the version a caller confirmed
         the resume against. It rides the queue item to the command, which hands it
@@ -618,6 +774,10 @@ class LocalBackgroundDispatcher:
             self.status_port.tasks(),
             key=lambda task: task.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED,
         )
+        if not records:
+            return ()
+        if callable(commands):
+            commands = commands()
         for task in records:
             if stopping is not None and stopping():
                 break
@@ -627,6 +787,8 @@ class LocalBackgroundDispatcher:
                 with self._lock:
                     self._owned_tasks.add(task.task_id)
             if task.lifecycle not in {TaskLifecycle.RECOVERY_REQUIRED, TaskLifecycle.QUEUED}:
+                continue
+            if only_task_id is None and task.failure_code in {TREE_MEMORY_LIMIT, HOST_ABORTED}:
                 continue
             command = commands.get(task.task_kind)
             if command is None:
@@ -744,8 +906,7 @@ class LocalBackgroundDispatcher:
         refused at the transaction and the run completed as if never asked).
         """
         with self._lock:
-            attempts = 0
-            while True:
+            for attempt in range(CANCEL_REAIM_LIMIT):
                 projection = self.status_port.safe_projection(task_id)
                 confirmed = (
                     expected_task_hash
@@ -767,8 +928,7 @@ class LocalBackgroundDispatcher:
                                 "task_control.cancel_version_stale"
                             ) from error
                         return False
-                    attempts += 1
-                    if not stale or attempts >= CANCEL_REAIM_LIMIT:
+                    if not stale or attempt + 1 >= CANCEL_REAIM_LIMIT:
                         return False
             finalized = task_id in self._owned_tasks and task_id not in self._running
             if finalized:
@@ -878,6 +1038,11 @@ class LocalBackgroundDispatcher:
                 gate_subject(command.command_kind, task_id),
                 host_stop_scope(self.stop_requested),
                 prefer_task(task_id if lane == "interactive" else None),
+                # Outside its stages a command hashes each payload and observes each source
+                # once, as a served request does.
+                stage_digests(),
+                source_role_acquisition(),
+                verified_file_scope(),
             ):
                 seen = self._stamp()
                 try:
@@ -942,6 +1107,7 @@ class LocalBackgroundDispatcher:
                 with self._lock:
                     self._pending -= 1
                     self._lock.notify_all()
+                    self._wake_if_idle()
 
     def _stamp(self) -> tuple[str, ...] | None:
         try:

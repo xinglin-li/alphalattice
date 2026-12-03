@@ -16,6 +16,7 @@ from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from threading import Event, Lock, Thread
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from urllib.parse import urlencode
 from uuid import UUID
@@ -23,6 +24,7 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -44,6 +46,7 @@ from alphalattice.control.product_host.composition.local_web_connection import (
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
 from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceEvidenceReview,
     ResearchWorkspaceManifest,
     ResearchWorkspaceManifestHolder,
@@ -54,12 +57,18 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    CAPTURE_TASK_KIND,
     EVIDENCE_INSTALL_TASK_KIND,
     EVIDENCE_REVIEW_RUNTIME_FILE,
+    FEATURE_BUILD_TASK_KIND,
+    MODEL_TRAINING_INPUT_TASK_KIND,
     PORTFOLIO_UPDATE_TASK_KIND,
+    RESEARCH_STRATEGY_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
     STUDY_VERIFICATION_TASK_KIND,
+    WORKSPACE_DATA_UPDATE_TASK_KIND,
+    WORKSPACE_PREPARATION_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND as STUDY_TASK_KIND,
@@ -68,6 +77,9 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
 )
+from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    carried_binding_checker,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
 from alphalattice.control.task_control.registry import (
@@ -75,7 +87,11 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     TaskVersionStale,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReader
+from alphalattice.control.task_control.runner import (
+    RECOVERY_EVIDENCE_INVALID,
+    RECOVERY_PREFIX_UNVERIFIABLE,
+    TaskHeartbeatReader,
+)
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
@@ -86,6 +102,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     OfficialSourceAdmission,
     admit_workspace_source,
 )
+from alphalattice.foundation.data_layer import recall
 from alphalattice.foundation.data_layer.history import (
     data_root,
     held,
@@ -109,6 +126,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     RequestProvenance,
     agent_session,
+    command_table,
     refusal_words,
 )
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
@@ -142,7 +160,12 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
-from alphalattice.interface.local_application.thin_cli import CLI_OPERATION
+from alphalattice.interface.local_application.thin_cli import (
+    CLI_OPERATION,
+    OPERATIONS_PATH,
+    host_build,
+    host_build_stamp,
+)
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LocalWebApplication,
@@ -152,10 +175,6 @@ from alphalattice.interface.local_application.web import (
     report_policy,
 )
 from alphalattice.interface.local_application.workbench_assets import serve_assets
-from alphalattice.investment.alpha_research.experiments.authoring import ALPHA_EXPERIMENT_KIND
-from alphalattice.investment.alpha_research.scores.model_renewal import (
-    verified_lifecycle_admissions,
-)
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -175,7 +194,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.finalization_led
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.execution import Timers
+from alphalattice.kernel.execution import Timers, child_process, execution_port
 
 if TYPE_CHECKING:
     from alphalattice.control.data_platform.readiness import SourceLoader
@@ -196,6 +215,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.maintenance.data_update import (
         WorkspaceDataUpdateApplication,
     )
+    from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.evidence.alternative_evidence.contracts import SecIssuerRegistrySnapshot
     from alphalattice.evidence.alternative_evidence.publication.analysis import (
         AlternativeEvidenceAnalysisPublicationService,
@@ -453,7 +473,10 @@ class PortfolioForwardPrewarm:
         self._wake = MaintenanceWakeController()
         self._stopping = Event()
         self._started = False
-        self._host = MaintenanceBackgroundHost(wake=self._wake, run_once=self._read_once)
+        self._host = MaintenanceBackgroundHost(
+            wake=self._wake,
+            run_once=lambda: operations.dispatcher.observe_while_awake(self._read_once),
+        )
 
     def attach(self, dispatcher: LocalBackgroundDispatcher) -> None:
         """Preserve command-return observations and add a non-blocking update wake.
@@ -523,14 +546,24 @@ class PortfolioForwardPrewarm:
         return self._host.last_error_code
 
     @verified_model_read_scope()
-    @verified_lifecycle_admissions()
     def _read_once(self) -> None:
         if self._stopping.is_set():
             return
         manifests = self.operations.manifests
         assert manifests is not None
         bindings = manifests.current.decision_updates
-        if not bindings or (activations := self.operations.activations) is None:
+        if not bindings:
+            return
+        from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: on use
+            verified_lifecycle_admissions,
+        )
+
+        with verified_lifecycle_admissions():
+            self._read_bound_book(bindings)
+
+    def _read_bound_book(self, bindings: tuple[ResearchWorkspaceDecisionUpdate, ...]) -> None:
+        activations = self.operations.activations
+        if activations is None:
             return
         candidates: list[tuple[datetime, str, UUID]] = []
         for binding in bindings:
@@ -594,6 +627,52 @@ def _recovery_command[Owner](
     return constructor(owner)
 
 
+def _host_command_recovery(
+    operations: PortfolioResearchOperations, kind: str
+) -> LocalApplicationCommand:
+    """The Host's own command for an owed Task of `kind`; only that kind's module is imported,
+    and the command it builds must own that kind."""
+    command: LocalApplicationCommand
+    if kind == WORKSPACE_PREPARATION_TASK_KIND:
+        from ..data_preparation.application import (  # lazy: this kind's recovery
+            WorkspacePreparationCommand,
+        )
+
+        command = WorkspacePreparationCommand(operations.preparation)
+    elif kind == FEATURE_BUILD_TASK_KIND:
+        from ..data_preparation.feature_research import (  # lazy: this kind's recovery
+            ResearchFeatureBuildCommand,
+        )
+
+        command = ResearchFeatureBuildCommand(operations.feature_builds)
+    elif kind == MODEL_TRAINING_INPUT_TASK_KIND:
+        from ..data_preparation.model_training import (  # lazy: this kind's recovery
+            ModelTrainingInputCommand,
+        )
+
+        command = ModelTrainingInputCommand(operations.model_training_inputs)
+    elif kind == RESEARCH_STRATEGY_TASK_KIND:
+        from ..data_preparation.research_strategy import (  # lazy: this kind's recovery
+            ResearchStrategyCommand,
+        )
+
+        command = ResearchStrategyCommand(operations.research_strategies)
+    elif kind == WORKSPACE_DATA_UPDATE_TASK_KIND:
+        from ..maintenance.data_update import (  # lazy: this kind's recovery
+            WorkspaceDataUpdateCommand,
+        )
+
+        command = _recovery_command(WorkspaceDataUpdateCommand, operations.data_update)
+    else:
+        from ..data_preparation.input_capture import (  # lazy: this kind's recovery
+            ResearchInputCaptureCommand,
+        )
+
+        command = ResearchInputCaptureCommand(operations.input_capture)
+    assert command.command_kind == kind  # task_kinds names the kind its command owns
+    return command
+
+
 def _portfolio_recovery(
     operations: PortfolioResearchOperations, kind: str
 ) -> LocalApplicationCommand:
@@ -643,6 +722,7 @@ class LocalPortfolioWebSession:
     resolver: PortfolioExecutionResolver | None
     port: int = 0
     idle_timeout_seconds: int = field(default=DEFAULT_IDLE_TIMEOUT_SECONDS, kw_only=True)
+    residency_wake: Callable[[], None] | None = field(default=None, kw_only=True, repr=False)
     upgrade: UpgradeRunner | None = field(default=None, kw_only=True)
     """A runner given in place of the first start's own (`FirstStart`); it finishes before the
     Host binds."""
@@ -663,16 +743,20 @@ class LocalPortfolioWebSession:
     session: WorkspaceApplicationSession | None = field(default=None, init=False)
     dispatcher: LocalBackgroundDispatcher | None = field(default=None, init=False)
     operations: PortfolioResearchOperations | None = field(default=None, init=False)
+    plugins: PluginRegistry | None = field(default=None, init=False)
     activity: WorkspaceActivity | None = field(default=None, init=False)
     forward_prewarm: PortfolioForwardPrewarm | None = field(default=None, init=False)
     native_usage_reader: NativeUsageReader | None = field(default=None, init=False)
     web: LocalWebService | None = field(default=None, init=False)
     client_connection: LocalResearchConnection | None = field(default=None, init=False, repr=False)
+    launched_detached: bool = field(default=False, init=False)
+    host_instance: str | None = field(default=None, kw_only=True)
     _history: bool = field(default=False, init=False, repr=False)
     _kept: Callable[[], None] | None = field(default=None, init=False, repr=False)
     """The end of this Host's storage session: each workspace file opened once while it serves."""
     resumed_task_ids: tuple[UUID, ...] = field(default=(), init=False)
     stop_requested: Callable[[], bool] = field(default=bool, init=False)
+    shutdown_deadline: Callable[[], float] | None = field(default=None, init=False, repr=False)
     _workspace_review_authority: bool = field(default=False, init=False)
     _official_source: OfficialSourceAdmission | None = field(default=None, init=False)
 
@@ -706,6 +790,7 @@ class LocalPortfolioWebSession:
         clock: Callable[[], datetime] = _utc_now,
         official_source: OfficialSourceAdmission | None = None,
         upgrade: UpgradeRunner | None = None,
+        host_instance: str | None = None,
     ) -> LocalPortfolioWebSession:
         """Ordinary composition: one path in, verified manifest and catalog out.
 
@@ -715,7 +800,10 @@ class LocalPortfolioWebSession:
         """
         initialize_research_workspace(workspace)
         if (named := named_workspace_id(workspace)) is not None:
-            move_carried(workspace.resolve(), named)  # a copy's lanes, before admission reads them
+            # a copy's lanes and bindings, before admission reads them
+            move_carried(
+                workspace.resolve(), named, input_check=carried_binding_checker(workspace.resolve())
+            )
         admitted = admit_research_workspace(workspace)
         value = cls(
             workspace=admitted.root,
@@ -729,6 +817,7 @@ class LocalPortfolioWebSession:
             review_authority=review_authority,
             clock=clock,
             upgrade=upgrade,
+            host_instance=host_instance,
         )
         value._workspace_review_authority = (
             review_authority is None and admitted.manifest.evidence_review is not None
@@ -740,20 +829,74 @@ class LocalPortfolioWebSession:
         """Acquire, compose, bind -- or leave nothing behind: a failure part-way tears down what
         already started (the history, a lease, a non-daemon worker) in a healthy stop's order,
         and is re-raised, so no held workspace is left with no URL to stop it through."""
+        if self.host_instance is None:
+            self.host_instance = secrets.token_hex(16)
         try:
             # The session writes the market store (its data updates): it opens writable once, at
             # its first use, the history's own reads included.
-            self._kept = keep_workspace_databases(
-                writes=(self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME,)
-            )
+            self._keep_databases()
             WorkspaceApplicationSession.open_history(
                 self.workspace_manifest.workspace_id, self.workspace, self.clock
             )
             self._history = True
             return self._start()
-        except BaseException:
-            self._teardown(timeout=None)
+        except BaseException as error:
+            deadline = (
+                monotonic() + HOST_STOP_SECONDS
+                if self.shutdown_deadline is None
+                else self.shutdown_deadline()
+            )
+            if not self._teardown(deadline=deadline):
+                error.add_note("local_web_session.writer_still_live")
             raise
+
+    def _keep_databases(self) -> None:
+        self._kept = keep_workspace_databases(
+            writes=(self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME,)
+        )
+
+    def trim_idle(self, *, memory_pressure: bool = False) -> bool:
+        """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
+        if self.dispatcher is None:
+            return False
+        light = self.dispatcher.suspend_when_idle(
+            120, self._suspend_workspace, self._reopen_workspace
+        )
+        deep = self.dispatcher.deepen_when_idle(
+            0 if memory_pressure else 1800, self._drop_warm_work
+        )
+        return light or deep
+
+    def seconds_to_trim(self) -> float | None:
+        """Give the launcher the next trim deadline or wait for an idle signal."""
+        return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
+
+    @staticmethod
+    def _drop_warm_work() -> None:
+        from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
+
+        recall.close()
+        retire_idle_workers()
+
+    def _suspend_workspace(self) -> None:
+        kept, self._kept = self._kept, None
+        assert self.session is not None
+        try:
+            if kept is not None:
+                kept()
+        except BaseException as error:
+            try:
+                self.session.close()
+            except BaseException as cleanup:
+                error.add_note(f"Releasing the suspended workspace writer: {cleanup}")
+            raise
+        self.session.close()
+
+    def _reopen_workspace(self) -> None:
+        assert self.session is not None
+        self.session.reopen_writer()
+        if self._kept is None:
+            self._keep_databases()
 
     def _start(self) -> str:
         if self._workspace_review_authority and self.review_authority is None:
@@ -778,7 +921,7 @@ class LocalPortfolioWebSession:
         its progress on /api/upgrade, and its acknowledgement, which the CLI's `upgrade show` and
         `upgrade acknowledge` reach through /api/client/operations. Every other path and
         operation refuses `upgrade.in_progress` with the progress."""
-        web = workspace_web(self.workspace, None)
+        web = workspace_web(self.workspace, self.host_instance)
         serve_assets(web, ASSET_ROOT)
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
@@ -838,12 +981,17 @@ class LocalPortfolioWebSession:
         self, web: LocalWebApplication, url: str, serving_host: dict[str, object] | None = None
     ) -> None:
         """Publish the connection the CLI reads to reach this Host's `web` at `url`."""
+        version, code = host_build()
         connection = LocalResearchConnection(
             workspace=str(self.workspace.resolve()),
             workspace_id=self.workspace_id,
             url=url,
             instance=web.external_instance,
             token=web.external_token,
+            build_version=version,
+            build_code=code,
+            build_stamp=host_build_stamp(),
+            launch="detached" if self.launched_detached else "foreground",
         )
         publish_client_connection(connection, serving_host=serving_host)
         self.client_connection = connection
@@ -854,7 +1002,7 @@ class LocalPortfolioWebSession:
 
         def finish() -> None:
             first = self.first_start
-            assert first is not None
+            assert first is not None and first.plan is not None
             try:
                 first.run()
                 self._compose()
@@ -872,6 +1020,7 @@ class LocalPortfolioWebSession:
         return self.operations is not None
 
     def _compose(self) -> str:
+        from ..plugins.registry import PluginRegistry  # lazy: full Host only
         from .native_usage_reader import attach_native_usage  # lazy: full Host only
         from .operation_route_families import host_door  # lazy: full Host only
         from .portfolio_research_operations import (  # lazy: full Host only
@@ -879,7 +1028,12 @@ class LocalPortfolioWebSession:
         )
         from .workspace_activity import WorkspaceActivity  # lazy: full Host only
 
-        session = WorkspaceApplicationSession.acquire(self.workspace, self.upgrade).__enter__()
+        instance = self.host_instance
+        assert instance is not None
+        self.plugins = PluginRegistry(self.workspace)
+        session = WorkspaceApplicationSession.acquire(
+            self.workspace, self.upgrade, host_instance=instance
+        ).__enter__()
         self.session = session
         # The one holder of the workspace manifest every application reads; the operations
         # refresh it when a publication moves the manifest.
@@ -959,6 +1113,8 @@ class LocalPortfolioWebSession:
         session.task_control_registry.overlapping = runs_beside_others
         session.task_control_registry.started = self.dispatcher.drive_waiting
         self.dispatcher.start()
+        if self.residency_wake is not None:
+            self.dispatcher.watch_foreground_idle(self.residency_wake)
         # The light history reader and the review owner share their publication store.
         # Bound workspace.
         from ....evidence.alternative_evidence.publication.artifacts import (  # lazy: on use
@@ -1021,6 +1177,7 @@ class LocalPortfolioWebSession:
             ),
             data_update_factory=open_data_update,
             timers=self._timers,
+            plugins=self.plugins,
         )
         self.operations.start_file_scrub()
         # The activity observer is composed after every owner it reads and before the socket opens,
@@ -1030,7 +1187,7 @@ class LocalPortfolioWebSession:
             workspace=self.workspace,
             workspace_id=self.workspace_id,
             gate=session.mutation_gate,
-            instance=secrets.token_hex(16),
+            instance=instance,
             clock=self.clock,
         )
         self.activity = activity
@@ -1046,9 +1203,24 @@ class LocalPortfolioWebSession:
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
         web_application.admission = self.dispatcher.admit_request
-        web_application.request_scope = self.dispatcher.serving_request
+        # The HTTP scope holds off trimming. Its workspace admission reopens the writer.
+        web_application.request_scope = partial(
+            self.dispatcher.serving_request, resume_writer=False
+        )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
         self.operations.stop_host = self.stop_host
+        # The first Query should find its read owners loaded when the endpoint appears.
+        from alphalattice.control.product_host.composition import (  # noqa: F401  # lazy: full Host Query
+            feature_trials,
+            research_experiment_projection,
+        )
+        from alphalattice.control.product_host.research_authoring import (  # noqa: F401  # lazy: full Host Query
+            authority as research_authority,
+        )
+        from alphalattice.foundation.factor_research.programs import (  # noqa: F401  # lazy: full Host Query
+            program,
+        )
+
         with self.operations.recover_after_connection():
             if self.web is None:
                 self.web = LocalWebService(application=web_application, port=self.port)
@@ -1085,7 +1257,7 @@ class LocalPortfolioWebSession:
         if self.dispatcher is None:
             return ()
         return self.dispatcher.resume(
-            self._recovery_commands(),
+            self._recovery_commands,
             only_task_id=only_task_id,
             expected_task_hash=expected_task_hash,
             refusal=self.resume_refusal,
@@ -1110,6 +1282,12 @@ class LocalPortfolioWebSession:
             TaskLifecycle.QUEUED,
         }:
             return None
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
+            task.failure_code or ""
+        ).startswith(RECOVERY_EVIDENCE_INVALID):
+            # A recovery already found a verified stage its verifier refuses: every resume
+            # stops at that stage again, so the Task starts fresh instead.
+            return str(RECOVERY_PREFIX_UNVERIFIABLE)
         command = self._recovery_commands(owed_only=False).get(task.task_kind)
         # The Host's own commands hold the owner's application, which is its Task
         # adapter; the Portfolio run and the review applications are not adapters.
@@ -1218,51 +1396,23 @@ class LocalPortfolioWebSession:
         self, *, owed_only: bool = True
     ) -> Mapping[str, LocalApplicationCommand]:
 
-        # Recovery builds its commands once a queued or recovery-required Task needs them.
-        from ..data_preparation.application import (  # lazy: on use
-            WorkspacePreparationCommand,
-        )
-        from ..data_preparation.feature_research import (  # lazy: Task recovery catalog
-            ResearchFeatureBuildCommand,
-        )
-        from ..data_preparation.input_capture import (  # lazy: Task recovery catalog
-            ResearchInputCaptureCommand,
-        )
-        from ..data_preparation.model_training import (  # lazy: Task recovery catalog
-            ModelTrainingInputCommand,
-        )
-        from ..data_preparation.research_strategy import (  # lazy: Task recovery catalog
-            ResearchStrategyCommand,
-        )
-        from ..maintenance.data_update import (  # lazy: Task recovery catalog
-            WorkspaceDataUpdateCommand,
-        )
-        from .portfolio_research_operations import (  # lazy: Task recovery catalog
-            PORTFOLIO_RUN_COMMAND,
-            PortfolioRunCommand,
-        )
-
+        # Recovery names its commands by Task kind; a command's module loads when it is built.
         factories: dict[str, Callable[[], LocalApplicationCommand]] = {}
         operations = self.operations
         if operations is not None:
             factories.update(
                 {
                     STUDY_TASK_KIND: partial(_experiment_recovery, operations),
-                    WorkspacePreparationCommand.command_kind: lambda: WorkspacePreparationCommand(
-                        operations.preparation
-                    ),
-                    ResearchInputCaptureCommand.command_kind: lambda: ResearchInputCaptureCommand(
-                        operations.input_capture
-                    ),
-                    ModelTrainingInputCommand.command_kind: lambda: ModelTrainingInputCommand(
-                        operations.model_training_inputs
-                    ),
-                    ResearchStrategyCommand.command_kind: lambda: ResearchStrategyCommand(
-                        operations.research_strategies
-                    ),
-                    ResearchFeatureBuildCommand.command_kind: lambda: ResearchFeatureBuildCommand(
-                        operations.feature_builds
-                    ),
+                    **{
+                        kind: partial(_host_command_recovery, operations, kind)
+                        for kind in (
+                            WORKSPACE_PREPARATION_TASK_KIND,
+                            CAPTURE_TASK_KIND,
+                            MODEL_TRAINING_INPUT_TASK_KIND,
+                            RESEARCH_STRATEGY_TASK_KIND,
+                            FEATURE_BUILD_TASK_KIND,
+                        )
+                    },
                     STUDY_VERIFICATION_TASK_KIND: partial(_sweep_recovery, operations),
                     EVIDENCE_INSTALL_TASK_KIND: partial(_evidence_install_recovery, operations),
                 }
@@ -1291,8 +1441,8 @@ class LocalPortfolioWebSession:
                         _portfolio_recovery, operations, STRATEGY_SCORE_TASK_KIND
                     )
             if operations.has_data_update and manifest.data_update is not None:
-                factories[WorkspaceDataUpdateCommand.command_kind] = lambda: _recovery_command(
-                    WorkspaceDataUpdateCommand, operations.data_update
+                factories[WORKSPACE_DATA_UPDATE_TASK_KIND] = partial(
+                    _host_command_recovery, operations, WORKSPACE_DATA_UPDATE_TASK_KIND
                 )
         assert self.session is not None
         registry = self.session.task_control_registry
@@ -1309,11 +1459,15 @@ class LocalPortfolioWebSession:
         ):
 
             def open_run() -> LocalApplicationCommand:
+                from .portfolio_research_operations import (  # lazy: this kind's recovery
+                    PortfolioRunCommand,
+                )
+
                 application = operations.application
                 assert application is not None
                 return PortfolioRunCommand.recover(application=application)
 
-            factories[PORTFOLIO_RUN_COMMAND] = open_run
+            factories[PORTFOLIO_PUBLIC_TASK_KIND] = open_run
         verified: dict[str, LocalApplicationCommand] = {}
         if owed_kinds:
             # Only owed Evidence or CRO work needs the review runtime.
@@ -1332,42 +1486,59 @@ class LocalPortfolioWebSession:
                     verified[kind] = cast(LocalApplicationCommand, command)
         return _RecoveryCommands(factories, verified)
 
-    def stop(self, *, timeout: float | None = None) -> None:
+    def stop(self, *, timeout: float | None = None, deadline: float | None = None) -> None:
         """Join writers before releasing the workspace lease.
 
+        Continue the launcher's deadline when it has already begun draining.
         A bounded stop that cannot finish raises and retains the lease for a retry.
         """
-        if self.dispatcher is not None:
-            self.dispatcher._begin_drain()
-        if not self._teardown(timeout=timeout):
+        if deadline is None:
+            allowance = HOST_STOP_SECONDS if timeout is None else min(timeout, HOST_STOP_SECONDS)
+            deadline = monotonic() + max(0.0, allowance)
+        if (
+            self.dispatcher is not None
+            and self.dispatcher._begin_drain(timeout=max(0.0, deadline - monotonic())) is None
+        ):
+            raise LocalWebSessionError("local_web_session.writer_still_live")
+        if not self._teardown(deadline=deadline):
             raise LocalWebSessionError("local_web_session.writer_still_live")
 
-    def _teardown(self, *, timeout: float | None) -> bool:
+    def _teardown(self, *, deadline: float) -> bool:
         """Join work and requests before releasing the lease. True when complete."""
+
+        def remaining() -> float:
+            return max(0.0, deadline - monotonic())
 
         quiet = True
         if self._upgrading is not None:
-            self._upgrading.join(timeout)
+            self._upgrading.join(remaining())
             if self._upgrading.is_alive():
                 return False
         if self.forward_prewarm is not None:
-            quiet = self.forward_prewarm.close(timeout=timeout) and quiet
+            quiet = self.forward_prewarm.close(timeout=remaining()) and quiet
         if self.operations is not None:
             self.operations.supervisor.stop()
-            quiet = self.operations.stop_file_scrub(timeout) and quiet
+            quiet = self.operations.stop_file_scrub(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
-            quiet = automation.close(timeout=timeout) and quiet
+            quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
             # After its jobs' owners, a failed start's as well: the thread they armed ends here.
-            quiet = self._timers.close(timeout=timeout) and quiet
+            quiet = self._timers.close(timeout=remaining()) and quiet
         if self.dispatcher is not None:
-            quiet = self.dispatcher.close(timeout=timeout) and quiet
+            quiet = self.dispatcher.close(timeout=remaining()) and quiet
         if self.web is not None and quiet:
             # Read-only status stays available while the owned work reaches a safe point.
             # Request threads are joined before the workspace lease is released.
-            quiet = self.web.stop(timeout=timeout) and quiet
+            quiet = self.web.stop(timeout=remaining()) and quiet
         if not quiet:
             return False
+        try:
+            execution_port().close_idle_loky(deadline=deadline)
+        except child_process.TreeNotStopped:
+            return False
+        from alphalattice.control.task_control.child import retire_idle_workers  # lazy: stop
+
+        retire_idle_workers()  # the spare kept workers finished Tasks left
         if self.activity is not None:
             # After the worker: its command-return observation is the last
             # append this service makes. Closed before the lease is released.
@@ -1397,9 +1568,11 @@ class LocalPortfolioWebSession:
         self.dispatcher = None
         self.session = None
         self.operations = None
+        self.plugins = None
         self.forward_prewarm = None
         self.native_usage_reader = None
         self._timers = None
+        self.host_instance = None
         return True
 
     def __enter__(self) -> LocalPortfolioWebSession:
@@ -1458,6 +1631,10 @@ def runs_beside_others(task: TaskRecord) -> bool:
     """
     if task.task_kind == EVIDENCE_INSTALL_TASK_KIND:
         return True
+    from alphalattice.investment.alpha_research.experiments.authoring import (  # lazy: admission
+        ALPHA_EXPERIMENT_KIND,
+    )
+
     plan = task.input.payload.get("plan") if task.task_kind == STUDY_TASK_KIND else None
     return (
         isinstance(plan, dict)
@@ -1584,11 +1761,13 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
     ("GET", "/api/experience-recall", "EXPERIENCE_RECALL"),
+    ("GET", "/api/experience-sql", "EXPERIENCE_SQL"),
     ("POST", "/api/experience", "EXPERIENCE_RECORD"),
     ("GET", "/api/upgrade", "UPGRADE_OVERVIEW"),
     ("POST", "/api/upgrade/acknowledge", "UPGRADE_ACKNOWLEDGE"),
     ("GET", "/api/workspace/network", "NETWORK_ACCESS"),
     ("GET", "/api/decisions", "PENDING_DECISIONS"),
+    ("POST", "/api/decisions/answer", "DECISION_ANSWER"),
     ("GET", "/api/activity/refusals", "ACTIVITY_REFUSALS"),
     ("POST", "/api/workspace/network", "NETWORK_ACCESS_SET"),
     ("GET", "/api/evidence/consent", "EVIDENCE_CONSENT"),
@@ -1625,6 +1804,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/research-inputs/readback", "RESEARCH_INPUT_READBACK"),
     ("POST", "/api/experiments/draft", "EXPERIMENT_DRAFT"),
     ("GET", "/api/workspace/preparation", "WORKSPACE_PREPARE_READBACK"),
+    ("GET", "/api/workspace/preparation/preview", "PREPARATION_PREVIEW"),
     ("GET", "/api/workspace/data-issues", "DATA_ISSUES"),
     ("POST", "/api/workspace/data-issues/preview", "DATA_ISSUE_PREVIEW"),
     ("POST", "/api/workspace/data-issues/confirm", "DATA_ISSUE_CONFIRM"),
@@ -1674,6 +1854,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/models", "MODEL_EXTENSIONS"),
     ("POST", "/api/models/activate", "MODEL_ACTIVATE"),
     ("POST", "/api/models/deactivate", "MODEL_DEACTIVATE"),
+    ("GET", "/api/plugins", "PLUGIN_LIST"),
+    ("POST", "/api/plugins/run", "PLUGIN_INVOKE"),
     # A person runs a reviewed research book's strategy forward, or stops it (LS1, OW12).
     ("POST", "/api/strategy/activate", "STRATEGY_ACTIVATE"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
@@ -1848,32 +2030,50 @@ def build_local_web_application(
     # Every hash and id answered to a client, which reads them back from a beginning.
     references = ReferenceLedger(operations.workspace_session.workspace)
 
-    @web.route("POST", "/api/client/operations", mutates=True, external_client=True)
-    def external_operation(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-        if payload.get("operation") == CLI_OPERATION:
-            return operations.door.dispatch(CLI_OPERATION, ForwardedCli(payload, session.workspace))
-        try:
-            document = validate_request_document(payload)
-        except ValidationError as error:
-            if activity is not None:
-                # A request that does not meet its schema is counted like any refusal, under
-                # the operation it named (AC, OP14).
-                named = payload.get("operation")
-                activity.refused(
-                    named
-                    if isinstance(named, str)
-                    and named in get_args(cast(Any, PortfolioResearchOperation).__value__)
-                    else "UNKNOWN",
-                    "local_client.request_invalid",
-                    caller="EXTERNAL_AUTOMATION",
-                )
-            return {
-                "status": "REFUSED",
-                **located_failure(error, "local_client.request_invalid", request=payload),
-            }
-        answer = operations.execute(document.to_operation_request(), caller="EXTERNAL_AUTOMATION")
+    def invalid_operation(payload: dict[str, Any], error: ValidationError) -> dict[str, Any]:
+        if activity is not None:
+            # Count a request that fails its schema under the operation it named (AC, OP14).
+            named = payload.get("operation")
+            activity.refused(
+                named
+                if isinstance(named, str)
+                and named in get_args(cast(Any, PortfolioResearchOperation).__value__)
+                else "UNKNOWN",
+                "local_client.request_invalid",
+                caller="EXTERNAL_AUTOMATION",
+            )
+        return {
+            "status": "REFUSED",
+            **located_failure(error, "local_client.request_invalid", request=payload),
+        }
+
+    def recorded_operation(request: PortfolioResearchOperationRequest) -> dict[str, object]:
+        answer = operations.execute(request, caller="EXTERNAL_AUTOMATION")
         references.record(answer)
         return answer
+
+    @web.route(
+        "POST", OPERATIONS_PATH, mutates=True, external_client=True, workspace_admission=False
+    )
+    def external_operation(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
+        named = payload.get("operation")
+        action: Callable[[], object]
+        if named == CLI_OPERATION:
+            action = partial(
+                operations.door.dispatch, CLI_OPERATION, ForwardedCli(payload, session.workspace)
+            )
+        else:
+            try:
+                request = validate_request_document(payload).to_operation_request()
+            except ValidationError as error:
+                action = partial(invalid_operation, payload, error)
+            else:
+                if request.operation == "HOST_STOP":
+                    return operations.execute(request, caller="EXTERNAL_AUTOMATION")
+                action = partial(recorded_operation, request)
+        route = web.routes["POST", OPERATIONS_PATH]
+        writes = not route.admits_read(named, command_table()["reads"])
+        return action() if web.admission is None else web.admission(action, writes)
 
     serve_assets(web, ASSET_ROOT)
 
@@ -2380,6 +2580,11 @@ def _dispatch_routes(
             ):
                 if name in fields:
                     fields[name] = _task_uuid(str(fields[name]))
+            if "decision_id" in fields:
+                try:
+                    fields["decision_id"] = UUID(str(fields["decision_id"]))
+                except ValueError as error:
+                    raise LocalWebError("door.decision_id_invalid") from error
             if "goal_id" in fields:
                 # The request is a dataclass: a route gives it the goal's UUID, as its Tasks'.
                 try:

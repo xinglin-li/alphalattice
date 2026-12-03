@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import replace
+import os
+from concurrent.futures import ALL_COMPLETED
+from concurrent.futures import wait as futures_wait
+from contextlib import closing
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event, Thread, get_ident
@@ -14,9 +18,12 @@ from typing import Any, cast
 from unittest.mock import Mock
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.source_identity import open_source_role_acquisition
 from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
     ActionAuditScope,
@@ -44,6 +51,9 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
     PortfolioResearchOperations,
 )
 from alphalattice.control.product_host.composition.task_supervision import TaskSupervisor
+from alphalattice.control.product_host.data_preparation.application import (
+    TASK_KIND as PREPARATION_TASK_KIND,
+)
 from alphalattice.control.product_host.maintenance import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
@@ -51,6 +61,7 @@ from alphalattice.control.product_host.maintenance import (
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
@@ -69,6 +80,9 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
+)
+from alphalattice.foundation.market_data_ops.runtime import (
+    universe_maintenance as maintenance_module,
 )
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     audit_bounded_restatements,
@@ -105,7 +119,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     ProviderAdjustedSeriesRevision,
 )
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import EVENTS, EventDeadline, Events, Timers
+from tests._support.identity_fixtures import fixture_digest
+from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import (
     audit_one,
@@ -120,15 +137,17 @@ from tests.workspace_maintenance.data_update_support import (
 PLAYPEN_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _request(*, cutoff: datetime = NOW) -> WorkspaceMaintenanceRequest:
+def _request(
+    *, cutoff: datetime = NOW, profile: str = "us-current-index-research"
+) -> WorkspaceMaintenanceRequest:
     return WorkspaceMaintenanceRequest.create(
-        market_profile_id="us-current-index-research",
+        market_profile_id=profile,
         target_market_session=date(2026, 7, 31),
         knowledge_cutoff_at=cutoff,
         trigger=MaintenanceTrigger.STARTUP,
-        membership_revision="b" * 64,
-        data_policy_hash="d" * 64,
-        feature_policy_hash="e" * 64,
+        membership_revision=fixture_digest("membership"),
+        data_policy_hash=fixture_digest("data-policy"),
+        feature_policy_hash=fixture_digest("feature-policy"),
     )
 
 
@@ -137,11 +156,13 @@ def test_a_sealed_request_changes_with_its_candidate_scopes_kept() -> None:
     `asdict`, which turned its recheck scopes into dicts its seal could not read, so no
     update planned while a recheck was due; the request's owner changes it, scopes kept."""
 
-    feature = FeatureCandidateRecheck(parent_manifest_revision="a" * 64, listing_ids=("L1", "L2"))
+    feature = FeatureCandidateRecheck(
+        parent_manifest_revision=fixture_digest("feature-parent"), listing_ids=("L1", "L2")
+    )
     data = CandidateDataRecheck(
-        prior_onboarding_id="1" * 64,
-        candidate_manifest_hash="2" * 64,
-        qualified_parent_revision="3" * 64,
+        prior_onboarding_id=fixture_digest("onboarding"),
+        candidate_manifest_hash=fixture_digest("candidate-manifest"),
+        qualified_parent_revision=fixture_digest("data-parent"),
         listing_ids=("L3",),
         history_start=date(2016, 9, 12),
     )
@@ -155,9 +176,9 @@ def test_a_sealed_request_changes_with_its_candidate_scopes_kept() -> None:
         target_market_session=date(2026, 7, 30),
         knowledge_cutoff_at=NOW,
         trigger=MaintenanceTrigger.STARTUP,
-        membership_revision="b" * 64,
-        data_policy_hash="d" * 64,
-        feature_policy_hash="e" * 64,
+        membership_revision=fixture_digest("membership"),
+        data_policy_hash=fixture_digest("data-policy"),
+        feature_policy_hash=fixture_digest("feature-policy"),
         candidate_recheck=feature,
         candidate_data_recheck=data,
     )
@@ -307,6 +328,9 @@ def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path:
     )
     full = full_action_audit_anchor(observed_at=NOW)
     assert registry.record_action_audit(full)
+    replay = full_action_audit_anchor(observed_at=NOW + timedelta(minutes=1))
+    assert replay.receipt_hash == full.receipt_hash
+    assert not registry.record_action_audit(replay)
     assert registry.latest_action_audit("listing-aapl", "fixture") == full
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         replace(full, covered_through_session=date(2026, 9, 30))
@@ -323,6 +347,8 @@ def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path:
         connection.close()
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         registry.latest_action_audit("listing-aapl", "fixture")
+    with pytest.raises(ValueError, match="receipt hash was reused with new content"):
+        registry.record_action_audit(replay)
 
 
 def test_domain_topology_coalesces_changes_without_a_general_dag() -> None:
@@ -332,19 +358,19 @@ def test_domain_topology_coalesces_changes_without_a_general_dag() -> None:
                 "listing-aapl",
                 new_session_start=date(2026, 8, 3),
                 raw_correction_start=date(2026, 7, 1),
-                source_receipt_hashes=("a" * 64,),
+                source_receipt_hashes=(fixture_digest("a"),),
             ),
             ListingMarketDataChange(
                 "listing-msft",
                 action_correction_start=date(2020, 1, 2),
-                source_receipt_hashes=("b" * 64,),
+                source_receipt_hashes=(fixture_digest("b"),),
             ),
         ),
         spy_correction_start=date(2026, 7, 15),
         sector_revision_changed=True,
         membership_additions=("listing-nvda", "listing-nvda"),
         membership_removals=("listing-old",),
-        receipt_hashes=("a" * 64, "b" * 64),
+        receipt_hashes=(fixture_digest("a"), fixture_digest("b")),
     )
     plan = FeatureInvalidationTopology(FeatureCatalog.load()).plan(
         change_set,
@@ -382,6 +408,20 @@ def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Pat
     )
     assert updated.transport_workers == 2
     assert registry.latest_cycle(request.market_profile_id) == updated
+    for name, readings in stepped_walls(NOW).items():  # two cycles in one tick or a step back
+        with writer_wall(tmp_path / name, readings):
+            registry.admit(_request(profile=name), observed_at=utc_now())
+            later = _request(profile=name, cutoff=NOW - timedelta(days=1))
+            latest = registry.admit(later, observed_at=utc_now())
+        assert registry.latest_cycle(name) == latest
+    ahead = utc_now() + timedelta(hours=2)  # a cycle committed before the clock stepped back
+    registry.admit(_request(profile="earlier-release"), observed_at=ahead)
+    store = tmp_path / "market-data.duckdb"  # a checkpoint after the step left it older
+    os.utime(store, (store.stat().st_atime, ahead.timestamp() - 3 * 3600))
+    with closing(WorkspaceWriterLease.acquire(tmp_path, keep_facts=False)):  # no kept bound yet
+        later = _request(profile="earlier-release", cutoff=NOW - timedelta(days=1))
+        latest = registry.admit(later, observed_at=utc_now())
+    assert registry.latest_cycle("earlier-release") == latest
 
 
 def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: Path) -> None:
@@ -1531,7 +1571,7 @@ def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sour
 
 
 def test_daily_transport_workers_fetch_only_and_main_thread_persists(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     manifest, market_data, _, _ = _maintenance_workspace(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
@@ -1594,6 +1634,30 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
 
     provider = ConcurrentFixtureProvider()
     main_thread = get_ident()
+    # Both fetches are complete when the run first waits, as a replay's whole chunk is, so the
+    # two listings apply as one batch, which reads each kind once for both listings.
+    monkeypatch.setattr(
+        maintenance_module,
+        "wait",
+        lambda futures, **_: futures_wait(futures, return_when=ALL_COMPLETED),
+    )
+    reads: list[tuple[str, int]] = []
+
+    def counted(name: str):
+        read = getattr(market_data, name)
+
+        def counting(scope, *args, **kwargs):
+            reads.append((name, len(scope)))
+            return read(scope, *args, **kwargs)
+
+        return counting
+
+    for name in (
+        "actions_by_listing",
+        "_adjusted_closes_by_listing",
+        "_adjusted_revisions",
+    ):
+        monkeypatch.setattr(market_data, name, counted(name))
     runner = CurrentUniverseMaintenance(
         store=market_data,
         manifest=manifest,
@@ -1612,14 +1676,21 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
     }
     assert len(provider.worker_ids) == 2 and not hasattr(runner, "_refresh_listing")
     assert main_thread not in provider.worker_ids
+    assert sorted(reads) == [
+        ("_adjusted_closes_by_listing", 2),
+        ("_adjusted_closes_by_listing", 2),
+        ("_adjusted_revisions", 2),
+        ("actions_by_listing", 2),
+        ("actions_by_listing", 2),
+    ]
     assert all(
-        market_data.raw_bars(item.listing_id)[-1].session_date == date(2026, 7, 31)
+        market_data.raw_bar_sessions(item.listing_id)[-1] == date(2026, 7, 31)
         for item in manifest.listings
     )
     # The session-only projection the Feature build plans on is the same
     # ordered axis as the bars, with and without the through bound.
     for item in manifest.listings:
-        days = tuple(bar.session_date for bar in market_data.raw_bars(item.listing_id))
+        days = market_data.raw_bar_sessions(item.listing_id)
         assert market_data.raw_bar_sessions(item.listing_id) == days
         assert market_data.raw_bar_sessions(item.listing_id, through=date(2026, 7, 30)) == tuple(
             day for day in days if day <= date(2026, 7, 30)
@@ -2883,7 +2954,8 @@ def _turn_signal() -> None:
     wake, called, calls = MaintenanceWakeController(), Event(), []
 
     def run_once() -> None:
-        calls.append(1)
+        # A cycle hashes each payload and observes each source once.
+        calls.append(bool(None not in (open_stage_digests(), open_source_role_acquisition())))
         called.set()
 
     host = MaintenanceBackgroundHost(wake=wake, run_once=run_once)
@@ -2893,7 +2965,7 @@ def _turn_signal() -> None:
         assert not wake.signal_due_work(NOW - timedelta(seconds=1))
         assert wake.signal_due_work(NOW)
         assert called.wait(1.0)
-        assert calls == [1]
+        assert calls == [True]
     finally:
         host.close()
 
@@ -2945,15 +3017,20 @@ def _daily_update(asleep: timedelta) -> None:
     assert ran == [now[0]]  # once, never once for each day it slept through
 
 
-def _follow(published: bool) -> None:
-    """A STATUS follow on a running Task whose Task Control row arrives, or never does."""
+def _follow(published: bool, chunk: bool = False) -> None:
+    """A STATUS follow on a running Task whose Task Control row arrives, or never does; on a
+    preparation, a hydration chunk's listings landing in the same stage move it on too."""
     task, reads, follow = uuid4(), [], cast(Any, PortfolioResearchOperations._moved_on)
-    running = SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=0)
-    staged = SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=1)
-    answers = [running]
+    kind = PREPARATION_TASK_KIND if chunk else "research"
+    running, staged = (
+        SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=count, task_kind=kind)
+        for count in (0, int(not chunk))
+    )
+    answers, loaded = [running], [25]
 
     def stage() -> None:  # the Task's own writer: its row lands, its subject is published
         answers.append(staged)
+        loaded.append(50)
         EVENTS.publish(("task", str(task)))
 
     def status(_task_id: object) -> SimpleNamespace:
@@ -2962,9 +3039,16 @@ def _follow(published: bool) -> None:
             Thread(target=stage).start()
         return reads[-1]
 
-    host = SimpleNamespace(dispatcher=SimpleNamespace(status=status))
+    host = SimpleNamespace(
+        dispatcher=SimpleNamespace(status=status),
+        preparation=SimpleNamespace(listings_loaded=lambda _task_id: loaded[-1]),
+    )
     if published:
-        assert follow(host, task, running, 5.0) is staged
+        begun = monotonic()
+        moved = follow(host, task, running, 5.0)
+        # A chunk moves the count the status body reads, not the projection returned.
+        assert moved is staged or (chunk and moved is running)
+        assert monotonic() - begun < 3.0 and loaded == [25, 50]
         assert len(reads) <= 2  # once subscribed, once on the event
         return
     begun = monotonic()
@@ -2992,7 +3076,10 @@ def _held_clock_supervision() -> None:
     own clock is held at one moment (an as-of Host)."""
     passed = Event()
     host = SimpleNamespace(
-        dispatcher=SimpleNamespace(clock=lambda: NOW),  # held: never reaches a next pass
+        dispatcher=SimpleNamespace(
+            clock=lambda: NOW,  # held: never reaches a next pass
+            observe_while_awake=lambda action: action(),
+        ),
         workspace_session=SimpleNamespace(workspace=Path("unwritten")),
     )
     supervisor = TaskSupervisor(cast(Any, host), interval=0.05)
@@ -3091,6 +3178,10 @@ def _signal_after_timeout() -> None:
         ),
         pytest.param(lambda: _follow(True), id="a wait whose event arrives returns at once"),
         pytest.param(
+            lambda: _follow(True, chunk=True),
+            id="a wait on a preparation returns as a chunk's listings land",
+        ),
+        pytest.param(
             lambda: _follow(False),
             id="a wait whose event never arrives is refused by name at its deadline",
         ),
@@ -3132,9 +3223,14 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
         _restatement_bar(date(2026, 7, 29), close=100.0),
         _restatement_bar(date(2026, 7, 30), close=101.0),
     )
+    outside = (
+        _restatement_bar(date(2026, 7, 28), close=97.0),
+        replace(qualified[0], listing_id="listing-other"),
+    )
+    qualified_table = pa.Table.from_pylist([asdict(bar) for bar in (*outside, *qualified)])
     unchanged = audit_bounded_restatements(
         candidate_bars=qualified,
-        qualified_bars=qualified,
+        qualified_bars=qualified_table,
         provider="fixture",
         listing_scope=("listing-aapl",),
         session_scope_start=date(2026, 7, 29),
@@ -3150,7 +3246,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
             qualified[1],
             _restatement_bar(date(2026, 7, 31), close=102.0),
         ),
-        qualified_bars=qualified,
+        qualified_bars=qualified_table,
         provider="fixture",
         listing_scope=("listing-aapl",),
         session_scope_start=date(2026, 7, 29),
@@ -3168,7 +3264,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="explicit ordered listing scope"):
         audit_bounded_restatements(
             candidate_bars=qualified,
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=(),
             session_scope_start=date(2026, 7, 29),
@@ -3177,7 +3273,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="session scope is reversed"):
         audit_bounded_restatements(
             candidate_bars=qualified,
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=("listing-aapl",),
             session_scope_start=date(2026, 7, 30),
@@ -3186,7 +3282,7 @@ def test_bounded_restatement_observation_is_pure_and_content_addressed() -> None
     with pytest.raises(ValueError, match="duplicate rows"):
         audit_bounded_restatements(
             candidate_bars=(qualified[0], qualified[0]),
-            qualified_bars=qualified,
+            qualified_bars=qualified_table,
             provider="fixture",
             listing_scope=("listing-aapl",),
             session_scope_start=date(2026, 7, 29),

@@ -22,6 +22,7 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     seed_rows,
 )
+from alphalattice.kernel import storage
 
 
 def _register_result_definitions(
@@ -224,7 +225,7 @@ def _alpha_breakdown_rows(
                     }
                 )
             )
-    with closing(lake.cursor()) as cursor:
+    with closing(storage.cursor(lake)) as cursor:
         cursor.register("alpha_lane", pa.concat_tables(batches))
         try:
             return cursor.sql(

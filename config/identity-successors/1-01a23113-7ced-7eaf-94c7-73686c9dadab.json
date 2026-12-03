@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0bd2f6c4227d58b2e0d9dc0eae3311004da47c51c73f4bf62bbb94f0a52ec9e0",
+   "successor": "blake3:9aab9efbfcc0f000e252fd437ac97ab153a3936fa97fa6262ac59f8683af6fef",
+   "change": "Use the configured CPU budget for training input preparation",
+   "reason": "The two model-training input steps now compute their independent formulas across the workspace's allowed worker processes; every prepared input, model and stored result is unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:333d85af51b71f868a99ac745a9440441b3eef2753a4846d6402686341c8e4db",
+   "successor": "blake3:97d32fe9ff580f627a43e66c911f33bb39fed4af6c38e69a65834bf099574084",
+   "change": "Use the configured CPU budget for training input preparation",
+   "reason": "The two model-training input steps now compute their independent formulas across the workspace's allowed worker processes; every prepared input, model and stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:49a3740504b15d28ddbb75cd48e4a7b743c4129160fdba3b0d10e67dff45c18a",
+   "successor": "blake3:8db01621477dbc7610a15c4bf00806ac9ac9f407339055d5cc85276530e5994c",
+   "change": "Use the configured CPU budget for training input preparation",
+   "reason": "The two model-training input steps now compute their independent formulas across the workspace's allowed worker processes; every prepared input, model and stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f750220cc17cef0783f98721565d178862b505a02b04bf4248d3bf20ea5c7ca1",
+   "successor": "blake3:f63a066edaaa98e7364a5a4ce369072740f24b52e6618f6c38a2db3c424d8ec6",
+   "change": "Use the configured CPU budget for training input preparation",
+   "reason": "The two model-training input steps now compute their independent formulas across the workspace's allowed worker processes; every prepared input, model and stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:83f07fbfb3343128b7765b60d8f1e51f5e76ffc10b5b17a724c525bc8d2f3247",
+   "successor": "blake3:3fc0e48e4c0ddc17651eecd8edc8327caec262ec6287ee8012e08ef1f38cf8b9",
+   "change": "Use the configured CPU budget for training input preparation",
+   "reason": "The two model-training input steps now compute their independent formulas across the workspace's allowed worker processes; every prepared input, model and stored result is unchanged"
+  }
+ ]
+}

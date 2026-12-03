@@ -16,6 +16,7 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.interface.local_application import cli, client
 from alphalattice.interface.local_application.cli import request_of
 from alphalattice.interface.local_application.cli_contract import (
@@ -363,12 +364,13 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     workspace = tmp_path / "a book's workspace 中"
     request = {"operation": "ACTIVITY_LIST", "after": "@file"}
     prefix = entry(workspace)
-    assert prefix == ("alphalattice", "--workspace", str(workspace.resolve()))
+    offered = command_prefix()  # the person's command, with this data root
+    assert prefix == (*offered, "--workspace", str(workspace.resolve()))
     token = BOUND_WORKSPACE.set(workspace.resolve())
     try:
-        assert entry(workspace) == ("alphalattice",)
+        assert entry(workspace) == offered
         for initial in (str(workspace), "<new-workspace>"):
-            assert entry(initial, full=True) == ("alphalattice", "--workspace", initial)
+            assert entry(initial, full=True) == (*offered, "--workspace", initial)
     finally:
         BOUND_WORKSPACE.reset(token)
     posix = command(request, prefix=prefix, quoting="posix")

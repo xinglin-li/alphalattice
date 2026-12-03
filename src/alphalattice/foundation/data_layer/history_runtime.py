@@ -26,6 +26,7 @@ history is open.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -61,10 +62,14 @@ from alphalattice.foundation.data_layer.root import (
     DATA_ROOT_ENV,
     create_data_root,
     data_root,
+    make_body_directory,
+    publish_body,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import interruptible
 
 if TYPE_CHECKING:
@@ -73,6 +78,11 @@ if TYPE_CHECKING:
 
 OTLP_ENDPOINT_ENV: Final = "OTEL_EXPORTER_OTLP_ENDPOINT"
 OTLP_TRACES_ENDPOINT_ENV: Final = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+OTLP_METRICS_ENDPOINT_ENV: Final = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+_OTLP_SIGNAL_ENDPOINT_ENV: Final = {
+    "traces": OTLP_TRACES_ENDPOINT_ENV,
+    "metrics": OTLP_METRICS_ENDPOINT_ENV,
+}
 OTLP_CONTENT_ENV: Final = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
 EVIDENCE_TYPE: Final = "research_evidence"
 """The artifact type of a trial's execution evidence, registered by the Host as its own."""
@@ -261,7 +271,7 @@ def store() -> StorePort | None:
             root = Path(_open["root"])
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
-        port = StorePort.open(root, log, owner=host_duckdb(root))
+        port = StorePort.open(root, log, owner=host_duckdb(root), owner_lifetime=True)
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
@@ -276,7 +286,7 @@ def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
     where = active if root is None else root.resolve()
     port = store() if where == active else None
     if port is not None:
-        cursor = port.lake.cursor()
+        cursor = storage.cursor(port.lake)
     else:
         with _catalog_lock:
             surface = _catalog_surface(where)
@@ -292,11 +302,14 @@ def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
 
 
 def _catalog_surface(root: Path) -> CatalogReader | None:
-    """The process's catalog outside a Host, opened under the catalog lock."""
+    """The process's one current catalog outside a Host, opened under the catalog lock."""
     surface = _catalog_surfaces.get(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
-        connection = reading_session(root, log=False)
+        connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
+            for previous in _catalog_surfaces.values():
+                previous.close()
+            _catalog_surfaces.clear()
             surface = _catalog_surfaces[root] = CatalogReader(connection)
     return surface
 
@@ -313,7 +326,9 @@ def catalog_projection(
             surface = _open.get("catalog_reader")
             if surface is None and (port := _open.get("store")) is not None:
                 # A catalog made on the first write was absent when the Host opened.
-                surface = _open["catalog_reader"] = CatalogReader(port.lake.cursor())
+                surface = _open["catalog_reader"] = CatalogReader(
+                    storage.cursor(port.lake, owner_lifetime=True)
+                )
         else:
             surface = _catalog_surface(where)
     if surface is None:
@@ -439,63 +454,135 @@ def _capture_message_content() -> bool:
     }
 
 
-def _remote(processor: Any, can_export: Callable[[], bool] | None) -> Any:
-    """Scrub and send opted-in OTLP traces while the workspace's network control allows it."""
+def _otlp_endpoint(signal: str) -> str:
+    """The OTLP/HTTP URL the process names for `signal` (traces or metrics): its own variable, else
+    the base endpoint with the signal's path; empty when neither is set."""
     config = process_config()
-    traces = config.secret(OTLP_TRACES_ENDPOINT_ENV)
-    endpoint = traces.reveal().strip() if traces is not None else ""
-    if not endpoint:
-        base = config.secret(OTLP_ENDPOINT_ENV)
-        base_endpoint = base.reveal().strip() if base is not None else ""
-        if not base_endpoint:
-            return None
-        endpoint = f"{base_endpoint.removesuffix('/')}/v1/traces"
+    own = config.secret(_OTLP_SIGNAL_ENDPOINT_ENV[signal])
+    endpoint = own.reveal().strip() if own is not None else ""
+    if endpoint:
+        return endpoint
+    base = config.secret(OTLP_ENDPOINT_ENV)
+    base_endpoint = base.reveal().strip() if base is not None else ""
+    return f"{base_endpoint.removesuffix('/')}/v1/{signal}" if base_endpoint else ""
+
+
+def _loopback(host: str | None) -> bool:
+    """Whether `host` is a literal loopback address (127.0.0.0/8 or ::1), never a resolved name."""
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
+def otlp_refusal(endpoint: str, *, offline: bool) -> str | None:
+    """Why `endpoint` may not receive OTLP, or None when it may: it is an HTTP URL without
+    credentials, query or fragment, and offline only a receiver at a literal loopback address is
+    admitted, since one on this machine is no egress; any other host is refused by name."""
     try:
         address = urlsplit(endpoint)
-        if (
-            address.scheme not in {"http", "https"}
-            or not address.hostname
-            or address.username is not None
-            or address.password is not None
-            or address.query
-            or address.fragment
-            or secrets_in({"endpoint": endpoint})
-        ):
-            raise ValueError("endpoint must be an HTTP URL without credentials or query")
-        if offline():
-            logging.getLogger(__name__).warning("OTLP export is off: the Host is offline")
-            return None
-        from opentelemetry.exporter.otlp.proto.http import (  # lazy: opt-in export
-            trace_exporter,
-        )
-        from opentelemetry.sdk.trace.export import (  # lazy: opt-in export
-            SpanExportResult,
-        )
+        host = address.hostname
+    except ValueError:
+        return "otlp.endpoint_invalid"
+    if (
+        address.scheme not in {"http", "https"}
+        or not host
+        or address.username is not None
+        or address.password is not None
+        or address.query
+        or address.fragment
+        or secrets_in({"endpoint": endpoint})
+    ):
+        return "otlp.endpoint_invalid"
+    if offline and not _loopback(host):
+        return f"otlp.offline_host_refused: {host}"
+    return None
 
-        class NetworkBoundExporter(trace_exporter.OTLPSpanExporter):
-            def export(self, spans):
-                try:
-                    if offline() or can_export is None or not can_export():
-                        logging.getLogger(__name__).warning(
-                            "OTLP export is off: workspace network is not allowed"
-                        )
-                        return SpanExportResult.FAILURE
-                except Exception as error:
-                    logging.getLogger(__name__).warning(
-                        "OTLP export is off: network control unavailable (%s)",
-                        type(error).__name__,
-                    )
-                    return SpanExportResult.FAILURE
-                return super().export(spans)
 
-        return processor(
-            NetworkBoundExporter(endpoint=endpoint), include_content=_capture_message_content()
-        )
+def _otlp_exporter(
+    signal: str, can_export: Callable[[bool], bool] | None
+) -> tuple[Any, bool] | None:
+    """The SDK's OTLP/HTTP exporter for `signal` and whether its receiver is on loopback; it sends a
+    batch while the workspace's network control allows it, and offline only to a loopback receiver.
+    None when no endpoint is named or it is refused."""
+    log = logging.getLogger(__name__)
+    endpoint = _otlp_endpoint(signal)
+    if not endpoint:
+        return None
+    if (refusal := otlp_refusal(endpoint, offline=offline())) is not None:
+        log.warning("OTLP %s export is off: %s", signal, refusal)
+        return None
+    loopback = _loopback(urlsplit(endpoint).hostname)
+
+    def allowed() -> bool:
+        try:
+            if (loopback or not offline()) and can_export is not None and can_export(loopback):
+                return True
+            log.warning("OTLP export is off: workspace network is not allowed")
+        except Exception as error:
+            log.warning(
+                "OTLP export is off: network control unavailable (%s)", type(error).__name__
+            )
+        return False
+
+    try:
+        if signal == "traces":
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import (  # lazy: opt-in
+                OTLPSpanExporter as Exporter,
+            )
+            from opentelemetry.sdk.trace.export import (  # lazy: opt-in export
+                SpanExportResult as Result,
+            )
+        else:
+            from opentelemetry.exporter.otlp.proto.http.metric_exporter import (  # lazy: opt-in
+                OTLPMetricExporter as Exporter,
+            )
+            from opentelemetry.sdk.metrics.export import (  # lazy: opt-in export
+                MetricExportResult as Result,
+            )
+
+        class NetworkBoundExporter(Exporter):
+            def export(self, batch, *args, **kwargs):
+                return super().export(batch, *args, **kwargs) if allowed() else Result.FAILURE
+
+        # No ambient proxy may carry a loopback send off the machine.
+        session = direct_session() if loopback else None
+        return NetworkBoundExporter(endpoint=endpoint, session=session), loopback
     except (OSError, ValueError) as error:
-        logging.getLogger(__name__).warning(
+        log.warning(
             "OTLP export is off: endpoint or exporter unavailable (%s)", type(error).__name__
         )
         return None
+
+
+def _remote(processor: Any, can_export: Callable[[bool], bool] | None) -> Any:
+    """Scrub and send opted-in OTLP traces on `_otlp_exporter`'s terms."""
+    bound = _otlp_exporter("traces", can_export)
+    if bound is None:
+        return None
+    exporter, loopback = bound
+    return processor(exporter, include_content=_capture_message_content(), loopback=loopback)
+
+
+def _remote_meters(can_export: Callable[[bool], bool] | None) -> Any:
+    """A meter provider sending opted-in OTLP metrics on the traces' terms, each histogram point's
+    exemplar sampled by the SDK's trace-based filter; None when no metrics endpoint is admitted, so
+    a Host with no collector records no metric."""
+    bound = _otlp_exporter("metrics", can_export)
+    if bound is None:
+        return None
+    from opentelemetry.sdk.metrics import (  # lazy: opt-in export
+        MeterProvider,
+        TraceBasedExemplarFilter,
+    )
+    from opentelemetry.sdk.metrics.export import (  # lazy: opt-in export
+        PeriodicExportingMetricReader,
+    )
+
+    reader = PeriodicExportingMetricReader(bound[0])
+    return MeterProvider(
+        [reader], exemplar_filter=TraceBasedExemplarFilter(), shutdown_on_exit=False
+    )
 
 
 @contextmanager
@@ -520,18 +607,44 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
+        failure: BaseException | None = None
         try:
             yield folder
+        except BaseException as error:
+            failure = error
+            raise
         finally:
+            close_failure: BaseException | None = None
             with _lifecycle, _opening:
-                _close_history()
+                try:
+                    _close_history()
+                except BaseException as error:
+                    close_failure = error
                 with _lock:
                     _open.update(aside)
-                    settings.close()
-            with _catalog_lock:
-                surface = _catalog_surfaces.pop(folder.resolve(), None)
-            if surface is not None:
-                surface.close()
+                    try:
+                        settings.close()
+                    except BaseException as error:
+                        if close_failure is None:
+                            close_failure = error
+                        else:
+                            close_failure.add_note(f"Restoring the data root setting: {error}")
+            try:
+                with _catalog_lock:
+                    surface = _catalog_surfaces.pop(folder.resolve(), None)
+                if surface is not None:
+                    surface.close()
+            except BaseException as error:
+                if close_failure is None:
+                    close_failure = error
+                else:
+                    close_failure.add_note(f"Closing the borrowed catalog: {error}")
+            if close_failure is not None:
+                if failure is None:
+                    raise close_failure
+                failure.add_note(f"Closing the borrowed history: {close_failure}")
+                for note in getattr(close_failure, "__notes__", ()):
+                    failure.add_note(note)
 
 
 def release_history() -> None:
@@ -580,22 +693,35 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
-    if logger is not None:
-        logger.shutdown()
-    if provider is not None:
-        provider.shutdown()  # every span ended before the log closes
-    if catalog_reader is not None:
-        catalog_reader.close()
-    if port is not None:
-        port.close()
-    if duckdb is not None:
-        duckdb.close()
-    recall.close()
-    with _read_lock:
-        if reading is not None:
-            reading.close()
-    if log is not None:
-        log.close()
+
+    def close_reading() -> None:
+        with _read_lock:
+            if reading is not None:
+                reading.close()
+
+    failure: BaseException | None = None
+    # End every span before closing the log and releasing its root.
+    for close in (
+        logger.shutdown if logger is not None else None,
+        provider.shutdown if provider is not None else None,
+        catalog_reader.close if catalog_reader is not None else None,
+        port.close if port is not None else None,
+        duckdb.close if duckdb is not None else None,
+        recall.close,
+        close_reading,
+        log.close if log is not None else None,
+    ):
+        if close is None:
+            continue
+        try:
+            close()
+        except BaseException as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Closing a history resource: {error}")
+    if failure is not None:
+        raise failure
 
 
 def _hold_existing_result(log: HostLog, artifact: str) -> None:
@@ -811,11 +937,11 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
             keys.add((row[0], row[1]))
-        target.parent.mkdir(parents=True, exist_ok=True)
+        make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(payload)
-        os.replace(staged, target)
+        publish_body(staged, target)
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
     return count
 
@@ -830,12 +956,12 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
     target = carried / kept_files.CARRIED
     if not files and not target.exists():
         return
-    carried.mkdir(parents=True, exist_ok=True)
+    make_body_directory(carried)
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     staged.write_bytes(
         json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
     )
-    os.replace(staged, target)
+    publish_body(staged, target)
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:
@@ -1157,7 +1283,7 @@ def selection(window: Mapping[str, Any], *, actor: tuple[str, str]) -> str | Non
     else a new one, named by a UUIDv7. Its universe is registered as a lineage first. None outside
     a Host, or while deferred."""
     if window.get("universe") is not None:
-        define("universe", str(window["universe"]), "A set of listings research reads, as named.")
+        define("universe", str(window["universe"]), project.UNIVERSE_TEXT)
     with _once:
         if not recording():
             return None
@@ -1280,6 +1406,13 @@ def read_experience_class(
         width=width,
         cutoff_us=cutoff_us,
     )
+
+
+def read_sql(*, statement: str) -> dict[str, Any] | None:
+    """One agent SELECT over the history's views and their macros, answered by
+    the reader from its locked session (`sql_read.answer`), as one gen_ai `search_memory` span;
+    None if unavailable."""
+    return _search_memory("sql", lambda read: len(read["rows"]), statement=statement)
 
 
 def recall_experiences(

@@ -41,11 +41,13 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -208,7 +210,9 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         live.dispatcher.drain_for_tests()
         task_id = sent.get("task_id") or sent["publication_task_id"]
         body = _json(live, f"/api/experiments/readback?task_id={task_id}")
-        assert body["status"] == "EXPERIMENT_PUBLISHED", body
+        assert body["status"] == "EXPERIMENT_PUBLISHED", (
+            live.dispatcher.failure(UUID(task_id)) or body
+        )
         assert body["portfolio_source"]["alpha_task_id"] == parent_id
         assert "risk_surface_hash" not in body["portfolio_source"]  # no Risk study is linked
         holds = [r for r in body["series"] if r["decision_mode"] == "HOLD"]
@@ -370,7 +374,7 @@ def _exercise_authored_review(root, selected, tmp_path):
             before = len(service.registry.tasks())
             for wrong, refused in (
                 (
-                    {"experiment_receipt_hash": "0" * 64},
+                    {"experiment_receipt_hash": fixture_digest("wrong experiment receipt")},
                     "product_host.evidence_review_experiment_receipt_mismatch",
                 ),
                 ({"portfolio_session": "1900-01-01"}, "portfolio_research.session_outside_report"),
@@ -384,7 +388,8 @@ def _exercise_authored_review(root, selected, tmp_path):
             # A result beside the study's book is refused in words, with the history to choose
             # one from.
             status, body = service.request(
-                "/api/evidence-cro?" + urlencode({**selector, "result_hash": "0" * 64})
+                "/api/evidence-cro?"
+                + urlencode({**selector, "result_hash": fixture_digest("wrong result")})
             )
             assert (status, body["status"], body["failure_code"]) == (
                 200,
@@ -576,11 +581,11 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
         actor = AgentExecutionBinding(
             profile_id="scripted-curator",
             mode="fixture",
-            profile_hash="a" * 64,
-            document_hash="b" * 64,
+            profile_hash=fixture_digest("profile"),
+            document_hash=fixture_digest("document"),
             response_protocol="research-experiment",
-            response_protocol_hash="c" * 64,
-            concrete_schema_hash="d" * 64,
+            response_protocol_hash=fixture_digest("response protocol"),
+            concrete_schema_hash=fixture_digest("concrete schema"),
         )
         bridge = InstalledAgent(live.operations, agent_execution=actor)
         agent = json.loads(
@@ -597,7 +602,7 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
                     (
                         root
                         / "artifacts/factor-research/research-desk/foundation-confirmations"
-                        / identity
+                        / blake3_filename(identity)
                     ).glob("*.json")
                 )
             )
@@ -690,7 +695,7 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
         path = (
             root
             / "artifacts/factor-research/research-desk/foundation-admissions"
-            / f"{identity}.json"
+            / f"{blake3_filename(identity)}.json"
         )
         original = path.read_bytes()
         try:
@@ -719,7 +724,7 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
             return next(
                 v
                 for v in _json(live, list_url)["foundations"]
-                if v["admission"]["admission_hash"] == identity
+                if "admission" in v and v["admission"]["admission_hash"] == identity
             )
 
         current = listed()
@@ -729,8 +734,8 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
 
         from alphalattice.control.task_control.registry import TaskNotFoundError
 
-        bad_id = "f" * 64
-        bad_path = path.with_stem(bad_id)
+        bad_id = fixture_digest("unreadable saved study")
+        bad_path = path.with_stem(blake3_filename(bad_id))
         bad_path.write_text("{", encoding="utf-8")
         try:
             collection = _json(live, list_url)
@@ -813,7 +818,11 @@ def test_foundation_seal_consumption_readback_and_refusals(alpha_case, monkeypat
         # policy check names the uninstalled policy.
         not_installed = "factor_research.review_decision_policy_not_installed"
         with monkeypatch.context() as m:
-            m.setattr(decisions, "factor_research_decision_policy_hash", lambda *_a, **_k: "f" * 64)
+            m.setattr(
+                decisions,
+                "factor_research_decision_policy_hash",
+                lambda *_a, **_k: fixture_digest("new Factor decision policy"),
+            )
             historical = listed()
             assert historical["standing"] == "HISTORICAL", historical
             assert historical["standing_code"] == not_installed
@@ -1150,7 +1159,7 @@ def test_alpha_declared_model_runs_reopens_and_reuses_existing_owners(
         assert _facts(json.loads(exported["json"])) == _facts(body)
         child = body["receipt"]["child_lineage"][0]["numerical_result_hash"]
         folder = root / body["document"]["experiment"]["output_workspace"]
-        paths = list(folder.rglob(f"{child}.json"))
+        paths = list(folder.rglob(f"{blake3_filename(child)}.json"))
         assert len(paths) == 1
         original = paths[0].read_bytes()
         try:
@@ -1232,7 +1241,7 @@ def test_alpha_refuses_invalid_authority_and_work_before_admitting_a_task(alpha_
         del payload[field]
         invalid.append(payload)
     payload = deepcopy(original)
-    payload["curation_receipt_hash"] = "a" * 64
+    payload["curation_receipt_hash"] = fixture_digest("unknown curation receipt")
     invalid.append(payload)
     for field, value in (
         ("ordered_feature_ids", ["NOT_IN_THE_FACTOR_DECISION"]),
@@ -1593,7 +1602,9 @@ def test_bound_input_runs_reopens_and_replays_the_real_factor_owner(
         )
 
 
-def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path, published) -> None:
+def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(
+    inputs: Path, published, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """requirement: each kind's controls, and a refusal that means a prerequisite result
     is missing, name the flow's prerequisites on the input: the completed studies it holds,
     what is missing and the requests allowed next."""
@@ -1603,6 +1614,59 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path,
     with _session(root) as live:
         controls = _json(live, "/api/experiments/controls")
         factor, factor_binding = controls["prerequisites"], controls["input_binding_hash"]
+        document = controls["template"]
+        document["factor"]["prediction_horizon_sessions"] = "1"
+        refused = live.operations.execute(
+            Request(operation="EXPERIMENT_PLAN", experiment_document=document)
+        )
+        assert (
+            refused["failure_code"] == "factor_research.authoring_prediction_horizon_not_installed"
+        )
+        assert refused["fields"] == [["factor", "prediction_horizon_sessions"]]
+        assert refused["next_requests"]["controls"]["operation"] == "EXPERIMENT_CONTROLS"
+        document["factor"]["prediction_horizon_sessions"] = 1
+        explicit = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": document}
+        )
+        del document["factor"]["prediction_horizon_sessions"]
+        implicit = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": document}
+        )
+        assert explicit["status"] == implicit["status"] == "PLANNED"
+        assert explicit["plan_hash"] == implicit["plan_hash"]
+        assert explicit["program"] == implicit["program"]
+
+        from alphalattice.foundation.causal_outcomes.execution.publication import (
+            CausalExecutionOutcomePublisher,
+        )
+
+        def no_publication(*_args, **_kwargs):
+            pytest.fail("Factor PLAN called the outcome publisher")
+
+        long_plans = {}
+        with monkeypatch.context() as guard:
+            guard.setattr(CausalExecutionOutcomePublisher, "publish_daily", no_publication)
+            for horizon in (5, 21):
+                declared = deepcopy(document)
+                declared["factor"]["prediction_horizon_sessions"] = horizon
+                plan = live.operations.execute(
+                    Request(operation="EXPERIMENT_PLAN", experiment_document=declared)
+                )
+                assert plan["status"] == "PLANNED", plan
+                assert plan["numerical_call_count"] == 0
+                long_plans[horizon] = plan
+                declared["factor"]["factor_ids"] = ["unregistered-factor"]
+                invalid = live.operations.execute(
+                    Request(operation="EXPERIMENT_PLAN", experiment_document=declared)
+                )
+                assert invalid["status"] == "REFUSED", invalid
+                assert (
+                    invalid["failure_code"]
+                    == "factor_research.authoring_factor_id_not_in_inventory"
+                )
+                assert invalid["fields"] == [["factor", "factor_ids"]]
+                assert invalid["next_requests"]["controls"]["operation"] == "EXPERIMENT_CONTROLS"
+
         assert (factor["flow"], factor["missing"]) == ("FACTOR_STUDY", [])
         assert task_id in [row["task_id"] for row in factor["present"]["FACTOR_STUDY"]]
         assert factor["next_requests"]["plan"]["operation"] == "EXPERIMENT_PLAN"
@@ -1642,7 +1706,10 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path,
         # a binding the workspace does not hold is refused by its field, with the held
         # bindings and each one's feature controls (AX13: a typed binding met a bare code).
         unknown = live.operations.execute(
-            Request(operation="FEATURE_CATALOG_CONTROLS", input_binding_hash="f" * 64)
+            Request(
+                operation="FEATURE_CATALOG_CONTROLS",
+                input_binding_hash=fixture_digest("unknown input binding"),
+            )
         )
         assert unknown["failure_code"] == "feature_research.input_binding_unresolved", unknown
         assert factor_binding in unknown["expected"]["input_binding_hash"]
@@ -1651,6 +1718,123 @@ def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(inputs: Path,
             "input_binding_hash": factor_binding,
         }
         assert unknown["fields"] == [["input_binding_hash"]] and unknown["detail"]
+
+        plan = long_plans[5]
+        request = {"experiment_plan_hash": plan["plan_hash"]}
+        started = _json(live, "/api/experiments/run", method="POST", payload=request)
+        live.dispatcher.drain_for_tests()
+        long_task = started["task_id"]
+        saved = _json(live, f"/api/experiments/readback?task_id={long_task}")
+        assert saved["status"] == "EXPERIMENT_PUBLISHED", (
+            live.dispatcher.failure(UUID(long_task)) or saved
+        )
+        assert saved["program"] == plan["program"]
+        assert saved["result"]["evidence_report"]["prediction_horizon_sessions"] == 5
+        with monkeypatch.context() as guard:
+            guard.setattr(CausalExecutionOutcomePublisher, "publish_daily", no_publication)
+            repeated = _json(live, "/api/experiments/run", method="POST", payload=request)
+        assert repeated["status"] == "REUSED_EXACT", repeated
+        _assert_factor_replay_refuses_another_source(live, long_task, saved, monkeypatch)
+
+
+def _assert_factor_replay_refuses_another_source(live, task_id, report, monkeypatch):
+    """Even a fully resealed Factor result must use the Plan's outcome source."""
+    from alphalattice.control.research_program.authoring.workflow import ResearchEvidenceStore
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.causal_outcomes.execution.publication import (
+        CausalExecutionOutcomePublisher,
+    )
+    from alphalattice.foundation.causal_outcomes.execution.readers import (
+        DevelopmentOnlyExecutionOutcomeReader,
+    )
+    from alphalattice.foundation.factor_research.experiments.development_evidence import (
+        FactorDevelopmentReceipt,
+        publish_factor_development_evidence,
+        publish_factor_development_receipt,
+    )
+    from alphalattice.foundation.factor_research.experiments.verification import (
+        FactorEvidenceVerifier,
+    )
+    from alphalattice.foundation.factor_research.programs.program import (
+        FactorResearchDeterministicEvidence,
+    )
+    from alphalattice.foundation.factor_research.programs.sealed import seal_contract
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    experiments = live.operations.experiments
+    task = experiments.session.task_control_registry.task(UUID(task_id))
+    plan, _ = experiments._of(task)
+    output = live.workspace / plan.document["experiment"]["output_workspace"]
+    artifacts = live.workspace / "artifacts"
+    receipt = FactorDevelopmentReceipt.model_validate_json(json.dumps(report["receipt"]))
+    child = FactorResearchDeterministicEvidence.model_validate_json(json.dumps(report["result"]))
+    preparation = receipt.input_binding.outcome_preparation
+    assert preparation is not None
+    reader = DevelopmentOnlyExecutionOutcomeReader(artifacts)
+    method = reader.resolve_method_seal(child.program.causal_outcome_snapshot_hash).binding
+    assert method is not None
+    source, source_artifacts = factor_input_paths(live.workspace, plan.binding.binding_hash)
+    other = CausalExecutionOutcomePublisher(
+        store=MarketDataRepository(source),
+        resolver=ArtifactResolver(source_artifacts),
+        artifact_root=artifacts,
+        mutation_gate=experiments.session.mutation_gate,
+    ).publish_daily(
+        panel_manifest_ref=preparation.source_panel_ref,
+        completed_at=datetime.now(UTC),
+        recipe_id=method.recipe_id,
+        source_input_binding_hash=fixture_digest("another archived Factor input"),
+    )
+    assert other.manifest.snapshot_hash != child.program.causal_outcome_snapshot_hash
+    moved = {
+        "causal_outcome_snapshot_hash": other.manifest.snapshot_hash,
+        "causal_outcome_manifest_ref": other.manifest_artifact.uri,
+    }
+    spec = seal_contract(
+        type(child.program),
+        "program_hash",
+        **(child.program.model_dump(exclude={"program_hash"}) | moved),
+    )
+    substituted_child = seal_contract(
+        type(child),
+        "checkpoint_hash",
+        **(child.model_dump(exclude={"checkpoint_hash"}) | {"program": spec}),
+    )
+    binding = seal_contract(
+        type(receipt.input_binding),
+        "binding_hash",
+        **(receipt.input_binding.model_dump(exclude={"binding_hash"}) | moved),
+    )
+    substituted = FactorDevelopmentReceipt.create(
+        program=receipt.program,
+        input_binding=binding,
+        checkpoint_hash=substituted_child.checkpoint_hash,
+    )
+    publish_factor_development_evidence(
+        output, substituted_child.model_dump(mode="json"), substituted_child.checkpoint_hash
+    )
+    uri = publish_factor_development_receipt(output, substituted)
+    original = ResearchEvidenceStore(output).load_for_program(receipt.program_hash)
+    assert original is not None
+    evidence = type(original).create(
+        **(
+            original.model_dump(exclude={"evidence_hash"})
+            | {"artifact_uris": (uri,), "desk_input_binding_hash": binding.binding_hash}
+        )
+    )
+    verifier = FactorEvidenceVerifier(outcome_artifact_root=artifacts)
+    inputs = {
+        "program": plan.program,
+        "evidence": evidence,
+        "authority": plan.authority,
+        "output_workspace": output,
+    }
+    with monkeypatch.context() as mutation:
+        mutation.setattr(type(preparation), "matches_seal", lambda *_args: True)
+        verifier.verify(**inputs)
+        assert verifier.verified_readback == (substituted, substituted_child)
+    with pytest.raises(AuthoringError, match="factor_evidence_outcome_mismatch"):
+        verifier.verify(**inputs)
 
 
 @pytest.mark.proves("factor_research.curation_and_handoff_are_durable_without_execution")
@@ -1722,7 +1906,7 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
         )
         assert denied["status"] == "REFUSED", denied
         for replacement in (
-            {"expected_receipt_hash": "0" * 64},
+            {"expected_receipt_hash": fixture_digest("wrong curation receipt")},
             {"limitations_acknowledged": []},
             {
                 "choices": [
@@ -1756,11 +1940,11 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
         actor = AgentExecutionBinding(
             profile_id="scripted-curator",
             mode="fixture",
-            profile_hash="a" * 64,
-            document_hash="b" * 64,
+            profile_hash=fixture_digest("profile"),
+            document_hash=fixture_digest("document"),
             response_protocol="research-experiment",
-            response_protocol_hash="c" * 64,
-            concrete_schema_hash="d" * 64,
+            response_protocol_hash=fixture_digest("response protocol"),
+            concrete_schema_hash=fixture_digest("concrete schema"),
         )
         admitted_agent = InstalledAgent(session.operations, agent_execution=actor)
         agent_result = json.loads(
@@ -1869,7 +2053,7 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
         mapping = (
             target
             / "artifacts/feature-panel/closure/logical/operational/snapshot-mappings"
-            / f"{bundle.panel_snapshot_hash}.json"
+            / f"{blake3_filename(bundle.panel_snapshot_hash)}.json"
         )
         saved = mapping.read_bytes()
         try:
@@ -1924,11 +2108,11 @@ def test_agent_and_yaml_use_the_same_program_but_cannot_claim_provenance(inputs:
         actor = AgentExecutionBinding(
             profile_id="scripted-research-author",
             mode="fixture",
-            profile_hash="a" * 64,
-            document_hash="b" * 64,
+            profile_hash=fixture_digest("profile"),
+            document_hash=fixture_digest("document"),
             response_protocol="research-experiment",
-            response_protocol_hash="c" * 64,
-            concrete_schema_hash="d" * 64,
+            response_protocol_hash=fixture_digest("response protocol"),
+            concrete_schema_hash=fixture_digest("concrete schema"),
         )
         agent = InstalledAgent(session.operations, agent_execution=actor)
         run = json.loads(
@@ -2076,7 +2260,7 @@ def test_an_alpha_studys_full_verification_is_kept_on_disk_across_a_restart(
     monkeypatch.setattr(
         owner.ResearchExperimentApplication,
         "installed_implementation",
-        lambda _self, _kind, **_options: "0" * 64,
+        lambda _self, _kind, **_options: fixture_digest("new installed implementation"),
     )
     with _session(root) as upgraded:
         assert _json(upgraded, readback)["verification_basis"] == "FULL"
@@ -2118,10 +2302,11 @@ def test_the_sweep_is_due_after_a_week_or_an_upgrade_and_takes_up_what_it_left(
         monkeypatch.setattr(sweep, "clock", lambda: later)
         assert sweep.due()  # a week passed
         monkeypatch.setattr(sweep, "clock", lambda: week_on)
-        monkeypatch.setattr(sweep, "installed", lambda: "0" * 64)
+        monkeypatch.setattr(sweep, "installed", lambda: fixture_digest("new installed study code"))
         assert sweep.due()  # the installed study code moved
         assert all(
-            path.stem == canonical_hash(json.loads(path.read_text(encoding="utf-8")))
+            path.stem
+            == blake3_filename(canonical_hash(json.loads(path.read_text(encoding="utf-8"))))
             for path in sweep.root.glob("*.json")
         )
 
@@ -2363,7 +2548,7 @@ def test_a_feature_is_tried_in_one_request_and_reopened_when_asked_again(complet
         assert_trial_reads_during_saves(ops.trials, trial_id)
 
         # Name and keep damaged records; restart reuses unchanged steps.
-        record = root / "runtime" / "feature-trials" / f"{trial_id}.json"
+        record = ops.trials._path(trial_id)
         record.write_bytes(record.read_bytes()[:40])
         damaged = _json(live, f"/api/feature-trials/readback?feature_trial_id={trial_id}")
         assert damaged["failure_code"] == "feature_trial.record_damaged", damaged
@@ -2770,12 +2955,13 @@ def test_a_formula_factor_is_reviewed_and_a_person_activates_it(completed_alpha_
 
         # Plant two malformed neighbours in the same closure store as the readable plan.
         plan_files = ops.trials.feature_builds.definitions().store.files
-        corrupt_hash = "0" * 64 if plan_hash != "0" * 64 else "1" * 64
-        mismatch_hash = "f" * 64 if plan_hash != "f" * 64 else "e" * 64
-        mismatch_target = "d" * 64 if mismatch_hash != "d" * 64 else "c" * 64
-        plan_files.write(f"{CATEGORY}/{corrupt_hash}.json", b"{")
+        corrupt_hash = fixture_digest("corrupt plan")
+        mismatch_hash = fixture_digest("mismatched plan contents")
+        mismatch_target = fixture_digest("mismatched plan filename")
+        plan_files.write(f"{CATEGORY}/{blake3_filename(corrupt_hash)}.json", b"{")
         plan_files.write(
-            f"{CATEGORY}/{mismatch_target}.json", json.dumps({"plan_hash": mismatch_hash}).encode()
+            f"{CATEGORY}/{blake3_filename(mismatch_target)}.json",
+            json.dumps({"plan_hash": mismatch_hash}).encode(),
         )
         mixed = _json(live, "/api/feature-research")
         assert set(mixed) == healthy_shape | {"refused_plans"}
@@ -3049,7 +3235,9 @@ def _published(link, plan):
     link.live.dispatcher.drain_for_tests()
     task_id = run.get("task_id") or run["publication_task_id"]
     body = _json(link.live, f"/api/experiments/readback?task_id={task_id}")
-    assert body["status"] == "EXPERIMENT_PUBLISHED", body
+    assert body["status"] == "EXPERIMENT_PUBLISHED", (
+        link.live.dispatcher.failure(UUID(task_id)) or body
+    )
     return body
 
 

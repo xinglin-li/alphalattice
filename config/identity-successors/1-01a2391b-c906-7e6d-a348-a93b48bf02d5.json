@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f6ce6e0beadcae6401f000b8348ee76a976e609f12f5fc7dacadbbca976e371e",
+   "successor": "blake3:795231e258dc1373878d6040c84c5caed4f21b89914ff9f8cf9dc21dca70a666",
+   "change": "Keep closure capture readable after Feature Panel retirement",
+   "reason": "Equal values: a Panel's closure inventory reads only chunks the lifecycle still holds, so a superseded generation released after publication is never reopened, and the year-end and input-revision journeys complete. Two roles take new implementation identities only because the closure source is in their closures. A clean replay matched 47,372 records across 11 listing families, all equal, with agreeing terminal answers."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f6ce6e0beadcae6401f000b8348ee76a976e609f12f5fc7dacadbbca976e371e",
+   "successor": "blake3:795231e258dc1373878d6040c84c5caed4f21b89914ff9f8cf9dc21dca70a666",
+   "change": "Keep closure capture readable after Feature Panel retirement",
+   "reason": "Equal values: a Panel's closure inventory reads only chunks the lifecycle still holds, so a superseded generation released after publication is never reopened, and the year-end and input-revision journeys complete. Two roles take new implementation identities only because the closure source is in their closures. A clean replay matched 47,372 records across 11 listing families, all equal, with agreeing terminal answers."
+  }
+ ]
+}

@@ -1,8 +1,11 @@
+import os
 from concurrent.futures import Future
+from pathlib import Path
 
 import pytest
 
 from alphalattice.control.workspace_runtime import content_store
+from alphalattice.kernel.identity import blake3_from_filename
 
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/content_store.py"
 
@@ -25,3 +28,88 @@ def test_an_interrupt_while_waiting_on_checks_is_raised_at_once():
     assert str(content_store._joined([failed, later])) == "first input"
     with pytest.raises(KeyboardInterrupt):
         content_store._joined([failed, _Interrupted()])
+
+
+@pytest.mark.proves("workspace_runtime.tagged_artifact_paths_are_portable")
+@pytest.mark.parametrize(
+    "portable",
+    [
+        pytest.param(False, id="raw digest component"),
+        pytest.param(True, id="portable digest component"),
+    ],
+)
+def test_a_tagged_document_has_one_portable_filename(tmp_path: Path, portable: bool) -> None:
+    """A document writes and reads at the encoded path or refuses before touching disk."""
+    store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="artifact://qa")
+    digest = "blake3:" + "a" * 64
+    if not portable:
+        with pytest.raises(
+            content_store.ContentAddressedStoreError, match=r"content_store\.path_component_invalid"
+        ):
+            store.atomic_write(store.root / digest / "record.json", b"discard")
+        with pytest.raises(
+            content_store.ContentAddressedStoreError, match=r"content_store\.path_component_invalid"
+        ):
+            store.artifact_path(category=f"records/{digest}", content_hash=digest)
+        assert not store.root.exists()
+        return
+
+    path = store.artifact_path(category="records", content_hash=digest)
+    assert ":" not in path.name and blake3_from_filename(path.stem) == digest
+    store.atomic_write(path, b"kept")
+    assert path.read_bytes() == b"kept"
+
+
+@pytest.mark.proves("workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound")
+def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path):
+    """A full proof keeps the values it built to the same byte bound as a request, least recently
+    read first out, and builds an evicted one again from its bytes, never from a value kept
+    outside it: a proof over a whole evidence tree kept every array it read (5.6 GiB)."""
+    charge = content_store._VERIFIED_ARRAY_CACHE_LIMIT_BYTES // 2
+    built: list[str] = []
+    sealed = tmp_path / "source"
+    sealed.write_bytes(b"b" * 6)
+
+    def read(name: str) -> bytes:
+        def build() -> bytes:
+            built.append(name)
+            if name == "b":
+                return sealed.read_bytes()
+            return name.encode() * 6
+
+        if name == "b":
+            return content_store.verified_source_value(
+                ("proof-bound", name), (sealed,), build, nbytes=charge
+            )
+        return content_store.verified_request_value(("proof-bound", name), build, nbytes=charge)
+
+    with content_store.full_content_proof():
+        for name in ("a", "b", "a", "c", "b", "a"):
+            assert read(name) == name.encode() * 6
+    # a and b fill the bound; c pushes out b (a was read last); b then pushes out a.
+    assert built == ["a", "b", "c", "b", "a"]
+
+
+@pytest.mark.proves("workspace_runtime.an_equal_held_file_is_named_once")
+@pytest.mark.parametrize("held", ["equal", "other bytes", "absent"])
+def test_an_equal_file_held_elsewhere_is_named_again_not_written(tmp_path: Path, held: str) -> None:
+    """The store's one placement decision: an equal file another owner holds is linked through the
+    caller's link owner, which checks it first; other bytes there, or none, and it is written."""
+    content, source = b"sealed body", tmp_path / "held" / "body"
+    if held != "absent":
+        source.parent.mkdir()
+        source.write_bytes(content if held == "equal" else b"other body")
+    linked = []
+
+    def link(origin: Path, target: Path, *, equal_to: bytes) -> bool:
+        if origin.read_bytes() != equal_to:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(origin, target)
+        linked.append(origin)
+        return True
+
+    store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="test:", link=link)
+    target = tmp_path / "store" / "body"
+    store._place(target, content, source)
+    assert target.read_bytes() == content and linked == ([source] if held == "equal" else [])

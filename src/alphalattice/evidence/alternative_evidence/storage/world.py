@@ -36,17 +36,27 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.domain.serialization import sha256_hex
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.data_layer.store import as_columns, newest, stage
-from alphalattice.kernel.identity import change_blake3, identity_blake3
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import (
+    blake3_digest,
+    blake3_filename,
+    change_blake3,
+    identity_blake3,
+)
 
 from ..documents.contracts import AlternativeEvidenceDocumentReference
-from ..publication.artifacts import AlternativeEvidenceArtifactStore
+from ..publication.artifacts import (
+    SOURCE_COMMITMENT_CORRUPT,
+    AlternativeEvidenceArtifactStore,
+    AlternativeEvidencePublicationError,
+    commitment_failure_code,
+)
 from ..sources.contracts import (
     SOURCE_COMMIT_CATEGORY,
     AcquiredEvidenceDocument,
@@ -208,7 +218,8 @@ def _marks(root: Path) -> dict[str, int]:
             with os.scandir(root / category) as entries:
                 for e in entries:
                     if e.name.endswith(".json"):
-                        mark = f"{category}/{e.name.removesuffix('.json')}"
+                        identity = AlternativeEvidenceArtifactStore.file_identity(Path(e.name))
+                        mark = f"{category}/{identity}"
                         marks[mark] = e.stat().st_mtime_ns
     return marks
 
@@ -247,7 +258,11 @@ def _identities(directory: Path) -> list[str]:
     if not directory.is_dir():
         return []
     with os.scandir(directory) as entries:
-        return sorted(e.name.removesuffix(".json") for e in entries if e.name.endswith(".json"))
+        return sorted(
+            AlternativeEvidenceArtifactStore.file_identity(Path(e.name))
+            for e in entries
+            if e.name.endswith(".json")
+        )
 
 
 def _references(
@@ -261,12 +276,21 @@ def _references(
         prefix = f"{category}/"
         return sorted(mark.removeprefix(prefix) for mark in only if mark.startswith(prefix))
 
-    references: list[AcquiredEvidenceDocumentReference | AcquiredEvidenceDocument] = [
-        artifacts.load(SOURCE_COMMIT_CATEGORY, identity, AcquiredEvidenceSourceCommit).reference
-        for identity in read(SOURCE_COMMIT_CATEGORY)
-    ]
-    for identity in read(SETS):
-        references.extend(artifacts.load_source_set(identity).documents)
+    references: list[AcquiredEvidenceDocumentReference | AcquiredEvidenceDocument] = []
+    for category in (SOURCE_COMMIT_CATEGORY, SETS):
+        for identity in read(category):
+            try:
+                if category == SOURCE_COMMIT_CATEGORY:
+                    commit = artifacts.load(category, identity, AcquiredEvidenceSourceCommit)
+                    references.append(commit.reference)
+                else:
+                    references.extend(artifacts.load_source_set(identity).documents)
+            except (OSError, ValueError) as error:
+                raise AlternativeEvidencePublicationError(
+                    f"{SOURCE_COMMITMENT_CORRUPT}: {category}/{identity}: "
+                    f"{commitment_failure_code(error)}. Restore the verified sealed record "
+                    "from a workspace backup."
+                ) from error
     return references
 
 
@@ -327,7 +351,7 @@ def _arrived(port: Any, amended: dict[str, str]) -> bool:
     """Whether world now holds the original of an amending filing it holds without its link."""
     if not amended:
         return False
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         found = cursor.execute(
             "WITH link AS (SELECT unnest(?) AS amendment, unnest(?) AS original)"
             f" SELECT 1 FROM link JOIN {newest('evidence_doc')} a"
@@ -356,7 +380,7 @@ def _admit(port: Any, bodies: list[_Body], amended: dict[str, str]) -> dict[str,
     sources = [
         (providers[reference.source_name], source_ref(reference)) for reference, _, _ in readable
     ]
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         held = cursor.execute(
             f"SELECT CAST(doc_id AS VARCHAR), provider_id, source_ref, doc_digest"
             f" FROM {newest('evidence_doc')}"
@@ -428,7 +452,7 @@ def _link(
         for row in batch:
             row["amends_doc_id"] = original(row["source_ref"])
     names = {identity: name for name, identity in providers.items()}
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         unlinked = cursor.execute(
             f"SELECT CAST(doc_id AS VARCHAR) AS doc_id, {', '.join(FACTS)}"
             f" FROM {newest('evidence_doc')} WHERE amends_doc_id IS NULL AND NOT retracted"
@@ -511,7 +535,7 @@ def original_locator_bodies(
     for reference in _references(artifacts, None):
         if isinstance(reference, AcquiredEvidenceDocument):
             continue
-        name = reference.content_sha256
+        name = reference.content_digest
         if name in seen:
             continue
         seen.add(name)
@@ -519,10 +543,10 @@ def original_locator_bodies(
         if not original.is_file():
             continue
         stored = original.read_bytes()
-        if not stored.startswith(WORLD_OBJECT) or sha256_hex(stored) == name:
+        if not stored.startswith(WORLD_OBJECT) or blake3_digest(stored) == name:
             continue
         content = locator_body(stored, root)
-        if len(content) != reference.content_bytes or sha256_hex(content) != name:
+        if len(content) != reference.content_bytes or blake3_digest(content) != name:
             raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
         yield name, content
 
@@ -533,11 +557,12 @@ def carry_originals(workspace: Path, copy: Path, *, root: Path | None = None) ->
     for name, content in original_locator_bodies(
         workspace / "runtime/artifacts", workspace / _EVIDENCE_WORKSPACE, root=where
     ):
-        relative = f"{_EVIDENCE_WORKSPACE}/{_CARRIED_ORIGINALS}/{name}"
+        filename = blake3_filename(name)
+        relative = f"{_EVIDENCE_WORKSPACE}/{_CARRIED_ORIGINALS}/{filename}"
         make_confined_parents(copy, relative)
         target = resolve_confined(copy, relative)
-        _keep(target.parent, name, content)
-        if sha256_hex(target.read_bytes()) != name:
+        _keep(target.parent, filename, content)
+        if blake3_digest(target.read_bytes()) != name:
             raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
         yield target
 
@@ -546,12 +571,13 @@ def _import_original(
     sources: Path, root: Path, reference: AcquiredEvidenceDocumentReference
 ) -> None:
     """Rehome a verified carried body and remove its transport file when durable."""
-    name = reference.content_sha256
-    member = resolve_confined(sources, f"{_CARRIED_ORIGINALS}/{name}")
+    name = reference.content_digest
+    filename = blake3_filename(name)
+    member = resolve_confined(sources, f"{_CARRIED_ORIGINALS}/{filename}")
     if not member.is_file():
         return
     content = member.read_bytes()
-    if len(content) != reference.content_bytes or sha256_hex(content) != name:
+    if len(content) != reference.content_bytes or blake3_digest(content) != name:
         raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
     digest = identity_blake3(content).hexdigest()
     locator = WORLD_OBJECT + digest.encode("ascii")
@@ -559,7 +585,7 @@ def _import_original(
     locator_body(locator, root)
     make_confined_parents(sources, reference.content_object_path)
     target = resolve_confined(sources, reference.content_object_path)
-    _keep(target.parent, name, locator)
+    _keep(target.parent, filename, locator)
     if target.read_bytes() != locator:
         raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
     member.unlink()

@@ -25,8 +25,12 @@ requirements = {
     **{
         # A saved revision or the current head.
         op: (frozenset(), frozenset({"goal_id", "goal_hash"}))
-        for op in ("GOAL_SHOW", "GOAL_NARRATIVE", "GOAL_PROFILE", "GOAL_EXPORT")
+        for op in ("GOAL_SHOW", "GOAL_PROFILE", "GOAL_EXPORT")
     },
+    "GOAL_NARRATIVE": (
+        frozenset(),
+        frozenset({"goal_id", "goal_hash", "goal_seen", "wait_seconds"}),
+    ),
     "GOAL_REFERENCE": (
         frozenset({"goal_hash", "goal_reference_id"}),
         frozenset({"goal_hash", "goal_reference_id"}),
@@ -107,6 +111,10 @@ requirements = {
         frozenset(
             {"experience_query", "experience_workspace", "experience_known_at", "experience_limit"}
         ),
+    ),
+    "EXPERIENCE_SQL": (
+        frozenset({"experience_statement"}),
+        frozenset({"experience_statement"}),
     ),
     "EXPERIENCE_RECORD": (
         frozenset({"review_subject", "review_verdict", "review_note"}),
@@ -191,6 +199,10 @@ requirements = {
     "EXPERIMENT_PROMOTE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "ACTIVITY_REFUSALS": (frozenset(), frozenset({"view_last_days"})),
+    "DECISION_ANSWER": (
+        frozenset({"decision_id", "decision_answer"}),
+        frozenset({"decision_id", "decision_answer"}),
+    ),
     "NETWORK_ACCESS_SET": (frozenset({"network_enabled"}), frozenset({"network_enabled"})),
     "EVIDENCE_INSTALL": (frozenset({"evidence_setup"}), frozenset({"evidence_setup"})),
     "EVIDENCE_CONSENT_SET": (
@@ -204,6 +216,7 @@ requirements = {
         ),
     ),
     "WORKSPACE_PREPARE_READBACK": (frozenset(), frozenset({"task_id"})),
+    "PREPARATION_PREVIEW": (frozenset(), frozenset({"task_id"})),
     "WORKSPACE_PREPARE_CONFIRM": (
         frozenset({"preparation_plan_hash"}),
         frozenset({"preparation_plan_hash", "data_issue_grant_hash"}),
@@ -387,7 +400,9 @@ requirements = {
     ),
     "COMMITTEE_READ": (
         frozenset({"update_task_id"}),
-        frozenset({"update_task_id", "committee_role", "committee_key", "committee_seen"}),
+        frozenset(
+            {"update_task_id", "committee_role", "committee_key", "committee_seen", "wait_seconds"}
+        ),
     ),
     "WAKE_REGISTER": (
         frozenset({"task_id", "wake_thread", "wake_read"}),
@@ -395,7 +410,12 @@ requirements = {
     ),
     "USAGE_READING_SET": (frozenset({"usage_reading_enabled"}),) * 2,
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
-    "ANALYST_READS": (frozenset(), frozenset({"analyst_reads_bundles"})),
+    "PLUGIN_LIST": (frozenset(), frozenset()),
+    "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),
+    "ANALYST_READS": (
+        frozenset(),
+        frozenset({"analyst_reads_bundles", "analyst_reads_bytes", "bundle_directory"}),
+    ),
     "ANALYST_READS_SET": (frozenset({"analyst_reads_mode", "analyst_reads_bundles"}),) * 2,
     # One of the three, which the owner holds to: a setting a request.
     "CPU_BUDGET_SET": (

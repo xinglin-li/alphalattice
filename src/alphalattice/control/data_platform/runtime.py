@@ -167,8 +167,10 @@ class PreFactorDataOperations:
             )
             try:
                 for listing in resolved_listings:
-                    bars = self.market_data.raw_bars(listing.listing_id, through=effective_as_of)
-                    if not bars:
+                    sessions = self.market_data.raw_bar_sessions(
+                        listing.listing_id, through=effective_as_of
+                    )
+                    if not sessions:
                         raise RuntimeError("validated listing did not persist any daily bars")
                     reusable = self.market_data.reusable_action_audit_receipt(
                         self.manifest,
@@ -187,16 +189,16 @@ class PreFactorDataOperations:
                             actions=self.provider.fetch_action_history(
                                 listing_id=listing.listing_id,
                                 provider_symbol=listing.provider_symbol,
-                                start=bars[0].session_date,
+                                start=sessions[0],
                                 end=effective_as_of,
                             ),
                             adjusted_closes=self.provider.fetch_adjusted_close_history(
                                 listing_id=listing.listing_id,
                                 provider_symbol=listing.provider_symbol,
-                                start=bars[0].session_date,
+                                start=sessions[0],
                                 end=effective_as_of,
                             ),
-                            history_start=bars[0].session_date,
+                            history_start=sessions[0],
                             history_end=effective_as_of,
                             observed_at=now,
                         ),
@@ -316,9 +318,11 @@ class PreFactorDataOperations:
 
     def _refresh_start(self, request: DataOperationsRequest) -> date:
         starts: list[date] = []
-        for listing_id in request.listing_ids:
-            bars = self.market_data.raw_bars(listing_id, through=request.as_of_session)
-            latest = bars[-1].session_date if bars else None
+        axes = self.market_data.raw_bar_sessions_by_listing(
+            request.listing_ids, through=request.as_of_session
+        )
+        for sessions in axes.values():
+            latest = sessions[-1] if sessions else None
             starts.append(
                 normal_refresh_start(latest, request.as_of_session) or request.requested_range_start
             )

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -13,6 +14,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
@@ -22,6 +24,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
     PortfolioDeclaredPathReport,
@@ -30,6 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioExecutionProgram,
     PortfolioResearchResult,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, blake3_from_filename
 
 if TYPE_CHECKING:
     from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
@@ -47,17 +51,22 @@ class PortfolioLedgerStoreError(ValueError):
     """Stable public ledger storage refusal."""
 
 
+def _part_digest(text: str) -> str:
+    """A part's identity, hashed once per stage for the same text: its writer's and its reader's."""
+    return stage_digest(("observation-part", text), text, canonical_hash)
+
+
 class ObservationPart(BaseModel):  # type: ignore[misc]
     """An exact JSON lane or field-reference head for Portfolio observations."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     payload_json: str = Field(repr=False)
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> ObservationPart:
         """Verify the exact packed payload before any source consumes it."""
-        if self.content_hash != canonical_hash(self.payload_json):
+        if self.content_hash != _part_digest(self.payload_json):
             raise ValueError("content_store.artifact_tampered")
         return self
 
@@ -69,10 +78,54 @@ _OBSERVATIONS = CommittedKind(
     identity_field="content_hash",
 )
 _OBSERVATION_PARTS = "decision-observation-parts"
+SHARED_WITH_ADVANCEMENT = {
+    _OBSERVATION_PARTS: _OBSERVATION_PARTS,
+    _OBSERVATIONS.category: _OBSERVATIONS.category,
+    "decision-updates": "decision-candidates",
+}
+"""Each public category whose models the advancement root also publishes, by its own category:
+the two roots keep their indexes apart and store each equal model once (`link_body`)."""
+
+
+def _door_body(content_digest: str) -> Path | None:
+    """The data root's body of the lane a digest names (an input lane the book was given), else
+    None: the ledger names it again instead of writing its bytes twice."""
+    try:
+        return Path(history.array_body_path(content_digest))
+    except DataError:
+        return None
+
+
+def _retain_door_columns(columns: Mapping[str, npt.NDArray[Any]]) -> str | None:
+    """Keep a workspace citation only if the array owner admits this exact layout."""
+    try:
+        return str(history.keep_array(columns, require_workspace=True))
+    except DataError as error:
+        if error.failure.code != "data_layer.array_digest_reused":
+            raise
+        return None
 
 
 PUBLIC_NAMESPACE = "public"
 PENDING_FINALIZATION_NAMESPACE = "pending-finalization"
+_WEIGHT_LANE_PEERS = {
+    "lanes/final-weights": "lanes/boundary-weights",
+    "lanes/boundary-weights": "lanes/final-weights",
+}
+
+
+def ledger_peers(lab: Path) -> dict[str, dict[str, Path]]:
+    """Each ledger root's peer folders under `lab` (a workspace's portfolio-strategy-lab): for each
+    category both publish, the other root's folder for it, so an equal model is one file."""
+    public, advancement = lab / PUBLIC_NAMESPACE, lab / "advancement"
+    return {
+        PUBLIC_NAMESPACE: {
+            mine: advancement / its for mine, its in SHARED_WITH_ADVANCEMENT.items()
+        },
+        "advancement": {its: public / mine for mine, its in SHARED_WITH_ADVANCEMENT.items()},
+    }
+
+
 """Where a protected continuation publishes before anyone has closed it.
 
 A separate physical root, not a flag on a record. Invisibility enforced by a
@@ -113,7 +166,6 @@ class ObservationStore:
 
     root: Path
     content: ContentAddressedStore
-    _observation_category = "decision-observations"
 
     def publish_decision_observations(self, *values: LocalQAMarketSnapshot) -> tuple[str, ...]:
         """Seal full logical sources while sharing unchanged daily and listing parts."""
@@ -125,22 +177,12 @@ class ObservationStore:
             text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
             if text not in encoded:
                 encoded[text] = ObservationPart.model_construct(
-                    payload_json=text, content_hash=canonical_hash(text)
+                    payload_json=text, content_hash=_part_digest(text)
                 )  # Generated canonical bytes are hashed once; external reads validate below.
             return encoded[text]
 
         uris = []
         for value in {id(v): v for v in values}.values():
-            legacy = self.root / self._observation_category / f"{value.content_hash}.json"
-            if legacy.is_file():
-                uris.append(
-                    self.content.publish_model(
-                        category=self._observation_category,
-                        value=value,
-                        identity_field="content_hash",
-                    )
-                )
-                continue
             payload = value.model_dump(mode="json")
             references: dict[str, list[str]] = {}
             for field in ("bars", "actions", "schedule"):
@@ -171,14 +213,29 @@ class ObservationStore:
 
     def load_decision_observation(self, content_hash: str) -> LocalQAMarketSnapshot:
         """Reopen a complete, identity-checked source from legacy JSON or shared parts."""
+        return self._load_decision_observation(content_hash, {})
+
+    @contextmanager
+    def decision_observation_reads(self) -> Iterator[Callable[[str], LocalQAMarketSnapshot]]:
+        """Carry already proved parts and snapshots through one observation comparison."""
+        parts: dict[str, list[object]] = {}
+        snapshots: dict[str, LocalQAMarketSnapshot] = {}
+
+        def read(content_hash: str) -> LocalQAMarketSnapshot:
+            if content_hash not in snapshots:
+                snapshots[content_hash] = self._load_decision_observation(content_hash, parts)
+            return snapshots[content_hash]
+
+        try:
+            yield read
+        finally:
+            parts.clear()
+            snapshots.clear()
+
+    def _load_decision_observation(
+        self, content_hash: str, proved_parts: dict[str, list[object]]
+    ) -> LocalQAMarketSnapshot:
         self.content.require_hash(content_hash)
-        if (self.root / self._observation_category / f"{content_hash}.json").is_file():
-            return self.content.load_model(
-                category=self._observation_category,
-                content_hash=content_hash,
-                model=LocalQAMarketSnapshot,
-                identity_field="content_hash",
-            )
         try:
             index = CommittedIndex(self.root, self.content)
             entry = json.loads(index.path(_OBSERVATIONS.index, content_hash).read_bytes())
@@ -195,18 +252,21 @@ class ObservationStore:
             if set(parts) != {"bars", "actions", "schedule"}:
                 raise ValueError("observation fields differ")
             for field, identities in parts.items():
-                payload[field] = [
-                    row
-                    for identity in identities
-                    for row in json.loads(
-                        self.content.load_model(
+                values: list[object] = []
+                for identity in identities:
+                    if identity not in proved_parts:
+                        part = self.content.load_model(
                             category=_OBSERVATION_PARTS,
                             content_hash=identity,
                             model=ObservationPart,
                             identity_field="content_hash",
-                        ).payload_json
-                    )
-                ]
+                        )
+                        rows = json.loads(part.payload_json)
+                        if not isinstance(rows, list):
+                            raise ValueError("observation part differs")
+                        proved_parts[identity] = rows
+                    values.extend(proved_parts[identity])
+                payload[field] = values
             value: LocalQAMarketSnapshot = LocalQAMarketSnapshot.model_validate(payload)
             if value.content_hash != content_hash:
                 raise ValueError("observation identity differs")
@@ -261,6 +321,13 @@ class PortfolioLedgerStore(ObservationStore):
             self.root,
             uri_prefix="playpen://portfolio-strategy-lab/public",
             capacity=capacity,
+            peers={
+                **ledger_peers(self.root.parent)[PUBLIC_NAMESPACE],
+                **{category: self.root / peer for category, peer in _WEIGHT_LANE_PEERS.items()},
+            },
+            held_columns=_door_body,
+            retain_columns=_retain_door_columns,
+            link=link_body,
         )
 
     @classmethod
@@ -339,6 +406,49 @@ class PortfolioLedgerStore(ObservationStore):
         return CommittedKind(
             "decision-successors", "decision-updates", PortfolioUpdatePublication, "content_hash"
         )
+
+    def load_decision_update(self, name: str) -> PortfolioUpdatePublication:
+        """Read the exact body, or resolve a publication name in committed public history."""
+        if not self.is_public:
+            raise PortfolioLedgerStoreError("portfolio_update.qa_namespace_invalid")
+        kind = self._successors()
+        index = CommittedIndex(self.root, self.content)
+        try:
+            return index.load(kind, name)
+        except ContentAddressedStoreError as error:
+            if str(error).partition(":")[0] != "content_store.artifact_missing":
+                raise
+
+        committed: dict[str, PortfolioUpdatePublication] = {}
+        cited = None
+        for key, value in index.entries(kind):
+            if key != self._update_key(value.checkpoint_hash, value.parent_hash):
+                raise PortfolioLedgerStoreError("portfolio_update.successor_binding_invalid")
+            committed[value.content_hash] = value
+            if value.publication_hash == name:
+                cited = value
+        missing = f"content_store.artifact_missing:{name}"
+        if cited is None:
+            raise ContentAddressedStoreError(missing)
+
+        # Catch-up commits its tail first. Its name is public only once this path
+        # reaches the checkpoint's first committed successor.
+        current = cited
+        seen: set[str] = set()
+        while current.parent_hash is not None:
+            if current.content_hash in seen:
+                raise PortfolioLedgerStoreError("portfolio_update.history_cycle")
+            seen.add(current.content_hash)
+            parent = committed.get(current.parent_hash)
+            if parent is None or parent.checkpoint_hash != cited.checkpoint_hash:
+                raise ContentAddressedStoreError(missing)
+            current = parent
+        try:
+            return index.load(kind, cited.content_hash)
+        except ContentAddressedStoreError as error:
+            if str(error).partition(":")[0] != "content_store.artifact_missing":
+                raise
+            raise ContentAddressedStoreError(missing) from error
 
     def decision_successor(
         self, checkpoint_hash: str, parent_hash: str | None
@@ -504,8 +614,9 @@ class PortfolioLedgerStore(ObservationStore):
 
     def has_rolling_report_head(self, head_hash: str) -> bool:
         """Check for a head file without opening it; `load` proves its contents."""
-        self.content.require_hash(head_hash)
-        return (self.root / "rolling-report-heads" / f"{head_hash}.json").is_file()
+        return self.content.artifact_path(
+            category="rolling-report-heads", content_hash=head_hash
+        ).is_file()
 
     # ----------------------------------------------------------- index entries
     #
@@ -534,8 +645,7 @@ class PortfolioLedgerStore(ObservationStore):
         self, category: str, digest: str, descriptor: dict[str, Any]
     ) -> None:
         """Keep non-result fields under their existing sealed artifact identity."""
-        self.content.require_hash(digest)
-        path = self.root / category / f"{digest}.json"
+        path = self.content.artifact_path(category=category, content_hash=digest)
         payload = json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode()
         if path.is_file() and path.read_bytes() != payload:
             raise PortfolioLedgerStoreError("portfolio_application.result_identity_reused")
@@ -546,9 +656,9 @@ class PortfolioLedgerStore(ObservationStore):
         """The reconstructed model's original identity proves this descriptor and its rows; one
         that is not a descriptor holding `field`, the part its rows rebuild, is refused as
         tampered before it is read."""
-        self.content.require_hash(digest)
+        path = self.content.artifact_path(category=category, content_hash=digest)
         try:
-            descriptor = json.loads((self.root / category / f"{digest}.json").read_bytes())
+            descriptor = json.loads(path.read_bytes())
         except FileNotFoundError as error:
             raise ContentAddressedStoreError(f"content_store.artifact_missing:{digest}") from error
         except (OSError, ValueError) as error:
@@ -658,7 +768,7 @@ class PortfolioLedgerStore(ObservationStore):
         key = canonical_hash(
             {"holdings_spec_hash": holdings_spec_hash, "authorities_hash": authorities_hash}
         )
-        return self.root / "by-holdings" / f"{key}.json"
+        return self.root / "by-holdings" / f"{blake3_filename(key)}.json"
 
     def find_program_for(
         self, *, holdings_spec_hash: str, authorities_hash: str
@@ -709,7 +819,7 @@ class PortfolioLedgerStore(ObservationStore):
 
     def _execution_index(self, program_hash: str) -> Path:
         self.content.require_hash(program_hash)
-        return self.root / "by-program-execution" / f"{program_hash}.json"
+        return self.root / "by-program-execution" / f"{blake3_filename(program_hash)}.json"
 
     def publish_execution(self, value: PortfolioExecutionLedger) -> str:
         """Publish exact sealed execution evidence.
@@ -932,7 +1042,7 @@ class PortfolioLedgerStore(ObservationStore):
         self.content.require_hash(spec_hash)
         self.content.require_hash(authorities_hash)
         key = canonical_hash({"spec_hash": spec_hash, "authorities_hash": authorities_hash})
-        return self.root / "by-plan" / f"{key}.json"
+        return self.root / "by-plan" / f"{blake3_filename(key)}.json"
 
     def find_planned_result(
         self, *, spec_hash: str, authorities_hash: str
@@ -986,7 +1096,7 @@ class PortfolioLedgerStore(ObservationStore):
         self.content.require_hash(program_hash)
         self.content.require_hash(spec_hash)
         key = canonical_hash({"program_hash": program_hash, "spec_hash": spec_hash})
-        return self.root / "by-request" / f"{key}.json"
+        return self.root / "by-request" / f"{blake3_filename(key)}.json"
 
     def find_result_for(
         self, *, program_hash: str, spec_hash: str
@@ -1029,7 +1139,7 @@ class PortfolioLedgerStore(ObservationStore):
         """
         return self.content.publish_columns(category=f"lanes/{category}", columns={"value": values})
 
-    def load_lane(self, *, category: str, content_hash: str) -> bytes:
+    def load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Reopen exact packed numerical lane bytes.
 
         Args:
@@ -1442,10 +1552,13 @@ def portfolio_results_upgrade_family(holder: Callable[[Path], str | None]) -> Fa
                     namespace = path.parent.parent.name
                     if namespace not in {PUBLIC_NAMESPACE, PENDING_FINALIZATION_NAMESPACE}:
                         continue
+                    digest = blake3_from_filename(path.stem)
+                    if digest is None:
+                        raise ValueError("portfolio_application.upgrade_path_invalid")
                     store = PortfolioLedgerStore(path.parents[3], namespace=namespace)
                     value = store.content.load_model(
                         category=category,
-                        content_hash=path.stem,
+                        content_hash=digest,
                         model=model,
                         identity_field=identity,
                     )

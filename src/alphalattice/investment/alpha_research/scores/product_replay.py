@@ -33,17 +33,32 @@ worktree that only exists on one machine.
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Generator
+from contextlib import closing
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import batched
 from pathlib import Path
-from typing import Final, Literal, Protocol, Self
+from typing import Final, Literal, Protocol, Self, cast
 
 import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import identity_sha256, integrity_sha256
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    full_proof,
+    verified_bytes,
+    verified_file_digest,
+)
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    identity_blake3,
+    tagged_blake3,
+)
 
 type FloatArray = npt.NDArray[np.float64]
 type BoolArray = npt.NDArray[np.bool_]
@@ -53,11 +68,6 @@ type ProjectionAggregationSemantics = Literal[
 ]
 
 EVIDENCE_PACKAGE_ID: Final = "iw184-quarterly-5y-ensemble"
-INSTALLED_EVIDENCE_MANIFEST_SHA256: Final = (
-    "ded3268421a00ead39450eaf4cabc1d9cb844dfc7ea5cd8614af4850f1edb284"
-)
-"""Content identity of the exact package manifest admitted by the Stage 8 Gate."""
-
 SEED_MODEL_KIND: Final = "IW184Fixed1260QuarterlySeedModel"
 PREDICTION_AXIS_KIND: Final = "IW184QuarterlyPredictionAxis"
 
@@ -100,19 +110,12 @@ class AlphaProductRecipeView(Protocol):
     live_model_count: int
     score_aggregation: str
     evidence_disposition: str
-    evidence_daily_parquet_sha256: str
-
-
-def _sha256(path: Path) -> str:
-    digest = integrity_sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _array_hash(values: npt.NDArray[np.generic], *, dtype: npt.DTypeLike) -> str:
-    return identity_sha256(np.ascontiguousarray(values, dtype=dtype).tobytes()).hexdigest()
+    return tagged_blake3(
+        identity_blake3(memoryview(np.ascontiguousarray(values, dtype=dtype)).cast("B"))
+    )
 
 
 def _frozen(values: npt.ArrayLike, *, dtype: npt.DTypeLike) -> npt.NDArray[np.generic]:
@@ -211,9 +214,9 @@ class PredictionAxisReceipt(BaseModel):  # type: ignore[misc]
 
     kind: Literal["IW184QuarterlyPredictionAxis"]
     quarter_start: str
-    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    artifact_digest: str = Field(pattern=BLAKE3_PATTERN)
     row_count: int = Field(ge=1)
-    transform_session_axis_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    transform_session_axis_hash: str = Field(pattern=BLAKE3_PATTERN)
     operational_months: tuple[str, ...]
     prediction_months: tuple[str, ...]
 
@@ -240,15 +243,15 @@ class DailyEvidenceLineage(BaseModel):  # type: ignore[misc]
 
     name: str
     row_count: int = Field(ge=1)
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    digest: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class ManifestSeedLineage(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    estimator_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    identity_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    artifact_digest: str = Field(pattern=BLAKE3_PATTERN)
+    estimator_content_hash: str = Field(pattern=BLAKE3_PATTERN)
+    identity_hash: str = Field(pattern=BLAKE3_PATTERN)
     training_first: date
     training_last: date
     training_row_count: int = Field(ge=1)
@@ -257,7 +260,7 @@ class ManifestSeedLineage(BaseModel):  # type: ignore[misc]
 class ManifestVintageLineage(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    prediction_axis_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    prediction_axis_digest: str = Field(pattern=BLAKE3_PATTERN)
     row_count: int = Field(ge=1)
     seeds: dict[str, ManifestSeedLineage]
 
@@ -268,7 +271,9 @@ class ProductEvidenceManifest(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     kind: Literal["IW184Fixed1260QuarterlySeed3Vintage4WeightSensitivityDiagnostic"]
+    schema_version: Literal[2]
     disposition: Literal["DEVELOPMENT_DIAGNOSTIC_CANDIDATE_NOT_INSTALLED"]
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
     definition: EvidenceDefinition
     daily_evidence: DailyEvidenceLineage
     model_lineage: dict[str, ManifestVintageLineage]
@@ -281,29 +286,29 @@ class SeedModelReceipt(BaseModel):  # type: ignore[misc]
 
     kind: Literal["IW184Fixed1260QuarterlySeedModel"]
     candidate: str
-    candidate_axis_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    ordered_feature_ids_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    candidate_axis_hash: str = Field(pattern=BLAKE3_PATTERN)
+    ordered_feature_ids_hash: str = Field(pattern=BLAKE3_PATTERN)
     feature_view_id: str
-    annual_root_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    source_resolution_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    identity_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    estimator_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    prediction_axis_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    annual_root_hash: str = Field(pattern=BLAKE3_PATTERN)
+    source_resolution_hash: str = Field(pattern=BLAKE3_PATTERN)
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
+    identity_hash: str = Field(pattern=BLAKE3_PATTERN)
+    estimator_content_hash: str = Field(pattern=BLAKE3_PATTERN)
+    artifact_digest: str = Field(pattern=BLAKE3_PATTERN)
+    prediction_axis_digest: str = Field(pattern=BLAKE3_PATTERN)
     seed: int
     quarter_start: str
     prediction_row_count: int = Field(ge=1)
     training_first: date
     training_last: date
-    training_session_axis_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    training_session_axis_hash: str = Field(pattern=BLAKE3_PATTERN)
     training_row_count: int = Field(ge=1)
     purge_session: date
     training_window_sessions: int
     purge_session_count: int
     prediction_months: tuple[str, ...]
     operational_months: tuple[str, ...]
-    transform_session_axis_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    transform_session_axis_hash: str = Field(pattern=BLAKE3_PATTERN)
     score_aggregation: str
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -370,7 +375,7 @@ class LoadedSeedModel:
 class AlphaEvidenceClosure:
     """Read-only proof that the manifest and every child it names reopened."""
 
-    manifest_sha256: str
+    manifest_digest: str
     child_count: int
     closure_hash: str
 
@@ -387,42 +392,56 @@ class AdmittedProductEvidence:
 
     root: Path
     recipe: AlphaProductRecipeView
-    expected_manifest_sha256: str
+    expected_manifest_digest: str
     _manifest: ProductEvidenceManifest | None = field(default=None, repr=False)
     _axis_cache: dict[str, LoadedPredictionAxis] = field(default_factory=dict, repr=False)
     _model_cache: dict[tuple[str, int], LoadedSeedModel] = field(default_factory=dict, repr=False)
     _reads: list[tuple[str, int]] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
-        """Require the injected manifest identity to be a hexadecimal SHA-256.
-
-        Raises:
-            AlphaScoreReplayError: The expected manifest identity is malformed.
-        """
-        if len(self.expected_manifest_sha256) != 64 or any(
-            value not in "0123456789abcdef" for value in self.expected_manifest_sha256
-        ):
+        """Require the injected manifest identity to name a BLAKE3 digest."""
+        if re.fullmatch(BLAKE3_PATTERN, self.expected_manifest_digest) is None:
             raise AlphaScoreReplayError("alpha_research.replay_manifest_identity_invalid")
+
+    @classmethod
+    def admit(cls, root: Path, recipe: AlphaProductRecipeView) -> Self:
+        """Bind the installed manifest to the digest of the bytes admitted."""
+        body, digest = cls._manifest_bytes(root)
+        evidence = cls(root, recipe, digest)
+        evidence._validate_manifest(body)
+        return evidence
+
+    @staticmethod
+    def _manifest_bytes(root: Path) -> tuple[bytes, str]:
+        try:
+            return verified_bytes(root / f"{EVIDENCE_PACKAGE_ID}.json")
+        except FileNotFoundError as error:
+            raise AlphaScoreReplayError("alpha_research.replay_manifest_absent") from error
 
     def manifest(self) -> ProductEvidenceManifest:
         """Load the package trust anchor before trusting any sibling receipt."""
         if self._manifest is not None:
             return self._manifest
-        path = self.root / f"{EVIDENCE_PACKAGE_ID}.json"
-        if not path.is_file():
-            raise AlphaScoreReplayError("alpha_research.replay_manifest_absent")
-        if _sha256(path) != self.expected_manifest_sha256:
+        body, digest = self._manifest_bytes(self.root)
+        if digest != self.expected_manifest_digest:
             raise AlphaScoreReplayError("alpha_research.replay_manifest_sha256_mismatch")
+        return self._validate_manifest(body)
+
+    def _validate_manifest(self, body: bytes) -> ProductEvidenceManifest:
         try:
-            manifest = ProductEvidenceManifest.model_validate(
-                json.loads(path.read_text(encoding="utf-8"))
-            )
+            payload = json.loads(body)
+            if isinstance(payload, dict) and "schema_version" not in payload:
+                raise AlphaScoreReplayError("alpha_research.replay_manifest_before_blake3")
+            manifest = ProductEvidenceManifest.model_validate(payload)
+        except AlphaScoreReplayError:
+            raise
         except ValueError as error:
             raise AlphaScoreReplayError("alpha_research.replay_manifest_invalid") from error
         definition = manifest.definition
         recipe = self.recipe
         if (
-            manifest.disposition != recipe.evidence_disposition
+            manifest.recipe_hash != recipe.recipe_hash
+            or manifest.disposition != recipe.evidence_disposition
             or definition.feature_axis != recipe.feature_axis_id
             or definition.feature_count != recipe.feature_count
             or definition.live_model_count != recipe.live_model_count
@@ -433,7 +452,6 @@ class AdmittedProductEvidence:
             or definition.vintage_weights != recipe.vintage_weights
             or definition.seed_aggregation != "EQUAL_MEAN_WITHIN_VINTAGE"
             or definition.score_aggregation != recipe.score_aggregation
-            or manifest.daily_evidence.sha256 != recipe.evidence_daily_parquet_sha256
         ):
             raise AlphaScoreReplayError("alpha_research.replay_manifest_recipe_mismatch")
         self._manifest = manifest
@@ -453,11 +471,11 @@ class AdmittedProductEvidence:
         daily = (root / manifest.daily_evidence.name).resolve()
         if not daily.is_relative_to(root) or not daily.is_file():
             raise AlphaScoreReplayError("alpha_research.replay_daily_evidence_absent")
-        if _sha256(daily) != manifest.daily_evidence.sha256:
+        if verified_file_digest(daily) != manifest.daily_evidence.digest:
             raise AlphaScoreReplayError("alpha_research.replay_daily_evidence_sha256_mismatch")
 
         expected_seeds = {str(value) for value in self.recipe.seeds}
-        children: list[tuple[str, str]] = [("daily_evidence", manifest.daily_evidence.sha256)]
+        children: list[tuple[str, str]] = [("daily_evidence", manifest.daily_evidence.digest)]
         if not manifest.model_lineage:
             raise AlphaScoreReplayError("alpha_research.replay_manifest_model_lineage_empty")
         if len(manifest.model_lineage) != self.recipe.vintage_count:
@@ -466,7 +484,7 @@ class AdmittedProductEvidence:
             if set(lineage.seeds) != expected_seeds:
                 raise AlphaScoreReplayError("alpha_research.replay_manifest_seed_set_mismatch")
             axis = self.prediction_axis(vintage)
-            children.append((f"axis:{vintage}", axis.receipt.artifact_sha256))
+            children.append((f"axis:{vintage}", axis.receipt.artifact_digest))
             for seed in self.recipe.seeds:
                 model = self.seed_model(vintage=vintage, seed=seed)
                 children.append(
@@ -474,7 +492,7 @@ class AdmittedProductEvidence:
                         f"model:{vintage}:{seed}",
                         canonical_hash(
                             {
-                                "payload_sha256": model.receipt.artifact_sha256,
+                                "payload_digest": model.receipt.artifact_digest,
                                 "identity_hash": model.receipt.identity_hash,
                             }
                         ),
@@ -484,11 +502,11 @@ class AdmittedProductEvidence:
             raise AlphaScoreReplayError("alpha_research.replay_manifest_model_count_mismatch")
         identity = {
             "kind": "AlphaEvidenceClosure",
-            "manifest_sha256": self.expected_manifest_sha256,
+            "manifest_digest": self.expected_manifest_digest,
             "children": tuple(children),
         }
         return AlphaEvidenceClosure(
-            manifest_sha256=self.expected_manifest_sha256,
+            manifest_digest=self.expected_manifest_digest,
             child_count=len(children),
             closure_hash=canonical_hash(identity),
         )
@@ -554,11 +572,11 @@ class AdmittedProductEvidence:
         if receipt.kind != PREDICTION_AXIS_KIND or receipt.quarter_start != vintage:
             raise AlphaScoreReplayError("alpha_research.replay_prediction_axis_identity_invalid")
         if (
-            receipt.artifact_sha256 != lineage.prediction_axis_sha256
+            receipt.artifact_digest != lineage.prediction_axis_digest
             or receipt.row_count != lineage.row_count
         ):
             raise AlphaScoreReplayError("alpha_research.replay_manifest_axis_lineage_mismatch")
-        if _sha256(payload) != receipt.artifact_sha256:
+        if verified_file_digest(payload) != receipt.artifact_digest:
             raise AlphaScoreReplayError("alpha_research.replay_prediction_axis_sha256_mismatch")
         with np.load(payload, allow_pickle=False) as axis:
             sessions = tuple(
@@ -626,10 +644,10 @@ class AdmittedProductEvidence:
             or receipt.transform_session_axis_hash != axis_receipt.transform_session_axis_hash
         ):
             raise AlphaScoreReplayError("alpha_research.replay_seed_axis_semantics_mismatch")
-        if receipt.prediction_axis_sha256 != axis_receipt.artifact_sha256:
+        if receipt.prediction_axis_digest != axis_receipt.artifact_digest:
             raise AlphaScoreReplayError("alpha_research.replay_prediction_axis_binding_invalid")
         if (
-            receipt.artifact_sha256 != manifest_lineage.artifact_sha256
+            receipt.artifact_digest != manifest_lineage.artifact_digest
             or receipt.estimator_content_hash != manifest_lineage.estimator_content_hash
             or receipt.identity_hash != manifest_lineage.identity_hash
             or receipt.training_first != manifest_lineage.training_first
@@ -637,7 +655,7 @@ class AdmittedProductEvidence:
             or receipt.training_row_count != manifest_lineage.training_row_count
         ):
             raise AlphaScoreReplayError("alpha_research.replay_manifest_seed_lineage_mismatch")
-        if _sha256(payload) != receipt.artifact_sha256:
+        if verified_file_digest(payload) != receipt.artifact_digest:
             raise AlphaScoreReplayError("alpha_research.replay_seed_model_sha256_mismatch")
 
         with np.load(payload, allow_pickle=False) as bundle:
@@ -671,8 +689,8 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True, arbitrary_types_allowed=True)
 
     kind: Literal["AlphaProductScoreProjection"] = "AlphaProductScoreProjection"
-    recipe_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evidence_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    recipe_hash: str = Field(pattern=BLAKE3_PATTERN)
+    evidence_manifest_digest: str = Field(pattern=BLAKE3_PATTERN)
     formation_session: date
     ordered_listing_ids: tuple[str, ...]
     live_vintages: tuple[str, ...]
@@ -682,7 +700,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
     model_identity_hashes: tuple[str, ...]
     model_lineage_hashes: tuple[str, ...]
     live_name_count: int = Field(ge=0)
-    projection_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    projection_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     scores: FloatArray = Field(exclude=True)
     live: BoolArray = Field(exclude=True)
@@ -725,7 +743,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
         cls,
         *,
         recipe_hash: str,
-        evidence_manifest_sha256: str,
+        evidence_manifest_digest: str,
         formation_session: date,
         ordered_listing_ids: tuple[str, ...],
         live_vintages: tuple[str, ...],
@@ -742,7 +760,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
         frozen_live = np.asarray(_frozen(live, dtype=np.dtype("?")), dtype=np.bool_)
         return cls(
             recipe_hash=recipe_hash,
-            evidence_manifest_sha256=evidence_manifest_sha256,
+            evidence_manifest_digest=evidence_manifest_digest,
             formation_session=formation_session,
             ordered_listing_ids=ordered_listing_ids,
             live_vintages=live_vintages,
@@ -754,7 +772,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
             live_name_count=int(frozen_live.sum()),
             projection_hash=_identity(
                 recipe_hash=recipe_hash,
-                manifest_sha256=evidence_manifest_sha256,
+                manifest_digest=evidence_manifest_digest,
                 session=formation_session,
                 listing_ids=ordered_listing_ids,
                 vintages=live_vintages,
@@ -793,7 +811,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
             raise AlphaScoreReplayError("alpha_research.replay_projection_model_count_invalid")
         expected = _identity(
             recipe_hash=self.recipe_hash,
-            manifest_sha256=self.evidence_manifest_sha256,
+            manifest_digest=self.evidence_manifest_digest,
             session=self.formation_session,
             listing_ids=self.ordered_listing_ids,
             vintages=self.live_vintages,
@@ -812,7 +830,7 @@ class AlphaProductScoreProjection(BaseModel):  # type: ignore[misc]
 def _identity(
     *,
     recipe_hash: str,
-    manifest_sha256: str,
+    manifest_digest: str,
     session: date,
     listing_ids: tuple[str, ...],
     vintages: tuple[str, ...],
@@ -824,11 +842,13 @@ def _identity(
     scores: FloatArray,
     live: BoolArray,
 ) -> str:
-    return canonical_hash(
+    # Its writer and its validator name the same content: one hash in the stage.
+    return seal_payload_digest(
+        "projection_hash",
         {
             "kind": "AlphaProductScoreProjection",
             "recipe_hash": recipe_hash,
-            "evidence_manifest_sha256": manifest_sha256,
+            "evidence_manifest_digest": manifest_digest,
             "formation_session": session.isoformat(),
             "ordered_listing_ids": list(listing_ids),
             "live_vintages": list(vintages),
@@ -839,7 +859,8 @@ def _identity(
             "model_lineage_hashes": list(lineage_hashes),
             "scores": _array_hash(scores, dtype=np.dtype("<f8")),
             "live": _array_hash(live, dtype=np.dtype("?")),
-        }
+        },
+        digest=canonical_hash,
     )
 
 
@@ -907,7 +928,7 @@ def replay_formation_scores(
     frozen_live = np.asarray(_frozen(live, dtype=np.dtype("?")), dtype=np.bool_)
     return AlphaProductScoreProjection(
         recipe_hash=recipe.recipe_hash,
-        evidence_manifest_sha256=evidence.expected_manifest_sha256,
+        evidence_manifest_digest=evidence.expected_manifest_digest,
         formation_session=formation_session,
         ordered_listing_ids=ordered_listing_ids,
         live_vintages=vintages,
@@ -918,7 +939,7 @@ def replay_formation_scores(
         live_name_count=int(frozen_live.sum()),
         projection_hash=_identity(
             recipe_hash=recipe.recipe_hash,
-            manifest_sha256=evidence.expected_manifest_sha256,
+            manifest_digest=evidence.expected_manifest_digest,
             session=formation_session,
             listing_ids=ordered_listing_ids,
             vintages=vintages,
@@ -988,30 +1009,35 @@ class HeterogeneousComponentScoringRecipe(Protocol):
 
 
 def _valid_live_hash(value: str) -> bool:
-    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+    return re.fullmatch(BLAKE3_PATTERN, value) is not None
 
 
 def _alpha_live_array_hash(values: npt.NDArray[np.generic]) -> str:
     """The installed Alpha training-value identity, without importing its runtime."""
 
     contiguous = np.ascontiguousarray(values)
-    digest = identity_sha256()
+    digest = identity_blake3()
     digest.update(contiguous.dtype.str.encode("ascii"))
     digest.update(repr(contiguous.shape).encode("ascii"))
     digest.update(memoryview(contiguous).cast("B"))
-    return digest.hexdigest()
+    return tagged_blake3(digest)
+
+
+_DECLARED: ContextVar[str | None] = ContextVar("alpha_live_surface_declared", default=None)
+"""The Feature-value digest `create` hands its surface: computed once, or declared."""
 
 
 @dataclass(frozen=True, slots=True)
 class HeterogeneousVintageFeatureSurface:
-    """One formation's full listing axis under one vintage's scaling state."""
+    """One formation's full listing axis under one vintage's scaling state; its Feature-value
+    digest is taken by the surface itself (`create`), never passed in."""
 
     vintage: str
     ordered_listing_ids: tuple[str, ...]
     ordered_feature_ids: tuple[str, ...]
     features: FloatArray
     source_binding_hash: str
-    feature_values_hash: str
+    feature_values_hash: str = field(init=False)
 
     @classmethod
     def create(
@@ -1022,6 +1048,7 @@ class HeterogeneousVintageFeatureSurface:
         ordered_feature_ids: tuple[str, ...],
         features: npt.ArrayLike,
         source_binding_hash: str,
+        declared: str | None = None,
     ) -> HeterogeneousVintageFeatureSurface:
         """Own a vintage's Feature matrix and bind its values to the declared axes.
 
@@ -1031,6 +1058,10 @@ class HeterogeneousVintageFeatureSurface:
             ordered_feature_ids: Unique Feature column axis.
             features: Matrix aligned to the two declared axes.
             source_binding_hash: Exact source binding admitted for this surface.
+            declared: The Feature-value digest a sealed record names for these values, when
+                they were read from its body through the array door (proved, or trusted while
+                its stamp holds): taken as is, except inside full proof (LAWS.md EV2), which
+                hashes the values. Omitted, the values are hashed once.
 
         Returns:
             Immutable surface with its computed Feature-value digest.
@@ -1039,21 +1070,31 @@ class HeterogeneousVintageFeatureSurface:
             HeterogeneousScoringError: The axes, vintage, shape or binding are invalid.
         """
         frozen = np.asarray(_frozen(features, dtype=np.dtype("<f8")), dtype=np.float64)
-        return cls(
-            vintage=vintage,
-            ordered_listing_ids=ordered_listing_ids,
-            ordered_feature_ids=ordered_feature_ids,
-            features=frozen,
-            source_binding_hash=source_binding_hash,
-            feature_values_hash=_alpha_live_array_hash(frozen),
-        )
+        token = _DECLARED.set(None if full_proof() else declared)
+        try:
+            return cls(
+                vintage=vintage,
+                ordered_listing_ids=ordered_listing_ids,
+                ordered_feature_ids=ordered_feature_ids,
+                features=frozen,
+                source_binding_hash=source_binding_hash,
+            )
+        finally:
+            _DECLARED.reset(token)
 
     def __post_init__(self) -> None:
-        """Verify the immutable matrix's shape, unique axes and value/source bindings.
+        """Take the Feature-value digest, then verify the immutable matrix's shape, unique axes
+        and source binding.
 
         Raises:
             HeterogeneousScoringError: The surface fails an axis or identity check.
         """
+        digest = _DECLARED.get()
+        object.__setattr__(
+            self,
+            "feature_values_hash",
+            _alpha_live_array_hash(self.features) if digest is None else digest,
+        )
         if (
             len(self.vintage) != 7
             or self.vintage[4] != "-"
@@ -1063,7 +1104,7 @@ class HeterogeneousVintageFeatureSurface:
             or self.features.shape != (len(self.ordered_listing_ids), len(self.ordered_feature_ids))
             or self.features.flags.writeable
             or not _valid_live_hash(self.source_binding_hash)
-            or self.feature_values_hash != _alpha_live_array_hash(self.features)
+            or not _valid_live_hash(self.feature_values_hash)
         ):
             raise HeterogeneousScoringError(
                 "alpha_research.heterogeneous_live_feature_surface_invalid"
@@ -1226,8 +1267,8 @@ def _specialist_percentile(values: FloatArray) -> FloatArray:
 def _heterogeneous_candidate(
     component_id: str, *, eligible: BoolArray, momentum: FloatArray | None
 ) -> BoolArray:
-    if component_id in {"G0_IW184", "G6_R0_FAST_REBOUND"}:
-        return eligible.copy()
+    if component_id in {"G0_IW184", "G6_R0_FAST_REBOUND"} or component_id.startswith("STUDY_"):
+        return eligible.copy()  # a study component scores the whole eligible universe
     if momentum is None:
         raise HeterogeneousScoringError("alpha_research.heterogeneous_live_candidate_source_absent")
     live = np.flatnonzero(eligible & np.isfinite(momentum))
@@ -1287,6 +1328,12 @@ def _heterogeneous_inputs(
     return vintages, by_vintage
 
 
+type HeterogeneousPredictionRequests = tuple[tuple[HeterogeneousLiveModel, FloatArray], ...]
+type HeterogeneousProjection = Generator[
+    HeterogeneousPredictionRequests, tuple[FloatArray, ...], AlphaProductScoreProjection
+]
+
+
 def score_heterogeneous_component(
     *,
     component: HeterogeneousComponentScoringRecipe,
@@ -1295,6 +1342,37 @@ def score_heterogeneous_component(
     declared_vintages: tuple[str, ...] | None = None,
 ) -> AlphaProductScoreProjection:
     """Score one complete component; missing children or axes never renormalize."""
+    with closing(
+        prepare_heterogeneous_projection(
+            component=component, inputs=inputs, declared_vintages=declared_vintages
+        )
+    ) as projection:
+        requests = next(projection)
+        values = tuple(
+            prediction_owner(component=component, model=model, features=matrix)
+            for model, matrix in requests
+        )
+        return finish_heterogeneous_projection(projection, values)
+
+
+def finish_heterogeneous_projection(
+    projection: HeterogeneousProjection, values: tuple[FloatArray, ...]
+) -> AlphaProductScoreProjection:
+    """Combine the returned model values in their exact request order."""
+    try:
+        projection.send(values)
+    except StopIteration as completed:
+        return cast(AlphaProductScoreProjection, completed.value)
+    raise AssertionError("one prediction answer must finish a formation")
+
+
+def prepare_heterogeneous_projection(
+    *,
+    component: HeterogeneousComponentScoringRecipe,
+    inputs: HeterogeneousFormationScoreInput,
+    declared_vintages: tuple[str, ...] | None = None,
+) -> HeterogeneousProjection:
+    """Bind the ordered model requests, then combine their prediction arrays."""
     vintages, surfaces = _heterogeneous_inputs(
         component=component, inputs=inputs, declared_vintages=declared_vintages
     )
@@ -1304,74 +1382,72 @@ def score_heterogeneous_component(
     )
     models = {(value.vintage, value.seed): value for value in inputs.models}
     scores: FloatArray = np.full(len(inputs.ordered_listing_ids), np.nan, dtype=np.float64)
-    aggregation_semantics: ProjectionAggregationSemantics
-
-    def raw(vintage: str, seed: int, positions: npt.NDArray[np.intp]) -> FloatArray:
-        values = prediction_owner(
-            component=component,
-            model=models[(vintage, seed)],
-            features=np.asarray(
-                _frozen(surfaces[vintage].features[positions], dtype=np.dtype("<f8")),
-                dtype=np.float64,
-            ),
-        )
-        if values.shape != (len(positions),) or not np.isfinite(values).all():
-            raise HeterogeneousScoringError(
-                "alpha_research.heterogeneous_live_prediction_values_invalid"
-            )
-        return values
-
-    if component.score_aggregation == (
+    classic = component.score_aggregation == (
         "PER_MODEL_PERCENTILE_0_1_THEN_EQUAL_SEED_MEAN_THEN_WEIGHTED_VINTAGE_MEAN"
-    ):
+    )
+    if classic:
         live = candidate.copy()
         for surface in inputs.feature_surfaces:
             live &= np.isfinite(surface.features).all(axis=1)
         positions = np.flatnonzero(live)
-        if len(positions) < 2:
-            raise HeterogeneousScoringError(
-                "alpha_research.heterogeneous_live_score_support_insufficient"
-            )
-        weighted = np.zeros(len(positions), dtype=np.float64)
-        for vintage, weight in zip(vintages, component.vintage_weights, strict=True):
-            weighted += float(weight) * np.mean(
-                np.vstack(
-                    [percentile_rank(raw(vintage, seed, positions)) for seed in component.seeds]
-                ),
-                axis=0,
-            )
-        scores[positions] = weighted / float(sum(component.vintage_weights))
+        by_vintage = (positions,) * len(vintages)
         aggregation_semantics = SCORE_AGGREGATION_SEMANTICS
     elif component.score_aggregation == (
         "EQUAL_RAW_SEED_MEAN_THEN_CANDIDATE_PERCENTILE_1_N_TO_1_THEN_"
         "WEIGHTED_VINTAGE_MEAN_WITH_OUTSIDER_MINUS_ONE"
     ):
+        live = eligible
+        by_vintage = tuple(
+            np.flatnonzero(candidate & np.isfinite(surfaces[vintage].features).all(axis=1))
+            for vintage in vintages
+        )
+        aggregation_semantics = SPECIALIST_SCORE_AGGREGATION_SEMANTICS
+    else:
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_score_aggregation_invalid"
+        )
+    if any(len(rows) < 2 for rows in by_vintage):
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_score_support_insufficient"
+        )
+    matrices = (
+        np.asarray(
+            _frozen(surfaces[vintage].features[rows], dtype=np.dtype("<f8")), dtype=np.float64
+        )
+        for vintage, rows in zip(vintages, by_vintage, strict=True)
+    )
+    requests = tuple(
+        (models[(vintage, seed)], matrix)
+        for vintage, matrix in zip(vintages, matrices, strict=True)
+        for seed in component.seeds
+    )
+    values = yield requests
+    if len(values) != len(requests) or any(
+        value.shape != (len(matrix),) or not np.isfinite(value).all()
+        for value, (_, matrix) in zip(values, requests, strict=True)
+    ):
+        raise HeterogeneousScoringError(
+            "alpha_research.heterogeneous_live_prediction_values_invalid"
+        )
+    by_seed = batched(values, len(component.seeds), strict=True)
+    if classic:
+        positions = by_vintage[0]
+        weighted: FloatArray = np.zeros(len(positions), dtype=np.float64)
+        for weight, predictions in zip(component.vintage_weights, by_seed, strict=True):
+            weighted += float(weight) * np.mean(
+                np.vstack([percentile_rank(value) for value in predictions]), axis=0
+            )
+        scores[positions] = weighted / float(sum(component.vintage_weights))
+    else:
         vintage_scores = []
-        for vintage in vintages:
-            positions = np.flatnonzero(
-                candidate & np.isfinite(surfaces[vintage].features).all(axis=1)
-            )
-            if len(positions) < 2:
-                raise HeterogeneousScoringError(
-                    "alpha_research.heterogeneous_live_score_support_insufficient"
-                )
-            ranked = np.full(len(scores), -1.0, dtype=np.float64)
-            ranked[positions] = _specialist_percentile(
-                np.mean(
-                    np.vstack([raw(vintage, seed, positions) for seed in component.seeds]), axis=0
-                )
-            )
+        for positions, predictions in zip(by_vintage, by_seed, strict=True):
+            ranked: FloatArray = np.full(len(scores), -1.0, dtype=np.float64)
+            ranked[positions] = _specialist_percentile(np.mean(np.vstack(predictions), axis=0))
             vintage_scores.append(ranked[eligible])
         scores[eligible] = np.average(
             np.vstack(vintage_scores),
             axis=0,
             weights=np.asarray(component.vintage_weights, dtype=np.float64),
-        )
-        live = eligible
-        aggregation_semantics = SPECIALIST_SCORE_AGGREGATION_SEMANTICS
-    else:
-        raise HeterogeneousScoringError(
-            "alpha_research.heterogeneous_live_score_aggregation_invalid"
         )
 
     candidate_hash = canonical_hash(
@@ -1396,7 +1472,7 @@ def score_heterogeneous_component(
     )
     return AlphaProductScoreProjection.create_live(
         recipe_hash=component.recipe_hash,
-        evidence_manifest_sha256=inputs.model_set_manifest_hash,
+        evidence_manifest_digest=inputs.model_set_manifest_hash,
         formation_session=inputs.formation_session,
         ordered_listing_ids=inputs.ordered_listing_ids,
         live_vintages=vintages,
@@ -1412,7 +1488,6 @@ def score_heterogeneous_component(
 
 __all__ = [
     "EVIDENCE_PACKAGE_ID",
-    "INSTALLED_EVIDENCE_MANIFEST_SHA256",
     "MINIMUM_LIVE_NAMES",
     "SCORE_AGGREGATION_SEMANTICS",
     "AdmittedProductEvidence",

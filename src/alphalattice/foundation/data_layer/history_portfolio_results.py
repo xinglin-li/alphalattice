@@ -25,6 +25,7 @@ from alphalattice.foundation.data_layer.log import attach, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
+from alphalattice.kernel import storage
 
 
 def _portfolio_result_profile(read: Callable[..., Any], kind: str, digest: str) -> Any:
@@ -111,9 +112,12 @@ def write_portfolio_result(
                 "The sealed series of a Portfolio artifact.",
                 workspace=workspace,
             )
-        count = port.lake.execute(
-            f"SELECT count(*) FROM lake.results.{result_table} WHERE artifact_id = ?", (artifact,)
-        ).fetchone()[0]
+        count = storage.first(
+            port.lake.execute(
+                f"SELECT count(*) FROM lake.results.{result_table} WHERE artifact_id = ?",
+                (artifact,),
+            )
+        )[0]
         if count == 0:
             with stage(
                 root,
@@ -126,10 +130,10 @@ def write_portfolio_result(
             raise DataError("benchmark body is incomplete", code="data_layer.benchmark_invalid")
         else:
             held = (
-                port.lake.execute(
+                port.lake.sql(
                     f"SELECT {selected} FROM lake.results.{result_table}"
                     f" WHERE artifact_id = ? ORDER BY {order}",
-                    (artifact,),
+                    params=(artifact,),
                 )
                 .to_arrow_table()
                 .cast(table.schema)

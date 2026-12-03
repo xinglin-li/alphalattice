@@ -28,12 +28,16 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    command_prefix,
+    resolve_playpen_root,
+)
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition import host_answer_submission as answer_owner
 from alphalattice.control.product_host.composition.evidence_review_application import (
@@ -49,6 +53,7 @@ from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.web import AdmittedRequest, LocalWebService
 from alphalattice.protocols.actor_execution.answers import AgentAnswerRecord, answer_slot
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.planted_corpus import _CitingActor
 from tests.alternative_evidence_desk.review_dossiers import controlled_answer
 from tests.alternative_evidence_desk.review_http_support import (
@@ -227,7 +232,9 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
         message_id="answer-1",
     )
     assert verified["task_verified"] is True
-    binding_changed = client.request({**document, "analysis_context_hash": "a" * 64})
+    binding_changed = client.request(
+        {**document, "analysis_context_hash": fixture_digest("stale analysis context")}
+    )
     assert "external_analysis_binding_changed" in binding_changed["refused"]
     invented = json.loads(json.dumps(answer))
     invented["findings"][0]["cite"] = ["S999"]
@@ -307,9 +314,7 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
     page = client.activity(after=start["cursor"], limit=200)
     assert page["disposition"] == "CONTINUED"
     reads = {
-        "/api/report?result_hash=" + selected["result_hash"]: client.request(
-            {"operation": "REPORT", **selected}
-        ),
+        "/api/report?" + urlencode(selected): client.request({"operation": "REPORT", **selected}),
         "/api/status?task_id=" + str(analysis_task): client.request(
             {"operation": "STATUS", "task_id": str(analysis_task)}
         ),
@@ -565,10 +570,12 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         }
         return files
 
-    def unrouted(bundle: dict[str, Any]) -> dict[str, str]:
-        """Its files as rendered, the route its README ends with set apart."""
-        cut = "\n\n## Your route"
-        return {k: v.split(cut)[0].rstrip() for k, v in files_of(bundle).items()}
+    def unrouted(files: dict[str, str]) -> tuple[str, str]:
+        """Compare the task and all material apart from the member's keyed route."""
+        (text,) = files.values()
+        task, boundary, material = text.partition("\n## Material\n")
+        assert boundary
+        return task.partition("\n## Your route\n")[0].rstrip(), material.rstrip()
 
     def keyed(bundle: dict[str, Any]) -> list[str]:
         """The member's own submit: the bundle's submit with the key its route names."""
@@ -638,7 +645,7 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     view = render_analyst_bundle(
         packet, task_procedure=skill("alternative-evidence/governed-evidence-analysis")
     )
-    assert unrouted(analyst) == {k: v.rstrip() for k, v in view.files}
+    assert unrouted(files_of(analyst)) == unrouted(dict(view.files))
     readme = files_of(analyst)["README.md"]
     assert "reads three an issuer" in readme and "32 in one answer" in readme
     full = _CitingActor(topics=topics)(packet=packet).answer.model_dump(mode="json")
@@ -737,12 +744,12 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     assert Path(offered["bundle_directory"]) == Path(cro["bundle_directory"])
     command = shlex.split(cro["submit_command"])
     # The installed command, as every printed command starts, then its arguments.
-    assert command[0] == "alphalattice" and command[1:] == cro["submit_arguments"]
+    assert command == [*command_prefix(), *cro["submit_arguments"]]
     dossier = service.review._resolve_review_dossier(service.review._review_selector(None))
     view = render_review_bundle(
         dossier, task_procedure=skill("chief-risk-officer/review-portfolio-evidence")
     )
-    assert unrouted(cro) == {k: v.rstrip() for k, v in view.files}
+    assert unrouted(files_of(cro)) == unrouted(dict(view.files))
     assert "`risks`: at most 16 in one answer" in files_of(cro)["README.md"]
     risk = {
         "findings": ["F1"],

@@ -148,6 +148,7 @@ def compile_factor_research_curation_submission(
     checkpoint: FactorResearchDeterministicEvidence,
     review_binding_hash: str,
     proposal: FactorResearchProposal,
+    recorded_one_session_words: bool = False,
 ) -> FactorResearchReviewSubmission:
     """Derive the one admissible submission for this checkpoint and proposal.
 
@@ -165,6 +166,7 @@ def compile_factor_research_curation_submission(
         checkpoint: Host-validated deterministic evidence to interpret.
         review_binding_hash: Review binding retained in the rebuilt dossier.
         proposal: Actor choices and acknowledged research limitations.
+        recorded_one_session_words: Reproduce the original dossier for a sealed decision.
 
     Returns:
         The canonical submission re-derived from the checkpoint and proposal.
@@ -185,7 +187,9 @@ def compile_factor_research_curation_submission(
             f"factor_research.review_limitations_incomplete:{missing[0]}"
         )
     dossier = build_factor_research_decision_dossier(
-        checkpoint, review_binding_hash=review_binding_hash
+        checkpoint,
+        review_binding_hash=review_binding_hash,
+        recorded_one_session_words=recorded_one_session_words,
     )
     research_input = _recompiled_research_input(checkpoint=checkpoint, proposal=proposal)
     return cast(
@@ -381,6 +385,16 @@ def verify_factor_research_curation(
         review_binding_hash=review_binding_hash,
         proposal=decision.submission.proposal,
     )
+    if (
+        decision.submission.dossier_hash != admitted.dossier_hash
+        and checkpoint.evidence_report.prediction_horizon_sessions == 1
+    ):
+        admitted = compile_factor_research_curation_submission(
+            checkpoint=checkpoint,
+            review_binding_hash=review_binding_hash,
+            proposal=decision.submission.proposal,
+            recorded_one_session_words=True,
+        )
     if decision.submission.dossier_hash != admitted.dossier_hash:
         raise FactorResearchDecisionAuthorityError("factor_research.review_dossier_mismatch")
     if decision.submission.research_input != admitted.research_input:

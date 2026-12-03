@@ -10,14 +10,16 @@ import numpy.typing as npt
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-    arrow_table_logical_hash,
+    sealed_before_content_hash,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import ClosureArtifactRef
+from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 VALUE_CATEGORY = "research-formula-values"
 COLUMN_CATEGORY = "research-formula-columns"
 INDEX_CATEGORY = "research-formula-value-index"
@@ -130,9 +132,7 @@ class ResearchFeatureMaterialization(_Sealed):
             or set(self.computed_factor_ids) & set(self.reused_factor_ids)
             or set(ids) != set(self.computed_factor_ids) | set(self.reused_factor_ids)
             or set(ids) & set(self.inherited_input_factor_ids)
-            or any(
-                len(h) != 64 or any(c not in "0123456789abcdef" for c in h) for _, h in self.columns
-            )
+            or any(not is_blake3(h) for _, h in self.columns)
         ):
             raise ValueError("feature_research.materialization_scope_invalid")
         return self
@@ -176,9 +176,10 @@ class ResearchFormulaValues:
     def values(self, column: ResearchFormulaColumn) -> npt.NDArray[np.float64]:
         """Read and verify the value matrix for a Formula column."""
         table = self.store.load_parquet(category=VALUE_CATEGORY, reference=column.values)
-        if (
-            table.column_names != ["value_bits", "available"]
-            or arrow_table_logical_hash(table) != column.values.content_hash
+        sealed = column.values.content_hash
+        if table.column_names != ["value_bits", "available"] or (
+            arrow_table_content_hash(table) != sealed
+            and sealed_before_content_hash(table) != sealed  # a column sealed before it
         ):
             raise ValueError("feature_research.value_content_mismatch")
         bits: npt.NDArray[np.uint64] = np.asarray(table["value_bits"].to_numpy(), dtype="<u8")
@@ -216,7 +217,7 @@ class ResearchFormulaValues:
         )
         reference = self.store.publish_parquet(
             category=VALUE_CATEGORY,
-            content_hash=arrow_table_logical_hash(table),
+            content_hash=arrow_table_content_hash(table),
             kind="ResearchFormulaValues",
             table=table,
         )

@@ -4,18 +4,24 @@ from __future__ import annotations
 
 import multiprocessing
 import multiprocessing.util
+import os
+import pickle
 import subprocess
 import sys
+import tempfile
+import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from multiprocessing.connection import Connection
+from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, overload
 
 import psutil
 
 from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
+from alphalattice.kernel.config import Change, declare
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import (
     ExecutionStopped,
@@ -24,41 +30,111 @@ from alphalattice.kernel.execution import (
     interrupt_on_execution_stop,
     stop_reason,
 )
+from alphalattice.kernel.resources import bound_native_threads, native_thread_settings
 
 DEFAULT_TIMEOUT = child_process.DEFAULT_TIMEOUT
 REAP_TIMEOUT = child_process.REAP_TIMEOUT
 TreeNotStopped = child_process.TreeNotStopped
 TreeMemoryLimit = child_process.TreeMemoryLimit
+held_memory = child_process.held_memory
 _worker_host: int | None = None
+_warnings_log: Path | None = None
+"""Where this Host's library warnings go (`route_warnings`); its pool workers are told it."""
 
 
-def tree_memory(kind: str) -> child_process.TreeMemory:
-    """Bind a registered process kind's tree budget and the operator's current mode."""
+def route_warnings(routing: bool = True) -> Path | None:
+    """Send an attached Host's library warnings (Python's `warnings`: DuckDB's and numpy's
+    notices among them) to its own log, never the person's terminal, and tell each pool worker
+    it starts to send theirs there too. The log is a temporary `alphalattice-host-*.log`, as a
+    detached Host's is; its stop line names it. Called with False as the Host ends, it gives
+    the process its own warnings display back."""
+    global _warnings_log, _shown
+    if not routing:
+        if _shown is not None:
+            warnings.showwarning = _shown
+        _warnings_log = _shown = None
+        return None
+    descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
+    os.close(descriptor)
+    _warnings_log, _shown = Path(name), warnings.showwarning
+    _show_warnings_in(_warnings_log)
+    return _warnings_log
+
+
+_shown: Callable[..., None] | None = None
+"""The process's own warnings display while its Host routes them, given back as it ends."""
+
+
+def _show_warnings_in(log: Path) -> None:
+    """Append each warning this process shows to `log`, a line at a time."""
+
+    def show(
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: Any = None,
+        line: str | None = None,
+    ) -> None:
+        del file
+        try:
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(warnings.formatwarning(message, category, filename, lineno, line))
+        except OSError:
+            pass  # a removed log loses the warning, never the work
+
+    warnings.showwarning = show
+
+
+def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemory:
+    """Bind a registered tree budget. A leased tree enforces its caller's cap.
+    A reference observes the serving owner's limit, leaving the breach receipt and stop to it."""
     rows = runtime_json("config/registries/process-budgets.json")["kinds"]
     if kind not in rows:
         raise ValueError(f"spawn.process_kind_unknown: {kind}")
-    budget = rows[kind].get("tree_memory_bytes")
-    if budget == "undeclared":
+    owner = rows[kind].get("budget_ref", kind)
+    budget = rows.get(owner, {}).get("tree_memory_bytes")
+    if (budget == "lease") != (leased is not None):
+        raise ValueError(f"spawn.tree_memory_lease_mismatch: {kind}")
+    if budget == "lease":
+        budget = leased
+    if budget == "undeclared" and owner == kind:
         budget = None
     elif type(budget) is not int or budget <= 0:
         raise ValueError(f"spawn.tree_memory_budget_invalid: {kind}")
-    return child_process.TreeMemory(kind, budget, process_config().settings.process_memory_mode)
+    if owner != kind:
+        mode = "observe"
+    else:
+        mode = "enforce" if leased is not None else process_config().settings.process_memory_mode
+    return child_process.TreeMemory(kind, budget, mode)
 
 
-def current_tree(kind: str) -> AbstractContextManager[None]:
+def current_tree(
+    kind: str, *, ended: Path | None = None, host_instance: str | None = None
+) -> AbstractContextManager[None]:
     """Keep the installed process in its own registered tree for its real lifetime."""
-    return child_process.current_tree(psutil, tree_memory(kind))
+    memory = tree_memory(kind)
+    if ended is not None:
+        fields = {"pid": str(os.getpid())}
+        if host_instance is not None:
+            fields["instance"] = host_instance
+        memory.ended = (ended, fields)
+    return child_process.current_tree(psutil, memory)
 
 
 def _start_pool_worker(
     kind: str,
-    initialize: Callable[..., None] | None,
+    initialize: Callable[..., None] | bytes | None,
     arguments: tuple[Any, ...],
+    operator_limits: dict[str, str | None],
+    warnings_log: Path | None = None,
     release: Connection | None = None,
     host_pid: int | None = None,
 ) -> None:
     global _worker_host
     _worker_host = host_pid
+    if warnings_log is not None:
+        _show_warnings_in(warnings_log)
     if release is not None:
         with release:
             if not release.poll(REAP_TIMEOUT) or release.recv_bytes() != b"1":
@@ -72,8 +148,17 @@ def _start_pool_worker(
             args=(None, None, None),
             exitpriority=10,
         )
-    if initialize is not None:
-        initialize(*arguments)
+    declare(Change("worker-operator-thread-settings", operator_limits))
+    callback: Callable[..., None] | None
+    if isinstance(initialize, bytes):
+        # The parent sealed its own initializer and arguments. Delay importing
+        # the causal implementation until this worker has its one-core slice.
+        bound_native_threads(1)
+        callback, arguments = pickle.loads(initialize)
+    else:
+        callback = initialize
+    if callback is not None:
+        callback(*arguments)
 
 
 def worker_host_pid() -> int | None:
@@ -87,7 +172,10 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
     if kind is None:
         return
     native: Any = pool
-    native._initargs = (kind, native._initializer, native._initargs)
+    initialize, arguments = native._initializer, native._initargs
+    if name == "causal-derivation":
+        initialize, arguments = pickle.dumps((initialize, arguments)), ()
+    native._initargs = (kind, initialize, arguments, native_thread_settings(), _warnings_log)
     native._initializer = _start_pool_worker
     if sys.platform != "win32":
         child_process.own_pool_trees(pool, psutil, tree_memory(kind))
@@ -106,13 +194,33 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
                 raise ExecutionStopped(reason)
             return submit(call, *args, **kwargs)
 
+    def close_trees() -> None:
+        with admission:
+            child_process.close_pool_trees(pool)
+            # These wrappers close over the executor. Drop them once its owners have settled.
+            if native._shutdown_thread:
+                for wrapper in ("shutdown", "submit", "_spawn_process"):
+                    vars(native).pop(wrapper, None)
+
     def shutdown_owned(*, wait: bool = True, cancel_futures: bool = False) -> None:
+        failure: BaseException | None = None
         try:
-            shutdown(wait=wait or sys.platform != "win32", cancel_futures=cancel_futures)
-        finally:
-            if release is not None:
-                release()
-        child_process.close_pool_trees(pool)
+            wait_for_tree = sys.platform != "win32" and not child_process.pool_trees_stopped(pool)
+            shutdown(wait=wait or wait_for_tree, cancel_futures=cancel_futures)
+        except BaseException as error:
+            failure = error
+        for cleanup in (release, close_trees):
+            if cleanup is None:
+                continue
+            try:
+                cleanup()
+            except BaseException as error:
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(f"Closing an owned process pool: {error}")
+        if failure is not None:
+            raise failure
 
     if name == "causal-derivation":
         native.submit = submit_owned
@@ -134,17 +242,15 @@ def attached(
     *,
     env: dict[str, str],
     job_factory: Any,
-    timeout: float = DEFAULT_TIMEOUT,
     process_kind: str | None = None,
 ) -> int:
-    """Run an interactive child with its caller's streams and owned lifetime."""
+    """Serve an attached Host with its caller's streams and owned lifetime."""
     return child_process.attached(
         args,
         env=env,
         job_factory=job_factory,
         processes=psutil,
         default_environment=_default_environment,
-        timeout=timeout,
         memory=None if process_kind is None else tree_memory(process_kind),
     )
 
@@ -156,9 +262,22 @@ def ambient_job_probe(args: list[str], *, creationflags: int) -> subprocess.Comp
     )
 
 
-def detached(args: list[str], *, log: Any, env: dict[str, str]) -> subprocess.Popen[bytes]:
-    """Start a workspace-owned Host outside the launching turn's process group."""
-    return child_process.detached(args, log=log, env=env, processes=psutil)
+def detached(
+    args: list[str], *, log: Any, env: dict[str, str], inherit: int | None = None
+) -> subprocess.Popen[bytes]:
+    """Start a workspace-owned Host outside the launching turn's process group; it inherits the
+    one descriptor ``inherit`` names (`descriptor_name`) besides its standard streams."""
+    return child_process.detached(args, log=log, env=env, processes=psutil, inherit=inherit)
+
+
+def descriptor_name(descriptor: int) -> str:
+    """How a detached child names the descriptor it inherited (`inherited`)."""
+    return child_process.descriptor_name(descriptor)
+
+
+def inherited(name: str, flags: int) -> int:
+    """The descriptor this process's parent handed it by name, kept from its own children."""
+    return child_process.inherited(name, flags)
 
 
 def stop_tree(pid: int) -> None:
@@ -166,9 +285,22 @@ def stop_tree(pid: int) -> None:
     child_process.stop_tree(pid, processes=psutil)
 
 
-def stop_pool(pool: Any) -> None:
+def stop_pool(pool: Any, *, deadline: float | None = None) -> None:
     """Stop the trees of a process pool whose caller owns its shutdown."""
-    child_process.stop_pool(pool, processes=psutil)
+    child_process.stop_pool(pool, processes=psutil, deadline=deadline)
+
+
+def process_fields(process: psutil.Process, fields: tuple[str, ...]) -> dict[str, Any]:
+    """Keep any readable fields, even when a process refuses part of the observation."""
+    try:
+        observed: dict[str, Any] = process.as_dict(fields)
+    except (SystemError, psutil.Error):
+        observed = dict.fromkeys(fields)
+        if len(fields) > 1:
+            for field in fields:
+                with suppress(SystemError, psutil.Error):
+                    observed[field] = process.as_dict((field,))[field]
+    return observed
 
 
 def reap_detached_sessions() -> AbstractContextManager[Callable[[int], None]]:
@@ -196,9 +328,11 @@ def run(
     capture_output: bool = False,
     check: bool = False,
     process_kind: str | None = None,
+    leased_memory: int | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
-    """Run one child until it exits or its finite deadline ends its tree."""
+    """Run one child until it exits or its finite deadline ends its tree; a kind leased its
+    memory names the lease's bytes."""
     return child_process.run(
         psutil,
         _default_environment,
@@ -207,7 +341,7 @@ def run(
         input=input,
         capture_output=capture_output,
         check=check,
-        memory=None if process_kind is None else tree_memory(process_kind),
+        memory=None if process_kind is None else tree_memory(process_kind, leased_memory),
         **kwargs,
     )
 

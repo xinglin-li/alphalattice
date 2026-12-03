@@ -7,7 +7,6 @@ is a `Listing.cases` name or a dated change below, so a test asserting one reads
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -16,7 +15,6 @@ from typing import Literal
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
@@ -140,6 +138,10 @@ def calendar_sessions(
     standard: ResearchWhitelistStandard | None = None,
 ) -> tuple[date, ...]:
     """The common US sessions from the standard's floor before `AS_OF` through `end`."""
+    # lazy: the panel upgrade driver runs this module under a released source, which is handed
+    # its sessions and never imports this source's calendar path
+    from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+
     years = (standard or STANDARD).minimum_history_calendar_years
     first = start or AS_OF.replace(year=AS_OF.year - years)
     schedule = materialize_calendar_schedule(
@@ -162,6 +164,12 @@ _FLOOR = {
 }
 """The candidate set names its floors where the running product reads them; a release before
 that (0.2.7) keeps the original field set; its floor comes from the QA control that builds it."""
+
+
+def _digest(payload: bytes) -> str:
+    from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+
+    return tagged_blake3(identity_blake3(payload))
 
 
 def bootstrap(
@@ -202,9 +210,7 @@ def bootstrap(
     document.pop("content_hash")
     sealed = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return CurrentUniverseBootstrap(
-        source_manifest=replace(
-            provisional, content_hash=hashlib.sha256(sealed.encode()).hexdigest()
-        ),
+        source_manifest=replace(provisional, content_hash=_digest(sealed.encode())),
         standard=standard or STANDARD,
     )
 
@@ -453,7 +459,7 @@ class DevelopmentProvider:
             provider_symbol=provider_symbol,
             sector_name=sector,
             sector_key=sector.casefold().replace(" ", "-"),
-            payload_hash=hashlib.sha256(f"{provider_symbol}:{sector}".encode()).hexdigest(),
+            payload_hash=_digest(f"{provider_symbol}:{sector}".encode()),
         )
 
 

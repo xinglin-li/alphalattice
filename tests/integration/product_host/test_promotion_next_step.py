@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from uuid import UUID
 
 import pytest
 
@@ -46,10 +47,10 @@ def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
         live.dispatcher.drain_for_tests()
         portfolio_id = sent.get("task_id") or sent["publication_task_id"]
         report = _json(live, f"/api/experiments/readback?task_id={portfolio_id}")
-        assert (report["status"], report["research_lane"]) == (
-            "EXPERIMENT_PUBLISHED",
-            "EXPLORATION",
-        ), report
+        assert report["status"] == "EXPERIMENT_PUBLISHED", (
+            live.dispatcher.failure(UUID(portfolio_id)) or report
+        )
+        assert report["research_lane"] == "EXPLORATION", report
         before = len(live.session.task_control_registry.tasks())
         monkeypatch.setattr(
             resource_estimates.ResourceGate,
@@ -61,6 +62,7 @@ def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
             "/api/experiments/promote",
             method="POST",
             payload={"task_id": portfolio_id},
+            timeout=180,  # 25.4 s alone on pc1 (1128-T1-3), past 30 s under the nightly's workers
         )
         assert admitted["status"] == "UPSTREAM_PROMOTION_ADMITTED", admitted
         alpha_id = admitted["alpha_promotion"]["task_id"]

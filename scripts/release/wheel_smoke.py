@@ -202,32 +202,55 @@ def smoke(
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
 
+            unresolved: dict[int, psutil.Process] = {}
+            lock = cwd / environment["ALPHALATTICE_DATA_ROOT"] / "machine/host.lock"
+
+            def lock_pid() -> int | None:
+                """Read the last writer named by the smoke's root lock, even after it exits."""
+                with contextlib.suppress(OSError), lock.open("rb") as record:
+                    if pid := re.match(rb"pid ([1-9][0-9]*),", record.read(128)):
+                        return int(pid[1])
+                return None
+
+            previous_pid = lock_pid()
+
             def owned_hosts() -> list[psutil.Process]:
                 """The detached Hosts serving this workspace, found by their command line, so
-                on whatever data root a launcher sets and whatever they answer."""
+                on whatever data root a launcher sets and whatever they answer. Keep a PID
+                in the smoke's working directory when its command line cannot be read."""
                 target = (cwd / (launch_workspace or ".")).resolve()
-                return [
-                    process
-                    for process in psutil.process_iter(["cmdline"])
-                    if hosted_workspace(process, process.info["cmdline"] or []) == target
-                ]
+                hosts = []
+                for process in psutil.process_iter():
+                    if process.pid == os.getpid():
+                        continue
+                    words = spawn.process_fields(process, ("cmdline",))["cmdline"]
+                    if words is None:
+                        directory = spawn.process_fields(process, ("cwd",))["cwd"]
+                        if directory and Path(directory).resolve() == cwd.resolve():
+                            unresolved[process.pid] = process
+                        continue
+                    unresolved.pop(process.pid, None)
+                    if hosted_workspace(process, words) == target:
+                        hosts.append(process)
+                return hosts
 
-            def stop_detached() -> None:
+            def stop_detached(observed_host: bool) -> None:
                 """Stop each detached Host the reads started and wait for its process to end:
                 `host stop` answers before the Host joins its workers and releases the
-                workspace. No such process proves none started. The stop's own failure is kept,
-                a Host the stop itself started (one ended between the scan and the stop) is
-                waited for as well, and every survivor is ended; the smoke fails by name unless
-                the stop answered and a final scan finds no Host left on the workspace."""
+                workspace. A stop that finds no Host can follow an already-ended read only
+                when the smoke's lock identifies a new PID and that PID is gone. A Host the
+                stop itself started is waited for as well, and every survivor is ended."""
                 hosts = owned_hosts()
-                if not hosts:
+                if not hosts and not unresolved and not observed_host:
                     return
+                had_process = bool(hosts or unresolved)
                 try:
                     stopped = line("host", "stop")
                     refusal = None if stopped.returncode == 0 else outcome(stopped)
                 except (OSError, subprocess.SubprocessError) as error:
                     refusal = repr(error)
-                _, alive = psutil.wait_procs(hosts, timeout=120)
+                _, running = psutil.wait_procs([*hosts, *unresolved.values()], timeout=120)
+                alive = [process for process in hosts if process in running]
                 started = [process for process in owned_hosts() if process not in alive]
                 _, late = psutil.wait_procs(started, timeout=120)
                 survivors = [*alive, *late]
@@ -238,14 +261,30 @@ def smoke(
                 for process in left:
                     process.kill()
                 psutil.wait_procs(left, timeout=30)
-                assert refusal is None and not survivors and not left, (
+                unread = [process.pid for process in unresolved.values() if process.is_running()]
+                ended = False
+                if (
+                    observed_host
+                    and previous_pid is not None
+                    and isinstance(refusal, tuple)
+                    and refusal[:2] == (4, "local_client.service_not_running")
+                ):
+                    pid = lock_pid()
+                    ended = pid is not None and pid != previous_pid and not psutil.pid_exists(pid)
+                assert (not observed_host or had_process or ended) and not unread, (
+                    "wheel_smoke.detached_identity_unproved",
+                    unread,
+                )
+                assert (refusal is None or ended) and not survivors and not left, (
                     refusal,
                     [process.pid for process in survivors],
                     [process.pid for process in left],
                 )
 
+            observed_host = False
             try:
                 read = line("workspace", "show")
+                observed_host = read.returncode == 0
                 answer = json.loads(read.stdout)
                 if read.returncode == 0:
                     assert answer["outcome"] == "OK"
@@ -258,7 +297,7 @@ def smoke(
                 assert detached.returncode == 2 and code in said, outcome(detached)
                 return read.returncode, code
             finally:
-                stop_detached()
+                stop_detached(observed_host)
 
         if not launch_workspace:
             refusal_exit, refusal_code = read_without_host()

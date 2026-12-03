@@ -1,6 +1,8 @@
 """The process owner gives real children bounded, isolated streams and lifetimes."""
 
+import gc
 import importlib.util
+import json
 import logging
 import multiprocessing
 import os
@@ -8,9 +10,11 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import suppress
+from contextlib import nullcontext, suppress
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -18,22 +22,35 @@ from uuid import uuid4
 import psutil
 import pytest
 
+from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.execution import (
     CANCELLED,
     ExecutionStopped,
     cancel_execution,
     execution_cancellation,
     execution_port,
+    linux_scope,
     process_execution,
 )
 from alphalattice.kernel.execution import spawn as execution_spawn
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    current_resource_lease,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
+from tests._support.module_view import module_view
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
 
 @pytest.mark.proves("execution.registered_pools_keep_their_workers")
 def test_registered_pools_keep_their_workers() -> None:
-    """Register both pools and close the first without stopping the second's worker."""
+    """Register both pools and close the first without stopping the second's worker; a Task's
+    pool, once ended or handed back, is kept by nothing the execution owner holds."""
     owner = process_execution()
     with (
         owner.register_pool(ThreadPoolExecutor(1), name="first-test-pool") as first,
@@ -43,6 +60,64 @@ def test_registered_pools_keep_their_workers() -> None:
         assert {"first-test-pool", "second-test-pool"} <= set(owner.registered_pool_names())
         first.shutdown()
         assert second.submit(lambda: 1).result(timeout=1) == 1
+
+    task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with use_resource_lease(task), task_resource_lifetime(strict=True):
+        with owner.register_pool(ThreadPoolExecutor(1), name="returned") as returned:
+            assert returned.submit(lambda: 2).result(timeout=1) == 2
+            assert returned.submit(current_resource_lease).result(timeout=1) is task
+        handed = owner.register_pool(ThreadPoolExecutor(1), name="handed")
+        assert owner.hand_back_pool(handed) and not owner.hand_back_pool(handed)
+        leaked = owner.register_pool(ThreadPoolExecutor(1), name="scope-proof")
+        with pytest.raises(ResourceLeftOpen, match=r"executor:scope-proof at .*test_spawn\.py:"):
+            finish_task_resources()
+    other = ResourceLease(uuid4(), task.amounts)
+    with (
+        use_resource_lease(other),
+        task_resource_lifetime(strict=True),
+        pytest.raises(ResourceLeftOpen, match=str(task.holder)),
+    ):
+        leaked.submit(lambda: 3)
+    handed.shutdown()
+    dropped = [weakref.ref(returned), weakref.ref(handed)]
+    del returned, handed
+    gc.collect()
+    assert [pool() for pool in dropped] == [None, None]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_a_pool_stop_refuses_to_retire_an_unsettled_worker() -> None:
+    """Both descendant waiting and worker joining use what remains of the accepted bound; an exit
+    another joiner reaped first, its exit code unread here, settles the stop."""
+    waits = []
+    sentinel, running = multiprocessing.Pipe(duplex=False)  # its exit closes the writer
+    worker = SimpleNamespace(
+        pid=42,
+        exitcode=None,
+        sentinel=sentinel,
+        kill=lambda: None,
+        join=lambda *, timeout: waits.append(timeout),
+    )
+    observations = SimpleNamespace(
+        Process=lambda _pid: SimpleNamespace(children=lambda *, recursive: []),
+        NoSuchProcess=ProcessLookupError,
+        wait_procs=lambda _members, *, timeout: (waits.append(timeout) or [], []),
+    )
+    with sentinel, running:
+        with pytest.raises(execution_spawn.TreeNotStopped, match="worker 42 exceeded its stop"):
+            execution_spawn.stop_pool(
+                SimpleNamespace(_processes={42: worker}),
+                processes=observations,
+                deadline=time.monotonic() + 0.25,
+            )
+        descendant_wait, join_wait = waits
+        assert 0 <= join_wait <= descendant_wait <= 0.25
+        running.close()  # the worker exits, and the pool's manager thread reaps it first
+        execution_spawn.stop_pool(
+            SimpleNamespace(_processes={42: worker}),
+            processes=observations,
+            deadline=time.monotonic() + 0.25,
+        )
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -93,14 +168,13 @@ def test_a_posix_group_is_killed_before_waiting_for_its_members(monkeypatch):
         events.append(("scan",))
         return [] if ("kill", 123) in events else [member]
 
-    monkeypatch.setattr(psutil, "process_iter", members)
-
     def wait(members, *, timeout):
         events.append(("wait", members[0].pid))
         return ([], members) if events.count(("wait", 456)) == 1 else (members, [])
 
-    monkeypatch.setattr(psutil, "wait_procs", wait)
-    execution_spawn._stop_group(123, processes=psutil)
+    execution_spawn._stop_group(
+        123, processes=module_view(psutil, process_iter=members, wait_procs=wait)
+    )
     assert events == [("scan",), ("kill", 123), ("scan",), ("wait", 456), ("wait", 456)]
 
     # A timeout stops the owned group once, even when final cleanup follows.
@@ -129,7 +203,7 @@ def test_a_posix_group_is_killed_before_waiting_for_its_members(monkeypatch):
     )
     monkeypatch.setattr(execution_spawn.subprocess, "Popen", lambda *args, **kwargs: Child())
     monkeypatch.setattr(execution_spawn.os, "killpg", stop)
-    monkeypatch.setattr(psutil, "process_iter", lambda: [])
+    monkeypatch.setattr(spawn, "psutil", module_view(psutil, process_iter=lambda: []))
     with pytest.raises(subprocess.TimeoutExpired):
         spawn.run([sys.executable, "-c", "pass"], timeout=1)
     assert stops == [123]
@@ -250,6 +324,7 @@ def _assert_pool_retains_escaped_child(ready):
         (None, "cancel", (), False, True, ""),
         (None, "cancel-pool-admission", (), False, True, ""),
         (100, "darwin-aggregate", (70, 60), False, True, ""),
+        (100, "linux-aggregate", (70, 60), False, True, ""),
         pytest.param(
             100,
             "host-observer-observe",
@@ -257,15 +332,6 @@ def _assert_pool_retains_escaped_child(ready):
             False,
             False,
             "spawn.host_observer_unavailable",
-            marks=pytest.mark.skipif(sys.platform != "linux", reason="Linux Host cgroup observer"),
-        ),
-        pytest.param(
-            100,
-            "host-observer-enforce",
-            (),
-            False,
-            True,
-            "spawn.cgroup_admission_unproved",
             marks=pytest.mark.skipif(sys.platform != "linux", reason="Linux Host cgroup observer"),
         ),
         pytest.param(
@@ -290,8 +356,8 @@ def _assert_pool_retains_escaped_child(ready):
         "cancel",
         "cancel-pool-admission",
         "darwin-aggregate",
-        "host-observer-timeout-observe",
-        "host-observer-timeout-enforce",
+        "linux-aggregate",
+        "host-observer-observe",
         "cancel-retired-pool",
     ),
 )
@@ -321,26 +387,35 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
                 spawn.stop_pool(pool)
                 pool.shutdown(wait=True, cancel_futures=True)
         return
-    if mode == "darwin-aggregate":
+    if mode in {"darwin-aggregate", "linux-aggregate"}:
+        members_by_pid = dict(enumerate(members, start=1))
+        processes = [
+            SimpleNamespace(
+                pid=pid,
+                is_running=lambda: True,
+                status=lambda: psutil.STATUS_RUNNING,
+                children=lambda *, recursive: (),
+                memory_info=lambda amount=amount: SimpleNamespace(rss=amount + 200),
+                memory_full_info=lambda amount=amount: SimpleNamespace(uss=amount),
+            )
+            for pid, amount in members_by_pid.items()
+        ]
         ancestry = SimpleNamespace(
             remember=lambda _members: None,
-            members=lambda _candidates: (
-                False,
-                [
-                    SimpleNamespace(memory_info=lambda amount=amount: SimpleNamespace(rss=amount))
-                    for amount in members
-                ],
-            ),
+            members=lambda _candidates: (False, processes),
+            physical_footprint=members_by_pid.__getitem__,
         )
         watch = object.__new__(execution_spawn._PosixMemoryWatch)
         watch._lock = threading.RLock()
-        watch._members = []
-        watch.lineage = ancestry
-        watch.processes = SimpleNamespace(
-            process_iter=lambda: (), NoSuchProcess=psutil.NoSuchProcess
-        )
+        watch._members = [] if mode == "darwin-aggregate" else processes
+        watch.lineage = ancestry if mode == "darwin-aggregate" else None
+        watch.processes = psutil
         watch.memory = execution_spawn.TreeMemory("host", budget, "enforce")
-        assert watch._sample() == sum(members)
+        if mode == "linux-aggregate":
+            processes[0].children = lambda *, recursive: processes[1:]
+            processes[1].children = lambda **_: pytest.fail("repeated the recursive tree scan")
+        observed = watch._sample()
+        assert observed == sum(members), f"{observed} == {sum(members)}"
         return
     if mode == "cancel-retired-pool":
         if sys.platform == "linux":
@@ -350,35 +425,28 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
 
             monkeypatch.setattr(execution_spawn, "linux_scope_available", unavailable_scope)
             monkeypatch.setattr(psutil.Process, "children", lambda self, recursive=False: [])
-        _assert_pool_retains_escaped_child(tmp_path / "descendant")
+        # The pool's tree observes, whatever the Host's default mode (enforce, for a declared tree)
+        with override(
+            Change("test-observed-pool", {"ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"})
+        ):
+            _assert_pool_retains_escaped_child(tmp_path / "descendant")
         return
-    if mode.startswith("host-observer-"):
-        owner = MagicMock()
-        owner.poll.return_value = False
+    if mode == "host-observer-observe":
         observer = MagicMock()
-        observer.is_alive.return_value = False
-        observer.exitcode = 0
-        context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=lambda **_: observer)
+        context = SimpleNamespace(
+            Pipe=lambda: (MagicMock(), MagicMock()), Process=lambda **_: observer
+        )
         monkeypatch.setattr(execution_spawn, "linux_scope_available", lambda: True)
         monkeypatch.setattr(execution_spawn.multiprocessing, "get_context", lambda _: context)
-        memory = execution_spawn.TreeMemory("host", budget, mode.removeprefix("host-observer-"))
-        if stops:
-            with (
-                pytest.raises(
-                    OSError, match=r"spawn\.cgroup_admission_unproved: missing Host observer"
-                ),
-                execution_spawn.current_tree(psutil, memory),
-            ):
-                pytest.fail("enforce admitted a Host without the observer")
-        else:
+        memory = execution_spawn.TreeMemory("host", budget, "observe")
 
-            def unavailable(_thread: threading.Thread) -> None:
-                raise RuntimeError("fixture process-tree sampler is unavailable")
+        def unavailable(_thread: threading.Thread) -> None:
+            raise RuntimeError("fixture process-tree sampler is unavailable")
 
-            monkeypatch.setattr(threading.Thread, "start", unavailable)
-            with execution_spawn.current_tree(psutil, memory):
-                observer.start.assert_not_called()
-                assert f"{report}: kind=host phase=start" in caplog.text
+        monkeypatch.setattr(threading.Thread, "start", unavailable)
+        with execution_spawn.current_tree(psutil, memory):
+            observer.start.assert_not_called()
+            assert f"{report}: kind=host phase=start" in caplog.text
         return
     with caplog.at_level(logging.INFO):
         memory = execution_spawn.TreeMemory("host", budget, mode)
@@ -395,6 +463,143 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
             memory.check()
     else:
         memory.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize(
+    ("form", "mode", "reason"),
+    [
+        ("proved", "enforce", None),
+        ("cgroup unavailable", "observe", "no user cgroup manager"),
+        ("observer late", "observe", "Host observer not ready in 11 s"),
+        ("observer dead", "observe", "Host observer exited with code 1"),
+        ("observer refused", "observe", "CalledProcessError: busctl exited 1"),
+    ],
+    ids=str,
+)
+def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monkeypatch, tmp_path):
+    """An unproved admission starts the Host observing its budget, never refused, and says why;
+    an unready observer's own cap is cleared before the Host observes; an inherited one stays."""
+    owner, observer = MagicMock(), MagicMock()
+    owner.poll.return_value = form != "observer late"
+    owner.recv_bytes.side_effect = {
+        "proved": [b"ready"],
+        "observer dead": EOFError,
+        "observer refused": [b"refused CalledProcessError: busctl exited 1"],
+    }.get(form)
+    observer.is_alive.side_effect = [True, False] if form == "observer late" else None
+    observer.is_alive.return_value = False
+    observer.exitcode = 1 if form == "observer dead" else 0
+    context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=lambda **_: observer)
+    monkeypatch.setattr(
+        execution_spawn, "linux_scope_available", lambda: form != "cgroup unavailable"
+    )
+    monkeypatch.setattr(execution_spawn.multiprocessing, "get_context", lambda _: context)
+    # The Host starts in another live Host's capped serving cgroup it inherited. Its observer's
+    # attach moves it into this admission's own, capped, before the late and refused rows fail;
+    # the dead observer exits before any move.
+    record = tmp_path / "cgroup"
+    caps = {}
+    for scope in ("inherited", "admitted"):
+        caps[scope] = tmp_path / "app.slice" / f"alphalattice-{scope}.scope" / "serving"
+        caps[scope].mkdir(parents=True)
+        for name, value in (("memory.max", "100"), ("memory.oom.group", "1")):
+            (caps[scope] / name).write_text(value)
+    record.write_text("0::/app.slice/alphalattice-inherited.scope/serving\n")
+    moves = form in {"proved", "observer late", "observer refused"}
+    moved = "0::/app.slice/alphalattice-admitted.scope/serving\n"
+    observer.start.side_effect = (lambda: record.write_text(moved)) if moves else None
+    monkeypatch.setattr(
+        execution_spawn, "linux_scope_group", partial(linux_scope.own_group, record)
+    )
+    release = partial(linux_scope.release_limit, root=tmp_path, record=record)
+    monkeypatch.setattr(execution_spawn, "release_linux_limit", release)
+    memory = execution_spawn.TreeMemory("host", 100, "enforce")
+    with execution_spawn._supervised_linux_host(psutil, memory):
+        assert memory.mode == mode
+        cap = {
+            scope: [(path / name).read_text() for name in ("memory.max", "memory.oom.group")]
+            for scope, path in caps.items()
+        }
+        cleared = moves and form != "proved"
+        assert cap == {
+            "inherited": ["100", "1"],
+            "admitted": ["max", "0"] if cleared else ["100", "1"],
+        }
+    assert memory.unproved == (reason and f"spawn.cgroup_admission_unproved: {reason}")
+    assert observer.kill.called is (form == "observer late")
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux cgroup admission")
+def test_a_linux_child_whose_admission_is_unproved_runs_observing_its_budget(monkeypatch, tmp_path):
+    """A child its cgroup did not admit (its scope resolving outside the cgroup root, or its
+    launch acknowledgment late) runs with its budget observed and says why, as an unproved Host
+    does; any other failure to launch it is raised."""
+    # Acknowledges, through the boot's pipe, the very unit it was asked to start, placed outside
+    # the cgroup root: only the root check refuses it.
+    launcher = tmp_path / "systemd-run"
+    launcher.write_text(
+        f"#!{sys.executable}\nimport os, sys\n"
+        "ready, start = sys.argv[sys.argv.index('--') + 5 : sys.argv.index('--') + 7]\n"
+        "unit = next(a.removeprefix('--unit=') for a in sys.argv if a.startswith('--unit='))\n"
+        "os.write(int(ready), f'0::/../../../{unit}\\n'.encode())\nos.close(int(ready))\n"
+        "os.read(int(start), 1)\n"
+    )
+    launcher.chmod(0o755)
+    environment = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
+    monkeypatch.setattr(execution_spawn, "linux_scope_available", lambda: True)
+    command = [sys.executable, "-c", "print('ran')"]
+
+    def observed() -> tuple[bytes, tuple[str, str | None]]:
+        memory = execution_spawn.TreeMemory("plugin_child", 256 * 1024**2, "enforce")
+        result = execution_spawn.run(
+            psutil, dict, command, memory=memory, env=environment, timeout=30, capture_output=True
+        )
+        return result.stdout.strip(), (memory.mode, memory.unproved)
+
+    assert observed() == (b"ran", ("observe", "spawn.cgroup_admission_unproved"))
+    refusals = iter(
+        (
+            "spawn.cgroup_admission_unproved: launch acknowledgment timed out",
+            "spawn.child_subreaper_unavailable",
+        )
+    )
+
+    def refused(_args, *, limit, options):
+        options.clear()  # the launcher spends the options it is given
+        raise OSError(next(refusals))
+
+    monkeypatch.setattr(execution_spawn, "start_linux_scope", refused)
+    assert observed() == (
+        b"ran",
+        ("observe", "spawn.cgroup_admission_unproved: launch acknowledgment timed out"),
+    )
+    memory = execution_spawn.TreeMemory("plugin_child", 256 * 1024**2, "enforce")
+    with pytest.raises(OSError, match=r"spawn\.child_subreaper_unavailable"):
+        execution_spawn.run(psutil, dict, command, memory=memory, env=environment, timeout=30)
+    assert (memory.mode, memory.unproved) == ("enforce", None)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(not linux_scope.available(), reason="Linux user cgroup manager")
+def test_a_scoped_child_given_no_runtime_directory_is_admitted_and_never_sees_it(tmp_path):
+    """The launcher reaches the user manager although the child's environment names no
+    XDG_RUNTIME_DIR, as a plugin child's does not, and the child never sees the one lent."""
+    seen = tmp_path / "environment.json"
+    dump = "import json, os, sys; json.dump(dict(os.environ), open(sys.argv[1], 'w'))"
+    given = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    process, scope = linux_scope.start(
+        [sys.executable, "-I", "-c", dump, str(seen)], limit=None, options={"env": given}
+    )
+    try:
+        assert process.wait(timeout=30) == 0
+    finally:
+        scope.stop()
+        scope.close()
+    environment = json.loads(seen.read_text())
+    assert scope.directory.name.startswith("alphalattice-")
+    assert environment["PATH"] == given["PATH"] and "XDG_RUNTIME_DIR" not in environment
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -579,7 +784,7 @@ def test_an_interactive_session_names_its_stop_scope(monkeypatch):
         execution_spawn.os, "killpg", lambda pid, sig: calls.append(("group", pid)), raising=False
     )
     monkeypatch.setattr(execution_spawn.signal, "SIGKILL", 9, raising=False)
-    monkeypatch.setattr(psutil, "process_iter", lambda: [])
+    monkeypatch.setattr(spawn, "psutil", module_view(psutil, process_iter=lambda: []))
     root = spawn.InteractiveSession(timeout=1, stop_scope="root")
     root.child = Child()
     root.stop()
@@ -589,6 +794,125 @@ def test_an_interactive_session_names_its_stop_scope(monkeypatch):
     tree.child = Child()
     tree.stop()
     assert calls == [("group", 123), "wait"]
+
+    calls.clear()
+    monkeypatch.setattr(execution_spawn.subprocess, "Popen", lambda *_a, **_kw: Child())
+    lease = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        leaked = spawn.InteractiveSession(timeout=10, stop_scope="root")
+        child = leaked.start(["owned-child"])
+        assert child.poll() is None
+        with pytest.raises(ResourceLeftOpen, match=r"child at .*test_spawn\.py:"):
+            finish_task_resources()
+    assert child.poll() == 0 and calls == ["root"]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
+def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
+    """An unjoined Job watch keeps its real native handles until it leaves the completion loop."""
+    winapi = execution_spawn._winapi
+    stopped = []
+    released = []
+
+    def exists(handle):
+        try:
+            return winapi.WaitForSingleObject(handle, 0) in {
+                winapi.WAIT_TIMEOUT,
+                winapi.WAIT_OBJECT_0,
+            }
+        except OSError as error:
+            if error.winerror != 6:  # ERROR_INVALID_HANDLE
+                raise
+            return False
+
+    job = execution_spawn.ChildJob()
+    handle = job.handle
+    port = job._memory_port = winapi.CreateEventW(0, True, False, None)
+    job.memory = SimpleNamespace(enforce=False)
+    job._memory_thread = SimpleNamespace(join=lambda **_: None, is_alive=lambda: True)
+    job._memory_reserve = 17
+    job.kernel = SimpleNamespace(
+        PostQueuedCompletionStatus=lambda *a: True,
+        VirtualFree=lambda reserve, *_: released.append(reserve),
+        GetQueuedCompletionStatus=lambda *a: exists(port) and exists(handle),
+    )
+    job.terminate = lambda: stopped.append(True)
+
+    try:
+        with pytest.raises(execution_spawn.TreeNotStopped, match="Job memory watch unconfirmed"):
+            job.close()
+        assert stopped == [True] and exists(port) and exists(handle)
+        assert not released
+        job._read_job_memory(port)  # the existing sentinel ends the watch
+        assert (job._memory_port, job.handle) == (None, None)
+        assert not exists(port) and not exists(handle)
+        job.close()
+        assert job._memory_reserve is None and released == [17]
+    finally:
+        for native in (port, handle):
+            if exists(native):
+                winapi.CloseHandle(native)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows detached breakaway")
+def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatch):
+    """A denied Job breakaway still reaps the child through its owned process handle."""
+    events = []
+    unconfirmed = "tree_stop_unconfirmed"
+
+    class Handle(int):
+        def Close(self):
+            events.append("close process")
+
+    child = SimpleNamespace(
+        pid=4567,
+        stdin=SimpleNamespace(close=lambda: events.append("close pipe")),
+        _handle=Handle(42),
+        poll=lambda: None,
+        kill=lambda: events.append("kill"),
+        wait=lambda **_: events.append("reap"),
+    )
+
+    def popen(*args, **kwargs):
+        assert os.get_handle_inheritable(ready_handle)
+        return child
+
+    def proof(_process, _job, inside):
+        inside._obj.value = 1
+        return True
+
+    monkeypatch.setattr(
+        execution_spawn,
+        "stop_tree",
+        MagicMock(side_effect=execution_spawn.TreeNotStopped(unconfirmed)),
+    )
+    monkeypatch.setattr(execution_spawn, "subprocess", module_view(subprocess, Popen=popen))
+    monkeypatch.setattr(
+        execution_spawn,
+        "ctypes",
+        module_view(
+            execution_spawn.ctypes, WinDLL=lambda *a, **k: SimpleNamespace(IsProcessInJob=proof)
+        ),
+    )
+    reader, writer = os.pipe()
+    try:
+        ready_handle = int(execution_spawn.descriptor_name(writer))
+        with pytest.raises(
+            (PermissionError, execution_spawn.TreeNotStopped),
+            match=r"^local_web\.detached_breakaway_denied|^tree_stop_unconfirmed",
+        ) as raised:
+            execution_spawn.detached(["child"], log=None, env={}, processes=None, inherit=writer)
+        assert not os.get_handle_inheritable(ready_handle)
+    finally:
+        os.close(writer)
+        os.close(reader)
+    assert isinstance(raised.value, PermissionError)
+    assert str(raised.value) == "local_web.detached_breakaway_denied"
+    assert raised.value.winerror == 0
+    assert unconfirmed in raised.value.__notes__[0]
+    assert events == ["kill", "reap", "close pipe", "close process"]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -732,3 +1056,76 @@ def test_a_subreaper_launcher_reaps_an_adopted_orphan_as_it_ends():
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert (done.returncode, done.stdout.strip()) == (0, "adopted gone"), done.stderr
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_tree_memory_enforcement_belongs_to_the_budget_owner(mode: str) -> None:
+    """The attached launch observes the serving Host budget and a plugin enforces its lease."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    with override(Change("test-tree-mode", {"ALPHALATTICE_PROCESS_MEMORY_MODE": mode})):
+        leased = spawn.tree_memory("plugin_child", 1 << 20)
+        host = spawn.tree_memory("host")
+        attached = spawn.tree_memory("attached_retrieval_host_child")
+    assert (leased.budget_bytes, leased.enforce) == (1 << 20, True)
+    assert host.mode == mode
+    assert (attached.budget_bytes, attached.enforce) == (host.budget_bytes, False)
+    with pytest.raises(ValueError, match=r"spawn.tree_memory_lease_mismatch"):
+        spawn.tree_memory("plugin_child")
+
+
+@pytest.mark.proves("execution.registered_pools_keep_their_workers")
+def test_a_failed_pool_shutdown_still_closes_its_trees(monkeypatch):
+    """The pool owner releases its stop registration and both trees after a shutdown failure."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    failure = OSError("executor_shutdown_failed")
+    closed = []
+
+    def shutdown(**kwargs):
+        pool._shutdown_thread = True
+        raise failure
+
+    pool = SimpleNamespace(_initializer=None, _initargs=(), submit=MagicMock(), shutdown=shutdown)
+    names = ("first", "second")
+    trees = [SimpleNamespace(_stopped=False, close=partial(closed.append, name)) for name in names]
+    pool._owned_process_trees = trees
+    monkeypatch.setattr(execution_spawn, "own_pool_trees", lambda *a: None)
+    monkeypatch.setattr(
+        spawn, "interrupt_on_execution_stop", lambda _: lambda: closed.append("stop")
+    )
+    spawn._own_process_pool(pool, "causal-derivation")
+
+    with pytest.raises(OSError, match="executor_shutdown_failed") as raised:
+        pool.shutdown()
+    assert raised.value is failure
+    assert closed == ["stop", "first", "second"] and trees == []
+    assert {"submit", "shutdown"}.isdisjoint(vars(pool))
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_a_reap_timeout_keeps_the_childs_original_stop(monkeypatch):
+    """A secondary pipe-drain timeout keeps the original cancellation and closes both streams."""
+    failure = ExecutionStopped(CANCELLED)
+    attempts = []
+    child = SimpleNamespace(
+        pid=71,
+        stdin=None,
+        stdout=SimpleNamespace(close=lambda: attempts.append("stdout")),
+        stderr=SimpleNamespace(close=lambda: attempts.append("stderr")),
+        communicate=MagicMock(side_effect=[failure, subprocess.TimeoutExpired(["child"], 1)]),
+        kill=MagicMock(),
+        poll=MagicMock(return_value=None),
+    )
+    monkeypatch.setattr(execution_spawn, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(execution_spawn, "JobProcess", lambda *a, **k: child)
+    job = SimpleNamespace(terminate=lambda: attempts.append("tree"), close=lambda: None)
+    monkeypatch.setattr(execution_spawn, "ChildJob", lambda **_: job)
+    monkeypatch.setattr(execution_spawn, "interruptible", lambda _: nullcontext())
+
+    with pytest.raises((ExecutionStopped, subprocess.TimeoutExpired)) as raised:
+        execution_spawn.run(None, dict, ["child"], timeout=1)
+    assert raised.value is failure
+    assert attempts == ["tree", "stdout", "stderr"]
+    child.kill.assert_called_once_with()

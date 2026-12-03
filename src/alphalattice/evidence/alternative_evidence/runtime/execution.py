@@ -26,25 +26,26 @@ from __future__ import annotations
 import importlib.metadata
 import os
 import platform
-import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import Condition, Lock
-from typing import Annotated, Literal, TypeVar, cast
+from typing import Annotated, Literal, Protocol, TypeVar, cast
 from uuid import UUID
 
 import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
-from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
     runtime_machine_capacity,
 )
+from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.kernel.execution import EVENTS, EventDeadline, below_normal_thread
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLeases,
@@ -52,6 +53,9 @@ from alphalattice.kernel.resources import (
     logical_cpu_count,
     use_resource_lease,
 )
+
+AUTO_FOREGROUND_HEADROOM = 2
+AUTO_FOREGROUND_MAXIMUM_SHARE = 0.75
 
 MAXIMUM_SESSION_THREADS = 16
 """The most threads one unit is planned (S2 measured 1-16, identical)."""
@@ -71,8 +75,6 @@ CPU_BUDGET_FILE = "cpu-budget.json"
 PREPARATIONS_FILE = "preparations.jsonl"
 FIRST_UNIT_WAIT_SECONDS = 1800.0
 """The longest a later unit waits for its book's first unit (162 s on the median book)."""
-FIRST_UNIT_POLL_SECONDS = 0.5
-"""How often a later unit reads whether the first unit is prepared."""
 MODEL_FITS_FILE = "model-fits.jsonl"
 TASKS_FILE = "tasks.jsonl"
 MAXIMUM_CPU_BUDGET = 1024
@@ -181,7 +183,7 @@ class TaskReaderExecution(_Record):
 class ModelFitExecution(_Record):
     """What one Alpha study's LightGBM fits ran with, and why."""
 
-    program_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    program_hash: str = Field(pattern=BLAKE3_PATTERN)
     cpu_budget: Literal["auto"] | Cores
     cores: int = Field(ge=1)
     lightgbm_threads: int = Field(ge=1)
@@ -226,13 +228,19 @@ def machine_load(*, preparations_running: int = 0, sample_busy: bool = True) -> 
 
 
 def budget_cores(
-    budget: CpuBudget, machine: MachineLoad, *, floor: int = 1, floor_reason: str = "one thread"
+    budget: CpuBudget,
+    machine: MachineLoad,
+    *,
+    floor: int = 1,
+    floor_reason: str = "one thread",
+    polite: bool = False,
 ) -> tuple[int, str]:
     """Return the cores available to one piece of work and the reason.
 
     `auto` is the processors not in use (other preparations' work among what is in use),
     never fewer than `floor`; a number of cores is held to the processors this process may
-    use and shared with the preparations already running.
+    use and shared with the preparations already running. Polite work adds foreground
+    headroom to Auto while retaining its one-core minimum.
     """
     processors = machine.processors
     others = machine.preparations_running
@@ -245,6 +253,14 @@ def budget_cores(
             reason = f"auto: {idle} of {processors} processors not in use"
             if others:
                 reason += f", {others} other preparations running among the rest"
+        if polite:
+            cores = max(
+                1,
+                min(
+                    idle - AUTO_FOREGROUND_HEADROOM, int(processors * AUTO_FOREGROUND_MAXIMUM_SHARE)
+                ),
+            )
+            return cores, f"{reason}; {cores} after foreground headroom"
         cores = max(floor, min(processors, idle))
         if cores > idle:
             reason += f"; never fewer than {floor_reason}"
@@ -433,29 +449,55 @@ class RunningPreparations:
                 del self._plans[task_id]
             return len(self._plans)
 
+    def running_on(self, registry: TaskReader) -> int:
+        """How many run as `registry` reads their Tasks: one it no longer reads as running, or
+        cannot read, has ended."""
+
+        def alive(task_id: UUID) -> bool:
+            try:
+                return registry.task(task_id).lifecycle is TaskLifecycle.RUNNING
+            except (KeyError, ValueError):
+                return False
+
+        return self.running(alive)
+
+
+class TaskReader(Protocol):
+    """The Task registry's one read a running count needs."""
+
+    def task(self, task_id: UUID) -> TaskRecord:
+        """The Task's record."""
+        ...
+
 
 PREPARATIONS = RunningPreparations()
 """This process's preparations."""
 
 
-def first_unit_settled(state: Callable[[], object]) -> bool:
+def first_unit_settled(state: Callable[[], object], subject: Hashable) -> bool:
     """Wait until `state()` reads a book's first unit as no longer ``PENDING``: True then; False
-    at once when `state()` reads None (the Task ended or failed). A first unit still pending at
-    `FIRST_UNIT_WAIT_SECONDS` ends the wait by name, so a stuck first unit holds no later unit
-    without end and is seen.
+    at once when `state()` reads None (the Task ended or failed). It reads again on each event for
+    `subject`, the Task's own (a Task Control row about it, or its Host's drain), never on a
+    poll. A first unit still pending at `FIRST_UNIT_WAIT_SECONDS` ends the wait by name, so a
+    stuck first unit holds no later unit without end and is seen.
 
     Raises:
         RuntimeError: ``alternative_evidence.first_unit_wait_expired``, the later unit's failure.
     """
     deadline = time.monotonic() + FIRST_UNIT_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        checkpoint()
-        now = state()
-        if now is None:
-            return False
-        if now != "PENDING":
-            return True
-        pause(FIRST_UNIT_POLL_SECONDS)
+    with EVENTS.subscribed(subject) as moved:
+        heard = 0
+        while (left := deadline - time.monotonic()) > 0:
+            checkpoint()
+            now = state()
+            if now is None:
+                return False
+            if now != "PENDING":
+                return True
+            try:
+                heard = moved.wait(heard, timeout=left, what="the book's first unit")
+            except EventDeadline:
+                break
     raise RuntimeError("alternative_evidence.first_unit_wait_expired")
 
 
@@ -474,17 +516,26 @@ class TaskCpuLeases:
         self._turn = Condition()
 
     @contextmanager
-    def lease(self, task_id: UUID, cores: int, ceiling: int) -> Iterator[int]:
-        """Hold the Task's cores while it runs; yield how many other Tasks hold cores."""
+    def lease(
+        self, task_id: UUID, cores: int, ceiling: int, *, workers: int | None = None
+    ) -> Iterator[int]:
+        """Hold the reader grant and a ceiling for eligible workers until the Task ends."""
         budget = ResourceAmounts(cpu=ceiling, workers=ceiling)
-        request = ResourceAmounts(cpu=cores, workers=cores)
+        request = ResourceAmounts(cpu=cores, workers=cores if workers is None else workers)
         with self._turn:
             if budget != self._leases.capacity:
                 self._leases.configure(budget)
                 self._turn.notify_all()
             if cores > 0:
                 self._turn.wait_for(
-                    lambda: cores > self._leases.capacity.cpu or self._leases.available.cpu >= cores
+                    lambda: (
+                        request.cpu > self._leases.capacity.cpu
+                        or request.workers > self._leases.capacity.workers
+                        or (
+                            self._leases.available.cpu >= request.cpu
+                            and self._leases.available.workers >= request.workers
+                        )
+                    )
                 )
             others = len(self._leases)
             granted = self._leases.grant(task_id, request)
@@ -512,33 +563,6 @@ class TaskCpuLeases:
 
 TASK_LEASES = TaskCpuLeases()
 """This process's Tasks' cores."""
-
-
-@contextmanager
-def below_normal_thread() -> Iterator[bool]:
-    """Run the block on this thread at below-normal priority (Windows); elsewhere as it is.
-
-    Yields whether the priority was lowered.
-    """
-    if sys.platform != "win32":
-        yield False
-        return
-    import ctypes
-    from ctypes import wintypes
-
-    # Its own prototypes: an untyped call truncates the thread's pseudo-handle and fails.
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.GetCurrentThread.restype = wintypes.HANDLE
-    kernel.GetThreadPriority.argtypes = (wintypes.HANDLE,)
-    kernel.SetThreadPriority.argtypes = (wintypes.HANDLE, ctypes.c_int)
-    thread = kernel.GetCurrentThread()
-    before = kernel.GetThreadPriority(thread)
-    lowered = bool(kernel.SetThreadPriority(thread, -1))  # THREAD_PRIORITY_BELOW_NORMAL
-    try:
-        yield lowered
-    finally:
-        if lowered:
-            kernel.SetThreadPriority(thread, before)
 
 
 def process_priority() -> str:

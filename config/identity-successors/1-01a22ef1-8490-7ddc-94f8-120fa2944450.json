@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:23a97e348fc84f7d612ae9fa3655d07bb9f703ada119db8d3cf05fd3477a0803",
+   "successor": "blake3:8b99a359766294fc032520a0ed6e52ec7dac860adee310bcd90833755f8dc72d",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:c11fc5a25deb042743c1e7c89e269c2b8156bbf841f32e5c979433a035398081",
+   "successor": "blake3:32128dd897ab74cc89375b29e74f78b123cb88453544a1505c53d1bdc5e8d892",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:34b1e42446cff311d7f270bb417d6aff06491dcee3663109f2e671e1654f5618",
+   "successor": "blake3:5f36f59f60bc3628ee4a6ddc9779997bd570be55e8798299e56afcf0d4b7d7c9",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c947a30c23f30c0ea982ad04e465cbfc7f03d989b54ee2f990640f3c6201fad2",
+   "successor": "blake3:b8caa81e5928012aa7e233598cb38277fe0997657bde7dff6c6b52ed3663dca1",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:655c376d4f8cc83e564b233913cf433b73fa9170878eacea8072e8a9b0e219c2",
+   "successor": "blake3:611e7fe2fbece0cf510b0b8ab33d07128507057550cd05a63f85f7d3299b4ff0",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:80bcbe1e94f3e4007b989c74161777d464279fbaffb921278413a04afd6c5e8d",
+   "successor": "blake3:5a4960c6cd530153a1a1ec05ba32b9cf1bc4e8833385f19cd96fe58ed63db028",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:48a5675b981a0f438a9e76600fa094b94979c3ed2bc9605f259c0cb50f48807f",
+   "successor": "blake3:e71444100e3149e76aa2d60eb626bd4ba86da0450bc3b1de804c1ccc674e1218",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f3e3a15fcbc2bd4ebbb3c86cf63f20def60d28adea08a1751fdd8efc4b6b255b",
+   "successor": "blake3:adf4a9f7589fde4527c28429c9b92a8af6571b7b2bc8acecbf76fc1dc83593db",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:dd439be099fa265e377b28082f5ee892f37189646a7e7441d4722fd087ed2e02",
+   "successor": "blake3:e020e5cf04cbdacf5bc77011ca56e1ee57cd88bca03d664a76ad839488c24ebd",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:b5389eaf898e3cfb0b65e2cd19029db5e945bac27a1071c3756b357455ef60f9",
+   "successor": "blake3:ab10e795464e28bce9eb2fd5ffcd254f802fd0950a1335074745a39dfdb4c4d5",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:5e579704204b87e0a2115f10593a34d6efb619e7d58814c08757306b26b8182c",
+   "successor": "blake3:3e3b3e35ac5acbe17abd0c3ec85f0d3d2152ec3cde5383f63ebc633ff4d45eb0",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0f3387ba612fa2aaec324e64df6fe647f332a053c8049ed8e693c50a6a41dc0f",
+   "successor": "blake3:cc7252ef2ab37faf50ced2d03d12b7932436b9f310c1c9f0bf3822d549f9b65c",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9f99e74dd55f245ed891bf75bd497fccc9e63ab0c835ede31ff2066b02539bcc",
+   "successor": "blake3:988c1b403749b1ed13970d4513b7058ee2f996f1938852247db82dd90ac44880",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:fc7f29ea9d82d707fe0be7687552700d819f881d30253b13a3047436e0e7b908",
+   "successor": "blake3:15893cbec870e292da4ed8fa35d83fef1d5eac0e54e2799c24feb04e4bf3e466",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1896c55134c6373cc6039557729a550b0a6b32b5cb2a9bdbcc57de85e04716fc",
+   "successor": "blake3:83eda9858276dfef93328b588577a7a52f3669f9566bc5664595e3cd3ded4d0d",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1896c55134c6373cc6039557729a550b0a6b32b5cb2a9bdbcc57de85e04716fc",
+   "successor": "blake3:83eda9858276dfef93328b588577a7a52f3669f9566bc5664595e3cd3ded4d0d",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:0f7c313f4c40f601e15601e0127ea72599af45f2166a94783a7dc106b8669112",
+   "successor": "blake3:faa2d9023fdf9d7950b6af95d7563a7d4042463e856f4c0d741734dbc23ab16f",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:83f0f3748759daf14eee66b8d37bde671756d39e0aae9bf728a23bb981a44669",
+   "successor": "blake3:3445d3bbe8e74cc047fb196e9ac119b227a017b56c299440551c500310981bbd",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:ee9b78cfbdcf5267f04a7ae3303fa8088361febe190be7ce2587463ec6a82611",
+   "successor": "blake3:b1e7f2378feec53655a5eba224b4c95620f9b55e9e636e724dca4b6f5da59e4f",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e0695f180772e0986a4630121d97c84bc31805366aabc744f9430c5900b654dd",
+   "successor": "blake3:dddae9ecf5ef655c4f1e33e31c647ebc5c93602e29076eecc957e8321954ba7d",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:9252d810d3be8b6d5c51722926cd9b680ac3595be4868d51d98c71a47092db28",
+   "successor": "blake3:7a4dfdfc8cc6e8a5f999c4771756b0fa271fceef007ed977ea9c186e1c1e74a0",
+   "change": "Speed up reads of daily market data for multiple listings",
+   "reason": "Raw bars stay columnar through tradability and scoring with bounded reads; the clean replay at this head found every stored result equal, so the 21 roles move by source only"
+  }
+ ]
+}

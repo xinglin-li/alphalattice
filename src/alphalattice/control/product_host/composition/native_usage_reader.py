@@ -334,7 +334,8 @@ class NativeUsageReader:
                 self._progress = {}
                 return self._binding_answer(self._status, [], binding_reason)
             self._status = "OBSERVING"
-            pending_reason, pending_progress = self._reason, {}
+            pending_reason = self._reason
+            pending_progress: dict[str, object] = {}
             now = monotonic()
             sessions: list[dict[str, object]] = []
             for project, binding in active:

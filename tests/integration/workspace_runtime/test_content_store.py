@@ -1,7 +1,6 @@
 """The content store keeps each file in its DA9 type and every digest it names.
 
-Numerical lanes are Parquet, named by the SHA-256 of their C-order bytes, so a lane sealed as
-packed `.bin` bytes keeps its name; a store written before the change is still read.
+Numerical lanes are Parquet, named by the BLAKE3 digest of their C-order bytes.
 
 A sealed source is proved where it enters, where it leaves and by the scrub, never on an ordinary
 read (LAWS.md EV2): a read takes its bytes at their name, and full proof refuses a change whatever
@@ -18,8 +17,9 @@ import sys
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from queue import Queue
@@ -32,10 +32,17 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from blake3 import blake3
 from pydantic import BaseModel, ConfigDict
 
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    open_source_role_acquisition,
+    source_role_acquisition,
+)
 from alphalattice.capabilities.domain_contracts.spans import collect
 from alphalattice.control.workspace_runtime.content_store import (
+    CommittedIndex,
+    CommittedKind,
     ContentAddressedStore,
     ContentAddressedStoreError,
     columns_digest,
@@ -44,14 +51,23 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_npz_arrays,
     verified_request_proof,
     verified_request_value,
+    verified_source_proof,
     verified_source_value,
     verify_source_checks,
 )
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase, table_columns
 from alphalattice.foundation.data_layer import backup
 from alphalattice.kernel.config import Change, override
+from alphalattice.kernel.identity import FileDigestTrust, blake3_filename, file_stamp
 from alphalattice.kernel.identity import file_facts as digests
-from alphalattice.kernel.identity import file_stamp
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 
 
 def _store(tmp_path: Path) -> ContentAddressedStore:
@@ -91,8 +107,8 @@ def test_verified_plan_reuses_frozen_dataclass_request_without_bypassing_validat
 ):
     store = _store(tmp_path)
     plan = _ReadPlan(
-        content_hash="a" * 64,
-        alternate_hash="b" * 64,
+        content_hash="blake3:" + "a" * 64,
+        alternate_hash="blake3:" + "b" * 64,
         text="sealed",
         request=_FrozenReadRequest(("READ",)),
     )
@@ -118,12 +134,12 @@ def test_verified_plan_reuses_frozen_dataclass_request_without_bypassing_validat
 def _published_read_record(tmp_path: Path, *, root: str = "store"):
     store = ContentAddressedStore(tmp_path / root, uri_prefix="artifact://qa")
     value = _FrozenReadRecord(
-        content_hash="a" * 64,
-        alternate_hash="b" * 64,
+        content_hash="blake3:" + "a" * 64,
+        alternate_hash="blake3:" + "b" * 64,
         text="sealed",
     )
     store.publish_model(category="records", value=value, identity_field="content_hash")
-    path = store.root / "records" / f"{value.content_hash}.json"
+    path = store.root / "records" / f"{blake3_filename(value.content_hash)}.json"
     return store, value.content_hash, path
 
 
@@ -271,7 +287,7 @@ def test_full_proof_refuses_a_missing_model_file_behind_a_kept_value(tmp_path: P
 
 @pytest.mark.proves("workspace_runtime.a_kept_value_follows_its_file")
 def test_a_kept_model_is_never_answered_for_a_file_gone_or_replaced_at_its_path(
-    tmp_path, kept_here
+    tmp_path, kept_here, monkeypatch
 ):
     """A model kept for a file is read again once that file is gone or a new file stands at its
     path, as a reused test folder or a restored workspace leaves it; outside full proof too."""
@@ -297,6 +313,54 @@ def test_a_kept_model_is_never_answered_for_a_file_gone_or_replaced_at_its_path(
     with verified_model_read_scope():
         _load_read_record(store, identity)
     assert _FrozenReadRecord.validation_calls == (3 if kept_here else 4)  # made again: read
+    for reader in ("content", "committed"):
+        with monkeypatch.context() as probe:
+            _assert_model_file_identity_boundary(tmp_path / reader, probe, reader)
+
+
+def _assert_model_file_identity_boundary(tmp_path, monkeypatch, reader):
+    """The model's reader reuses the source boundary's fact and recognizes a replacement."""
+    store, identity, path = _published_read_record(tmp_path)
+    index = CommittedIndex(store.root, store)
+    kind = CommittedKind("records", "records", _FrozenReadRecord, "content_hash")
+    if reader == "committed":
+        index.commit(kind, identity, _load_read_record(store, identity))
+        path = index.path(kind.index, identity)
+
+    def read():
+        if reader == "committed":
+            return index.open(kind, identity)
+        return _load_read_record(store, identity)
+
+    lifetime = FileDigestTrust.identity
+    observed = []
+
+    def count(source):
+        observed.append(source)
+        return lifetime(source)
+
+    monkeypatch.setattr(FileDigestTrust, "identity", staticmethod(count))
+    replacement = path.with_name("replacement.json")
+    original = path.read_bytes()
+    replacement.write_bytes(original)
+    with verified_model_read_scope():
+        first = read()
+        if reader == "committed":
+            assert read() is first
+        os.replace(replacement, path)
+        after = read()
+        if reader == "committed":
+            stamp = path.stat()
+            path.write_bytes(original.replace(b'"sealed"', b'"broken"'))
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            with pytest.raises(ContentAddressedStoreError, match="committed_index_tampered"):
+                read()
+            path.write_bytes(original)
+            restored = read()
+            assert restored == first and restored is not after
+    assert after == first and after is not first
+    if reader == "content":
+        assert observed == [path, path]
 
 
 def test_failed_model_verification_is_never_cached(tmp_path: Path):
@@ -324,8 +388,8 @@ def test_a_lane_is_parquet_named_by_its_packed_bytes_and_reads_back_bit_for_bit(
     lane = store.publish_columns(category="lanes/x", columns={"value": values})
     joint = store.publish_columns(category="tables", columns=table)
 
-    assert lane == hashlib.sha256(values.tobytes()).hexdigest()
-    assert (tmp_path / "store/lanes/x" / f"{lane}.parquet").is_file()
+    assert lane == ("blake3:" + blake3(values.tobytes()).hexdigest())
+    assert (tmp_path / "store/lanes/x" / f"{blake3_filename(lane)}.parquet").is_file()
     assert store.load_packed_bytes(category="lanes/x", content_hash=lane) == values.tobytes()
     assert joint == columns_digest(table)
     read = store.load_columns(category="tables", content_hash=joint)
@@ -334,7 +398,8 @@ def test_a_lane_is_parquet_named_by_its_packed_bytes_and_reads_back_bit_for_bit(
     assert store.publish_columns(category="lanes/x", columns={"value": values}) == lane
 
 
-def test_a_store_written_before_v210_is_read_from_its_bin_files(tmp_path: Path) -> None:
+@pytest.mark.proves("workspace_runtime.pre_blake3_artifact_names_are_refused")
+def test_a_store_refuses_earlier_sha256_lane_and_document_names(tmp_path: Path) -> None:
     store = _store(tmp_path)
     packed = np.arange(4.0).tobytes()
     page = b"<p>sealed legacy content</p>"
@@ -343,15 +408,19 @@ def test_a_store_written_before_v210_is_read_from_its_bin_files(tmp_path: Path) 
         folder.mkdir(parents=True)
         (folder / f"{hashlib.sha256(payload).hexdigest()}.bin").write_bytes(payload)
 
-    lane = store.load_packed_bytes(
-        category="lanes/old", content_hash=hashlib.sha256(packed).hexdigest()
+    with pytest.raises(ContentAddressedStoreError, match=r"content_store\.identity_invalid"):
+        store.load_packed_bytes(
+            category="lanes/old", content_hash=hashlib.sha256(packed).hexdigest()
+        )
+    with pytest.raises(ContentAddressedStoreError, match=r"content_store\.identity_invalid"):
+        store.load_document(
+            category="html", content_hash=hashlib.sha256(page).hexdigest(), extension="html"
+        )
+    assert all(
+        (store.root / category / f"{hashlib.sha256(payload).hexdigest()}.bin").read_bytes()
+        == payload
+        for category, payload in (("lanes/old", packed), ("html", page))
     )
-    read_page = store.load_document(
-        category="html", content_hash=hashlib.sha256(page).hexdigest(), extension="html"
-    )
-
-    assert lane == packed
-    assert read_page == page
 
 
 def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatch) -> None:
@@ -359,7 +428,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
 
     store = _store(tmp_path)
     lane = store.publish_columns(category="lanes/x", columns={"value": np.array([1.0, 2.0, 3.0])})
-    path = tmp_path / "store/lanes/x" / f"{lane}.parquet"
+    path = tmp_path / "store/lanes/x" / f"{blake3_filename(lane)}.parquet"
     written = path.read_bytes()
     stat = path.stat()
 
@@ -374,6 +443,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
     original_digest = owner.columns_digest
 
     def new_producer(columns):
+        """A captured producer that records each call."""
         calls.append(True)
         return original_digest(columns)
 
@@ -392,6 +462,17 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
         )
         assert owner._column_fact_kind((new_producer.__code__,), ()) == owner._column_fact_kind(
             (doc_changed,), ()
+        )
+
+        def returns_a():
+            return "A"
+
+        returns_b = returns_a.__code__.replace(
+            co_consts=tuple("B" if item == "A" else item for item in returns_a.__code__.co_consts)
+        )
+        # A returned string is a constant, not a docstring, however the interpreter lays it out.
+        assert owner._column_fact_kind((returns_a.__code__,), ()) != owner._column_fact_kind(
+            (returns_b,), ()
         )
         original_kind = owner._column_kind(store)
 
@@ -429,7 +510,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
             ):
                 store.load_packed_bytes(category="lanes/x", content_hash=lane)
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.artifact_missing"):
-        store.load_packed_bytes(category="lanes/x", content_hash="0" * 64)
+        store.load_packed_bytes(category="lanes/x", content_hash="blake3:" + "0" * 64)
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.columns_invalid"):
         store.publish_columns(category="lanes/x", columns={"a": np.zeros(2), "b": np.zeros(3)})
 
@@ -474,7 +555,7 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
         text: str
 
     store = _store(tmp_path)
-    identity = "a" * 64
+    identity = "blake3:" + "a" * 64
     category = "records"
     if reader == "model":
 
@@ -488,7 +569,7 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
             value=Record(content_hash=identity, text="kept"),
             identity_field="content_hash",
         )
-        target = store.root / category / f"{identity}.json"
+        target = store.root / category / f"{blake3_filename(identity)}.json"
     elif reader == "document":
 
         def load(value: str) -> object:
@@ -497,7 +578,7 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
         identity = store.publish_document(
             category=category, payload=b'{"kept":true}', extension="json"
         )
-        target = store.root / category / f"{identity}.json"
+        target = store.root / category / f"{blake3_filename(identity)}.json"
     else:
 
         def load(value: str) -> object:
@@ -506,7 +587,7 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
             )
 
         identity = store.publish_columns(category=category, columns={"value": np.arange(3.0)})
-        target = store.root / category / f"{identity}.parquet"
+        target = store.root / category / f"{blake3_filename(identity)}.parquet"
     assert load(identity) is not None
     with pytest.raises(ContentAddressedStoreError, match=r"^content_store.identity_invalid$"):
         load("not-a-hash")
@@ -518,7 +599,9 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
     ):
         load(identity)
     if reader == "model":
-        target.write_text(Record(content_hash="b" * 64, text="wrong identity").model_dump_json())
+        target.write_text(
+            Record(content_hash="blake3:" + "b" * 64, text="wrong identity").model_dump_json()
+        )
         with (
             full_content_proof(),
             pytest.raises(ContentAddressedStoreError, match=r"^content_store.artifact_tampered$"),
@@ -546,13 +629,13 @@ def _own_values() -> None:
 def _reader(path: Path, payload: bytes = b"sealed"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
-    expected = hashlib.sha256(payload).hexdigest()
+    expected = "blake3:" + blake3(payload).hexdigest()
     calls = []
 
     def verify():
         calls.append(path)
         current = path.read_bytes()
-        if hashlib.sha256(current).hexdigest() != expected:
+        if ("blake3:" + blake3(current).hexdigest()) != expected:
             raise ValueError("sealed bytes changed")
         return current
 
@@ -566,6 +649,108 @@ def _reader(path: Path, payload: bytes = b"sealed"):
             )
 
     return read, calls
+
+
+def _part_proof_across_processes(tmp_path: Path, monkeypatch, case: str) -> None:
+    """A part's writer records its blake3 identity with no hash; a proof over the part, once
+    passed, is skipped by the next process until the file changes; full proof and a one-byte
+    change after making prove it again; no SHA-256 is taken. A source proof alone keeps nothing
+    by the file's identity: in one process a rewrite in place, a new stamp, is proved again."""
+    from alphalattice.control.workspace_runtime import content_store
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+    from alphalattice.kernel.identity import record_sealed
+
+    root = tmp_path / "data-root"
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    part = root / "blobs" / ("b" * 64)
+    part.parent.mkdir(parents=True)
+    part.write_bytes(b"part")
+    clock = _Clock(facts, monkeypatch)
+    hashes = _counted_hashes(monkeypatch)
+    proofs: list[int] = []
+
+    def read() -> None:
+        if case.startswith("source-proof"):
+            with verified_source_proof(("part-proof", case), (part,)) as due:
+                proofs.extend([1] if due else [])
+            return
+        verified_source_value(("part-proof", case), (part,), lambda: proofs.append(1), nbytes=0)
+
+    def next_process() -> None:
+        facts.release_file_facts(root)
+        facts._DATA_ROOTS.discard(Path(os.path.abspath(root)))
+        content_store._VERIFIED_ARRAY_CACHE.clear()
+
+    try:
+        record_sealed(part, "blake3:" + "b" * 64)  # the writer, before its stamp settles
+        read()  # the making's proof runs and is kept beside the writer's digest
+        assert proofs == [1]
+        if case == "source-proof-in-one-process":
+            clock.settle(part)
+            read()  # its proof is held
+            part.write_bytes(b"parT")
+            clock.settle(part)
+            read()  # rewritten in place: proved again
+            assert len(proofs) == 2 and hashes == []
+            return
+        next_process()
+        clock.settle(part)
+        assert facts.held_digest(part) == "blake3:" + "b" * 64
+        assert facts.file_fact(part, "digest") is None  # never answered as a raw file digest
+        if case == "part-proof-after-a-changed-byte":
+            part.write_bytes(b"parT")
+            clock.settle(part)
+        if case == "part-proof-under-full-proof":
+            with full_content_proof():
+                read()
+        else:
+            read()
+        assert len(proofs) == (1 if case == "part-proof-kept-across-processes" else 2)
+        assert hashes == []
+    finally:
+        next_process()
+
+
+def _part_read_once(tmp_path: Path, monkeypatch, case: str) -> None:
+    """A cold or fully proved read of a part hashes the very bytes it returns, reading the file
+    once; a lookup in a new process reads the data root's shared journal and never rewrites it,
+    so a proof another process appends meanwhile is kept."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+    from alphalattice.kernel.identity import file_facts as kernel_facts
+
+    root = tmp_path / "data-root"
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    part = root / "blobs" / ("c" * 64)
+    part.parent.mkdir(parents=True)
+    part.write_bytes(b"part" * 1024)
+    hashed: list[bytes] = []
+    digest = kernel_facts.integrity_blake3
+
+    def counted(data):
+        hashed.append(data)
+        return digest(data)
+
+    monkeypatch.setattr(kernel_facts, "integrity_blake3", counted)
+    try:
+        if case == "part-proof-leaves-the-shared-journal":
+            journal = root / facts.FILE_FACTS
+            journal.parent.mkdir()
+            stale = '["stale","sha256:x",1,1,1,"v"]\n' * 1100  # past the compaction bound
+            journal.write_text(stale, encoding="utf-8")
+            assert facts.held_digest(part) is None  # the process's first lookup loads it
+            assert journal.read_text(encoding="utf-8") == stale
+            return
+        if case == "part-read-once-under-full-proof":
+            with full_content_proof():
+                payload, digest = facts.verified_bytes(part)
+        else:
+            payload, digest = facts.verified_bytes(part)  # inside the racy tick: a miss
+        assert payload == b"part" * 1024
+        assert digest == ("blake3:" + blake3(payload).hexdigest())
+        assert len(hashed) == 1 and hashed[0] is payload  # hash the exact returned buffer
+    finally:
+        facts.release_file_facts(root)
+        facts._DATA_ROOTS.discard(Path(os.path.abspath(root)))
 
 
 def _proved(read):
@@ -583,12 +768,28 @@ def _proved(read):
         "replaced-file-request-proof",
         "replaced-file-request-value",
         "open-writer-transaction",
+        "part-proof-kept-across-processes",
+        "part-proof-after-a-changed-byte",
+        "part-proof-under-full-proof",
+        "source-proof-in-one-process",
+        "part-read-once-cold",
+        "part-read-once-under-full-proof",
+        "part-proof-leaves-the-shared-journal",
     ],
 )
 def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
-    tmp_path, kept_here, case
+    tmp_path, kept_here, case, monkeypatch
 ):
-    """Verify source versions and committed schemas, including full proof and private writes."""
+    """Verify source versions and committed schemas, full proof, private writes, a part's proof
+    kept across processes until a byte of it changes, and a part read once and hashed as read."""
+    if case in {"part-read-once-cold", "part-read-once-under-full-proof"} or case.endswith(
+        "shared-journal"
+    ):
+        _part_read_once(tmp_path, monkeypatch, case)
+        return
+    if case.startswith(("part-proof", "source-proof")):
+        _part_proof_across_processes(tmp_path, monkeypatch, case)
+        return
     if case == "full-proof":
         read, calls = _reader(tmp_path / "sealed.bin")
         first = read()  # Each read opens and closes its own Task's read scope.
@@ -699,7 +900,7 @@ def test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_
     under full proof."""
     store = ContentAddressedStore(tmp_path, uri_prefix="artifact://qa")
     digest = store.publish_document(category="pages", payload=b"<p>one</p>", extension="html")
-    (tmp_path / "pages" / f"{digest}.html").write_bytes(b"<p>two</p>")
+    (tmp_path / "pages" / f"{blake3_filename(digest)}.html").write_bytes(b"<p>two</p>")
     read = {"category": "pages", "content_hash": digest, "extension": "html"}
     assert store.load_document(**read) == b"<p>two</p>"
     with full_content_proof(), pytest.raises(ContentAddressedStoreError, match="tampered"):
@@ -708,13 +909,20 @@ def test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_
 
 @pytest.mark.proves("workspace_runtime.sealed_read_leaves_nothing_behind")
 def test_a_sealed_read_holds_no_file_open_and_starts_no_thread(tmp_path):
-    """requirement: reading sealed bytes leaves nothing behind: no watching thread, and the file
-    renames and goes at once."""
+    """requirement: a sealed read returns its Task memo and handle and starts no thread."""
     path = tmp_path / "sealed.bin"
     read, _calls = _reader(path)
     before = {thread.ident for thread in threading.enumerate()}
     read()
-    _proved(read)
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        with full_content_proof():
+            proof_context = copy_context()
+            assert proof_context.run(_proved, read) == b"sealed"
+        try:
+            finish_task_resources()
+        except ResourceLeftOpen as leak:
+            pytest.fail(str(leak), pytrace=False)
     assert {thread.ident for thread in threading.enumerate()} <= before
     moved = path.with_name("moved.bin")
     os.replace(path, moved)
@@ -811,12 +1019,12 @@ def test_concurrent_reads_of_one_source_share_one_producer_without_blocking_othe
 
 
 @pytest.mark.proves("workspace_runtime.sealed_reads_share_one_producer")
-@pytest.mark.parametrize("fault", ("builder", "invalid-size"), ids=["builder", "invalid-size"])
+@pytest.mark.parametrize("fault", ("builder", "invalid-size", "interrupt"))
 def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_again(
     tmp_path, monkeypatch, fault, kept_here
 ):
-    """requirement: a failed producer releases its waiters with its refusal, and a later read builds
-    again."""
+    """A failed producer releases its waiters, and an interrupted producer leaves them to verify
+    the source independently."""
     path = tmp_path / "sealed.bin"
     path.write_bytes(b"sealed")
     entered, release = Semaphore(0), Event()
@@ -824,9 +1032,12 @@ def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_aga
     failing = True
 
     def verify():
+        first = not calls
         calls.append(True)
         entered.release()
         assert release.wait(timeout=5)
+        if first and fault == "interrupt":
+            raise KeyboardInterrupt
         if failing and fault == "builder":
             raise ValueError("sealed verification failed")
         return path.read_bytes()
@@ -846,6 +1057,12 @@ def test_concurrent_producer_failure_releases_waiters_and_later_reads_verify_aga
     builders = 1 if kept_here else 4  # where nothing is kept, each reader builds its own
     with _concurrent_source_reads(read, entered, release, monkeypatch, kept_here) as outcomes:
         assert len(calls) == builders
+    if fault == "interrupt":
+        assert len(outcomes) == 4
+        assert sum(isinstance(error, KeyboardInterrupt) for _, error in outcomes) == 1
+        assert outcomes.count((b"sealed", None)) == 3
+        assert len(calls) == (2 if kept_here else 4)
+        return
     assert len(calls) == builders
     assert len(outcomes) == 4
     if kept_here or fault == "builder":
@@ -898,7 +1115,7 @@ def test_a_nested_read_of_the_same_source_key_does_not_wait_for_itself(tmp_path)
 @pytest.mark.proves("workspace_runtime.parallel_source_checks_are_bounded_and_isolated")
 def test_parallel_checks_have_fresh_contexts_and_inherit_full_proof(tmp_path):
     """requirement: parallel checks start in fresh contexts, answer from the process memory and
-    inherit their caller's full proof."""
+    inherit their caller's full proof and source observations."""
     marker = ContextVar("outside-check-context", default="unset")
     marker.set("caller")
     values, proofs = [], []
@@ -910,10 +1127,12 @@ def test_parallel_checks_have_fresh_contexts_and_inherit_full_proof(tmp_path):
 
     def check():
         assert marker.get() == "unset"
+        assert open_source_role_acquisition() is acquired
         assert verified_request_value(identity, value, nbytes=6) == b"sealed"
         verified_request_proof(identity, lambda: proofs.append(True))
 
-    with verified_model_read_scope():
+    with verified_model_read_scope(), source_role_acquisition():
+        acquired = open_source_role_acquisition()
         verified_request_value(identity, value, nbytes=6)
         verified_request_proof(identity, lambda: proofs.append(True))
         verify_source_checks((check, check))
@@ -1088,7 +1307,7 @@ def test_complete_source_owner_does_not_retain_nested_packed_bytes(tmp_path, kep
     built."""
     path = tmp_path / "sealed.bin"
     read, calls = _reader(path)
-    expected = hashlib.sha256(b"sealed").hexdigest()
+    expected = "blake3:" + blake3(b"sealed").hexdigest()
 
     def proof():
         assert read() == b"sealed"
@@ -1114,7 +1333,7 @@ def test_complete_source_owner_retains_decoded_values_without_a_second_process_c
     payload = stream.getvalue()
     path = tmp_path / "arrays.bin"
     path.write_bytes(payload)
-    expected = hashlib.sha256(payload).hexdigest()
+    expected = "blake3:" + blake3(payload).hexdigest()
     load = np.load
     decodes = 0
 
@@ -1127,7 +1346,7 @@ def test_complete_source_owner_retains_decoded_values_without_a_second_process_c
 
     def build():
         current = path.read_bytes()
-        assert hashlib.sha256(current).hexdigest() == expected
+        assert ("blake3:" + blake3(current).hexdigest()) == expected
         arrays = verified_npz_arrays(current, identity=(str(path), expected))
         return tuple(arrays.items())
 
@@ -1149,11 +1368,71 @@ def test_complete_source_owner_retains_decoded_values_without_a_second_process_c
     assert np.array_equal(first[0][1], np.arange(8))
     with pytest.raises(ValueError, match="WRITEABLE"):
         first[0][1].setflags(write=True)
+    with monkeypatch.context() as probe:
+        nested = tmp_path / "nested"
+        nested.mkdir()
+        _assert_nested_npz_readers(nested, probe)
+
+
+def _assert_nested_npz_readers(tmp_path, monkeypatch):
+    """Source owners can share a request's immutable decode across the source-check pool."""
+    from alphalattice.control.workspace_runtime import content_store as owner
+
+    path = tmp_path / "arrays.bin"
+    caller = current_thread()
+    load = np.load
+    decodes = []
+
+    def counted_load(*args, **kwargs):
+        decodes.append(True)
+        return load(*args, **kwargs)
+
+    def read(name):
+        def build():
+            arrays = verified_npz_arrays(path.read_bytes(), identity=(str(path), "result"))
+            return tuple(arrays.items())
+
+        return dict(verified_source_value((name,), (path,), build, nbytes=64))["values"]
+
+    def checked_read(name):
+        results = []
+
+        def check():
+            assert current_thread() is not caller
+            results.append(read(name))
+
+        verify_source_checks((check,))
+        return results[0]
+
+    def write(values, target):
+        with target.open("wb") as stream:
+            np.savez(stream, values=np.array(values))
+
+    monkeypatch.setattr(np, "load", counted_load)
+    monkeypatch.setattr(owner, "worker_width", lambda _: 2)
+    write([5, 7], path)
+    with verified_model_read_scope():
+        first = read("first")
+        assert read("another reader") is first
+        assert checked_read("source check") is first
+        with full_content_proof():
+            proved = checked_read("source check")
+            assert proved.tolist() == [5, 7] and proved is not first
+        original = path.read_bytes()
+        replacement = path.with_name("replacement.bin")
+        write([11, 13], replacement)
+        os.replace(replacement, path)
+        assert checked_read("after replacement").tolist() == [11, 13]
+        replacement.write_bytes(original)
+        os.replace(replacement, path)
+        assert checked_read("after restore") is first
+    assert checked_read("another request") is not first
+    assert decodes == [True, True, True, True]
 
 
 @pytest.mark.proves("workspace_runtime.source_owner_keeps_one_copy")
 def test_every_source_in_a_proof_is_proved_and_mutable_results_are_not_retained(
-    tmp_path, kept_here
+    tmp_path, kept_here, monkeypatch
 ):
     """requirement: full proof checks every source an owner declares, and a mutable result is never
     kept."""
@@ -1206,6 +1485,9 @@ def test_every_source_in_a_proof_is_proved_and_mutable_results_are_not_retained(
             result["caller"] = "changed"
     assert len(mutable_calls) == 2
 
+    if kept_here:
+        _check_panel_manifest_request_proof(tmp_path, monkeypatch)
+
 
 @contextmanager
 def _kept_facts(tmp_path: Path, name: str = "workspace"):
@@ -1242,31 +1524,141 @@ class _Clock:
 
 def _counted_hashes(monkeypatch) -> list[bool]:
     calls: list[bool] = []
-    digest = digests.integrity_sha256_stream
+    digest = digests.integrity_blake3_stream
 
     def counted(*args, **kwargs):
         calls.append(True)
         return digest(*args, **kwargs)
 
-    monkeypatch.setattr(digests, "integrity_sha256_stream", counted)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", counted)
     return calls
 
 
-_ONE = hashlib.sha256(b"one").hexdigest()
-_TWO = hashlib.sha256(b"two").hexdigest()
+_ONE = "blake3:" + blake3(b"one").hexdigest()
+_TWO = "blake3:" + blake3(b"two").hexdigest()
+
+
+def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, form):
+    """Keep a stamp in one request and check each boundary that ends reuse."""
+    facts.record_sealed_file(target, _ONE)
+    clock.settle(target)
+    native = digests.handle_stamp
+    stamps: list[Path] = []
+    hashes = _counted_hashes(monkeypatch)
+
+    def counted(handle):
+        stamps.append(Path(handle.name))
+        return native(handle)
+
+    monkeypatch.setattr(digests, "handle_stamp", counted)
+    request_stamps = [target] * (2 if os.name == "nt" else 1)
+
+    def read() -> str:
+        return facts.verified_file_digest(target)
+
+    if form == "concurrent":
+        barrier = Barrier(2)
+
+        def request():
+            with facts.verified_file_scope():
+                barrier.wait(timeout=5)
+                return read(), read()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert [f.result(timeout=5) for f in (pool.submit(request), pool.submit(request))] == [
+                (_ONE, _ONE),
+                (_ONE, _ONE),
+            ]
+        assert stamps == request_stamps * 2 and not hashes
+        return _ONE
+
+    with facts.verified_file_scope():
+        assert read() == _ONE
+        if form == "rewrite":
+            before = file_stamp(target)
+            stat = target.stat()
+            target.write_bytes(b"two")
+            os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            after = file_stamp(target)
+            assert before[:4] == after[:4] and before[4] != after[4]
+            return read()
+        with facts.verified_file_scope():
+            assert read() == _ONE
+        assert stamps == request_stamps and not hashes
+        if form == "write":
+            target.write_bytes(b"two")
+            facts.record_sealed_file(target, _TWO)
+            clock.settle(target)
+            assert read() == _TWO
+            facts.record_sealed_file(target, _TWO)
+            before = len(stamps)
+            assert read() == _TWO
+            assert len(stamps) == before + 1  # even a same-content publication renews it
+        elif form == "full-proof":
+            with facts.full_content_proof():
+                assert read() == _ONE
+            assert len(hashes) == 1
+            assert read() == _ONE
+            assert stamps == request_stamps + ([target] if os.name == "nt" else [])
+
+    if form == "restart":
+        workspace = tmp_path / "workspace"
+        facts.release_file_facts(workspace)
+        facts.keep_file_facts(workspace)
+        with facts.verified_file_scope():
+            assert read() == _ONE
+        assert stamps == [*request_stamps, target] and not hashes
+    return _TWO if form == "write" else _ONE
+
+
+def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.control.workspace_runtime import artifacts
+    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+
+    values = {"kind": "FeaturePanelSnapshotManifest", "chunks": ["\u00e9"]}
+    wire = json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    snapshot = "blake3:" + blake3(wire).hexdigest()
+    payload = {**values, "snapshot_hash": snapshot}
+    resolver = artifacts.ArtifactResolver(tmp_path)
+    uri = resolver.publish_feature_panel_manifest(payload=payload, snapshot_hash=snapshot).uri
+    digest = artifacts.blake3_digest
+    proofs: list[bytes] = []
+
+    def observed(value: bytes) -> str:
+        proofs.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(artifacts, "blake3_digest", observed)
+    with stage_digests():
+        assert artifacts.feature_panel_manifest_identity(values, ensure_ascii=False) == snapshot
+        assert resolver.load_feature_panel_manifest(uri) == payload
+        assert proofs == [wire]
+    proofs.clear()
+    manifest = tmp_path / "feature-panel" / "manifests" / f"{blake3_filename(snapshot)}.json"
+    manifest.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    with stage_digests(), verified_array_read_scope():
+        value = resolver.load_feature_panel_manifest(uri)
+        value["chunks"] = ["caller edit"]
+        assert resolver.load_feature_panel_manifest(uri) == payload
+        assert proofs == [wire]
+        manifest.write_text(json.dumps({**payload, "chunks": ["other"]}), encoding="utf-8")
+        with pytest.raises(ValueError, match="manifest payload hash is invalid"):
+            resolver.load_feature_panel_manifest(uri)
+    assert len(proofs) == 2
 
 
 def _write_then_read(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.file_sha256(target, written=True)
+    facts.verified_file_digest(target, written=True)
     clock.settle(target)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _read_twice(facts, target, clock, tmp_path, monkeypatch) -> str:
     clock.settle(target)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        assert list(pool.map(facts.file_sha256, [target] * 4)) == [_ONE] * 4
-    return facts.file_sha256(target)
+        assert list(pool.map(facts.verified_file_digest, [target] * 4)) == [_ONE] * 4
+    return facts.verified_file_digest(target)
 
 
 def _racy_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1275,7 +1667,7 @@ def _racy_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
     facts.record_sealed_file(target, _ONE)
     monkeypatch.setattr(digests, "handle_stamp", lambda _handle: stamp)
     target.write_bytes(b"two")
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _file_scrub(facts, workspace):
@@ -1295,7 +1687,7 @@ def _scrubbed_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
     receipt = json.loads((workspace / facts.FILE_TRUST_SCRUB).read_bytes())
     assert (receipt["checked"], receipt["mismatches"]) == (1, 1)
     assert not facts.sealed_file_holds(target, _ONE)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1315,7 +1707,7 @@ def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> st
         lambda handle: stamp if Path(handle.name) == target else real_stamp(handle),
     )
     target.write_bytes(b"two")
-    assert facts.file_sha256(target) == _ONE
+    assert facts.verified_file_digest(target) == _ONE
     open_path = Path.open
     journal = workspace / facts.FILE_TRUST
     appends = 0
@@ -1336,7 +1728,7 @@ def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> st
         interrupted = pool.submit(scrub.run, lambda: True)
         try:
             assert captured.wait(5)
-            assert pool.submit(facts.file_sha256, other).result(timeout=2) == _ONE
+            assert pool.submit(facts.verified_file_digest, other).result(timeout=2) == _ONE
         finally:
             release.set()
         with pytest.raises(OSError, match="trust journal unavailable"):
@@ -1346,7 +1738,7 @@ def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> st
     facts.release_file_facts(workspace)
     facts.keep_file_facts(workspace)
     assert not facts.sealed_file_holds(target, _ONE)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _mtime_changed(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1354,7 +1746,7 @@ def _mtime_changed(facts, target, clock, tmp_path, monkeypatch) -> str:
     stat = target.stat()
     os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     clock.settle(target)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _renamed_over(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1365,15 +1757,15 @@ def _renamed_over(facts, target, clock, tmp_path, monkeypatch) -> str:
     os.utime(staged, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     os.replace(staged, target)
     clock.settle(target)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _switch_off(facts, target, clock, tmp_path, monkeypatch) -> str:
     with override(Change("file-trust-off", {"ALPHALATTICE_FILE_TRUST": "0"})):
-        facts.file_sha256(target, written=True)
+        facts.verified_file_digest(target, written=True)
         clock.settle(target)
-        facts.file_sha256(target)
-        return facts.file_sha256(target)
+        facts.verified_file_digest(target)
+        return facts.verified_file_digest(target)
 
 
 def _copied_root(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1383,17 +1775,17 @@ def _copied_root(facts, target, clock, tmp_path, monkeypatch) -> str:
     shutil.copytree(workspace, tmp_path / "copy")  # its trust journal with it
     with _kept_facts(tmp_path, "copy") as (_facts, _copy, copied):
         clock.settle(copied)
-        return facts.file_sha256(copied)
+        return facts.verified_file_digest(copied)
 
 
 def _foreign_write(facts, target, clock, tmp_path, monkeypatch) -> str:
     facts.record_sealed_file(target, _TWO)  # the writer's digest; the path holds other bytes
     clock.settle(target)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _edited_while_hashed(facts, target, clock, tmp_path, monkeypatch) -> str:
-    counted = digests.integrity_sha256_stream
+    counted = digests.integrity_blake3_stream
 
     def then_edited(*args, **kwargs):
         held = counted(*args, **kwargs)
@@ -1403,11 +1795,11 @@ def _edited_while_hashed(facts, target, clock, tmp_path, monkeypatch) -> str:
         os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         return held
 
-    monkeypatch.setattr(digests, "integrity_sha256_stream", then_edited)
-    facts.file_sha256(target, written=True)
-    monkeypatch.setattr(digests, "integrity_sha256_stream", counted)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", then_edited)
+    facts.verified_file_digest(target, written=True)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", counted)
     clock.settle(target)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _backup(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1418,8 +1810,8 @@ def _backup(facts, target, clock, tmp_path, monkeypatch) -> str:
     target.write_bytes(b"two")  # a byte change that kept its stamp, as a restored timestamp
     with facts.full_content_proof():
         assert not facts.sealed_file_holds(target, _ONE)
-        assert facts.file_sha256(target) == _TWO
-    return backup._file_digest(target, "sha256").removeprefix("sha256:")
+        assert facts.verified_file_digest(target) == _TWO
+    return backup._file_digest(target)
 
 
 def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1435,7 +1827,7 @@ def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> 
     today = datetime(2026, 11, 22, tzinfo=UTC)
     period = timedelta(days=7)
     scrub = facts.FileTrustScrub(workspace, clock=lambda: today, period=period)
-    hash_bytes = digests.integrity_sha256_stream
+    hash_bytes = digests.integrity_blake3_stream
     seen = []
     idle = False
 
@@ -1445,7 +1837,7 @@ def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> 
         idle = False
         return hash_bytes(handle)
 
-    monkeypatch.setattr(digests, "integrity_sha256_stream", task_arrives)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", task_arrives)
     assert not scrub.run(lambda: idle)
     with override(Change("file-trust-off", {"ALPHALATTICE_FILE_TRUST": "0"})):
         assert scrub.run(lambda: True)
@@ -1462,7 +1854,7 @@ def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> 
     assert scrub.run(lambda: idle)
     facts.release_file_facts(workspace)
     facts.keep_file_facts(workspace)
-    assert facts.file_sha256(target) == _ONE
+    assert facts.verified_file_digest(target) == _ONE
 
     restarted = facts.FileTrustScrub(workspace, clock=lambda: today, period=period)
     assert restarted.run(lambda: True)
@@ -1475,7 +1867,7 @@ def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> 
     assert restarted.run(lambda: True)
     assert len(seen) == 5
     assert set(seen[-2:]) == {str(target), str(other)}
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _next_scrub(facts, workspace):
@@ -1504,7 +1896,7 @@ def _removed_file_compacted(facts, target, clock, tmp_path, monkeypatch) -> str:
     assert facts._TRUST_JOURNAL.compact(workspace, publish)
     assert published == ["replace"]  # read, probed and staged outside admission
     assert "gone.parquet" not in journal.read_text(encoding="utf-8")
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _request_during_the_fsync(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1518,7 +1910,7 @@ def _request_during_the_fsync(facts, target, clock, tmp_path, monkeypatch) -> st
     other = target.with_name("other.parquet")
     other.write_bytes(b"one")
     before = journal.read_bytes()
-    facts.file_sha256(other, written=True)  # a foreground fact only appends, however long
+    facts.verified_file_digest(other, written=True)  # a foreground fact only appends, however long
     grown = journal.read_bytes()
     assert grown.startswith(before) and len(grown) > len(before)
     requests, sync, replace, replaced = [], os.fsync, os.replace, []
@@ -1548,7 +1940,7 @@ def _request_during_the_fsync(facts, target, clock, tmp_path, monkeypatch) -> st
     requests[0] = "ended"
     assert scrub.run(lambda: True, publish=idle)
     assert len(journal.read_bytes()) < len(grown)
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _seal_compacts_once(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1571,7 +1963,7 @@ def _seal_compacts_once(facts, target, clock, tmp_path, monkeypatch) -> str:
     assert replaced.count(journal) == 1 and "gone.parquet" not in journal.read_text(
         encoding="utf-8"
     )
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _own_priority() -> int:
@@ -1639,7 +2031,7 @@ def _growth_arms_nothing(facts, target, clock, tmp_path, monkeypatch) -> str:
         assert len(journal.read_text(encoding="utf-8").splitlines()) < 10
     finally:
         timers.close()
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _discard_survives_compaction(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1654,15 +2046,15 @@ def _discard_survives_compaction(facts, target, clock, tmp_path, monkeypatch) ->
         digests, "handle_stamp", lambda h: stamp if Path(h.name) == other else real_stamp(h)
     )
     other.write_bytes(b"two")  # its stamp kept, its bytes changed: the scrub's mismatch
-    hashed = digests.integrity_sha256_stream
+    hashed = digests.integrity_blake3_stream
 
     def removed_during_the_scan(*args, **kwargs):
         gone.unlink(missing_ok=True)  # the pass then skips it, so a compaction is due at its seal
         return hashed(*args, **kwargs)
 
-    monkeypatch.setattr(digests, "integrity_sha256_stream", removed_during_the_scan)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", removed_during_the_scan)
     assert _file_scrub(facts, workspace).run(lambda: True)
-    monkeypatch.setattr(digests, "integrity_sha256_stream", hashed)
+    monkeypatch.setattr(digests, "integrity_blake3_stream", hashed)
     journal = workspace / facts.FILE_TRUST
     assert facts._SCRUB_DISCARDED in journal.read_text(encoding="utf-8")  # within its bound
     fresh = target.with_name("fresh.parquet")
@@ -1677,8 +2069,8 @@ def _discard_survives_compaction(facts, target, clock, tmp_path, monkeypatch) ->
     assert "gone.parquet" not in text and facts._SCRUB_DISCARDED not in text  # compacted
     facts.release_file_facts(workspace)
     facts.keep_file_facts(workspace)
-    assert facts.file_fact(target, "sha256") is None  # the discard holds across the reopen
-    return facts.file_sha256(target)
+    assert facts.file_fact(target, "digest") is None  # the discard holds across the reopen
+    return facts.verified_file_digest(target)
 
 
 def _failed_replace_stays_due(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1706,7 +2098,7 @@ def _failed_replace_stays_due(facts, target, clock, tmp_path, monkeypatch) -> st
     assert [name for name in os.listdir(journal.parent) if name.endswith(".partial")] == []
     assert scrub.run(lambda: True)  # still due: the retry compacts
     assert "gone.parquet" not in journal.read_text(encoding="utf-8")
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -1731,13 +2123,31 @@ def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
     assert probes == []
     assert _file_scrub(facts, workspace).run(lambda: True)
     assert "outside.parquet" not in journal.read_text(encoding="utf-8")
-    return facts.file_sha256(target)
+    return facts.verified_file_digest(target)
 
 
 # Each input, the trust record's hashes it costs (a writer's hash of the file it renamed into
-# place included, backup's own hashlib digest not) and the digest its last read gives.
+# place included, and backup's single BLAKE3 proof) and the digest its last read gives.
 _TRUST_TABLE = {
     "write then read": (_write_then_read, 1, _ONE),
+    "a request reads the same file twice": (
+        partial(_request_file_observations, form="repeat"),
+        1,
+        _ONE,
+    ),
+    "a request reads after a write": (partial(_request_file_observations, form="write"), 3, _TWO),
+    "a request reads rewritten bytes under the same mtime": (
+        partial(_request_file_observations, form="rewrite"),
+        2,
+        _TWO,
+    ),
+    "two concurrent requests": (partial(_request_file_observations, form="concurrent"), 1, _ONE),
+    "a new request after restart": (partial(_request_file_observations, form="restart"), 1, _ONE),
+    "full proof within a request": (
+        partial(_request_file_observations, form="full-proof"),
+        2,
+        _ONE,
+    ),
     "read twice": (_read_twice, 1, _ONE),
     "bytes changed, same size, mtime inside the racy tick": (_racy_rewrite, 2, _TWO),
     "mtime changed": (_mtime_changed, 2, _ONE),
@@ -1746,7 +2156,7 @@ _TRUST_TABLE = {
     "copied to another root": (_copied_root, 2, _ONE),
     "a writer's digest of bytes the path does not hold": (_foreign_write, 2, _ONE),
     "edited in place while its writer hashes it": (_edited_while_hashed, 2, _TWO),
-    "backup": (_backup, 3, _TWO),
+    "backup": (_backup, 4, _TWO),
     "scrub detects a settled changed stamp": (_scrubbed_rewrite, 3, _TWO),
     "scrub interruption leaves no stale journal on restart": (_scrub_interrupted_append, 4, _TWO),
     "scrub yields between files and keeps its period": (_scrub_yields_between_files, 7, _ONE),
@@ -1807,11 +2217,11 @@ def test_a_files_digest_outlives_its_process_for_the_lease_holders_workspace(
         facts.keep_file_facts(workspace)  # the next process: only the writer's journal
         calls = _counted_hashes(monkeypatch)
         assert facts.sealed_file_holds(target, _ONE)
-        assert facts.file_fact(target, "sha256") == _ONE
+        assert facts.file_fact(target, "digest") == _ONE
         assert calls == []
         journal = workspace / facts.FILE_TRUST
         line = journal.read_bytes().splitlines(keepends=True)[-1]
-        malformed = [*json.loads(line)[:-1], ""]  # the held stamp, with no SHA-256
+        malformed = [*json.loads(line)[:-1], ""]  # the held stamp, with an invalid digest role
         journal.write_text(
             json.dumps([target.relative_to(workspace).as_posix(), "sealed-sha256", _ONE])
             + "\n"
@@ -1821,8 +2231,8 @@ def test_a_files_digest_outlives_its_process_for_the_lease_holders_workspace(
         )
         facts.release_file_facts(workspace)
         facts.keep_file_facts(workspace)
-        assert facts.file_fact(target, "sha256") is None
-        assert facts.file_sha256(target) == _ONE
+        assert facts.file_fact(target, "digest") is None
+        assert facts.verified_file_digest(target) == _ONE
         assert len(calls) == 1
         with journal.open("ab") as stream:
             stream.write(line * 1100)
@@ -1832,7 +2242,7 @@ def test_a_files_digest_outlives_its_process_for_the_lease_holders_workspace(
         assert journal.stat().st_size == before  # the load reads it; its idle job compacts it
         assert _file_scrub(facts, workspace).run(lambda: True)
         assert journal.stat().st_size < before
-        assert facts.file_fact(target, "sha256") == _ONE
+        assert facts.file_fact(target, "digest") == _ONE
 
 
 @pytest.mark.proves("workspace_runtime.changed_file_ends_its_fact")
@@ -1843,23 +2253,23 @@ def test_a_value_derived_from_a_files_bytes_is_kept_by_their_digest(
     rewrite, or a forced index collision, finds none; an unreadable stamp still hashes."""
     with _kept_facts(tmp_path) as (facts, workspace, target):
         clock = _Clock(facts, monkeypatch)
-        facts.record_file_fact(target, "columns", "a" * 64)
+        facts.record_file_fact(target, "columns", "blake3:" + "a" * 64)
         assert facts.file_fact(target, "columns") is None
-        facts.record_file_fact(target, "columns", "a" * 64, written=True)
-        assert facts.file_fact(target, "columns") == "a" * 64
+        facts.record_file_fact(target, "columns", "blake3:" + "a" * 64, written=True)
+        assert facts.file_fact(target, "columns") == "blake3:" + "a" * 64
         facts.release_file_facts(workspace)
         facts.keep_file_facts(workspace)
-        assert facts.file_fact(target, "columns") == "a" * 64
+        assert facts.file_fact(target, "columns") == "blake3:" + "a" * 64
         copy = target.with_name("copy.parquet")
         copy.write_bytes(target.read_bytes())
-        assert facts.file_fact(copy, "columns") == "a" * 64
+        assert facts.file_fact(copy, "columns") == "blake3:" + "a" * 64
         original = target.stat()
         target.write_bytes(b"two")
         os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns))
         clock.settle(target)
         assert facts.file_fact(target, "columns") is None
         monkeypatch.setattr(facts, "change_xxh3_128_hex", lambda _data: "0" * 32)
-        facts.record_file_fact(target, "columns", "b" * 64, written=True)
+        facts.record_file_fact(target, "columns", "blake3:" + "b" * 64, written=True)
         target.write_bytes(b"one")
         clock.settle(target)
         assert facts.file_fact(target, "columns") is None
@@ -1869,5 +2279,5 @@ def test_a_value_derived_from_a_files_bytes_is_kept_by_their_digest(
 
         with monkeypatch.context() as blocked, collect() as timing:
             blocked.setattr(digests.os, "fstat", unavailable)
-            assert facts.file_sha256(target) == _ONE
+            assert facts.verified_file_digest(target) == _ONE
         assert any(row["detail"] == "file_stamp_unavailable" for row in timing.rows())

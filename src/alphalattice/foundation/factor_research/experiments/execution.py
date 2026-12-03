@@ -29,13 +29,14 @@ through it. The two meet only at the Host, which installs both.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 import pyarrow as pa
 
+from alphalattice.foundation.causal_outcomes.execution.methods import ExecutionOutcomeMethodSeal
 from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     build_factor_evidence_policy,
 )
@@ -46,7 +47,9 @@ from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
     FactorExperimentCompiler,
     FactorInventoryEntry,
+    FactorOutcomePreparation,
     factor_execution_input_hash,
+    factor_horizon,
     factor_inventory_from_panel_manifest,
 )
 from alphalattice.foundation.factor_research.experiments.development_evidence import (
@@ -89,9 +92,13 @@ class FactorFeatureReader(Protocol):
 
 
 class FactorOutcomeReader(Protocol):
+    """The causal outcome read seam the deterministic program already expects."""
+
     def read_development_schedule(self, manifest_ref: str) -> pa.Table: ...
 
-    """The causal outcome read seam the deterministic program already expects."""
+    def resolve_method_seal(self, snapshot_hash: str) -> ExecutionOutcomeMethodSeal:
+        """Resolve the installed method authority of the published outcome."""
+        ...
 
     def load_manifest(self, snapshot_hash: str) -> Any: ...
 
@@ -167,12 +174,17 @@ class FactorExperimentExecutor:
         walk_forward_policy: Any | None = None,
         evidence_policy: Any | None = None,
         redundancy_policy: Any | None = None,
+        outcome_preparation: FactorOutcomePreparation | None = None,
+        prepare_outcome: Callable[[], tuple[str, str]] | None = None,
     ) -> None:
+        """Bind the admitted panel, policies, and the outcome source for Factor execution."""
         self._panel_manifest = dict(panel_manifest)
         self._feature_reader = feature_reader
         self._outcome_reader = outcome_reader
         self._outcome_snapshot_hash = outcome_snapshot_hash
         self._outcome_manifest_ref = outcome_manifest_ref
+        self._outcome_preparation = outcome_preparation
+        self._prepare_outcome = prepare_outcome
         self._frozen_at = frozen_at
         # Production defaults unless the composer states otherwise. Supplied
         # rather than hardcoded because these policies encode *cross-section
@@ -209,17 +221,29 @@ class FactorExperimentExecutor:
         )
         if not sessions:
             raise AuthoringError("factor_research.development_sessions_absent")
-        selected = set(sessions)
-        schedule = [
-            row
-            for row in self._outcome_reader.read_development_schedule(
-                self._outcome_manifest_ref
-            ).to_pylist()
-            if row["formation_session"] in selected
-        ]
-        if {row["formation_session"] for row in schedule} != selected:
-            raise AuthoringError("factor_research.development_outcome_support_incomplete")
-        available_through = max(row["holding_end_session"] for row in schedule)
+        if self._prepare_outcome is not None:
+            # The installed recipe enters on the next common session. Its last
+            # development label matures on the admitted calendar, before the sealed tail.
+            exit_index = (
+                panel_sessions.index(sessions[-1])
+                + 1
+                + self._target_policy.prediction_horizon_sessions
+            )
+            if exit_index >= len(panel_sessions):
+                raise AuthoringError("factor_research.development_outcome_support_incomplete")
+            available_through = panel_sessions[exit_index]
+        else:
+            selected = set(sessions)
+            schedule = [
+                row
+                for row in self._outcome_reader.read_development_schedule(
+                    self._outcome_manifest_ref
+                ).to_pylist()
+                if row["formation_session"] in selected
+            ]
+            if {row["formation_session"] for row in schedule} != selected:
+                raise AuthoringError("factor_research.development_outcome_support_incomplete")
+            available_through = max(row["holding_end_session"] for row in schedule)
         if available_through > self._frozen_at.date():
             raise AuthoringError(
                 f"research_experiment.outcomes_after_declared_cutoff:"
@@ -254,6 +278,7 @@ class FactorExperimentExecutor:
                     self._redundancy_policy,
                 )
             ),
+            outcome_preparation=self._outcome_preparation,
         )
 
     @staticmethod
@@ -287,11 +312,17 @@ class FactorExperimentExecutor:
         output_workspace: Path,
         recorder: NumericalCallRecorder | None = None,
     ) -> DeskExecutionResult:
+        """Run the sealed Factor study and retain its horizon-specific evidence."""
         if (
             authority.execution_input_binding_hash is not None
             and authority.execution_input_binding_hash != self.execution_input_binding_hash
         ):
             raise AuthoringError("factor_research.execution_input_binding_mismatch")
+        section = document.get("factor")
+        if not isinstance(section, dict):
+            raise AuthoringError("factor_research.authoring_section_missing")
+        if factor_horizon(section) != self._target_policy.prediction_horizon_sessions:
+            raise AuthoringError("factor_research.program_horizon_mismatch")
         envelope_document = document.get("experiment")
         if not isinstance(envelope_document, dict):
             raise AuthoringError("research_authoring.experiment_section_missing")
@@ -328,11 +359,18 @@ class FactorExperimentExecutor:
         # reasonably assume the selection narrowed the statistics, and it does not.
         context_factor_ids = tuple(entry.factor_id for entry in self._inventory)
         selected_factor_ids = self._selected_factor_ids(document, context_factor_ids)
+        if self._prepare_outcome is not None:
+            outcome_snapshot_hash, outcome_manifest_ref = self._prepare_outcome()
+        else:
+            outcome_snapshot_hash, outcome_manifest_ref = (
+                self._outcome_snapshot_hash,
+                self._outcome_manifest_ref,
+            )
         spec = build_factor_research_program_spec(
             feature_panel_snapshot_hash=authority.panel_snapshot_hash,
             feature_panel_manifest_ref=authority.panel_manifest_ref,
-            causal_outcome_snapshot_hash=self._outcome_snapshot_hash,
-            causal_outcome_manifest_ref=self._outcome_manifest_ref,
+            causal_outcome_snapshot_hash=outcome_snapshot_hash,
+            causal_outcome_manifest_ref=outcome_manifest_ref,
             factor_ids=context_factor_ids,
             frozen_at=self._frozen_at,
             target_policy=self._target_policy,
@@ -378,8 +416,9 @@ class FactorExperimentExecutor:
             ),
             feature_panel_snapshot_hash=authority.panel_snapshot_hash,
             feature_panel_manifest_ref=authority.panel_manifest_ref,
-            causal_outcome_snapshot_hash=self._outcome_snapshot_hash,
-            causal_outcome_manifest_ref=self._outcome_manifest_ref,
+            causal_outcome_snapshot_hash=outcome_snapshot_hash,
+            causal_outcome_manifest_ref=outcome_manifest_ref,
+            outcome_preparation=self._outcome_preparation,
             # The four policies the deterministic program was actually run under,
             # taken from the spec that ran rather than from this executor's
             # constructor state, so the binding cannot describe a configuration

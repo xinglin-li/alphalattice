@@ -191,15 +191,16 @@ class ResearchUpdateAutomation:
         """
         current = None
         seen: set[str] = set()
-        while True:
-            parent = None if current is None else current.content_hash
-            value = self.index.open(_AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", parent]))
-            if value is None:
-                return current
+        parent = None
+        while (
+            value := self.index.open(_AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", parent]))
+        ) is not None:
             if value.previous_hash != parent or value.content_hash in seen:
                 raise ValueError("research_update.automation_lineage_invalid")
             seen.add(value.content_hash)
             current = value
+            parent = value.content_hash
+        return current
 
     def readback(self) -> dict[str, object]:
         """Read scheduling status, admission, last attempt and maintenance failure.
@@ -588,7 +589,9 @@ def dated_plan(
             return {**refused(code), "next_requests": latest}
         if named is None or code != "research_update.target_not_completed":
             raise
-        timing = {k: named[k] for k in ("information_available_at", "reading") if k in named}
+        timing: dict[str, object] = {
+            k: named[k] for k in ("information_available_at", "reading") if k in named
+        }
         dated = {**offer, "positions_date": request.positions_date}
         return {**refused(code), **timing, "next_requests": {"plan": dated}}
     target = answer.get("target_session")

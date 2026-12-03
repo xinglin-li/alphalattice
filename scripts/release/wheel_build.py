@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -12,14 +12,21 @@ from pathlib import Path
 from setuptools.command.build_py import build_py
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
-from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.capabilities.domain_contracts import runtime_resources, spawn  # noqa: E402
+from alphalattice.kernel.identity import integrity_blake3_path  # noqa: E402
 
-MANIFEST = ROOT / "config/release/runtime-resources.json"
+MANIFEST = ROOT / runtime_resources.RUNTIME_MANIFEST
 
 
 def runtime_requirements(root: Path = ROOT) -> str:
-    """Export the accepted runtime lock for installing either command leg."""
+    """Export the accepted runtime lock, then the retrieval additions it lacks.
+
+    Every documented launcher passes this file, so its environment holds the retrieval runtime
+    from the start and first use offers no setup. A package both files pin keeps the lock's
+    version: the lock is what CI and the development replay run.
+    """
     result = spawn.run(
         [
             "uv",
@@ -38,7 +45,18 @@ def runtime_requirements(root: Path = ROOT) -> str:
         capture_output=True,
         check=True,
     )
-    return result.stdout
+    locked = {_name(line) for line in result.stdout.splitlines() if line[:1].isalnum()}
+    additions = (root / "config" / "requirements-retrieval.lock").read_text(encoding="utf-8")
+    added = [line for line in additions.splitlines() if line.strip() and _name(line) not in locked]
+    return result.stdout + "".join(line + "\n" for line in added)
+
+
+def _name(requirement: str) -> str:
+    """A requirement line's project name, normalized as PEP 503 compares names."""
+    found = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+    if found is None:
+        raise ValueError(f"wheel.requirement_unreadable:{requirement}")
+    return re.sub(r"[-_.]+", "-", found.group(1)).lower()
 
 
 def runtime_overrides(root: Path = ROOT) -> str:
@@ -49,18 +67,11 @@ def runtime_overrides(root: Path = ROOT) -> str:
 
 def resource_files(root: Path = ROOT) -> tuple[str, ...]:
     """Enumerate the distribution's exact external resource inputs deterministically."""
-    document = json.loads((root / MANIFEST.relative_to(ROOT)).read_text(encoding="utf-8"))
-    paths = set(document["files"]) | set(document["host_declarations"])
-    for directory in document["directories"]:
-        paths.update(
-            path.relative_to(root).as_posix()
-            for path in (root / directory).rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts
-        )
-    for path in sorted(paths):
-        if not (root / path).is_file():
+    paths = runtime_resources.external_resource_files(root)
+    for path in paths:
+        if not runtime_resources.resource_path(root, path).is_file():
             raise FileNotFoundError(f"wheel.runtime_resource_missing:{path}")
-    return tuple(sorted(paths))
+    return paths
 
 
 class BuildPy(build_py):
@@ -68,6 +79,13 @@ class BuildPy(build_py):
 
     def run(self) -> None:
         if not self.editable_mode:
+            from scripts.build_local_web_ui import render_outputs, stale_outputs
+
+            if stale := stale_outputs(render_outputs()):
+                raise ValueError(
+                    f"local_web.assets_stale: {', '.join(stale)}. "
+                    "Run python scripts/build_local_web_ui.py --product before building the wheel."
+                )
             staging = Path(self.build_lib).resolve() / "alphalattice"
             if not staging.is_relative_to((ROOT / "build").resolve()):
                 raise ValueError("wheel.staging_path_outside_build")
@@ -83,7 +101,7 @@ class BuildPy(build_py):
             shutil.copyfile(ROOT / relative, destination)
         document = json.loads(MANIFEST.read_text(encoding="utf-8"))
         hashes = {
-            path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            path: integrity_blake3_path(ROOT / path)
             for path in sorted(document["development_source_hashes"])
         }
         (target / "config/release/source-hashes.json").write_text(

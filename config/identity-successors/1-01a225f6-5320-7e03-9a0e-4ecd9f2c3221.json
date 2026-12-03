@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c6fe852269a482808cfd6e9b2e4206a1de3113164ae26706bd950e5916507561",
+   "successor": "blake3:549e67563f5bbe77b53ef624f68a00e5d49e1d7e6b0bca4b5e57d6027339195a",
+   "change": "Windows first use waits out a file another program briefly holds",
+   "reason": "The review repair keeps the first signing's design: a held index file is waited out with its whole commit batch through the one bounded retry owner, and a held file's cause keeps its path; the workspace preparation role moves by source only, since a rename or commit that succeeds writes the same bytes and the retry runs only on a refusal"
+  }
+ ]
+}

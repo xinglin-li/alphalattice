@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import replace
 from datetime import date
@@ -134,69 +135,118 @@ def _project(
 
 def admit_factor_surface(surface: FactorIdiosyncraticRiskSurface) -> FactorIdiosyncraticRiskSurface:
     """Root all three native factor blocks before publishing the model's sealed profile."""
+    return admit_factor_surfaces([surface])[0]
+
+
+def admit_factor_surfaces(
+    surfaces: Sequence[FactorIdiosyncraticRiskSurface],
+) -> list[FactorIdiosyncraticRiskSurface]:
+    """Root every surface's three native factor blocks as one catalog snapshot, then publish each
+    model's sealed profile; the surfaces of one recipe, in order, each as `admit_factor_surface`
+    returns it."""
     import pyarrow as pa  # lazy: construct Arrow rows only at catalog admission
 
     from alphalattice.foundation.data_layer.store import Derivation  # lazy: catalog writes only
 
+    if not surfaces:
+        return []
     port = history.store()
     opened = history.opened_log()
     if port is None or opened is None:
         raise RiskDecompositionError("data_layer.history_unavailable")
-    surface.verify_content()
+    for surface in surfaces:
+        surface.verify_content()
     log, workspace = opened
-    listings = [world_listing(item) for item in surface.ordered_listing_ids]
-    risk_history.require_risk_listings(listings)
-    names = [f"risk/sector/{item}" for item in surface.ordered_factor_ids]
-    for name in names:
+    listing_keys = dict.fromkeys(
+        item for surface in surfaces for item in surface.ordered_listing_ids
+    )
+    listed = {item: world_listing(item) for item in listing_keys}
+    risk_history.require_risk_listings(list(dict.fromkeys(listed.values())))  # first seen order
+    factor_keys = dict.fromkeys(item for surface in surfaces for item in surface.ordered_factor_ids)
+    names = {item: f"risk/sector/{item}" for item in factor_keys}
+    for name in names.values():
         history.define("factor", name, "A sector factor of the installed Risk decomposition.")
     with log.reading() as con:
-        lineages = [project.lineage(con, "factor", name) for name in names]
-    if any(value is None for value in lineages):
+        found = {item: project.lineage(con, "factor", name) for item, name in names.items()}
+    if any(value is None for value in found.values()):
         raise RiskDecompositionError("data_layer.lineage_unregistered")
-    factor_ids = [str(item) for item in lineages]
+    lineage = {item: str(value) for item, value in found.items()}
 
+    blocks: dict[str, list[Any]] = {"factor_cov": [], "factor_loading": [], "specific_risk": []}
+    for surface in surfaces:
+        listings = pa.array(
+            [listed[item] for item in surface.ordered_listing_ids], type=pa.string()
+        )
+        factor_ids = pa.array(
+            [lineage[item] for item in surface.ordered_factor_ids], type=pa.string()
+        )
+        n, k = len(listings), len(factor_ids)
+        factors = np.arange(k)
+        factor_columns = factor_ids.take(np.tile(factors, k))
+        recipe = pa.scalar(surface.recipe_hash, type=pa.string())
+        digest = pa.scalar(surface.producer_identity, type=pa.string())
+        day = pa.scalar(surface.formation_session, type=pa.date32())
+        for target, axis, values in (
+            (
+                "factor_cov",
+                {"factor_i": factor_ids.take(np.repeat(factors, k)), "factor_j": factor_columns},
+                surface.factor_covariance,
+            ),
+            (
+                "factor_loading",
+                {
+                    "listing_id": listings.take(np.repeat(np.arange(n), k)),
+                    "factor": factor_ids.take(np.tile(factors, n)),
+                },
+                surface.exposures,
+            ),
+            ("specific_risk", {"listing_id": listings}, surface.idiosyncratic_variance),
+        ):
+            count = values.size
+            blocks[target].append(
+                pa.table(
+                    {
+                        "recipe_key": pa.repeat(recipe, count),
+                        "input_digest": pa.repeat(digest, count),
+                        "as_of": pa.repeat(day, count),
+                        **axis,
+                        "value": values.ravel(),
+                    }
+                )
+            )
     parts = pa.table(
         {
-            "part": [surface.formation_session.isoformat()],
-            "input_digest": [surface.producer_identity],
+            "part": [surface.formation_session.isoformat() for surface in surfaces],
+            "input_digest": [surface.producer_identity for surface in surfaces],
         }
     )
-    derivations: list[Derivation] = []
-    n, k = len(listings), len(factor_ids)
-    for target, axis, values in (
-        (
-            "factor_cov",
-            {"factor_i": np.repeat(factor_ids, k), "factor_j": np.tile(factor_ids, k)},
-            surface.factor_covariance,
-        ),
-        (
-            "factor_loading",
-            {"listing_id": np.repeat(listings, k), "factor": np.tile(factor_ids, n)},
-            surface.exposures,
-        ),
-        ("specific_risk", {"listing_id": listings}, surface.idiosyncratic_variance),
-    ):
-        count = values.size
-        rows = pa.table(
-            {
-                "recipe_key": [surface.recipe_hash] * count,
-                "input_digest": [surface.producer_identity] * count,
-                "as_of": pa.array([surface.formation_session] * count, type=pa.date32()),
-                **axis,
-                "value": values.ravel(),
-            }
-        )
-        derivations.append(Derivation(target, rows, surface.recipe_hash, parts, compute_ms=0))
+    recipe = surfaces[0].recipe_hash
+    derivations = [
+        Derivation(target, pa.concat_tables(tables), recipe, parts, compute_ms=0)
+        for target, tables in blocks.items()
+    ]
     written = port.derive_set(derivations, rooted_by=workspace)
+    admitted = list(surfaces)
     # A retry can reuse held rows, so verify those coordinates before publishing.
     if written != [len(item.rows) for item in derivations]:
-        surface = _project(surface, factor_ids)
+        admitted = [
+            _project(surface, [lineage[item] for item in surface.ordered_factor_ids])
+            for surface in surfaces
+        ]
     history.define(
         "artifact_type",
         _FACTOR_PROFILE,
         "A sealed native Risk factor model.",
         {"storage": "none", "measures": []},
     )
+    for surface in admitted:
+        _record_profile(surface, [lineage[item] for item in surface.ordered_factor_ids])
+    history.flush()
+    return admitted
+
+
+def _record_profile(surface: FactorIdiosyncraticRiskSurface, factor_ids: list[str]) -> None:
+    """Publish one admitted model's sealed profile, once per producer identity."""
     history.record_new(
         _PROFILE,
         (surface.producer_identity, _FACTOR_PROFILE),
@@ -228,13 +278,12 @@ def admit_factor_surface(surface: FactorIdiosyncraticRiskSurface) -> FactorIdios
         version=project.ARTIFACT_PROFILE_TEXT_VERSION,
         node="host",
     )
-    history.flush()
-    return surface
 
 
 class _CatalogFactorSurfaces:
     read = staticmethod(read_factor_surface)
     admit = staticmethod(admit_factor_surface)
+    admit_all = staticmethod(admit_factor_surfaces)
 
 
 _CATALOG_FACTOR_SURFACES = _CatalogFactorSurfaces()

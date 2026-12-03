@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a8f585341192fc911bc71246bfcb317ffaa731d3a91316452b662da9150612ff",
+   "successor": "blake3:c25ca6167780702a027d63cde74460ef104099a7e1ed1fb118a5865eed2d2799",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:551e4aff494ded6f50a7310820d9c19a4bd42439e2d45b5289dd55449af24abb",
+   "successor": "blake3:51ec3910084e618d1cea8d726a6c9f3a8dfaad18d54568ca84e94e4b8d4d43f7",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7b6cebba9ea35eb05dfc622b39315e3900df726a33991843992ba27833251b0b",
+   "successor": "blake3:32bed1e3d3ac3276c941274f90f276e8eba40f25bcd8c5859d375f991c91f852",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:adebb62501a2765a240c6aab82731e9ec68d51348d48fe1e9d02b2c08b18f0e6",
+   "successor": "blake3:92e51bf388d6c393b3154c55b143c736a3b03c7224423fa3f9d79e9550c8d9d7",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:c5d9956a2469cba0fe37e63bdad54122a65c326c454e33e70608cae4a84b1a5a",
+   "successor": "blake3:f6ce6e0beadcae6401f000b8348ee76a976e609f12f5fc7dacadbbca976e371e",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:c5d9956a2469cba0fe37e63bdad54122a65c326c454e33e70608cae4a84b1a5a",
+   "successor": "blake3:f6ce6e0beadcae6401f000b8348ee76a976e609f12f5fc7dacadbbca976e371e",
+   "change": "Daily updates recover after upgrade and preserve existing books",
+   "reason": "Equal values: an upgraded workspace's data update replans, resumes its stopped Task and publishes again, and the year-end and recovery journeys read the settled universe the workspace admits. Six roles take new implementation identities only because the changed readers are in their closures, and no catalog is rewritten. A clean replay compared 47,371 records across 11 listing families, all equal, with both terminal answers equal."
+  }
+ ]
+}

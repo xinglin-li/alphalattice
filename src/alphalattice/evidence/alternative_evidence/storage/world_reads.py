@@ -11,16 +11,17 @@ the workspace's own source-object store answers, as 0.2.7 did.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.domain.serialization import sha256_hex
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import data_root
-from alphalattice.kernel.identity import identity_blake3, integrity_blake3
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_blake3
 
 from ..sources.contracts import (
     AcquiredEvidenceDocument,
@@ -35,16 +36,16 @@ WORLD_OBJECT: Final = b"alphalattice-source-object world 1\n"
 def workspace_body(
     path: Path, reference: AcquiredEvidenceDocumentReference, *, root: Path | None = None
 ) -> bytes:
-    """Read a legacy object or its world locator at the same sealed SHA-256 address."""
+    """Read the original object or its world locator at the sealed BLAKE3 address."""
     stored = path.read_bytes()
     if stored.startswith(WORLD_OBJECT) and (
-        len(stored) != reference.content_bytes or sha256_hex(stored) != reference.content_sha256
+        len(stored) != reference.content_bytes or blake3_digest(stored) != reference.content_digest
     ):
         if root is None:
             port = serving()
             root = data_root() if port is None else port.root
         stored = locator_body(stored, root)
-    return source_object_bytes(stored, reference.content_sha256, reference.content_bytes)
+    return source_object_bytes(stored, reference.content_digest, reference.content_bytes)
 
 
 def locator_body(locator: bytes, root: Path) -> bytes:
@@ -82,7 +83,7 @@ exact bytes."""
 
 def visible(port: Any, cutoff_us: int) -> frozenset[tuple[str, str]]:
     """World document versions visible at the cutoff, before retrieval candidate selection."""
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         rows = cursor.execute(
             "SELECT CAST(doc_id AS VARCHAR), CAST(version_id AS VARCHAR) FROM evidence_doc_asof(?)",
             [cutoff_us],
@@ -93,7 +94,7 @@ def visible(port: Any, cutoff_us: int) -> frozenset[tuple[str, str]]:
 def identity(port: Any, content: bytes, cutoff_us: int) -> tuple[str, str, int]:
     """Find the world-minted document and version for admitted bytes visible at the cutoff."""
     body_digest = identity_blake3(content).hexdigest()
-    with closing(port.lake.cursor()) as cursor:
+    with closing(storage.cursor(port.lake)) as cursor:
         rows = cursor.execute(
             "SELECT CAST(doc_id AS VARCHAR), CAST(version_id AS VARCHAR), epoch_us(known_asof)"
             " FROM evidence_doc_asof(?) WHERE doc_digest = ? AND byte_count = ?",
@@ -110,12 +111,14 @@ def identity(port: Any, content: bytes, cutoff_us: int) -> tuple[str, str, int]:
 
 def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
     """Read the exact world document version visible at the cutoff, with no workspace fallback."""
-    with closing(port.lake.cursor()) as cursor:
-        row = cursor.execute(
-            "SELECT doc_digest, byte_count FROM evidence_doc_asof(?)"
-            " WHERE doc_id = ?::UUID AND version_id = ?::UUID",
-            [cutoff_us, doc_id, version_id],
-        ).fetchone()
+    with closing(storage.cursor(port.lake)) as cursor:
+        row = storage.first(
+            cursor.execute(
+                "SELECT doc_digest, byte_count FROM evidence_doc_asof(?)"
+                " WHERE doc_id = ?::UUID AND version_id = ?::UUID",
+                [cutoff_us, doc_id, version_id],
+            )
+        )
     if row is None:
         raise DataError(
             f"world evidence document {doc_id}@{version_id} is not known at {cutoff_us}",
@@ -131,32 +134,63 @@ def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
     return content
 
 
-def body(port: Any, reference: AcquiredEvidenceDocumentReference, as_of: datetime) -> Served:
-    """The reference's original bytes as world knew them at `as_of`: the version of its source
-    document whose body is the reference's own (its length and SHA-256), known by then. A
-    reference names exact bytes, so a version known later does not hide the one a sealed
-    selection read. A document admitted from a reference sealed before its name was recorded, or
-    read by one, matches by its accession and its bytes."""
-    named = reference.source_document_name is not None
-    with closing(port.lake.cursor()) as cursor:  # its own: units read at once
-        versions = cursor.execute(
-            f"SELECT doc_digest, {KNOWN} AS known"
-            " FROM lake.world.evidence_doc d WHERE provider_id = ? AND byte_count = ?"
-            " AND (source_ref IN (?, ?) OR starts_with(source_ref, ?))"
-            " ORDER BY known DESC, known_asof DESC",
+Versions = tuple[tuple[str, bool], ...]
+"""A reference's candidate bodies in world: each version's body digest and whether world knew it by
+the cutoff, known ones first, then the latest known."""
+
+
+def versions(
+    port: Any, references: Sequence[AcquiredEvidenceDocumentReference], as_of: datetime
+) -> tuple[Versions, ...]:
+    """Each reference's candidate versions, in order, from one statement for them all: a version of
+    its source document with the reference's byte count. A document admitted from a reference
+    sealed before its name was recorded, or read by one, matches by its accession."""
+    if not references:
+        return ()
+    with closing(storage.cursor(port.lake)) as cursor:  # its own: units read at once
+        rows = cursor.execute(
+            f"SELECT w.i, d.doc_digest, {KNOWN} AS known FROM lake.world.evidence_doc d JOIN"
+            " (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS provider,"
+            " unnest(?::BIGINT[]) AS size, unnest(?::VARCHAR[]) AS ref,"
+            " unnest(?::VARCHAR[]) AS revision, unnest(?::VARCHAR[]) AS prefix) w"
+            " ON d.provider_id = w.provider AND d.byte_count = w.size"
+            " AND (d.source_ref IN (w.ref, w.revision) OR starts_with(d.source_ref, w.prefix))"
+            " ORDER BY w.i, known DESC, d.known_asof DESC",
             [
                 as_of,
-                port.log.lineage("provider", reference.source_name),
-                reference.content_bytes,
-                source_ref(reference),
-                reference.revision,  # admitted from a reference without its document's name
-                "\n" if named else f"{reference.revision}/",  # no source_ref starts with a newline
+                list(range(len(references))),
+                [str(port.log.lineage("provider", value.source_name)) for value in references],
+                [value.content_bytes for value in references],
+                [source_ref(value) for value in references],
+                # admitted from a reference without its document's name
+                [value.revision for value in references],
+                # no source_ref starts with a newline
+                [
+                    "\n" if value.source_document_name is not None else f"{value.revision}/"
+                    for value in references
+                ],
             ],
         ).fetchall()
+    found: list[list[tuple[str, bool]]] = [[] for _ in references]
+    for index, digest, known in rows:
+        found[index].append((digest, known))
+    return tuple(tuple(candidates) for candidates in found)
+
+
+def body(
+    port: Any,
+    reference: AcquiredEvidenceDocumentReference,
+    as_of: datetime,
+    found: Versions | None = None,
+) -> Served:
+    """The reference's original bytes as world knew them at `as_of`: the version of its source
+    document whose body is the reference's own, known by then. A reference names exact bytes, so
+    a version known later does not hide the one a sealed selection read. `found` is its `versions`
+    read with others' in one statement; without it, this read makes its own."""
     held = False
-    for digest, known in versions:
+    for digest, known in versions(port, (reference,), as_of)[0] if found is None else found:
         content = _blob(port.root / "blobs" / digest)
-        if sha256_hex(content) != reference.content_sha256:
+        if blake3_digest(content) != reference.content_digest:
             continue  # another version's body, of the same length
         if known:
             return Served(content, True)
@@ -169,12 +203,14 @@ def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
     False when world holds it but learned it only later, None when world does not hold it. A
     body world admitted once under another source is that same document's body (one row per
     digest), so its availability is the one that row carries."""
-    with closing(port.lake.cursor()) as cursor:
-        held, knew = cursor.execute(
-            f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
-            " FROM lake.world.evidence_doc d WHERE doc_digest = ?",
-            [as_of, identity_blake3(content).hexdigest()],
-        ).fetchone()
+    with closing(storage.cursor(port.lake)) as cursor:
+        held, knew = storage.first(
+            cursor.execute(
+                f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
+                " FROM lake.world.evidence_doc d WHERE doc_digest = ?",
+                [as_of, identity_blake3(content).hexdigest()],
+            )
+        )
     return bool(knew) if held else None
 
 

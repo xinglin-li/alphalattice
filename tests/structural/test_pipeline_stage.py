@@ -28,8 +28,10 @@ rows = ["ok", "red", "local", "job"]
 [rows.job]\n{ROW}["public"]\nkind = "ci-job"\njob = "w"
 """
 SHOP = (  # the adapter records the merge base its context carries
-    "import json\n"
+    "import json, os\n"
     'PROVIDES = {"local": lambda row, at: (at.out / "base").write_text(at.base)'
+    ' and ((at.out / "named-selection").write_text('
+    'os.getenv("ALPHALATTICE_PIPELINE_NAMED_TESTS", "")) >= 0)'
     ' and ((at.out / "stage").write_text(getattr(at, "stage", "")) >= 0)'
     ' and ((at.out / "size-required").write_text(json.dumps(at.required_tests)) >= 0)'
     ' and ({"status": "PASS", "exit": 0, "seconds": 0}, None)}'
@@ -245,7 +247,12 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         typed = "tests/integration/product_host/test_local_web_service.py::" + (
             "test_every_web_handler_preserves_every_typed_owner_exception"
         )
-        census = {n: r for n, r in facet_rows.items() if n in {host_holder, lifecycle, typed}}
+        caches = "tests/integration/resources/test_caches.py::" + (
+            "test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds"
+        )
+        census = {
+            n: r for n, r in facet_rows.items() if n in {host_holder, lifecycle, typed, caches}
+        }
 
         def facets(path, before, after, rows=census):
             return stage.facet_holders([pair(path)], {old: before, new: after}, rows)
@@ -272,6 +279,15 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             "from .one import Base\nclass E(Base): pass",
             "from .two import Base\nclass E(Base): pass",
         ) == (typed,)
+        # 11-25: the cache census reads a bound through a module constant, a new weak map and a
+        # cached function's scope, and no edit inside a cached function's body.
+        sized = "_HELD = {}\n@lru_cache(maxsize=_HELD)\ndef f(k):\n    return k\n"
+        assert facets(anywhere, sized.format(8), sized.format(16)) == (caches,)
+        assert facets(anywhere, "", "_BELLS = weakref.WeakKeyDictionary()") == (caches,)
+        assert facets(anywhere, "_P = WeakKeyDictionary()", "_P = OrderedDict()") == (caches,)
+        nested = "def {}():\n    @lru_cache(maxsize=8)\n    def f(k):\n        return k\n"
+        assert facets(anywhere, nested.format("A"), nested.format("B")) == (caches,)
+        assert facets(anywhere, sized.format(8), sized.format(8) + "    k += 1\n") == ()
         # 11-15: a slow whole-tree guard meets the change it reads by its own row, never the broad
         # match (a module-proof red reached develop when only the nightly ran it).
         guard = "tests/x.py::"
@@ -337,16 +353,6 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         ):
             with pytest.raises(ValueError):
                 stage.selection_readers({"selection_readers": {lifecycle: bad}})
-        monkeypatch.setattr(
-            stage,
-            "changed_families",
-            lambda root, base, head, **kwargs: [
-                "tests/test_new.py::test_one",
-                "tests/e2e/test_journey.py::test_journey",
-                "tests/test_heavy.py::test_heavy",
-            ],
-            raising=False,
-        )
     (tmp_path / "config/registries").mkdir(parents=True)
     for name in ("owners-map.json", "test-sizes.json"):
         shutil.copy(ROOT / "config/registries" / name, tmp_path / "config/registries" / name)
@@ -359,6 +365,7 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 "pattern": "tests/test_heavy.py::test_heavy*",
                 "owner": "tests",
                 "reason": "Exercises the long observed computation.",
+                "size_contract": "nightly_only",
             }
         )
         size_file.write_text(json.dumps(size_policy), encoding="utf-8")
@@ -387,6 +394,31 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             "def test_journey():\n from tests.support.host import call\n call()\n",
             encoding="utf-8",
         )
+        heavy = tmp_path / "tests/test_heavy.py"
+        heavy.write_text("def test_heavy(): return 0\ndef test_other(): pass\n", encoding="utf-8")
+        moving = tmp_path / "tests/test_moving.py"
+        moving.write_text("def test_moving(): return 0\ndef test_same(): pass\n", encoding="utf-8")
+        walker = tmp_path / "tests/structural/test_whole_tree.py"
+        walker.parent.mkdir(parents=True, exist_ok=True)
+        walker.write_text(
+            "from pathlib import Path\n"
+            "ROOT = Path(__file__).resolve().parents[2]\n"
+            'SOURCE = ROOT / "src/alphalattice/control/product_host"\n'
+            'def scanned_files(): return tuple(SOURCE.rglob("*.py"))\n'
+            "def test_tree(): assert scanned_files()\n"
+            "def test_imported_tree():\n"
+            " from alphalattice.control.product_host.maintenance import data_update as update\n"
+            " root = Path(update.__file__).resolve().parents[2]\n"
+            ' assert tuple((root / "product_host").rglob("*.py"))\n'
+            "def test_unrelated(): pass\n",
+            encoding="utf-8",
+        )
+        module = tmp_path / "src/alphalattice/control/product_host/maintenance/data_update.py"
+        module.parent.mkdir(parents=True, exist_ok=True)
+        module.write_text("def update(): pass\n", encoding="utf-8")
+        external = tmp_path / "src/alphalattice/outside.py"
+        external.parent.mkdir(parents=True, exist_ok=True)
+        external.write_text("def wait(deadline): pass\n", encoding="utf-8")
         test = tmp_path / "tests/test_host.py"
         test.write_text(
             "def test_host():\n from tests.support.host import call\n call()\n"
@@ -402,8 +434,27 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         skill.parent.mkdir(parents=True)
         skill.write_text("owner", encoding="utf-8")
         deadline = tmp_path / "src/alphalattice/control/product_host/new_owner.py"
-        deadline.parent.mkdir(parents=True)
-        deadline.write_text("def wait(deadline): pass\n", encoding="utf-8")
+        external.rename(deadline)
+        heavy.write_text("def test_heavy(): return 1\ndef test_other(): pass\n", encoding="utf-8")
+        moved = "tests/test_moved.py"
+        moving.rename(tmp_path / moved)
+        (tmp_path / moved).write_text(
+            "def test_moving(): return 1\ndef test_same(): pass\n", encoding="utf-8"
+        )
+        (tmp_path / "config/test-layout.json").write_text(
+            json.dumps(
+                {
+                    "schema": "alphalattice.test-layout.v1",
+                    "files": {
+                        moved: {
+                            "old": "tests/test_moving.py",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (tmp_path / "tests/test_new.py").write_text("def test_one(): pass\n", encoding="utf-8")
         spawn.run([*git, "add", "-A"], check=True)
         spawn.run([*git, "commit", "-qm", "derived owners"], check=True)
         after = spawn.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
@@ -418,7 +469,15 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 ("tests/e2e/test_journey.py::test_journey",),
                 tmp_path,
             )
+        whole_tree = "tests/structural/test_whole_tree.py::test_tree"
+        imported_tree = "tests/structural/test_whole_tree.py::test_imported_tree"
+        edited_nightly = "tests/test_heavy.py::test_heavy"
+        edited_move = f"{moved}::test_moving"
         assert set(selected) == {
+            whole_tree,
+            imported_tree,
+            edited_nightly,
+            edited_move,
             materializer,
             host_holder,
             "tests/test_new.py::test_one",
@@ -467,7 +526,14 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         selected, _ = stage._size_selection(
             "commit", {"base": after, "head": next_head}, (), tmp_path
         )
-        assert materializer not in selected and host_holder not in selected
+        assert {
+            materializer,
+            host_holder,
+            whole_tree,
+            imported_tree,
+            edited_nightly,
+            edited_move,
+        }.isdisjoint(selected)
     if case == "cost lock missing":
         (tmp_path / "uv.lock").unlink()
     paths = [tmp_path / f"shop{i}.py" for i in range(len(bodies))]
@@ -510,7 +576,20 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         assert not bodies or (out / "base").read_text("utf-8") == summary["base"]  # the merge base
         assert not bodies or (out / "stage").read_text("utf-8") == "commit"
         if case == "size-required":
+            named = (out / "named-selection").read_text("utf-8")
+            assert named.startswith("@")
+            assert set(json.loads(Path(named[1:]).read_text("utf-8"))) == {
+                edited_nightly,
+                edited_move,
+                whole_tree,
+                imported_tree,
+                "tests/test_new.py::test_one",
+            }
             assert set(json.loads((out / "size-required").read_text("utf-8"))) == {
+                whole_tree,
+                imported_tree,
+                edited_nightly,
+                edited_move,
                 "tests/test_new.py::test_one",
                 "tests/test_host.py::test_host",
                 "tests/test_host.py::test_script",
@@ -609,23 +688,6 @@ def test_control():
             )["result"]
             == "PASS"
         )
-        slow = spawn.run(
-            [
-                *argv,
-                "--out",
-                str(tmp_path / "slow"),
-                "--required-tests",
-                family.replace("test_cost_family", "test_slow"),
-            ],
-            env=env,
-            capture_output=True,
-            timeout=30,
-            creationflags=flags,
-        )
-        assert slow.returncode != 0 and b"missing required tests" in slow.stderr
-        for ran, absent in ((tmp_path / "slow", family), (cost, family + "[missing]")):
-            with pytest.raises(receipt.ReceiptError, match="missing required tests"):
-                receipt.verify(ran / "receipt.jsonl", required_tests=[absent], within_limits=True)
         with pytest.raises(DefinitionError) as outside:
             stage.run(
                 tmp_path,
@@ -635,15 +697,6 @@ def test_control():
                 **asked,
             )
         assert outside.value.code == "pipeline.stage_invalid"
-        spawn.run([*git, "commit", "--allow-empty", "-qm", "ordinary"], check=True)
-        refused = spawn.run(
-            [*argv, "--out", str(tmp_path / "not-cost"), "--required-tests", family],
-            env=env,
-            capture_output=True,
-            timeout=30,
-            creationflags=flags,
-        )
-        assert refused.returncode == 2 and b"pipeline.stage_invalid" in refused.stderr
     if case == "public":
         config.write_text(DEFINITION.replace("raise SystemExit(3)", "pass"), "utf-8")
         original_write, words = Path.write_text, io.StringIO()

@@ -222,7 +222,12 @@ def _install(store: Path, recipe: str, *, network: bool, source: Path | None) ->
             # as it stands and reported.
             candidates = (source, source / "encoder") if pack is encoder else (source / "reranker",)
             found = next(
-                (c for c in candidates if model_store.verify_directory(c, pack) is None), None
+                (
+                    c
+                    for c in candidates
+                    if model_store.verify_directory(c, pack, reuse_installed=False) is None
+                ),
+                None,
             )
             if found is None:
                 results[pack.pack_id] = model_store.pack_status(store, pack).status

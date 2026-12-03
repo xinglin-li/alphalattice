@@ -4,6 +4,7 @@ record because its path exists (record section X, C0)."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,9 +30,13 @@ from alphalattice.evidence.alternative_evidence.runtime.reuse import (
 )
 from alphalattice.evidence.alternative_evidence.runtime.service import SUPERSESSION_CATEGORY
 from alphalattice.foundation.data_layer.encoders import RerankScores
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.document_intelligence_support import (
     _built,
     _counted_runtime,
+    _recorded_document,
+    _registry,
 )
 from tests.alternative_evidence_desk.planted_corpus import _FakeReranker
 
@@ -48,8 +53,9 @@ class _FrozenNote(BaseModel):
     note_hash: str
 
 
-def _member(text: str, digit: str) -> tuple[str, str, _Note]:
-    return (SPAN_SET_CATEGORY, digit * 64, _Note(text=text, note_hash=digit * 64))
+def _member(text: str) -> tuple[str, str, _Note]:
+    identity = fixture_digest(text)
+    return (SPAN_SET_CATEGORY, identity, _Note(text=text, note_hash=identity))
 
 
 def _refuse(_additional: int) -> None:
@@ -62,10 +68,13 @@ def test_the_store_places_what_it_does_not_hold_and_verifies_what_it_holds(
     """The store places what it does not hold and verifies what it holds."""
 
     store = AlternativeEvidenceArtifactStore(tmp_path)
-    first, second = _member("the set", "1"), _member("its receipt", "2")
+    first, second = _member("the set"), _member("its receipt")
     members = (first, second)
     sizes = [len(store.serialized(model)) for _category, _identity, model in members]
-    paths = [store.root / category / f"{identity}.json" for category, identity, _m in members]
+    paths = [
+        store.root / category / f"{blake3_filename(identity)}.json"
+        for category, identity, _m in members
+    ]
     order: list[str] = []
     original_write = store._write
 
@@ -112,8 +121,8 @@ def test_an_operation_verifies_each_record_once(tmp_path: Path) -> None:
     """An operation verifies each record once."""
 
     store = AlternativeEvidenceArtifactStore(tmp_path)
-    note = _FrozenNote(text="the set", note_hash="1" * 64)
-    loose = _Note(text="its receipt", note_hash="2" * 64)
+    note = _FrozenNote(text="the set", note_hash=fixture_digest("the set"))
+    loose = _Note(text="its receipt", note_hash=fixture_digest("its receipt"))
     store.publish(SPAN_SET_CATEGORY, note.note_hash, note)
     store.publish(SPAN_SET_CATEGORY, loose.note_hash, loose)
     with verified_evidence_records():
@@ -123,10 +132,18 @@ def test_an_operation_verifies_each_record_once(tmp_path: Path) -> None:
         store.load(SPAN_SET_CATEGORY, loose.note_hash, _Note)
         store.load(SPAN_SET_CATEGORY, loose.note_hash, _Note)
     assert store.read_count == 3
-    path = store.root / SPAN_SET_CATEGORY / f"{note.note_hash}.json"
-    path.write_bytes(path.read_bytes().replace(b"1111", b"2222", 1))
+    path = store.root / SPAN_SET_CATEGORY / f"{blake3_filename(note.note_hash)}.json"
+    path.write_bytes(
+        path.read_bytes().replace(note.note_hash.encode(), loose.note_hash.encode(), 1)
+    )
     with pytest.raises(AlternativeEvidencePublicationError, match="artifact_tampered"):
         store.load(SPAN_SET_CATEGORY, note.note_hash, _FrozenNote)
+    path.write_bytes(b"{")
+    with pytest.raises(
+        ValueError,
+        match=rf"artifact_tampered: {SPAN_SET_CATEGORY}/{note.note_hash}.*Restore the verified",
+    ):
+        store.values(SPAN_SET_CATEGORY, _FrozenNote)
 
 
 def test_a_selection_is_published_only_over_verified_artifacts(
@@ -144,8 +161,10 @@ def test_a_selection_is_published_only_over_verified_artifacts(
         )
         assert receipt.span_set_hash is not None
         store = runtime.artifacts
-        receipt_path = store.root / RECEIPT_CATEGORY / f"{receipt.receipt_hash}.json"
-        set_path = store.root / SPAN_SET_CATEGORY / f"{receipt.span_set_hash}.json"
+        receipt_path = (
+            store.root / RECEIPT_CATEGORY / f"{blake3_filename(receipt.receipt_hash)}.json"
+        )
+        set_path = store.root / SPAN_SET_CATEGORY / f"{blake3_filename(receipt.span_set_hash)}.json"
         assert receipt_path.is_file() and set_path.is_file()
         original_receipt, original_set = receipt_path.read_bytes(), set_path.read_bytes()
         assert len(original_receipt) + len(original_set) in admitted, "the pair, together"
@@ -198,7 +217,9 @@ def test_a_selection_is_published_only_over_verified_artifacts(
         assert other.span_set_hash != receipt.span_set_hash
         with pytest.raises(AlternativeEvidencePublicationError, match="selection_dependency"):
             runtime._publish_selection(other, receipt)
-        assert not (store.root / SPAN_SET_CATEGORY / f"{other.span_set_hash}.json").is_file()
+        assert not (
+            store.root / SPAN_SET_CATEGORY / f"{blake3_filename(other.span_set_hash)}.json"
+        ).is_file()
     finally:
         runtime.close()
 
@@ -230,35 +251,57 @@ def test_a_selection_is_published_only_over_verified_artifacts(
         assert recomputed.reused_from_receipt_hash is None
         assert admitted == [len(store.serialized(recomputed))]
         assert set_path.read_bytes() == original_set
-        assert (store.root / RECEIPT_CATEGORY / f"{recomputed.receipt_hash}.json").is_file()
+        assert (
+            store.root / RECEIPT_CATEGORY / f"{blake3_filename(recomputed.receipt_hash)}.json"
+        ).is_file()
     finally:
         later.close()
 
 
+@pytest.mark.parametrize(
+    ("name", "before", "now"),
+    [
+        pytest.param("same", "scored", "scored", id="same"),
+        pytest.param("changed", "reversed", "scored", id="changed"),
+        pytest.param("deadline", "scored", "past the deadline", id="deadline"),
+        pytest.param("twice", "reversed", "scored", id="twice"),
+        pytest.param("cross-before", "reversed", "scored", id="cross-before"),
+        pytest.param("cross-after", "reversed", "scored", id="cross-after"),
+        pytest.param("cross-missing", "reversed", "scored", id="cross-missing"),
+        pytest.param("cross-damaged", "reversed", "scored", id="cross-damaged"),
+    ],
+)
 @pytest.mark.proves("alternative_evidence.retrieval_change_keeps_or_records_beside")
 def test_a_selection_under_an_earlier_retrieval_binding_is_kept_or_recorded_beside(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, before: str, now: str
 ) -> None:
     """A selection made again under a new binding is sealed under the current generation, naming
     the newest earlier receipt when passages and score types match, else recording the change
     beside it; a late rerank, a stop between the two writes and two upgrades included."""
 
-    def select(folder: Path, *, binding: str | None, rerank: str, stop: bool = False) -> Any:
-        runtime, _passes = _counted_runtime(folder)
+    def select(
+        folder: Path,
+        *,
+        binding: str | None,
+        rerank: str,
+        stop: str | None = None,
+        later_request: bool = False,
+    ) -> Any:
         with monkeypatch.context() as patch:
-            # This publication case compares a fully scored result with its fused fallback.
+            # Use the same program at runtime construction and when it seals a receipt.
             patch.setattr(packet, "QUERY_TOP_K", 2)
+            runtime, _passes = _counted_runtime(folder)
             if binding is not None:
                 for owner in (runtime, runtime.retrieval):
                     patch.setattr(owner, "retrieval_binding_hash", binding)
-            if stop:  # the Host stops after the receipt is written, before its change's record
+            if stop is not None:
                 place = runtime.artifacts.place
 
                 def refused(items: Any, **options: Any) -> Any:
                     kept = [item for item in items if item[0] != SUPERSESSION_CATEGORY]
                     if len(kept) == len(items):
                         return place(items, **options)
-                    place(kept, **options)
+                    place(kept if stop == "before" else items, **options)
                     raise RuntimeError("stop")
 
                 patch.setattr(runtime.artifacts, "place", refused)
@@ -279,60 +322,127 @@ def test_a_selection_under_an_earlier_retrieval_binding_is_kept_or_recorded_besi
 
                 patch.setattr(_FakeReranker, "score", reversed_scores)
             request, document_set, generation = _built(runtime)
-            receipt, _spans = runtime.select_evidence(
-                request=request, document_set=document_set, generation=generation
-            )
+            if later_request:
+                fields = {
+                    key: value
+                    for key, value in request
+                    if key not in {"request_hash", "acquisition_deadline"}
+                }
+                request = seal_contract(
+                    type(request),
+                    "request_hash",
+                    **fields,
+                    acquisition_deadline=request.acquisition_deadline + timedelta(minutes=1),
+                )
+                _snapshot, source_set = runtime.acquire_recorded(
+                    request=request,
+                    registry=_registry(request.ordered_entity_ids),
+                    documents=(_recorded_document(),),
+                    published_at=document_set.published_at,
+                )
+                document_set = runtime.canonicalize(
+                    source_set=source_set,
+                    published_at=document_set.published_at,
+                    as_of=request.evidence_as_of,
+                )
+            try:
+                if later_request:
+                    generation = runtime.build_retrieval(
+                        document_set=document_set,
+                        built_at=document_set.published_at,
+                        reuse_for=request,
+                    )
+                receipt, _spans = runtime.select_evidence(
+                    request=request, document_set=document_set, generation=generation
+                )
+            except Exception:
+                runtime.close()
+                raise
         return runtime, receipt
 
-    for name, before, now in (
-        ("same", "scored", "scored"),
-        ("changed", "reversed", "scored"),
-        ("deadline", "scored", "past the deadline"),
-        ("twice", "reversed", "scored"),
-    ):
-        earlier, prior = select(tmp_path / name, binding="e" * 64, rerank=before)
+    earlier, prior = select(
+        tmp_path / name, binding=fixture_digest("earlier retrieval binding"), rerank=before
+    )
+    prior_store = earlier.artifacts.root
+    earlier.close()
+    if name == "twice":  # changed under one binding, then equal under the next
+        earlier, prior = select(
+            tmp_path / name, binding=fixture_digest("current retrieval binding"), rerank=now
+        )
         earlier.close()
-        if name == "twice":  # changed under one binding, then equal under the next
-            earlier, prior = select(tmp_path / name, binding="9" * 64, rerank=now)
-            earlier.close()
-        if name == "changed":
-            with pytest.raises(RuntimeError, match="stop"):
-                select(tmp_path / name, binding=None, rerank=now, stop=True)
-        runtime, receipt = select(tmp_path / name, binding=None, rerank=now)
-        try:
-            records = runtime.artifacts.values(SUPERSESSION_CATEGORY, RetrievalSupersessionRecord)
-            assert (
-                runtime.artifacts.load(RECEIPT_CATEGORY, prior.receipt_hash, type(prior)) == prior
-            ), "the earlier receipt stays as sealed"
-            if name == "twice":  # the newest earlier receipt is the one whose evidence it is
-                (record,) = records
-                assert record.receipt_hash == prior.receipt_hash
-                assert receipt.reused_from_receipt_hash == prior.receipt_hash
-            elif name == "same":  # the current chain, naming the receipt whose evidence it is
-                assert receipt.retrieval_generation_hash != prior.retrieval_generation_hash
-                assert receipt.reused_from_receipt_hash == prior.receipt_hash and records == ()
-                runtime.close()
-                runtime, again = select(tmp_path / name, binding=None, rerank=now)
-                assert again == receipt
-            elif name == "deadline":  # the fused order stands, recorded beside, and replays alike
-                (record,) = records
-                assert {(q.prior_score_type, q.score_type) for q in record.queries} == {
-                    ("CROSS_ENCODER_LOGIT", "LINEAR_FUSION")
-                }
-                runtime.close()
-                runtime, again = select(tmp_path / name, binding=None, rerank=now)
-                assert again.receipt_hash == receipt.receipt_hash
-                assert runtime.artifacts.values(
-                    SUPERSESSION_CATEGORY, RetrievalSupersessionRecord
-                ) == (record,)
-            else:
-                assert receipt.reused_from_receipt_hash is None
-                (record,) = records
-                assert (record.prior_receipt_hash, record.receipt_hash) == (
-                    prior.receipt_hash,
-                    receipt.receipt_hash,
-                )
-                assert record.queries and all(q.removed or q.added for q in record.queries)
-                assert {q.score_type for q in record.queries} <= {"CROSS_ENCODER_LOGIT"}
-        finally:
+    cross_request = name.startswith("cross-")
+    if name == "changed" or cross_request:
+        with pytest.raises(RuntimeError, match="stop"):
+            select(
+                tmp_path / name,
+                binding=None,
+                rerank=now,
+                stop="after" if name == "cross-after" else "before",
+            )
+    if name == "cross-missing":
+        assert prior.span_set_hash is not None
+        (prior_store / SPAN_SET_CATEGORY / f"{blake3_filename(prior.span_set_hash)}.json").unlink()
+        with pytest.raises(
+            AlternativeEvidencePublicationError,
+            match=rf"alternative_evidence\.artifact_missing: span set {prior.span_set_hash}",
+        ):
+            select(tmp_path / name, binding=None, rerank=now, later_request=True)
+        return
+    if name == "cross-damaged":
+        path = prior_store / RECEIPT_CATEGORY / f"{blake3_filename(prior.receipt_hash)}.json"
+        path.write_bytes(b"{")
+        with pytest.raises(
+            AlternativeEvidencePublicationError,
+            match=(
+                rf"artifact_tampered: {RECEIPT_CATEGORY}/{prior.receipt_hash}"
+                r".*Restore the verified"
+            ),
+        ):
+            select(tmp_path / name, binding=None, rerank=now, later_request=True)
+        assert path.read_bytes() == b"{"
+        return
+    runtime, receipt = select(
+        tmp_path / name, binding=None, rerank=now, later_request=cross_request
+    )
+    try:
+        records = runtime.artifacts.values(SUPERSESSION_CATEGORY, RetrievalSupersessionRecord)
+        assert runtime.artifacts.load(RECEIPT_CATEGORY, prior.receipt_hash, type(prior)) == prior, (
+            "the earlier receipt stays as sealed"
+        )
+        if cross_request:
+            (record,) = records
+            assert receipt.request_hash != record.request_hash == prior.request_hash
+            assert record.prior_receipt_hash == prior.receipt_hash
+            assert record.receipt_hash == receipt.reused_from_receipt_hash
+        elif name == "twice":  # the newest earlier receipt is the one whose evidence it is
+            (record,) = records
+            assert record.receipt_hash == prior.receipt_hash
+            assert receipt.reused_from_receipt_hash == prior.receipt_hash
+        elif name == "same":  # the current chain, naming the receipt whose evidence it is
+            assert receipt.retrieval_generation_hash != prior.retrieval_generation_hash
+            assert receipt.reused_from_receipt_hash == prior.receipt_hash and records == ()
             runtime.close()
+            runtime, again = select(tmp_path / name, binding=None, rerank=now)
+            assert again == receipt
+        elif name == "deadline":  # the fused order stands, recorded beside, and replays alike
+            (record,) = records
+            assert {(q.prior_score_type, q.score_type) for q in record.queries} == {
+                ("CROSS_ENCODER_LOGIT", "LINEAR_FUSION")
+            }
+            runtime.close()
+            runtime, again = select(tmp_path / name, binding=None, rerank=now)
+            assert again.receipt_hash == receipt.receipt_hash
+            assert runtime.artifacts.values(SUPERSESSION_CATEGORY, RetrievalSupersessionRecord) == (
+                record,
+            )
+        else:
+            assert receipt.reused_from_receipt_hash is None
+            (record,) = records
+            assert (record.prior_receipt_hash, record.receipt_hash) == (
+                prior.receipt_hash,
+                receipt.receipt_hash,
+            )
+            assert record.queries and all(q.removed or q.added for q in record.queries)
+            assert {q.score_type for q in record.queries} <= {"CROSS_ENCODER_LOGIT"}
+    finally:
+        runtime.close()

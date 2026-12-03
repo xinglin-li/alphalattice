@@ -45,6 +45,8 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
+    PublishedManifestReadbackMemoryError,
+    ResearchWorkspaceArtifact,
     ResearchWorkspaceCalibrationInput,
     ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceManifest,
@@ -57,6 +59,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import c
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
+from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
@@ -116,6 +119,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
+from alphalattice.kernel.identity import blake3_filename
 
 FORWARD_HORIZON: Final = timedelta(days=330)
 """How far past the latest completed session an activation runs its strategy: the installed
@@ -360,6 +364,40 @@ class StrategyActivation:
         )
         return None if result is None else result.result_hash
 
+    def _research_artifact(
+        self, package_id: str, manifest: ResearchWorkspaceManifest
+    ) -> ResearchWorkspaceArtifact | None:
+        """An installed research package's authority binding, found without reading it: a
+        strategy drafted from a study by its minted id, or an installed book over the slot."""
+        for value in manifest.research_strategies or ():
+            if value.strategy_id == package_id and value.status != "RETIRED":
+                return value.artifact
+        if manifest.strategy_installation != "NON_DEFAULT_RESEARCH" or not any(
+            v.strategy_id == package_id for v in FROZEN_RESEARCH_BOOK_RECIPES
+        ):
+            return None
+        return next(
+            (v for v in manifest.strategy_artifacts if v.artifact_key == ARTIFACT_KEY), None
+        )
+
+    def _research_source(
+        self, package_id: str, artifact: ResearchWorkspaceArtifact
+    ) -> LifecycleResearchScoreSource:
+        """The package's book over its authority, read once: an installed book's recipe, or
+        the book drafted from that authority's study."""
+        path = confined(self.workspace, artifact.relative_path)
+        recipe = next(
+            (v for v in FROZEN_RESEARCH_BOOK_RECIPES if v.strategy_id == package_id), None
+        )
+        source = (
+            LifecycleResearchScoreSource.drafted(manifest_path=path, strategy_id=package_id)
+            if recipe is None
+            else LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
+        )
+        if source is None:
+            raise ValueError("strategy_activation.research_book_required")
+        return source
+
     def _book(self, task_id: UUID, manifest: ResearchWorkspaceManifest) -> _Book:
         try:
             task = self.session.task_control_registry.task(task_id)
@@ -373,25 +411,16 @@ class StrategyActivation:
         if manifest.strategy_installation != "NON_DEFAULT_RESEARCH":
             raise ValueError("strategy_activation.research_strategy_required")
         package = self.packages().get(durable.selected_strategy_package_id)
-        recipe = next(
-            (
-                value
-                for value in FROZEN_RESEARCH_BOOK_RECIPES
-                if value.strategy_id == durable.selected_strategy_package_id
-            ),
-            None,
-        )
-        if package is None or recipe is None:
+        artifact = self._research_artifact(durable.selected_strategy_package_id, manifest)
+        if package is None or artifact is None:
             raise ValueError("strategy_activation.research_book_required")
         if (
             package.package_hash != durable.selected_strategy_package_hash
             or durable.selected_score_source_mode != "HISTORICAL_ARRAY_REPLAY"
         ):
             raise ValueError("strategy_activation.book_package_moved")
-        (artifact,) = manifest.strategy_artifacts
-        source = LifecycleResearchScoreSource(
-            manifest_path=confined(self.workspace, artifact.relative_path), recipe=recipe
-        )
+        source = self._research_source(durable.selected_strategy_package_id, artifact)
+        recipe = source.recipe
         result_hash = self.book_result_hash(task_id)
         if result_hash is None:
             raise ValueError("strategy_activation.book_result_absent")
@@ -455,9 +484,11 @@ class StrategyActivation:
                     state = self._state(durable.selected_strategy_package_id)
                     if state.get("book_task_id") == str(task_id) and state["status"] == "ACTIVE":
                         activation = "ACTIVE"
-                    elif self.manifest().strategy_installation == "NON_DEFAULT_RESEARCH" and any(
-                        recipe.strategy_id == durable.selected_strategy_package_id
-                        for recipe in FROZEN_RESEARCH_BOOK_RECIPES
+                    elif (
+                        self._research_artifact(
+                            durable.selected_strategy_package_id, self.manifest()
+                        )
+                        is not None
                     ):
                         try:
                             self._activation_book(task_id, self.manifest())
@@ -551,19 +582,15 @@ class StrategyActivation:
 
         portfolio = PortfolioResearchArtifactStore(self.workspace / "artifacts")
         alpha = AlphaCurrentArtifactStore(self.workspace / "artifacts")
+        artifact = self._research_artifact(package_id, current)
         recipe = next(
             (v for v in FROZEN_RESEARCH_BOOK_RECIPES if v.strategy_id == package_id), None
         )
-        artifact = next(
-            (v for v in current.strategy_artifacts if v.artifact_key == ARTIFACT_KEY), None
-        )
         authority: LifecyclePortfolioAuthority | None = None
-        if artifact is not None and recipe is not None:
+        if artifact is not None:
             try:
-                authority_path = confined(self.workspace, artifact.relative_path)
-                score_source = LifecycleResearchScoreSource(
-                    manifest_path=authority_path, recipe=recipe
-                )
+                score_source = self._research_source(package_id, artifact)
+                recipe = score_source.recipe
                 authority = score_source.manifest
                 if (
                     package is None
@@ -694,7 +721,7 @@ class StrategyActivation:
                 source(
                     "TRAINING_OBSERVATIONS",
                     tuple(v for v in observations.label_available_sessions if v is not None),
-                    f"artifacts/alpha-research/current/lifecycle-training-observations/{observations.content_hash}.json",
+                    f"artifacts/alpha-research/current/lifecycle-training-observations/{blake3_filename(observations.content_hash)}.json",
                     observations.content_hash,
                     "label_available_sessions",
                     component_id,
@@ -702,7 +729,7 @@ class StrategyActivation:
                 source(
                     "TRAINING_OBSERVATION_AXIS",
                     snapshot.formation_sessions,
-                    f"artifacts/alpha-research/current/frozen-observation-snapshots/{snapshot.snapshot_hash}.json",
+                    f"artifacts/alpha-research/current/frozen-observation-snapshots/{blake3_filename(snapshot.snapshot_hash)}.json",
                     snapshot.snapshot_hash,
                     "formation_sessions",
                     component_id,
@@ -867,7 +894,7 @@ class StrategyActivation:
                             *seed.formation_sessions,
                             *(d for d in seed.holding_end_sessions if d is not None),
                         ),
-                        f"artifacts/portfolio-strategy-lab/calibration-observations/{seed.content_hash}.json",
+                        f"artifacts/portfolio-strategy-lab/calibration-observations/{blake3_filename(seed.content_hash)}.json",
                         seed.content_hash,
                         "formation_sessions + holding_end_sessions",
                         calibrated_component.component_id,
@@ -916,7 +943,7 @@ class StrategyActivation:
                 "record": "PortfolioDecisionCheckpoint",
                 "record_id": decision.checkpoint_hash,
                 "relative_path": self.ledger.root.joinpath(
-                    "decision-checkpoints", f"{decision.checkpoint_hash}.json"
+                    "decision-checkpoints", f"{blake3_filename(decision.checkpoint_hash)}.json"
                 )
                 .relative_to(self.workspace)
                 .as_posix(),
@@ -1169,7 +1196,7 @@ class StrategyActivation:
         store._publish("lifecycle-admissions", grant, "content_hash")
         with verified_lifecycle_admissions():
             admitted = admit_component_inference(
-                self.workspace / f"{_ADMISSIONS}/{grant.content_hash}.json",
+                self.workspace / f"{_ADMISSIONS}/{blake3_filename(grant.content_hash)}.json",
                 store=store,
                 expected_hash=grant.content_hash,
             )
@@ -1316,7 +1343,7 @@ class StrategyActivation:
                             strategy_package_id=package_id,
                             strategy_package_hash=book.package.package_hash,
                             component_id=component.component_id,
-                            authority_relative_path=f"{_ADMISSIONS}/{grant.content_hash}.json",
+                            authority_relative_path=f"{_ADMISSIONS}/{blake3_filename(grant.content_hash)}.json",
                             authority_hash=grant.content_hash,
                             source_kind="WORKSPACE_DATA_FEATURE",
                         )
@@ -1373,47 +1400,67 @@ class StrategyActivation:
                         ),
                     )
 
+                answer: dict[str, object] = {
+                    "status": "ACTIVATED",
+                    "review_standing": review,
+                    "strategy_dates": None,
+                    "strategy_package_id": package_id,
+                    "book_task_id": str(task_id),
+                    "next_decision_session": future[0].formation_session.isoformat(),
+                    "horizon": future[-1].formation_session.isoformat(),
+                    "models": [
+                        {
+                            "component_id": grant.component.component_id,
+                            "authority_hash": grant.content_hash,
+                            "reused_fits": reused,
+                            "fit_vintages_through_horizon": sorted(
+                                set(grant.fit_vintages) - {p.plan.vintage for p in grant.prepared}
+                            ),
+                        }
+                        for grant, reused in made
+                    ],
+                    "calibration_seed_hash": seed,
+                    "checkpoint_hash": checkpoint.content_hash,
+                    "workspace_manifest_hash": None,
+                    "fit_calls": 0,
+                    "stage_seconds": seconds,
+                    "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
+                    "next_requests": {
+                        "update": {
+                            "operation": "RESEARCH_UPDATE_PLAN",
+                            "strategy_package_id": package_id,
+                        },
+                        # The person's one click back, which the agent names when it tells them.
+                        "deactivate": {
+                            "operation": "STRATEGY_DEACTIVATE",
+                            "strategy_package_id": package_id,
+                        },
+                    },
+                }
+
                 with self._stage(seconds, package_id, "bind"):
-                    _, updated = update_research_workspace_manifest(
-                        self.workspace, bind, gate=self.gate
-                    )
+                    try:
+                        _, updated = update_research_workspace_manifest(
+                            self.workspace, bind, gate=self.gate
+                        )
+                    except PublishedManifestReadbackMemoryError as error:
+                        updated = error.manifest
+                        answer["manifest_readback"] = {
+                            "status": "REFUSED",
+                            "failure_code": MEMORY_ALLOCATION_REFUSED,
+                        }
                     self.hold(updated)
             finally:
                 self._in_flight.pop(package_id, None)
-        return {
-            "status": "ACTIVATED",
-            "review_standing": review,
-            "strategy_dates": self.dates(package_id),
-            "strategy_package_id": package_id,
-            "book_task_id": str(task_id),
-            "next_decision_session": future[0].formation_session.isoformat(),
-            "horizon": future[-1].formation_session.isoformat(),
-            "models": [
-                {
-                    "component_id": grant.component.component_id,
-                    "authority_hash": grant.content_hash,
-                    "reused_fits": reused,
-                    "fit_vintages_through_horizon": sorted(
-                        set(grant.fit_vintages) - {p.plan.vintage for p in grant.prepared}
-                    ),
-                }
-                for grant, reused in made
-            ],
-            "calibration_seed_hash": seed,
-            "checkpoint_hash": checkpoint.content_hash,
-            "workspace_manifest_hash": updated.manifest_hash,
-            "fit_calls": 0,
-            "stage_seconds": seconds,
-            "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
-            "next_requests": {
-                "update": {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package_id},
-                # The person's one click back, which the agent names when it tells them.
-                "deactivate": {
-                    "operation": "STRATEGY_DEACTIVATE",
-                    "strategy_package_id": package_id,
-                },
-            },
-        }
+        answer["workspace_manifest_hash"] = updated.manifest_hash
+        try:
+            answer["strategy_dates"] = self.dates(package_id)
+        except MemoryError:
+            answer["date_readback"] = {
+                "status": "REFUSED",
+                "failure_code": MEMORY_ALLOCATION_REFUSED,
+            }
+        return answer
 
     @contextmanager
     def _stage(

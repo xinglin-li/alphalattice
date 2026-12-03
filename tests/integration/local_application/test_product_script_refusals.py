@@ -107,7 +107,8 @@ def test_the_pack_installer_refuses_an_unwritable_store_by_name(
 def test_the_retrieval_environment_setup_answers_its_failure_in_words(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Locked setup fills an empty uv cache locally; failures retain actionable owner answers."""
+    """Locked setup fills an empty uv cache locally, into an environment of its own outside the
+    running one; failures retain actionable owner answers."""
 
     from scripts import create_retrieval_environment as setup
 
@@ -127,15 +128,42 @@ def test_the_retrieval_environment_setup_answers_its_failure_in_words(
         python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         pins = tmp_path / "requirements-retrieval.lock"
         pins.write_text("click==8.5.0\n", encoding="utf-8")
+        release = tmp_path / "release pins"  # a person's folder may hold a space
+        release.mkdir()
+        for name, text in {
+            "RUNTIME_REQUIREMENTS": "click==8.5.0\n",
+            "RUNTIME_OVERRIDES": "",
+        }.items():
+            (release / f"{name}.txt").write_text(text, encoding="utf-8")
+            local.setattr(setup, name, release / f"{name}.txt", raising=False)
         local.setattr(setup, "PLAYPEN", tmp_path)
         local.setattr(setup, "ADDITIONS", pins)
         local.setattr(sys, "executable", str(python))
+        local.setenv("ALPHALATTICE_CACHE_ROOT", str(tmp_path / "user-cache"))
         local.setenv("UV_NO_INDEX", "1")
         local.setenv("UV_FIND_LINKS", str(tmp_path))
         local.setattr(sys, "argv", setup.fill_command()[2:])
         assert setup.main() == 0
-        spawn.run([str(python), "-c", "import click"], check=True)
-    capsys.readouterr()
+        unchanged = spawn.run([str(python), "-c", "import click"], capture_output=True)
+        assert unchanged.returncode == 1  # the running environment is never written
+        built = setup.declared_environment()
+        assert built.is_relative_to(tmp_path / "user-cache")
+        filled = built / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        spawn.run([str(filled), "-c", "import click"], check=True)
+        assert capsys.readouterr().out.splitlines()[-1] == str(filled)  # the one that holds them
+        # an installed form's refusals name its own pins and cache folder, never a checkout's
+        denied = setup.refusal(PermissionError(13, "Access is denied"), offline=False)
+        assert denied["next_action"] == "MAKE_THE_CACHE_FOLDER_WRITABLE"
+        assert str(built) in denied["detail"] and "ALPHALATTICE_CACHE_ROOT" in denied["detail"]
+        absent = setup.refusal(FileNotFoundError(2, "uv"), offline=False)
+        assert absent["failure_code"] == "retrieval_environment.uv_unavailable"
+        (release / "RUNTIME_OVERRIDES.txt").unlink()
+        lost = setup.refusal(FileNotFoundError(2, "pins"), offline=False)
+        assert (lost["failure_code"], lost["next_action"]) == (
+            "retrieval_environment.lock_missing",
+            "REINSTALL_THE_RELEASE",
+        )
+        assert "RUNTIME_OVERRIDES.txt" in lost["detail"] and "checkout" not in lost["detail"]
 
     calls: list[dict[str, Any]] = []
 
@@ -305,7 +333,9 @@ def test_the_local_web_build_answers_an_asset_it_cannot_write(
     def denied(*_arguments: object, **_options: object) -> None:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(build, "replace_with_retry", denied)
+    from alphalattice.capabilities.domain_contracts import persistence
+
+    monkeypatch.setattr(persistence, "replace_with_retry", denied)
     assert build.main([]) == 2
     refusal = _refusal(capsys)
     assert refusal["failure_code"] == "local_web.assets_unwritable:PermissionError"

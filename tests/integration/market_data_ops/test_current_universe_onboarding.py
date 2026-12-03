@@ -7,8 +7,8 @@ import threading
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from scripts.run_current_universe_onboarding import _latest_common_us_session
@@ -42,6 +42,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel.identity import blake3_digest
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
 
@@ -303,9 +304,9 @@ def _bootstrap(
         data_validity_class=provisional.data_validity_class,
         sources=provisional.sources,
         candidates=provisional.candidates,
-        content_hash=sha256(
+        content_hash=blake3_digest(
             json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest(),
+        ),
     )
     return CurrentUniverseBootstrap(
         source_manifest=manifest,
@@ -416,19 +417,21 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     resumed = resumed_runner.run(observed_at=OBSERVED_AT)
 
     assert resumed.status is CurrentUniverseOnboardingStatus.COMPLETED
+    # A chunk fetches its units (a refusal is recorded at once), stages them, qualifies them,
+    # then audits them: each unit's transitions in its order, the chunk's steps in theirs.
     assert [(v.symbol, v.state, v.origin) for v in announced] == [
-        ("BAD", "RAW_READY", "ACQUIRED"),
-        ("BAD", "QUALITY_INELIGIBLE", "LOCAL"),
         ("FAIL", "RAW_FAILED", None),
+        ("BAD", "RAW_READY", "ACQUIRED"),
         ("MSFT", "RAW_READY", "ACQUIRED"),
+        ("BAD", "QUALITY_INELIGIBLE", "LOCAL"),
         ("MSFT", "QUALITY_ELIGIBLE", "LOCAL"),
         ("MSFT", "FEATURE_READY", "LOCAL"),
     ], "AAPL, already admitted, is not announced again"
-    assert set(announced[1].reasons) == {
+    assert set(announced[3].reasons) == {
         "maximum_consecutive_gap_exceeds_20:60",
         "missing_ratio_exceeds_0.02:60/2513",
     }
-    assert announced[2].failure_code == "data.provider_fetch_failed"
+    assert announced[0].failure_code == "data.provider_fetch_failed"
     assert {v.run_start_state for v in announced} == {"PENDING"}
     assert resumed.research_manifest is not None
     assert tuple(item.symbol for item in resumed.research_manifest.listings) == ("AAPL", "MSFT")
@@ -463,6 +466,13 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     assert failure_reasons["data.provider_fetch_failed"] == 1
     assert failure_reasons["maximum_consecutive_gap_exceeds_20:60"] == 1
     assert failure_reasons["missing_ratio_exceeds_0.02:60/2513"] == 1
+    # Staging ends in one step: a published unit's stage goes with its publish, and a refused
+    # unit's (BAD's staged bars) with its refusal, so the finished onboarding leaves none.
+    with store._connect(read_only=True) as reader:
+        assert [
+            reader.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in ("onboarding_raw_stage", "onboarding_action_stage")
+        ] == [0, 0]
     admissions = store.current_universe_quality_admissions(resumed.onboarding_id)
     symbols_by_listing = {
         item.listing_id: item.symbol for item in onboarding.acquisition_manifest.listings
@@ -555,7 +565,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         resumed.research_manifest,
         manifest_id=f"{resumed.research_manifest.manifest_id}:feature-input-admitted",
         listings=(aapl,),
-        revision_sha256="f" * 64,
+        revision_sha256="blake3:" + "f" * 64,
     )
     store.bootstrap(gateway_manifest)
     connection = store._connect()
@@ -567,12 +577,12 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
             )
             """,
             [
-                "a" * 64,
+                "blake3:" + "a" * 64,
                 resumed.research_manifest.revision_sha256,
                 gateway_manifest.manifest_id,
                 gateway_manifest.revision_sha256,
-                "b" * 64,
-                "c" * 64,
+                "blake3:" + "b" * 64,
+                "blake3:" + "c" * 64,
                 AS_OF,
                 OBSERVED_AT.replace(tzinfo=None),
                 1,
@@ -647,7 +657,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     terminal_manifest = replace(
         gateway_manifest,
         manifest_id=f"{gateway_manifest.manifest_id}:next-admission",
-        revision_sha256="e" * 64,
+        revision_sha256="blake3:" + "e" * 64,
     )
     store.bootstrap(terminal_manifest)
     connection = store._connect()
@@ -659,12 +669,12 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
             )
             """,
             [
-                "d" * 64,
+                "blake3:" + "d" * 64,
                 gateway_manifest.revision_sha256,
                 terminal_manifest.manifest_id,
                 terminal_manifest.revision_sha256,
-                "b" * 64,
-                "c" * 64,
+                "blake3:" + "b" * 64,
+                "blake3:" + "c" * 64,
                 AS_OF,
                 (OBSERVED_AT + timedelta(minutes=1)).replace(tzinfo=None),
                 1,
@@ -722,7 +732,21 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
     assert removed is not None
 
     target = AS_OF + timedelta(days=3) if tail else AS_OF
-    revision_provider = HydrationFixtureProvider(
+
+    class UnusableEvidenceProvider(HydrationFixtureProvider):
+        def fetch_hydration(self, **kwargs) -> HydrationEvidence:
+            evidence = super().fetch_hydration(**kwargs)
+            if kwargs["provider_symbol"] != "MSFT":
+                return evidence
+            # The addition's adjusted closes miss its last session: its evidence is unusable,
+            # so the audit's one Provider fetch also serves its publish alone.
+            return HydrationEvidence(
+                daily_rows=evidence.daily_rows,
+                actions=evidence.actions,
+                adjusted_closes=evidence.adjusted_closes[:-1],
+            )
+
+    revision_provider = UnusableEvidenceProvider(
         (*sessions, target) if tail else sessions, provider_wide_failures=0
     )
     announced: list[ListingUnitObservation] = []
@@ -765,12 +789,13 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
     ), disclosure
     assert revision_provider.hydration_calls == ({"MSFT": 1, "AAPL": 1} if tail else {"MSFT": 1})
     if tail:
-        assert store.raw_bars(retained.listing_id)[-1].session_date == target
+        assert store.raw_bar_sessions(retained.listing_id)[-1] == target
         assert (
             store.provider_adjusted_closes(retained.listing_id, through=target)[-1].session_date
             == target
         )
     assert revision_provider.daily_calls == {}
+    assert revision_provider.fallback_adjusted_calls == {"MSFT": 1}
     assert "REM" not in revision_provider.hydration_calls
 
 
@@ -875,9 +900,11 @@ def test_same_session_membership_uses_its_unchanged_full_anchor_and_real_rolling
     )
     if anchor_state == "historical_bytes_changed":
         listing = manifest.listings[0]
-        old_bar = store.raw_bars(listing.listing_id, through=AS_OF)[0]
-        row = {key: getattr(old_bar, key) for key in ("open", "high", "low", "close", "volume")}
-        row.update(session_date=old_bar.session_date.isoformat(), volume=old_bar.volume + 1)
+        bars = store.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
+        row = {key: bars[key][0].as_py() for key in ("open", "high", "low", "close", "volume")}
+        row.update(
+            session_date=bars["session_date"][0].as_py().isoformat(), volume=row["volume"] + 1
+        )
         counts = store.apply_validated_batch(
             manifest,
             sanitize_payload(
@@ -1077,14 +1104,17 @@ def test_scoped_candidate_onboarding_preserves_scope_and_does_not_refetch_other_
         connection.execute(
             "UPDATE current_universe_onboarding SET research_manifest_revision=? "
             "WHERE onboarding_id=?",
-            ["f" * 64, runner.onboarding_id],
+            ["blake3:" + "f" * 64, runner.onboarding_id],
         )
     with pytest.raises(ValueError, match="completed_onboarding_binding_invalid"):
         resumed.run(observed_at=OBSERVED_AT)
 
 
-def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, session_dates) -> None:
-    """Control: Short history addition is hydrated once then quarantined."""
+@pytest.mark.parametrize("case", ["short-history", "holiday-bar", "holiday-after-request"])
+def test_short_history_addition_is_hydrated_once_then_quarantined(
+    tmp_path, session_dates, monkeypatch, case
+) -> None:
+    """A new listing's short history or non-session bar leaves its retained peer intact."""
     sessions = session_dates
     store = MarketDataRepository(tmp_path / "workspace")
     initial = CurrentUniverseOnboarding(
@@ -1098,8 +1128,25 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, sess
     retained = initial.research_manifest.listing_for_symbol("AAPL")
     assert retained is not None
 
-    provider = ShortHistoryHydrationProvider(sessions, provider_wide_failures=0)
-    revised = CurrentUniverseOnboarding(
+    holiday = date(2026, 7, 3)
+    if case == "short-history":
+        provider = ShortHistoryHydrationProvider(sessions, provider_wide_failures=0)
+    else:
+        assert holiday not in sessions
+        returned = sorted((*sessions, holiday)) if case == "holiday-bar" else sessions
+        provider = HydrationFixtureProvider(returned, provider_wide_failures=0)
+        if case == "holiday-after-request":
+            fetch = provider.fetch_hydration
+            outside = date(2026, 8, 1)
+            assert outside > AS_OF and outside not in sessions
+
+            def bar_after_requested_end(**kwargs):
+                response = fetch(**kwargs)
+                extra = dict(response.daily_rows[-1], session_date=outside.isoformat())
+                return replace(response, daily_rows=(*response.daily_rows, extra))
+
+            monkeypatch.setattr(provider, "fetch_hydration", bar_after_requested_end)
+    runner = CurrentUniverseOnboarding(
         store=store,
         bootstrap=_bootstrap(("AAPL", "SHORT")),
         profile_path=PROFILE,
@@ -1107,11 +1154,28 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, sess
         as_of_session=AS_OF,
         history_start=date(2016, 7, 31),
         retained_listing_ids=(retained.listing_id,),
-    ).run(observed_at=OBSERVED_AT + timedelta(minutes=1))
+    )
+    revised = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=1))
 
     assert revised.research_manifest is not None
     assert tuple(value.symbol for value in revised.research_manifest.listings) == ("AAPL",)
     assert provider.hydration_calls == {"SHORT": 1}
+    if case != "short-history":
+        (refused,) = [
+            item
+            for item in store.current_universe_onboarding_listings(runner.onboarding_id)
+            if item.symbol == "SHORT"
+        ]
+        assert (refused.state, refused.failure_code) == (
+            "RAW_FAILED",
+            "data.sentinel.bar_session_not_trading",
+        )
+        with store.database.read_transaction() as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM onboarding_raw_stage WHERE onboarding_id = ?",
+                [runner.onboarding_id],
+            ).fetchone() == (0,)
+        return
     assert revised.exclusion_counts == {
         "acquisition_failure": 0,
         "history_ineligible": 1,
@@ -1125,10 +1189,56 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(tmp_path, sess
     assert disclosure["failure_reason_counts"]
 
 
-def test_interactive_calendar_date_resolves_to_common_us_session() -> None:
+def test_interactive_calendar_date_resolves_to_common_us_session(monkeypatch) -> None:
+    """An interactive date and a candidate recheck use exchange sessions across closures."""
+    from alphalattice.control.data_platform import candidate_requalification
+
     assert (
         _latest_common_us_session(on_or_before=date(2026, 8, 2), observed_at=OBSERVED_AT) == AS_OF
     )
+    digest = blake3_digest(b"calendar-recheck")
+    stamp = datetime(2026, 7, 2, 18, tzinfo=UTC)
+    facts = SimpleNamespace(
+        candidate_symbols=("PENDING",),
+        source_manifest=SimpleNamespace(content_hash=digest),
+        standard=ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+    )
+    monkeypatch.setattr(
+        candidate_requalification, "bootstrap_from_candidate_manifest_document", lambda _: facts
+    )
+    row = SimpleNamespace(
+        state="RAW_FAILED", listing_id="listing-pending", symbol="PENDING", updated_at=stamp
+    )
+    held = SimpleNamespace(active_candidate_manifest_document={}, status="RESEARCH_READY")
+    market = SimpleNamespace(
+        readiness=SimpleNamespace(load=lambda _: held),
+        universe_bootstrap=lambda _: facts,
+        latest_current_universe_onboarding_disclosure=lambda **_: {"onboarding_id": digest},
+        source_admission_manifest=lambda **_: SimpleNamespace(listings=(), revision_sha256=digest),
+        current_universe_onboarding_run=lambda _: SimpleNamespace(
+            onboarding_id=digest, candidate_manifest_hash=digest
+        ),
+        current_universe_onboarding_listings=lambda _: (row,),
+    )
+    plan = candidate_requalification.CandidateDataRequalification.plan
+    qualifier = SimpleNamespace(
+        market_data=market,
+        market_profile_id="us-current-index-research",
+        research_history_start=lambda _: date(2016, 7, 1),
+        _context=lambda *_, **__: None,
+    )
+    assert (
+        plan(
+            qualifier,
+            observed_at=datetime(2026, 7, 3, 20, tzinfo=UTC),
+            target_session=date(2026, 7, 2),
+        )
+        is None
+    )
+    due = plan(
+        qualifier, observed_at=datetime(2026, 7, 6, 4, tzinfo=UTC), target_session=date(2026, 7, 2)
+    )
+    assert due is not None and due.listing_ids == (row.listing_id,)
 
 
 def test_provider_wide_deferred_degrades_only_on_resume_and_keeps_successes(
@@ -1339,7 +1449,11 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     )
     request.addfinalizer(history.release_history)
     interrupted = first.run(observed_at=OBSERVED_AT)
-    assert interrupted.status is CurrentUniverseOnboardingStatus.RUNNING
+    # A hydrated unit's provider-wide audit refusal defers the run, the unit left staged.
+    assert interrupted.status is CurrentUniverseOnboardingStatus.DEFERRED, interrupted
+    assert interrupted.failure_code == "data.rate_limited"
+    assert interrupted.retry_after_at is not None
+    assert interrupted.retry_after_at <= OBSERVED_AT + timedelta(minutes=20)
     states = {
         item.symbol: item.state
         for item in store.current_universe_onboarding_listings(first.onboarding_id)
@@ -1354,8 +1468,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert provider.fallback_attempts == 1 and provider.fallback_adjusted_calls == {}
     assert live_workspace_connections(store.path) is None  # the Provider-failure exit
     failed = first.acquisition_manifest.listing_for_symbol("FAIL").listing_id
-    staged = store.onboarding_bars(first.onboarding_id, failed, through=AS_OF)
-    assert len(staged) == len(sessions) and store.raw_bars(failed) == ()
+    staged = store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF)
+    assert staged.num_rows == len(sessions) and store.raw_bar_sessions(failed) == ()
     audit = store.complete_action_audit
 
     def interrupted_commit(*args, **kwargs):
@@ -1400,8 +1514,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert not watcher.is_alive() and "error" not in seen, seen
     # The audit did its writes, then lost the transaction: neither canonical nor world
     # publishes the raw half, and another instance repeats the audit from the same payload.
-    assert store.raw_bars(failed) == ()
-    assert store.onboarding_bars(first.onboarding_id, failed, through=AS_OF) == staged
+    assert store.raw_bar_sessions(failed) == ()
+    assert store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF).equals(staged)
     assert history.store().lake.execute(
         "SELECT count(*) FROM lake.world.raw_bar WHERE listing_id = ?", [failed]
     ).fetchall() == [(0,)]
@@ -1411,8 +1525,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert completed.feature_ready == 4
     assert provider.hydration_calls == {"AAPL": 1, "BAD": 1, "FAIL": 1, "MSFT": 1}
     assert provider.fallback_attempts == 3 and provider.fallback_adjusted_calls == {"FAIL": 2}
-    assert store.onboarding_bars(first.onboarding_id, failed, through=AS_OF) == ()
-    assert len(store.raw_bars(failed)) == len(sessions)
+    assert store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF).num_rows == 0
+    assert len(store.raw_bar_sessions(failed)) == len(sessions)
     assert seen["live"] is None or seen["live"].read_only, seen
     assert seen["reader"].read_only and seen["state"] == "RAW_READY", seen
     assert seen["writer"] == "wrote"

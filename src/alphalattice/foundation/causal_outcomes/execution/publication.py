@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
@@ -14,20 +15,23 @@ import pyarrow as pa
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import seal_scoped_model
 from alphalattice.capabilities.validation.enums import RebalanceFrequency
 from alphalattice.capabilities.validation.schedule_contracts import cadence_threshold_profile
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.task_control.child import ChildStartFailed
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
+from alphalattice.foundation.feature_engine.contracts import (
+    listing_set_digest,
+    panel_source_manifest_revision,
+)
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.feature_engine.panels.semantic_index import (
     FeaturePanelSemanticIndexService,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.execution import execution_port
@@ -292,6 +296,7 @@ class CausalExecutionOutcomePublisher:
         panel_manifest_ref: str,
         completed_at: datetime,
         recipe_id: str = ONE_SESSION_RECIPE_ID,
+        source_input_binding_hash: str | None = None,
     ) -> PublishedCausalExecutionOutcome:
         """Publish one DAILY outcome snapshot under one installed method.
 
@@ -299,14 +304,17 @@ class CausalExecutionOutcomePublisher:
         cannot present a method that wears an installed id while carrying
         different offsets: the Host resolves the id in its own catalog and
         re-derives the recipe's identity before anything else happens.
+
+        A development-only publisher on an archived input seals its binding
+        alongside the derived outcome so reopening can prove the source.
         """
         started = perf_counter()
         if completed_at.tzinfo is None or completed_at.utcoffset() is None:
             raise ValueError("causal execution publication clock must be timezone-aware")
-        catalog = build_installed_execution_outcome_method_catalog()
+        catalog = build_installed_execution_outcome_method_catalog(recipe_id)
         recipe = catalog.resolve(recipe_id)
         catalog_binding = catalog.binding
-        policies = build_installed_execution_outcome_publication_policy_catalog()
+        policies = build_installed_execution_outcome_publication_policy_catalog(recipe_id)
         # Admission before any source read: an installed-but-unadmitted method
         # must not cause a single bar or action row to be touched. Resolution is
         # by the method's own id, so which admission applies is a fact about the
@@ -325,7 +333,7 @@ class CausalExecutionOutcomePublisher:
         listings = self.store.listing_scope(manifest, listing_ids=listing_ids)
         # Outcomes are observations over the coverage axis. The paired Panel's
         # per-session rows decide which observations are research samples.
-        listing_set_hash = canonical_hash(listing_ids)
+        listing_set_hash = listing_set_digest(listing_ids)
         summary = panel.get("safe_summary")
         membership = summary.get("membership") if isinstance(summary, dict) else None
         universe_limits = (
@@ -386,6 +394,7 @@ class CausalExecutionOutcomePublisher:
             market_as_of=market_as_of,
             schedule_hash=schedule_hash,
             watermark_hash=watermark_hash,
+            source_input_binding_hash=source_input_binding_hash,
             recipe=recipe,
             catalog=catalog,
             catalog_hash=catalog_binding.catalog_hash,
@@ -487,6 +496,7 @@ class CausalExecutionOutcomePublisher:
                     pool = execution_port().register_pool(
                         ProcessPoolExecutor(
                             max_workers=workers,
+                            mp_context=multiprocessing.get_context("spawn"),
                             initializer=_initialize_derivation_worker,
                             initargs=(derivation,),
                         ),
@@ -497,20 +507,20 @@ class CausalExecutionOutcomePublisher:
             window = workers * DERIVATION_WINDOW_PER_WORKER
             # Each window's listings' bars in one read, so the bars held at once stay a window's.
             held_actions = self.store.actions_by_listing([v.listing_id for v in listings])
-            held_bars: dict[str, tuple[RawDailyBar, ...]] = {}
+            held_bars: dict[str, pa.Table] = {}
             for index, listing in enumerate(listings):
                 if listing.listing_id not in held_bars:
-                    held_bars = self.store.raw_bars_by_listing(
-                        [v.listing_id for v in listings[index : index + window]],
+                    held_bars = self.store.raw_bar_tables(
+                        dict.fromkeys(v.listing_id for v in listings[index : index + window]),
                         through=market_as_of,
                     )
-                bars = held_bars[listing.listing_id]
+                bars = held_bars.pop(listing.listing_id).select(["session_date", "open", "volume"])
                 actions = tuple(
                     value
                     for value in held_actions[listing.listing_id]
                     if value.effective_date <= market_as_of
                 )
-                raw_rows_read += len(bars)
+                raw_rows_read += bars.num_rows
                 action_rows_read += len(actions)
                 actions_by_listing[listing.listing_id] = actions
                 if pool is None:
@@ -531,9 +541,11 @@ class CausalExecutionOutcomePublisher:
                     oldest_id, oldest = in_flight.pop(0)
                     consume(oldest_id, oldest.result())
                 try:
+                    # Pickle includes the backing buffers of a slice. Send only this listing.
+                    worker_bars = bars.take(pa.array(range(bars.num_rows), type=pa.int32()))
                     future = pool.submit(
                         _derive_in_worker,
-                        (listing.listing_id, listing.symbol, tuple(bars), actions),
+                        (listing.listing_id, listing.symbol, worker_bars, actions),
                     )
                 except (OSError, MemoryError) as error:
                     raise ChildStartFailed(error) from error
@@ -624,6 +636,7 @@ class CausalExecutionOutcomePublisher:
                 **shared,
                 "kind": "DevelopmentOnlyExecutionOutcomeSnapshot",
                 "allowed_scope": "DEVELOPMENT_ONLY",
+                "source_input_binding_hash": source_input_binding_hash,
                 # Carried on the snapshot because a consumer deriving an embargo
                 # needs the span, and reading it back off the method catalog
                 # would mean trusting that the catalog still says what it said
@@ -638,11 +651,11 @@ class CausalExecutionOutcomePublisher:
                     "DEVELOPMENT_ONLY_NO_SEALED_HOLDOUT_EXISTS",
                 ),
             }
-            identity = DevelopmentOnlyExecutionOutcomeManifest.model_construct(
-                **values, snapshot_hash=""
-            ).model_dump(mode="json", exclude={"snapshot_hash"})
-            outcome = DevelopmentOnlyExecutionOutcomeManifest(
-                **values, snapshot_hash=canonical_hash(identity)
+            outcome = seal_scoped_model(
+                DevelopmentOnlyExecutionOutcomeManifest,
+                values,
+                field="snapshot_hash",
+                digest=canonical_hash,
             )
         else:
             values = {
@@ -658,11 +671,11 @@ class CausalExecutionOutcomePublisher:
                     "SEALED_HOLDOUT_RELEASE_AUTHORITY_UNAVAILABLE",
                 ),
             }
-            identity = CausalExecutionOutcomeManifest.model_construct(
-                **values, snapshot_hash=""
-            ).model_dump(mode="json", exclude={"snapshot_hash"})
-            outcome = CausalExecutionOutcomeManifest(
-                **values, snapshot_hash=canonical_hash(identity)
+            outcome = seal_scoped_model(
+                CausalExecutionOutcomeManifest,
+                values,
+                field="snapshot_hash",
+                digest=canonical_hash,
             )
         derived_binding = build_execution_outcome_method_binding(
             recipe=recipe,
@@ -789,6 +802,7 @@ class CausalExecutionOutcomePublisher:
         market_as_of: date,
         schedule_hash: str,
         watermark_hash: str,
+        source_input_binding_hash: str | None,
         recipe: ExecutionOutcomeMethodRecipe,
         catalog: ExecutionOutcomeMethodCatalog,
         catalog_hash: str,
@@ -822,6 +836,10 @@ class CausalExecutionOutcomePublisher:
             and value.schedule_hash == schedule_hash
             and value.corporate_action_identity == _ACTION_ID
             and value.snapshot_hash in receipt_by_snapshot
+            and (
+                not isinstance(value, DevelopmentOnlyExecutionOutcomeManifest)
+                or value.source_input_binding_hash == source_input_binding_hash
+            )
         ]
         if not values:
             return None

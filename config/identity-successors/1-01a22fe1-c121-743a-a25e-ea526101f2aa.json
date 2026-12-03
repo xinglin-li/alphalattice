@@ -1,0 +1,118 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:1a026db9a020bd5825726971853d0ebb41fe3f13cfa28118ce32a1a1d673ff2f",
+   "successor": "blake3:d34611029e014ebb393a5e2499b485176f061346ef21585cf4c3d60059c3f6f5",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f0387277c4d500421ff3eaf8a13cc678712593d3f5102b05756446ade24df9ee",
+   "successor": "blake3:e01e3dd854f06620d74d830df9a44a8c526c397cf2a356b391fec02a7a3bc9c1",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:fe037c5c90686c63c1107ec44b38c97533fc9bf908dad99e825801e544962062",
+   "successor": "blake3:ef8f56fad109caec1812c4d69a7437fd4edc27aac13653bda89452edf2482029",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d7a30c52820fa18d23a1851594a1064540f722f6302cc990b3c2fcd393140cdb",
+   "successor": "blake3:0d7f6df02af56c90a0a1b9868efa4547be0b005dbbc38884b0e8e84b5649345f",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a63f72176ae620fe3b3611768982fe1d372f59adb432a6eb16902549878097e4",
+   "successor": "blake3:0bd2f6c4227d58b2e0d9dc0eae3311004da47c51c73f4bf62bbb94f0a52ec9e0",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b88e33d77b7cb298b56d251427f7ac6abbf80112977932e5dc7c87f2244a02dc",
+   "successor": "blake3:333d85af51b71f868a99ac745a9440441b3eef2753a4846d6402686341c8e4db",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9b24d6e16a38a7ba7675d4d99a3e892140d50aaeeea2f207e3e4329012240a7c",
+   "successor": "blake3:49a3740504b15d28ddbb75cd48e4a7b743c4129160fdba3b0d10e67dff45c18a",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:792132caff1aff78a2db265c9f4c51219a6e445acddc0e5078e615bffc3b9e18",
+   "successor": "blake3:1cdea3f6fdc6de2e32be8d6b8f3b876b57d3bebe3eb3429484fcb22cbe0d5c63",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c5b684b8724ce1840d3bb26abae9db412646be5365271e6d12c60149a7e9393c",
+   "successor": "blake3:fc64e73e0caf49d59d2d12d7fa6f435b5eccf166aaa538c43bee2d6fe6764ecf",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:ba2032896bb1e1dd5dde87199afa86447f8a00a2e805baf45d91d7cf30f61308",
+   "successor": "blake3:f750220cc17cef0783f98721565d178862b505a02b04bf4248d3bf20ea5c7ca1",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5898c1c76fe6fd1b38c7984febcfe91c858388d69428cf240a04e6f5001272f6",
+   "successor": "blake3:83f07fbfb3343128b7765b60d8f1e51f5e76ffc10b5b17a724c525bc8d2f3247",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2c34573d3615b30924be2252783e79ed17a46a2115ef7f6e2aaacd15c84d68d9",
+   "successor": "blake3:6e8d21c362c56f827f42e6053ff0f6e06652ecabee12d3a8e12c9462e7f205aa",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f3aeda67cd30f2d5797359b3cda9c582ec416506cb81f5ea3c6dd27c979cf763",
+   "successor": "blake3:347abae1cddcc78beafbaa663be1d7c1bc3d4122d1e53696cf551827e5990a2d",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f3aeda67cd30f2d5797359b3cda9c582ec416506cb81f5ea3c6dd27c979cf763",
+   "successor": "blake3:347abae1cddcc78beafbaa663be1d7c1bc3d4122d1e53696cf551827e5990a2d",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:dc85e1f6996867a6955559a028ddabcd7e0e752885bedc1e117e0368a8086171",
+   "successor": "blake3:6a75cb9252dd87b40c0431ca5a16ade0636fbe42740a83e093e872e4244822db",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:31b2aa5a1cb263005b5489bff05602ff75484c19922b9fb7b041b440ae972763",
+   "successor": "blake3:6cb349c792c76fb414e39021e8ddde881c10c405fd50baf6195a586523509b0e",
+   "change": "Use the CPU budget for lifecycle models and Feature preparation",
+   "reason": "Model fits and predictions for a study with several seeds now run across the workspace's allowed worker processes instead of one at a time; every stored result is unchanged"
+  }
+ ]
+}

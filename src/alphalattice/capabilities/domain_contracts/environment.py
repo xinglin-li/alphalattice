@@ -17,6 +17,7 @@ import threading
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from functools import cache
+from importlib import resources
 from typing import Any
 
 from alphalattice.kernel.config import current as process_config
@@ -87,6 +88,22 @@ def package_versions(names: Iterable[str]) -> tuple[tuple[str, str], ...]:
     distributions' metadata, and a running process keeps the versions it imported.
     """
     return tuple((name, _installed_version(name)) for name in sorted(set(names)))
+
+
+def python_series() -> str:
+    """The interpreter's major and minor version (``3.14``), as an environment built for it is
+    keyed: a patch release of the same series reads the same environment."""
+    return f"{sys.version_info[0]}.{sys.version_info[1]}"
+
+
+def ducklake_extensions() -> Iterator[tuple[str, str]]:
+    """The two engine-matched extension binaries installed with the data extra."""
+    version = _installed_version("duckdb")
+    for name in ("sqlite_scanner", "ducklake"):
+        path = resources.files(f"duckdb_extension_{name}").joinpath(
+            "extensions", f"v{version}", f"{name}.duckdb_extension"
+        )
+        yield name, str(path).replace("\\", "/").replace("'", "''")
 
 
 @cache
@@ -164,16 +181,17 @@ def _loaded_module_handles() -> tuple[int, ...] | None:
     process = kernel.GetCurrentProcess()
     width = ctypes.sizeof(wintypes.HMODULE)
     count = 1024
-    while True:
+    needed: wintypes.DWORD | None = None
+    while needed is None or needed.value > count * width:
+        if needed is not None:
+            count = needed.value // width + 64
         handles = (wintypes.HMODULE * count)()
         needed = wintypes.DWORD()
         if not kernel.K32EnumProcessModulesEx(
             process, handles, count * width, ctypes.byref(needed), 3
         ):
             return None
-        if needed.value <= count * width:
-            return tuple(int(handle or 0) for handle in handles[: needed.value // width])
-        count = needed.value // width + 64
+    return tuple(int(handle or 0) for handle in handles[: needed.value // width])
 
 
 def _thread_pool_controller() -> Any:
@@ -282,6 +300,7 @@ __all__ = [
     "numerical_thread_pools",
     "offline",
     "package_versions",
+    "python_series",
     "recorded_environment",
     "running_held_offline",
     "set_duckdb_pool_width",

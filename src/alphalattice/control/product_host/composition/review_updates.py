@@ -5,29 +5,44 @@ from __future__ import annotations
 from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from functools import partial
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from alphalattice.control.product_host.composition import committee
-from alphalattice.control.product_host.composition.decision_advancement import (
-    SCHEMA as DECISION_ADVANCEMENT_SCHEMA,
-)
-from alphalattice.control.product_host.composition.decision_advancement import (
-    DecisionAdvancementApplication,
-)
-from alphalattice.control.product_host.composition.portfolio_updates import (
-    TASK_KIND as PORTFOLIO_UPDATE_TASK_KIND,
-)
-from alphalattice.control.product_host.composition.portfolio_updates import (
-    PortfolioUpdateApplication,
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.control.product_host.composition.task_kinds import (
+    DECISION_ADVANCEMENT_SCHEMA,
+    PORTFOLIO_UPDATE_TASK_KIND,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
-    PortfolioUpdatePublication,
-)
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.composition.portfolio_updates import (
+        PortfolioUpdateApplication,
+    )
 
 _BUNDLE_TASK: ContextVar[UUID | None] = ContextVar("review_bundle_task", default=None)
+
+
+type _UpdateRead = tuple[str, str, str, str]
+
+_UPDATE_READS: ContextVar[BoundedMemo[_UpdateRead, dict[str, object]] | None] = ContextVar(
+    "review_update_reads", default=None
+)
+
+
+@contextmanager
+def update_readbacks() -> Iterator[None]:
+    """Carry the current review request's exact verified updates to its readers."""
+    token = _UPDATE_READS.set(BoundedMemo())
+    try:
+        yield
+    finally:
+        _UPDATE_READS.reset(token)
 
 
 @contextmanager
@@ -95,7 +110,8 @@ def read_review_update(
         readback is not None
         and readback.get("task_id") == str(task_id)
         and isinstance(publication, dict)
-        and publication.get("content_hash") == publication_hash
+        and publication_hash
+        in (publication.get("content_hash"), publication.get("publication_hash"))
     ):
         body = dict(readback)
     elif task.lifecycle is TaskLifecycle.SUCCEEDED:
@@ -105,20 +121,34 @@ def read_review_update(
             if task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
             else partial(reader.readback, task_id, publication_hash=publication_hash)
         )
-        body = operations.readbacks.read(key, verify)
+        held = _UPDATE_READS.get()
+        if held is None:
+            body = operations.readbacks.read(key, verify)
+        else:
+            read = held.get(key)
+            if read is None:
+                read = held[key] = operations.readbacks.read(key, verify)
+            body = deepcopy(read)
     else:
         body = reader.readback(task_id, publication_hash=publication_hash)
     plan = cast(dict[str, object], task.input.payload["plan"])
-    if publication_hash == plan.get("parent_hash"):
-        value = PortfolioUpdatePublication.model_validate(body["publication"])
+    from alphalattice.investment.portfolio_strategy_lab.application import (  # lazy: review read
+        decision_updates,
+    )
+
+    value = decision_updates.PortfolioUpdatePublication.model_validate(body["publication"])
+    if value.content_hash == plan.get("parent_hash"):
         producers = [operations.updates.publication_task(value)]
         if operations.research_updates is not None:
-            producers.append(operations.research_updates.publication_task(publication_hash))
+            producers.append(operations.research_updates.publication_task(value.content_hash))
         found = [v for v in producers if v is not None]
         if len(found) != 1:
             raise ValueError("product_host.evidence_review_publication_origin_unavailable")
         # A displayed parent keeps its original review identity and exact reuse.
-        return read_review_update(operations, found[0], publication_hash)
-    floor = committee.published_floor(operations.goals.store, str(task_id), publication_hash)
+        return read_review_update(operations, found[0], value.review_name)
+    from alphalattice.control.product_host.composition import committee  # lazy: review reads
+
+    # Bound above by either name: downstream it is the name its reviews and floor use.
+    floor = committee.published_floor(operations.goals.store, str(task_id), value.review_name)
     committee.contextualize(body, floor, operations.dispatcher.clock())
     return body

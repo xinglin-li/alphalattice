@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:6875e50e43e7887dd8c7838c5f0d8e0e8d38802ba1b8ea125cc754a699a54fd4",
+   "successor": "blake3:4f028f27177225168365909c0be8557a500dc394584e3692d0c00f8633da82bb",
+   "change": "Keep all windows of a region statement in evidence review",
+   "reason": "Two Evidence roles change only their source fingerprint as a region statement spanning several windows keeps each part and an invalid need is refused before it spends the shared reading; previously prepared Evidence units read equal in their needs, windows, disclosures, routing, queries and delivered spans at this exact version."
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:20cd959b34ae18dbf48fe9c95e38284d8bfc690cd9f9d6f2fc6e665ddf94c108",
+   "successor": "blake3:973ba31b73afe880050cc3cbbac51771daf4ecfa61f31c023cad562e34f1f676",
+   "change": "Keep all windows of a region statement in evidence review",
+   "reason": "Two Evidence roles change only their source fingerprint as a region statement spanning several windows keeps each part and an invalid need is refused before it spends the shared reading; previously prepared Evidence units read equal in their needs, windows, disclosures, routing, queries and delivered spans at this exact version."
+  }
+ ]
+}

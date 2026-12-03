@@ -6,17 +6,20 @@ to freeze currently reachable mutable inputs into immutable closure artifacts.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    open_workspace_database,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -24,12 +27,15 @@ from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
 )
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_row_identity_basis
+from alphalattice.foundation.feature_engine.panels.closure_artifacts import panel_session_blocks
 from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
 )
 from alphalattice.foundation.market_data_ops.storage import world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import blake3_from_filename
 
 
 @dataclass(frozen=True)
@@ -101,20 +107,25 @@ class PanelClosureSourceRepository:
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
         """List admitted Panel snapshots and their durable manifests."""
         manifest_root = Path(self._resolver.root) / "feature-panel" / "manifests"
-        lifecycle_path = Path(self._resolver.root) / "feature-panel" / "snapshot-lifecycle.json"
-        lifecycle_payload = json.loads(lifecycle_path.read_text(encoding="utf-8"))
-        lifecycle_rows = lifecycle_payload.get("snapshots", [])
         lifecycle = {
-            str(item["snapshot_hash"]): str(item["lifecycle"])
-            for item in lifecycle_rows
-            if isinstance(item, dict)
+            str(item["snapshot_hash"]): item
+            for item in self._resolver.feature_panel_snapshot_lifecycles()
         }
         snapshots: list[PanelSnapshotSource] = []
         for path in sorted(manifest_root.glob("*.json")):
-            if self._snapshot_hashes is not None and path.stem not in self._snapshot_hashes:
+            snapshot_hash = blake3_from_filename(path.stem)
+            if snapshot_hash is None:
+                raise ValueError("artifact content hash must be tagged BLAKE3")
+            if self._snapshot_hashes is not None and snapshot_hash not in self._snapshot_hashes:
+                continue
+            state = lifecycle.get(snapshot_hash, {})
+            if (
+                self._snapshot_hashes is None
+                and state.get("physical_availability") == "EVICTED_BY_RETENTION"
+            ):
                 continue
             manifest = self._resolver.load_feature_panel_manifest(
-                self._resolver.feature_panel_manifest_uri(path.stem)
+                self._resolver.feature_panel_manifest_uri(snapshot_hash)
             )
             chunks = manifest.get("chunks")
             if not isinstance(chunks, list) or not chunks:
@@ -136,6 +147,7 @@ class PanelClosureSourceRepository:
             sessions: set[date] = set()
             members_by_session: dict[date, tuple[str, ...]] = {}
             previous_members: tuple[str, ...] = ()
+            previous_listings = pa.array([], type=pa.string())
             for raw_chunk in sorted(
                 (item for item in chunks if isinstance(item, dict)),
                 key=panel_chunk_order,
@@ -146,19 +158,24 @@ class PanelClosureSourceRepository:
                     metadata_hash=str(raw_chunk["metadata_hash"]),
                 )
                 axes = pq.read_table(chunk_path, columns=["session_date", "listing_id"])
-                listing_ids.update(str(value) for value in axes.column("listing_id").to_pylist())
-                sessions.update(axes.column("session_date").to_pylist())
+                listing_ids.update(
+                    str(value) for value in pc.unique(axes["listing_id"]).to_pylist()
+                )
+                sessions.update(pc.unique(axes["session_date"]).to_pylist())
                 if basis == PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
                     # Each session's members are its rows. Consecutive sessions
                     # with the same members share one tuple, so a decade of
                     # membership costs the memory of its epochs, not its rows.
-                    frame = axes.to_pandas()
-                    for session, group in frame.groupby("session_date", sort=True):
-                        members = tuple(sorted(str(value) for value in group["listing_id"]))
-                        if members == previous_members:
-                            members = previous_members
-                        previous_members = members
-                        members_by_session[session] = members
+                    ordered = axes.sort_by(
+                        [("session_date", "ascending"), ("listing_id", "ascending")]
+                    )
+                    listing_column = ordered["listing_id"].cast(pa.string()).combine_chunks()
+                    for session, start, stop in panel_session_blocks(ordered["session_date"]):
+                        members = listing_column.slice(start, stop - start)
+                        if not members.equals(previous_listings):
+                            previous_listings = members
+                            previous_members = tuple(members.to_pylist())
+                        members_by_session[session] = previous_members
             if len(chunks) != len([item for item in chunks if isinstance(item, dict)]):
                 raise ValueError("Panel closure source chunk descriptor is invalid")
             physical_listing_ids = frozenset(listing_ids)
@@ -190,8 +207,8 @@ class PanelClosureSourceRepository:
                 ordered_listing_ids = member_listing_ids
             snapshots.append(
                 PanelSnapshotSource(
-                    snapshot_hash=path.stem,
-                    lifecycle=lifecycle.get(path.stem, "UNKNOWN"),
+                    snapshot_hash=snapshot_hash,
+                    lifecycle=str(state.get("lifecycle", "UNKNOWN")),
                     manifest=manifest,
                     factor_ids=factor_ids,
                     listing_ids=ordered_listing_ids,
@@ -238,8 +255,8 @@ class PanelClosureSourceRepository:
         display-symbol order.  Reconstructing from Parquet would therefore
         preserve membership but lose the floating-point operation order.
         """
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
+        database = WorkspaceDatabase(self._database_path.parent)
+        with database.connect(read_only=True) as connection:
             rows = connection.execute(
                 """
                 SELECT l.listing_id
@@ -252,8 +269,6 @@ class PanelClosureSourceRepository:
                 """,
                 [manifest_revision],
             ).fetchall()
-        finally:
-            connection.close()
         listing_ids = tuple(str(row[0]) for row in rows)
         if not listing_ids or len(listing_ids) != len(set(listing_ids)):
             raise ValueError("manifest calculation listing axis is incomplete or ambiguous")
@@ -275,7 +290,7 @@ class PanelClosureSourceRepository:
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
             connection.register("panel_required_keys", required_keys)
-            table = connection.execute(
+            table = connection.sql(
                 f"""
                 SELECT CAST(k.session_date AS DATE) AS session_date,
                        CAST(k.listing_id AS VARCHAR) AS listing_id,
@@ -288,31 +303,31 @@ class PanelClosureSourceRepository:
                  AND f.listing_id = k.listing_id
                 ORDER BY k.session_date, k.listing_id
                 """,
-                [catalog_hash],
+                params=[catalog_hash],
             ).to_arrow_table()
-            present = table.column("source_row_present").to_pylist()
+            present = table.column("source_row_present")
             if table.num_rows != required_keys.num_rows:
                 raise ValueError("base closure source has an invalid key count")
-            if not all(present):
+            if pc.any(pc.invert(present)).as_py():
                 if not permit_observed_absences:
                     raise ValueError(
                         "base closure source is incomplete: "
                         f"expected {required_keys.num_rows}, "
-                        f"got {sum(bool(item) for item in present)}"
+                        f"got {pc.sum(present.cast(pa.int64())).as_py()}"
                     )
-                missing = table.filter(pa.array([not item for item in present])).select(
-                    ["session_date", "listing_id"]
-                )
+                missing = table.filter(pc.invert(present)).select(["session_date", "listing_id"])
                 market = MarketDataRepository(self._database_path.parent)
-                with market.market_reads(listings=missing.column("listing_id").to_pylist()) as (
+                with market.market_reads(listings=pc.unique(missing["listing_id"]).to_pylist()) as (
                     reading,
                     tables,
                 ):
                     reading.register("panel_missing_base_keys", missing)
-                    observed = reading.execute(
-                        f"""SELECT count(*) FROM panel_missing_base_keys k
+                    observed = storage.first(
+                        reading.execute(
+                            f"""SELECT count(*) FROM panel_missing_base_keys k
                         JOIN {tables["bars"]} r USING (session_date, listing_id)"""
-                    ).fetchone()[0]
+                        )
+                    )[0]
                 if observed:
                     raise ValueError("feature_panel.base_row_not_materialized")
         finally:
@@ -360,12 +375,14 @@ class PanelClosureSourceRepository:
         """Count sector revision and membership rows in the source ledger."""
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
-            row = connection.execute(
-                """
+            row = storage.first(
+                connection.execute(
+                    """
                 SELECT count(*), count(*) FILTER (WHERE revision_kind <> 'INSERTED')
                 FROM sector_classification_revision
                 """
-            ).fetchone()
+                )
+            )
         finally:
             connection.close()
         assert row is not None
@@ -388,7 +405,7 @@ class PanelClosureSourceRepository:
                     parameters.extend(
                         [item.cross_section_identity, item.first_session, item.last_session]
                     )
-                table = connection.execute(
+                table = connection.sql(
                     f"""
                     SELECT CAST(session_date AS DATE) AS session_date,
                            CAST(factor_id AS VARCHAR) AS factor_id,
@@ -402,10 +419,10 @@ class PanelClosureSourceRepository:
                     WHERE catalog_hash = ? AND policy_hash = ? AND ({predicate})
                     ORDER BY session_date, factor_id
                     """,
-                    parameters,
+                    params=parameters,
                 ).to_arrow_table()
             else:
-                table = connection.execute(
+                table = connection.sql(
                     """
                     SELECT CAST(session_date AS DATE) AS session_date,
                            CAST(factor_id AS VARCHAR) AS factor_id,
@@ -420,7 +437,7 @@ class PanelClosureSourceRepository:
                       AND session_date BETWEEN ? AND ?
                     ORDER BY session_date, factor_id
                     """,
-                    [
+                    params=[
                         lineage["manifest_revision"],
                         lineage["sector_revision"],
                         lineage["catalog_hash"],
@@ -439,7 +456,7 @@ class PanelClosureSourceRepository:
         if not isinstance(factor_summary, dict):
             raise ValueError("availability closure source has no factor summary")
         expected_factors = {str(value) for value in factor_summary}
-        observed_factors = {str(value) for value in table.column("factor_id").to_pylist()}
+        observed_factors = {str(value) for value in pc.unique(table["factor_id"]).to_pylist()}
         if table.num_rows != expected:
             raise ValueError(
                 "availability closure source is incomplete: "

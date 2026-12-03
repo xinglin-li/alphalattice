@@ -25,6 +25,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
 from tests._support import development_universe
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -37,7 +38,11 @@ from tests.researcher_methodology_surface.real_workspace import (
     SYMBOLS,
     _bootstrap,
 )
-from tests.researcher_methodology_surface.session_workspace import copy_workspace, session_workspace
+from tests.researcher_methodology_surface.session_workspace import (
+    copy_workspace,
+    restore_seed,
+    session_workspace,
+)
 from tests.workspace_maintenance import data_update_support
 from tests.workspace_maintenance.data_update_support import _provider
 from tests.workspace_maintenance.local_data_provider import (
@@ -238,7 +243,9 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         assert approved == repeated and approved["lifecycle"] == "QUEUED"
         assert len(service.session.task_control_registry.tasks()) == before + 1
         assert provider.calls == []
-        stored = owner.changes.content.root / "data-update-plans" / (plan["plan_hash"] + ".json")
+        stored = owner.changes.content.artifact_path(
+            category="data-update-plans", content_hash=plan["plan_hash"]
+        )
         original = stored.read_bytes()
         stored.write_text(original.decode().replace('"UNIVERSE"', '"OTHER"'))
         # The changed plan is refused where it is proved: in full proof (LAWS.md EV2).
@@ -357,7 +364,9 @@ def test_a_partial_membership_update_reopens_its_exact_approved_task(
         fetched = len(provider.calls)
         stale = json.loads(
             agent.invoke(
-                PortfolioResearchAgentRequest(**{**replan, "recovery_task_hash": "0" * 64})
+                PortfolioResearchAgentRequest(
+                    **{**replan, "recovery_task_hash": fixture_digest("unknown recovery task")}
+                )
             )
         )
         assert stale["failure_code"] == "local_application.confirmation_stale"
@@ -522,6 +531,7 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         live.operations.data_update._readiness(market).refresh_sources_if_due(observed_at=NOW)
         plan = _json(live, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED" and plan["change"]["additions"] == ["NEW"]
+        assert not market.membership_events("us-current-index-research")
         queued = _json(
             live,
             "/api/data-update/confirm",
@@ -537,6 +547,10 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         )
         assert {item.listing_id for item in current.listings} == incumbents
         assert not market.membership_events("us-current-index-research")
+        deferred = _json(live, f"/api/data-update?task_id={queued['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert (deferred["membership_additions"], deferred["membership_removals"]) == (0, 0)
         own_calls = [item for item in calls if item[0] == entrant.listing_id]
         if candidate_features_available == "recoverable_history":
             assert own_calls == []
@@ -578,6 +592,10 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
             (entrant.listing_id, "ENTRY")
         ]
         assert events[0].effective_session > tomorrow.date()
+        accepted = _json(live, f"/api/data-update?task_id={result['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert (accepted["membership_additions"], accepted["membership_removals"]) == (1, 0)
         daily_calls = [
             (symbol, start)
             for kind, symbol, start, _ in provider.calls[prices_before:]
@@ -618,6 +636,12 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         assert next_status["lifecycle"] == "SUCCEEDED", next_status.get(
             "latest_failure_code", next_status
         )
+        current_changes = _json(live, "/api/data-update")["cycle"]["change_set"]
+        assert current_changes["membership_additions"] == 0
+        historical = _json(live, f"/api/data-update?task_id={result['task_id']}")["cycle"][
+            "change_set"
+        ]
+        assert historical == accepted
         next_snapshot = PanelStateRepository(
             market.database, market_data=market
         ).feature_panel_snapshot_for_active("us-current-index-research")
@@ -857,12 +881,18 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
 
 
 @pytest.mark.parametrize(
-    ("interrupted", "raw_admits"), [(False, False), (True, False), (True, True)]
+    ("interrupted", "raw_admits", "audit"),
+    [
+        (False, False, False),
+        (True, False, False),
+        (True, True, False),
+        pytest.param(False, True, True, id="admitted-entrant-owes-audit"),
+    ],
 )
 def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
-    qualified, tmp_path, monkeypatch, raw_admits, interrupted
+    qualified, tmp_path, monkeypatch, raw_admits, interrupted, audit
 ):
-    """Due raw and feature rechecks are both planned and executed."""
+    """The Host retains recheck progress through interruption or a confirmed audit."""
 
     from alphalattice.control.data_platform.maintenance.coordinator import (
         WorkspaceMaintenanceCoordinator,
@@ -878,7 +908,7 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
     admit_market_fixture(workspace, binding.workspace_id)
     symbols = (*SYMBOLS, "NEWH", "NEWS")
     candidate = _bootstrap(symbols)
-    tomorrow = NOW + timedelta(days=1)
+    tomorrow = NOW + timedelta(days=4 if audit else 1)
     clock_now = NOW
     provider = recording_provider(symbols=symbols, now=tomorrow + timedelta(days=1))
     provider.sectors["NEWH"] = "Sector-0"
@@ -890,6 +920,8 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
     sectorless = acquisition.listing_for_symbol("NEWS")
     assert short is not None and sectorless is not None
     fetch = provider.fetch_daily
+    audited = SYMBOLS[1]
+    restated = (tomorrow.date() - timedelta(days=46)).isoformat()
 
     def short_history(symbols, **kwargs):
         result = fetch(symbols, **kwargs)
@@ -897,6 +929,10 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
             result["NEWH"] = tuple(
                 row for row in result["NEWH"] if row["session_date"] >= SHORT_HISTORY_FROM
             )
+        if audit and clock_now == tomorrow:
+            for row in result.get(audited, ()):
+                if row["session_date"] == restated:
+                    row["volume"] += 1
         return result
 
     monkeypatch.setattr(provider, "fetch_daily", short_history)
@@ -982,6 +1018,35 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
         )
         live.dispatcher.drain_for_tests(timeout=300)
         result = _json(live, "/api/status?task_id=" + rerun["task_id"])
+        if audit:
+            assert result["lifecycle"] == "BLOCKED", result
+            assert result["latest_failure_code"] == "data.full_history_audit_approval_required"
+            moved = market.readiness.load("us-current-index-research")
+            assert moved.status == "FEATURE_BUILDING"
+            assert moved.active_manifest_revision != current.revision_sha256
+            assert (
+                market.load_universe_manifest_revision(
+                    moved.active_manifest_revision
+                ).listing_for_symbol("NEWH")
+                is not None
+            )
+            proposal = _json(live, "/api/data-update/plan", method="POST", payload={})
+            assert proposal["status"] == "CONFIRMATION_REQUIRED", proposal
+            assert proposal["change"]["action"] == "FULL_HISTORY_AUDIT"
+            assert proposal["change"]["full_history_listing_ids"] == [
+                current.listing_for_symbol(audited).listing_id
+            ]
+            request = {"update_plan_hash": proposal["plan_hash"]}
+            refused = _json(live, "/api/data-update/run", method="POST", payload=request)
+            assert refused["failure_code"] == "workspace_data_update.human_confirmation_required"
+            assert refused["detail"]
+            assert refused["next_requests"]["plan"] == {"operation": "DATA_UPDATE_PLAN"}
+            confirmed = _json(live, "/api/data-update/confirm", method="POST", payload=request)
+            assert confirmed["task_id"] == rerun["task_id"], confirmed
+            resumed = _json(live, "/api/data-update/run", method="POST", payload=request)
+            assert resumed["task_id"] == rerun["task_id"], resumed
+            live.dispatcher.drain_for_tests(timeout=300)
+            result = _json(live, "/api/status?task_id=" + rerun["task_id"])
         if interrupted:
             assert result["lifecycle"] == "RECOVERY_REQUIRED", result
             assert result["latest_failure_code"] == "TASK_EXECUTION_INTERRUPTED"
@@ -1018,7 +1083,8 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
         {"FEATURE_READY": 1} if raw_admits else {"QUALITY_INELIGIBLE": 1}
     )
     # Nothing before the ten-year window was fetched for anyone.
-    assert all(start > HISTORY_START for _, start, _ in provider.calls[prices_before:])
+    if not audit:  # An explicitly confirmed full audit is the exception.
+        assert all(start > HISTORY_START for _, start, _ in provider.calls[prices_before:])
 
 
 def test_a_sectorless_candidates_recheck_fetches_it_alone_and_builds_once(
@@ -1152,6 +1218,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
     from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
     from tests.workspace_maintenance.local_data_provider import RecordingProvider
 
+    restore_seed(current_member_seed)  # its market rows live in the machine it was built on
     workspace = copy_workspace(current_member_seed, tmp_path / "excluded-candidate")
     binding = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, binding.workspace_id)
@@ -1160,9 +1227,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
         market_profile_id="us-current-index-research"
     )
     retained_ids = tuple(listing.listing_id for listing in previous.listings)
-    history = {
-        listing_id: market.raw_bars(listing_id, through=NOW.date()) for listing_id in retained_ids
-    }
+    history = market.raw_bar_tables(dict.fromkeys(retained_ids), through=NOW.date())
     anchors = market.latest_action_audit_receipts(retained_ids, provider="yfinance")
     rolling = market.latest_action_audit_receipts(
         retained_ids, provider="yfinance", requested_as_of=NOW.date()
@@ -1230,7 +1295,9 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
     assert current.listing_for_symbol("NEW") is None
     assert market.membership_events("us-current-index-research") == ()
     for listing_id, bars in history.items():
-        assert market.raw_bars(listing_id, through=NOW.date()) == bars
+        assert market.raw_bar_tables({listing_id: None}, through=NOW.date())[listing_id].equals(
+            bars
+        )
         for receipt in (anchors[listing_id], rolling[listing_id]):
             assert (
                 market.verified_action_audit_receipt(
@@ -1280,7 +1347,7 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     )
     removed = previous.listing_for_symbol(SYMBOLS[0])
     assert removed is not None
-    assert market.raw_bars(removed.listing_id)[-1].session_date < NOW.date()
+    assert market.raw_bar_sessions(removed.listing_id)[-1] < NOW.date()
     candidate = _bootstrap(SYMBOLS[1:])
     provider = recording_provider(symbols=SYMBOLS, sector_size=len(SYMBOLS))
     panels = PanelStateRepository(market.database, market_data=market)
@@ -1288,11 +1355,13 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     mutation_gate = WorkspaceMutationGate()
     # Observe this fixture's single sector through its normal source and
     # activation owners, so removing a name leaves the five-member floor intact.
+    from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+
     stager = SectorRefreshStager(
         manifest=previous,
         provider=provider,
         artifact_root=workspace / "staging" / "sector-reference",
-        staging_id="owed-exit-tail-sector",
+        staging_id=canonical_hash("owed-exit-tail-sector"),
         activation_coordinator=SectorRevisionMapActivationCoordinator(
             store=features,
             mutation_gate=mutation_gate,
@@ -1337,7 +1406,7 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     events = market.membership_events("us-current-index-research")
     assert [(event.listing_id, event.kind) for event in events] == [(removed.listing_id, "EXIT")]
     assert events[0].effective_session > NOW.date()
-    assert market.raw_bars(removed.listing_id)[-1].session_date == NOW.date()
+    assert market.raw_bar_sessions(removed.listing_id)[-1] == NOW.date()
     current = market.current_quality_filtered_research_manifest(
         market_profile_id="us-current-index-research"
     )
@@ -1376,6 +1445,7 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
     from alphalattice.control.data_platform.readiness import WorkspaceReadinessGate
     from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 
+    restore_seed(current_member_seed)  # its market rows live in the machine it was built on
     workspace = copy_workspace(current_member_seed, tmp_path / "unknown-source")
     binding = bind_existing_data_workspace(workspace).data_update
     assert binding is not None
@@ -1414,7 +1484,7 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
                 {"catalog": binding.feature_catalog_hash, "invalidation": "domain-topology"}
             ),
         )
-        receipt_hash = "1" * 64
+        receipt_hash = fixture_digest("market change receipt")
         change = MarketDataChangeSet(
             listing_changes=(
                 ListingMarketDataChange(

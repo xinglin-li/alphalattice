@@ -7,9 +7,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
+    FactorEvidenceClassification,
+)
 from alphalattice.foundation.factor_research.programs.program import (
     FactorResearchDeterministicEvidence,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution.projections import (
     ModelFacingProjection,
     build_model_facing_projection,
@@ -22,9 +26,9 @@ class FactorResearchDecisionDossier(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["FactorResearchDecisionDossier"] = "FactorResearchDecisionDossier"
-    review_binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    review_binding_hash: str = Field(pattern=BLAKE3_PATTERN)
     projection: ModelFacingProjection
-    dossier_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dossier_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_dossier(self) -> FactorResearchDecisionDossier:
@@ -46,18 +50,22 @@ def build_factor_research_decision_dossier(
     result: FactorResearchDeterministicEvidence,
     *,
     review_binding_hash: str,
+    recorded_one_session_words: bool = False,
 ) -> FactorResearchDecisionDossier:
     """Project complete verified evidence directly into one Agent context.
 
     Args:
         result: Verified deterministic checkpoint carrying the complete evidence family.
         review_binding_hash: Exact review binding answered by this projection.
+        recorded_one_session_words: Reproduce the original wording of a sealed dossier.
 
     Returns:
         Content-addressed model-facing dossier with complete statistics, cluster handles,
         Host authority boundaries, required limitations, and the action protocol.
     """
     date_text = result.program.frozen_at.date().isoformat()
+    horizon = result.evidence_report.prediction_horizon_sessions
+    horizon_label = "one-session" if horizon == 1 else f"{horizon}-session"
     ordered_clusters = tuple(
         sorted(result.redundancy_structure.clusters, key=lambda value: value.member_factor_ids)
     )
@@ -75,15 +83,27 @@ def build_factor_research_decision_dossier(
         "",
         "## Mandate and authority",
         "",
-        "- Objective: daily close formation, next-common-session Open entry, and "
-        "following-common-session Open exit.",
+        (
+            "- Objective: daily close formation, next-common-session Open entry, and "
+            "following-common-session Open exit."
+            if horizon == 1
+            else "- Objective: daily close formation and next-common-session Open entry. "
+            f"Exit at the common-session Open {horizon} sessions after entry."
+        ),
         "- Fit target: dividend-aware LOG_EXECUTION_RETURN; economic evaluation: "
         "SIMPLE_EXECUTION_RETURN.",
         "- The Host owns target construction, splits, statistics, clustering, validation, "
         "publication, and activation.",
         "- Current Alpha scientific stop remains active; Risk Research is not admitted.",
-        "- Five- and twenty-one-session horizons, residualization, Rank-Gauss, Optuna, "
-        "Alpha, and Risk are deferred.",
+        (
+            "- Five- and twenty-one-session horizons, residualization, Rank-Gauss, Optuna, "
+            "Alpha, and Risk are deferred."
+            if horizon == 1 and recorded_one_session_words
+            else "- Residualization, Rank-Gauss, Optuna, Alpha, and Risk are deferred."
+            if horizon == 1
+            else "- Overlap is included in the Newey-West bandwidth for IC and spread; "
+            "Benjamini-Yekutieli adjusts the complete factor family."
+        ),
         "",
         "## Frozen evidence quality",
         "",
@@ -93,7 +113,7 @@ def build_factor_research_decision_dossier(
         f"- Typed missing target rows: {result.target_quality.typed_missing_count}",
         "- Sealed holdout is committed but unread.",
         "",
-        "## Complete one-session evidence family",
+        f"## Complete {horizon_label} evidence family",
         "",
         "All registered factors are shown. BY correction covers this complete family. "
         "Your research task is relative curation for downstream Alpha modeling, not a second "
@@ -104,7 +124,17 @@ def build_factor_research_decision_dossier(
         "cluster are allowed. When eligible alternatives span multiple clusters, a "
         "multi-factor slate must not be concentrated entirely in one cluster. "
         "NO_DETECTABLE_EFFECT, NEGATIVE_OOS_EVIDENCE, and "
-        "INSUFFICIENT_EVIDENCE cannot be selected.",
+        "INSUFFICIENT_EVIDENCE cannot be selected."
+        # Evidence without the later class keeps the paragraph its curations were sealed on.
+        + (
+            " DIRECTIONAL_NOT_CONFIRMED means a favorable direction BY does not confirm; "
+            "CORE also admits it."
+            if any(
+                item.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+                for item in result.evidence_report.items
+            )
+            else ""
+        ),
         "",
         "|Factor|Classification|Mean rank IC|BY q-value|Raw simple spread|"
         "Coverage|Cluster|Reasons|",
@@ -155,7 +185,7 @@ def build_factor_research_decision_dossier(
     projection = build_model_facing_projection(
         projection_id="factor-research-decision-dossier",
         semantics={
-            "contract": "complete Host-verified one-session Factor Research decision context",
+            "contract": f"complete Host-verified {horizon_label} Factor Research decision context",
             "ordering": "factor_id",
             "hypothesis_family": "all_registered_factors",
             "authority": "model_interpretation_only",

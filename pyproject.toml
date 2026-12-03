@@ -12,19 +12,22 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.2.9"
+version = "0.2.10"
 description = "A local quantitative research workstation for Claude Code and Codex."
 authors = [{ name = "Xinglin Li", email = "xinglin789@outlook.com" }]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.14,<3.15"
+classifiers = ["Programming Language :: Python :: 3", "Programming Language :: Python :: 3.14", "Programming Language :: Python :: 3 :: Only"]
 dependencies = [
     # The 0.2.8 data layer: content identity, the event log's spans and the index's vectors.
     "blake3>=1.0.11,<2",
     "opentelemetry-api>=1.45.2,<2",
     "opentelemetry-sdk>=1.45.2,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
+    # Already locked with the OTLP exporter; the egress owner gives a loopback export a direct session.
+    "requests>=2.34,<3",
     # The Host's OTLP receiver uses these already-locked protocol packages directly.
     "opentelemetry-proto>=1.45.2,<2",
     "protobuf>=7.35.1,<8",
@@ -42,13 +45,44 @@ dependencies = [
     # reached by deterministic Factor and Evidence contracts.
     "tiktoken>=0.13,<1",
     "xxhash>=4,<5",
+    # Already locked; the Host checks a plugin's staged output against its declared schema.
+    "jsonschema>=4.25,<5",
+    # Already locked with jsonschema; an empty registry keeps a schema's references local.
+    "referencing>=0.37,<1",
 ]
 
 [project.scripts]
 alphalattice = "alphalattice.control.product_host.composition.entry:main"
 
+[project.entry-points."alphalattice.capabilities"]
+"factor.session_dollar_volume" = "alphalattice.control.product_host.plugins.session_dollar_volume:run"
+
+# Each adapter kind's built-ins, one group per kind and the family list's one home: which module
+# serves an id. Setuptools writes a group sorted by name, so a catalog states its own order, the
+# order inside its hash, by id.
+[project.entry-points."alphalattice.alpha_models"]
+regularized_linear = "alphalattice.capabilities.alpha_modeling.adapters.regularized_linear:RegularizedLinearAdapter"
+dynamic_panel_lightgbm = "alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel:DynamicPanelLightGBMAdapter"
+rank_composite = "alphalattice.capabilities.alpha_modeling.adapters.rank_composite:RankCompositeAdapter"
+lightgbm_chronological_multi_seed = "alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological:ChronologicalLightGBMAdapter"
+lightgbm_chronological_regularized = "alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological:RegularizedChronologicalLightGBMAdapter"
+hist_gradient_boosting = "alphalattice.capabilities.alpha_modeling.adapters.hist_gradient_boosting:HistGradientBoostingAdapter"
+huber_linear = "alphalattice.capabilities.alpha_modeling.adapters.huber:HuberLinearAdapter"
+dynamic_panel_regularized_linear = "alphalattice.capabilities.alpha_modeling.adapters.regularized_linear_dynamic_panel:DynamicPanelRegularizedLinearAdapter"
+
+[project.entry-points."alphalattice.risk_estimators"]
+"risk-covariance-ewma-standardized-ledoit-wolf" = "alphalattice.investment.risk_research.estimators.covariance:CovarianceCapability"
+"risk-covariance-fast-slow-ledoit-wolf" = "alphalattice.investment.risk_research.estimators.fast_slow:FastSlowCovarianceCapability"
+"risk-covariance-diagonal-shrunk-ledoit-wolf" = "alphalattice.investment.risk_research.estimators.diagonal:DiagonalShrunkCovarianceCapability"
+
+[project.entry-points."alphalattice.sector_forecasts"]
+ZERO_SECTOR_FORECAST = "alphalattice.investment.sector_research.models.zero:ZeroSectorForecastAdapter"
+EWMA_SECTOR_MEAN = "alphalattice.investment.sector_research.models.ewma:EwmaSectorMeanAdapter"
+SECTOR_RELATIVE_STRENGTH_126 = "alphalattice.investment.sector_research.models.relative_strength:SectorRelativeStrengthAdapter"
+DISTRIBUTED_LAG_ELASTIC_NET = "alphalattice.investment.sector_research.models.distributed_lag_elastic_net:DistributedLagElasticNetAdapter"
+
 [build-system]
-requires = ["setuptools==83.0.0", "psutil==7.2.2"]
+requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -69,11 +103,17 @@ alphalattice = ["**/*.json", "**/*.yaml", "**/*.yml", "**/*.toml", "**/*.md", "*
 # Data Operations, Feature, Panel, and workspace storage.
 data = [
     # Extension wheels are matched to this engine and loaded from installed packages offline.
+    # Held at 2.0.0 with its extensions: the DuckLake and SQLite scanner wheels exist only for 2.0.0,
+    # and duckdb 2.0.1 refuses their files ("built specifically for DuckDB version 'v2.0.0'").
+    # DuckLake 417a9117f5 here writes column stats per written column, 1.05 ms each per commit on a
+    # SQLite catalog (217.6 ms at 200 columns); 08089b16dc, which DuckDB 2.0.1 serves, takes 0.24 ms
+    # (62.4 ms). Move all three together once the extension wheels for 2.0.1 are published.
     "duckdb==2.0.0",
     "duckdb-extension-ducklake==2.0.0",
     "duckdb-extension-sqlite-scanner==2.0.0",
     "exchange-calendars>=4.13,<5",
     "numpy>=2.5,<3",
+    "tantivy==0.27.0",  # The log-backed lexical view.
     "pandas>=3.0,<4",
     "pyarrow>=26,<27",
     "pytz>=2026.2,<2027",  # DuckDB uses pytz when fetching TIMESTAMPTZ as Python values.
@@ -88,8 +128,9 @@ data-live = [
 live-evidence = [
     "httpx>=0.28,<1",
     "lxml>=6.1.1",  # online_sources parses HTML directly, as well as via trafilatura
-    # Hold through 2026-12-12: 2.3.1 changes canonical evidence bytes and escapes table notices;
-    # lift after v6 byte compatibility is proved or an identity successor is approved.
+    # Held at 2.1.0: 2.4.0 changes the canonical Markdown of 48 of the 108 Evidence test extractions:
+    # it escapes every table placeholder as \[...\], drops a repeated placeholder, and extracts a
+    # narrative from a page 2.1.0 refuses as having none.
     "trafilatura==2.1.0",
 ]
 # Alpha, Risk, Sector, Portfolio, and Validation numerics.
@@ -112,30 +153,30 @@ quant = [
 # `config/requirements-retrieval.lock` and `scripts/create_retrieval_environment.py`.
 semantic = [
     "numpy>=2.5,<3",
+    # Held at 1.27.0: 1.32.0 keeps the passage vectors bit-equal but moves the reranker's scores
+    # (47 of 60 development pairs, by up to 0.27) and with them the rerank order.
     "onnxruntime==1.27.0",
-    "sentencepiece==0.2.1",
-    "sqlite-vec==0.1.9",
-    "tokenizers==0.23.2",
+    "sentencepiece==0.2.3",
+    "tokenizers==0.23.3",
 ]
 
 [dependency-groups]
 dev = [
-    "ast-grep-cli==0.51.1",
+    "ast-grep-cli==0.51.3",
     "deptry>=0.25,<1",
+    "griffelib==2.4.1",
     "hypothesis>=6.140,<7",
     "import-linter>=2.15,<3",
     # The release gates' shared environment (devtools.evaluation) runs on Inspect AI's structure.
-    "inspect-ai==0.3.288",
-    # inspect-ai 0.3.288 imports acp.helpers, which agent-client-protocol 1.0.0 removed, and its own
-    # requirement has no upper bound: hold below 1 until an Inspect AI release supports 1.x.
-    "agent-client-protocol>=0.12,<1",
+    "inspect-ai==0.3.293",
+    "agent-client-protocol>=1.1,<2",
     # Preserve the product environment while the docs tools use mdformat's <4 range.
-    "markdown-it-py==4.2.0",
-    "mypy>=1.18,<2",
+    "markdown-it-py==4.3.0",
+    "mypy>=2.4,<3",
     "packaging",  # devtools.architecture reads installed package versions directly
     "pandas-stubs>=3.0,<4",
     "pip-licenses>=5,<6",
-    "portalocker>=3.2,<4",
+    "portalocker[win32]>=4.4,<5",  # golden_workspaces takes a Win32Locker, which needs the win32 extra
     "pre-commit>=4.3,<5",
     "pre-commit-hooks>=5,<7",
     "py-spy>=0.4,<1",
@@ -148,7 +189,7 @@ dev = [
     "pytest-xdist==3.8.0",
     "ruff>=0.14,<1",
     "vulture>=2.16,<3",
-    "semgrep==1.185.0",
+    "semgrep==1.187.0",
     "shellcheck-py==0.11.0.1",
     "actionlint-py==1.7.12.25",
 ]
@@ -166,7 +207,7 @@ performance = [
 ]
 # The public supply-chain job: known vulnerabilities in the lock, and the release's CycloneDX SBOM.
 supply-chain = [
-    "cyclonedx-bom==7.6.0",
+    "cyclonedx-bom==9.0.2",
     "pip-audit==2.10.1",
 ]
 docs = [
@@ -184,10 +225,10 @@ DEP001 = ["tokenizers", "fastembed", "torch"]
 # Wheels loaded by DuckDB, the calendar, timezone database, CVXPY's solver, and
 # the semantic runtimes are consumed dynamically. Keep dotenv and Optuna in the
 # existing install profile for compatibility (Optuna is also a documented research tool).
-DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "sqlite-vec", "tokenizers"]
+DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "tokenizers"]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
-DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging"]
+DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.uv]
 package = true
@@ -253,7 +294,7 @@ ignore_names = [
 ]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 pretty = true
 show_error_codes = true
@@ -304,6 +345,8 @@ tmp_path_retention_count = "1"
 # written under another security context made every run print a read-only
 # cache warning that had to be read past to find the real output.
 addopts = "--strict-config --strict-markers -p no:cacheprovider"
+# DuckDB copies every row of an execute() result it makes Arrow; the product reads relations.
+filterwarnings = ["error:Arrow output on a DB-API result:UserWarning"]
 pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
 markers = [

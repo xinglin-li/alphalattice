@@ -64,7 +64,7 @@ def store_readbacks(root: Path, open_store, bar: dict) -> Readbacks:
                 return committed.rows, staged.admission_id
 
             def read(when):
-                return port.lake.execute(PIT, (when, LISTING)).to_arrow_table()
+                return port.lake.sql(PIT, params=(when, LISTING)).to_arrow_table()
 
             def known_at(admission_id):
                 return log.read(
@@ -81,7 +81,8 @@ def store_readbacks(root: Path, open_store, bar: dict) -> Readbacks:
             before_correction, at_correction = read(corrected - 1), read(corrected)
     with HostLog.open(root) as log, closing(open_store(root, log)) as port:
         restart = tuple(
-            port.lake.execute(PIT, (when, LISTING)).to_arrow_table() for when in (known, corrected)
+            port.lake.sql(PIT, params=(when, LISTING)).to_arrow_table()
+            for when in (known, corrected)
         )
     return Readbacks(
         before,

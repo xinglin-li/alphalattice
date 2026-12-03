@@ -273,8 +273,8 @@ def _view(readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]]) -> dic
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         PortfolioUpdatePublication as Publication,
     )
-    from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
-        FROZEN_RESEARCH_BOOK_RECIPES as RECIPES,
+    from alphalattice.investment.portfolio_strategy_lab.policies import (  # lazy: on use
+        installed_strategies,
     )
 
     moved = np.asarray([0.5 * sum(abs(h["change"]) for h in held)])
@@ -292,7 +292,7 @@ def _view(readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]]) -> dic
     return view | {
         "value": value,
         "proposal": proposal,
-        "recipe": next((r for r in RECIPES if r.strategy_id == package), None),
+        "recipe": installed_strategies.research_book_controls(str(package)) if package else None,
         "components": _components(readback, proposal, before) if proposal else [],
         "settled": sorted(e.turnover for e in events if e.phase == "ENTRY_SETTLED"),
         "missed": sum(e.missed_executions for e in events),

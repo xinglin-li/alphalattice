@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,6 +14,7 @@ from uuid import UUID
 
 import duckdb
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
@@ -22,6 +23,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer.history import held, workspace_on_log
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import execution_port, preferred_task
 
 from .contracts import (
@@ -94,6 +96,10 @@ waited for a person or a changed install while every Task behind it waited too. 
 holds a place only when each may run beside others (`overlapping`)."""
 _RUNNING_PLACE_SQL = ", ".join(f"'{lifecycle.value}'" for lifecycle in sorted(_RUNNING_PLACE))
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)  # the log keeps the registry clock in microseconds since
+_VERIFIED_RECORDS: BoundedMemo[str, TaskRecord] = BoundedMemo()
+"""Each stored Task document this process has verified, by its exact text: the same text read
+again, by any request, stage or thread, is the same sealed record, never validated again. The
+held record stays private; each reader gets its own copy, so its mutable payload is its own."""
 
 _QUEUE_HEAD = """
     SELECT task_id, record_json FROM workspace_task WHERE workspace_id = ? AND lifecycle = 'QUEUED'
@@ -123,7 +129,9 @@ def task_is_unrecoverable(task: TaskRecord) -> bool:
 
 
 def _cancel_available(task: TaskRecord) -> bool:
-    return task.lifecycle not in _TERMINAL_TASKS or task_is_unrecoverable(task)
+    """Whether a cancel may be requested: a live Task, or a BLOCKED one, which the person
+    closes on their confirmation so every goal it served can complete."""
+    return task.lifecycle not in _TERMINAL_TASKS or task.lifecycle is TaskLifecycle.BLOCKED
 
 
 class TaskQueueFull(RuntimeError):
@@ -281,10 +289,12 @@ def _task_state_row_count(database_path: Path) -> int:
             )
             return sum(
                 int(
-                    connection.execute(
-                        "SELECT count(*) FROM query_table(?)",
-                        [table],
-                    ).fetchone()[0]
+                    storage.first(
+                        connection.execute(
+                            "SELECT count(*) FROM query_table(?)",
+                            [table],
+                        )
+                    )[0]
                 )
                 for table in tables
             )
@@ -448,10 +458,20 @@ class DuckDbTaskControlRegistry:
         with held().reading():
             yield
 
+    @contextmanager
+    def publication_cancelled(self, task_id: UUID) -> Iterator[bool]:
+        """Read the Task's cancel state while holding the log guard through publication."""
+        with held().reading() as connection:
+            task = self._task_row(connection, task_id)
+            yield task.lifecycle in {TaskLifecycle.CANCEL_REQUESTED, TaskLifecycle.CANCELLED}
+
     @staticmethod
     def _verified_record(stored_id: str, document: str) -> TaskRecord:
         try:
-            record = TaskRecord.model_validate_json(document)
+            held = _VERIFIED_RECORDS.get(document)
+            if held is None:
+                held = _VERIFIED_RECORDS[document] = TaskRecord.model_validate_json(document)
+            record = held.model_copy(deep=True)
             if str(record.task_id) != stored_id:
                 raise ValueError("canonical Task identity differs from its stored row")
         except (TypeError, ValueError) as error:
@@ -685,6 +705,7 @@ class DuckDbTaskControlRegistry:
         plan: ResearchPlan,
         observed_at: datetime,
         same_work: Callable[[TaskRecord], bool] | None = None,
+        supersede_owed: bool = False,
     ) -> TaskAdmission:
         """Admit sealed work or reuse a matching nonterminal task before consuming a place.
 
@@ -696,6 +717,10 @@ class DuckDbTaskControlRegistry:
             same_work: The owner's rule for other input that is the same work, asked of each
                 unfinished Task of this kind inside this transaction, so two admissions in two
                 processes can't both pass it.
+            supersede_owed: The matching Task, when it is owed its recovery, is cancelled in
+                this same transaction and this input admitted in its place, instead of joined.
+                A full queue refuses before either, so the owed Task stays owed; a Task a
+                recovery claimed is running, and is joined.
 
         Returns:
             The task record and duplicate-admission disposition.
@@ -705,6 +730,7 @@ class DuckDbTaskControlRegistry:
             ValueError: Clock or request-derived record validation fails.
         """
         self._db_time(observed_at)
+        superseded: list[UUID] = []
 
         def operation(connection):
             active = active_same_work(
@@ -715,7 +741,14 @@ class DuckDbTaskControlRegistry:
                 plan,
                 same_work,
             )
-            if active is not None:
+            owed = (
+                active
+                if supersede_owed
+                and active is not None
+                and active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                else None
+            )
+            if active is not None and owed is None:
                 return TaskAdmission(record=active, duplicate_active=True)
             queued_count = connection.execute(
                 "SELECT COUNT(*) FROM workspace_task"
@@ -726,6 +759,21 @@ class DuckDbTaskControlRegistry:
             if queued_count >= places:
                 raise _queue_full(queued_count, places, reason)
             task_id = UUID(uuid7())  # Host-minted, time-ordered
+            if owed is not None:
+                # Read in this transaction at RECOVERY_REQUIRED, no writer holds it: a recovery's
+                # claim moves it to RUNNING first.
+                self._cancel_task(
+                    connection, owed, observed_at=observed_at, boundary="WRITER_STOPPED"
+                )
+                self._event(
+                    connection,
+                    task_id=owed.task_id,
+                    execution_id=owed.latest_execution_id,
+                    kind="task.superseded",
+                    details={"by": str(task_id)},
+                    observed_at=observed_at,
+                )
+                superseded.append(owed.task_id)
             identity = {
                 "task_id": task_id,
                 "task_kind": input_envelope.task_kind,
@@ -795,7 +843,10 @@ class DuckDbTaskControlRegistry:
             )
             return TaskAdmission(record=record, duplicate_active=False)
 
-        return self._write(operation)
+        admission = self._write(operation)
+        for stopped in superseded:
+            self.safe_projection(stopped)
+        return admission
 
     def check_capacity(self) -> None:
         """Refuse as admission would when every waiting place is taken.
@@ -1195,7 +1246,8 @@ class DuckDbTaskControlRegistry:
             receipt: Sealed verifier receipt for the stage.
 
         Returns:
-            Updated task state, succeeded when every stage is verified.
+            Updated task state, succeeded when every stage is verified, or the pending
+            cancellation if it won the final transition.
 
         Raises:
             TaskTransitionRejected: Execution, definition, verifier, ready state, evidence or
@@ -1226,6 +1278,16 @@ class DuckDbTaskControlRegistry:
                 )
             if receipt.status != "VERIFIED":
                 raise TaskTransitionRejected("only a verified receipt can complete work")
+            remaining = connection.execute(
+                """
+                SELECT COUNT(*) FROM workspace_task_work_item
+                WHERE task_id = ? AND lifecycle != 'VERIFIED'
+                """,
+                [str(receipt.task_id)],
+            ).fetchone()[0]
+            final = remaining == 1  # The current item is still ready for verification.
+            if final and task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
+                return task
             verified = {
                 "receipt_hash": receipt.receipt_hash,
                 "execution_id": str(receipt.execution_id),
@@ -1239,13 +1301,6 @@ class DuckDbTaskControlRegistry:
                 lifecycle=WorkItemLifecycle.VERIFIED,
             )
             self._save_work_item(connection, item)
-            remaining = connection.execute(
-                """
-                SELECT COUNT(*) FROM workspace_task_work_item
-                WHERE task_id = ? AND lifecycle != 'VERIFIED'
-                """,
-                [str(receipt.task_id)],
-            ).fetchone()[0]
             # Items run at once (a runner's declared width): the active one stays
             # active while it runs, and a verified one hands over to the earliest
             # still in progress; one at a time, that is none.
@@ -1263,7 +1318,7 @@ class DuckDbTaskControlRegistry:
             task = self._replace_task(
                 task,
                 observed_at=receipt.observed_at,
-                lifecycle=(TaskLifecycle.SUCCEEDED if remaining == 0 else task.lifecycle),
+                lifecycle=TaskLifecycle.SUCCEEDED if final else task.lifecycle,
                 active_work_item_id=active,
             )
             self._save_task(connection, task)
@@ -1447,9 +1502,12 @@ class DuckDbTaskControlRegistry:
             )
             return task, command
 
-        task, command = self._write(operation, control_only=True)
-        if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
-            execution_port().cancel(task.latest_execution_id)
+        # Keep the log guard from the durable commit through the live stop. Publication
+        # acquires this same guard before checking the execution signal.
+        with held().reading():
+            task, command = self._write(operation, control_only=True)
+            if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
+                execution_port().cancel(task.latest_execution_id)
         return task, command
 
     def finalize_cancel_after_writer_stopped(
@@ -1559,13 +1617,14 @@ class DuckDbTaskControlRegistry:
         return task
 
     def reconcile_after_writer_acquisition(
-        self, *, observed_at: datetime
+        self, *, observed_at: datetime, interrupted_by: str = "TASK_WRITER_INTERRUPTED"
     ) -> tuple[TaskRecord, ...]:
         """Called only by a newly acquired exclusive workspace writer session.
 
         No timeout, PID guess, domain execution or implicit retry of waiting
         tasks. The transaction retains original inputs, receipts and execution
-        identities; only orphan state and already-accepted cancellation move.
+        identities; only orphan state and already-accepted cancellation move. A running
+        orphan stops with `interrupted_by`: the cause its ended writer recorded, when it did.
         """
         self._db_time(observed_at)
 
@@ -1616,7 +1675,7 @@ class DuckDbTaskControlRegistry:
                         task,
                         observed_at=observed_at,
                         lifecycle=TaskLifecycle.RECOVERY_REQUIRED,
-                        failure_code="TASK_WRITER_INTERRUPTED",
+                        failure_code=interrupted_by,
                     )
                     self._save_task(connection, recovered)
                     self._event(
@@ -1625,7 +1684,7 @@ class DuckDbTaskControlRegistry:
                         execution_id=task.latest_execution_id,
                         kind="task.recovery_required",
                         details={
-                            "failure_code": "TASK_WRITER_INTERRUPTED",
+                            "failure_code": interrupted_by,
                             "boundary": "WRITER_ACQUIRED",
                         },
                         observed_at=observed_at,

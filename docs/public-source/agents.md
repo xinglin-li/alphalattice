@@ -1,5 +1,5 @@
 # Work with research agents
-Last checked: 2026-11-23 against 0.2.9
+Last checked: 2026-11-29 against 0.2.10
 
 Claude Code or Codex leads your research; AlphaLattice calculates, validates and
 records it. The installing agent continues in the same session, and a session
@@ -7,8 +7,9 @@ binds itself when it first works on the workspace. The [agent guide](../../AGENT
 owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
 procedures. On Claude Code desktop, the agent can start the Host in the app's Terminal
-panel; without one, the first Host start can ask the person to run the offered command
-once in their own terminal. That startup act is separate from
+panel, and on Codex it can use an available agent-driven Terminal panel. If
+there is no such panel, the agent gives the person the exact offered terminal
+command to run once. That startup act is separate from
 research and network decisions; see [Getting started](getting-started.md).
 
 ## Specialists and evidence
@@ -30,7 +31,7 @@ standing fields: `comparison`, `execution`, `contract`, `evidence` and
 establishes no scientific correctness or activation. [Research flows](research-flows.md)
 covers prerequisites and claims. [Extending](extending.md) covers trials and activation.
 
-In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a `CHALLENGE` or `REPLY`, or yields it with `PASS`. A pass names no target or position and ends that specialist's participation. The existing cap is three challenges or replies per specialist in all; a pass does not count toward it. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice: `PROCEED_WITH_NOTES` by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a `DECLINE`; `DECLINE` only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); `FOR_THE_PERSON` only for a named decision of the person. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.
+In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a `CHALLENGE` or `REPLY`, or yields it with `PASS`. A pass names no target or position and ends that specialist's participation. A specialist can submit up to three challenges or replies while the discussion is open. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice: `PROCEED_WITH_NOTES` by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a `DECLINE`; `DECLINE` only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); `FOR_THE_PERSON` only for a named decision of the person. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.
 
 ## Goals and Team
 

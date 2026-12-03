@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:4f028f27177225168365909c0be8557a500dc394584e3692d0c00f8633da82bb",
+   "successor": "blake3:678672c4f8e5dc582d959b96b376083dfa3185e8d47ab967f83e58412a65fbee",
+   "change": "Keep Evidence excerpts in scope and make search ties repeatable",
+   "reason": "A lawful change, now with unreadable lineage and source sets refused by name: Evidence's corrected selection rule moves the query program's identity, so the retrieval, analysis-policy and publication bindings take new identities, and a new request never reuses a passage sealed under the earlier rule; earlier seals stay readable. A clean replay on fresh development workspaces at this exact head against the develop tip compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "alternative_evidence.publication_binding",
+   "predecessor": "blake3:b45031d606e0056ce6c8e5a080b4da82489dfbdd27384c2af223e02c03fa9bb7",
+   "successor": "blake3:dfa3f7a4ca788dd9235192c003dadfa5609ddcd1f4eed8c5a4f2652381a2848b",
+   "change": "Keep Evidence excerpts in scope and make search ties repeatable",
+   "reason": "A lawful change, now with unreadable lineage and source sets refused by name: Evidence's corrected selection rule moves the query program's identity, so the retrieval, analysis-policy and publication bindings take new identities, and a new request never reuses a passage sealed under the earlier rule; earlier seals stay readable. A clean replay on fresh development workspaces at this exact head against the develop tip compared 47,424 records across 11 listing families, all equal."
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:973ba31b73afe880050cc3cbbac51771daf4ecfa61f31c023cad562e34f1f676",
+   "successor": "blake3:4cf60167a44c97ac63f8680ebe891164a46cb37a0d615efb2ddfe59471129d2b",
+   "change": "Keep Evidence excerpts in scope and make search ties repeatable",
+   "reason": "A lawful change, now with unreadable lineage and source sets refused by name: Evidence's corrected selection rule moves the query program's identity, so the retrieval, analysis-policy and publication bindings take new identities, and a new request never reuses a passage sealed under the earlier rule; earlier seals stay readable. A clean replay on fresh development workspaces at this exact head against the develop tip compared 47,424 records across 11 listing families, all equal."
+  }
+ ]
+}

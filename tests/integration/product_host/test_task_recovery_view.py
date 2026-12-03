@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -28,6 +30,10 @@ import pytest
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
+)
+from alphalattice.control.product_host.composition.task_kinds import (
+    CAPTURE_TASK_KIND,
+    WORKSPACE_DATA_UPDATE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     CANCELLATION_REPLAN,
@@ -60,6 +66,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
     EligiblePoolShort,
 )
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     TEST_PACKAGE,
@@ -239,7 +246,7 @@ def test_interrupted_run_is_explained_preserved_and_resumed_as_the_same_task(
             live,
             "/api/recover",
             method="POST",
-            payload={"task_id": task_id, "expected_task_hash": "0" * 64},
+            payload={"task_id": task_id, "expected_task_hash": fixture_digest("stale task")},
         )
         assert stale["status"] == "REFUSED"
         assert stale["failure_code"] == "local_application.confirmation_stale"
@@ -539,7 +546,8 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     live, monkeypatch: pytest.MonkeyPatch, code: str
 ) -> None:
     """A stage the domain owner refuses to complete blocks the Task: the view says so with
-    the owner's code, offers no recovery, and RECOVER answers without touching it."""
+    the owner's code, offers no recovery, and RECOVER answers without touching it. Its close
+    is offered, on the person's confirmation, so a goal it served can complete."""
 
     def refuse(self: Any, **kwargs: Any) -> StageExecutionResult:
         return StageExecutionResult(
@@ -563,16 +571,16 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     assert [i["incident_code"] for i in view["incidents"]] == [code]
     actions = _actions(view)
     assert actions["RECOVER"]["available"] is False
-    assert actions["CANCEL"]["available"] is False
+    assert actions["CANCEL"]["available"] is True and actions["CANCEL"]["requires_confirmation"]
+    assert actions["CANCEL"]["expected_effect"].startswith("Closed at once")
     if newer_book:
         assert actions["REPLAN"]["available"] is False
         assert view["next_action"] == "ASK_A_PERSON_TO_ACTIVATE_A_NEWER_BOOK"
-        assert view["next_requests"] == {
-            "controls": {
-                "operation": "CONTROLS",
-                "strategy_package_id": TEST_PACKAGE.strategy_id,
-            }
+        assert view["next_requests"]["controls"] == {
+            "operation": "CONTROLS",
+            "strategy_package_id": TEST_PACKAGE.strategy_id,
         }
+        assert set(view["next_requests"]) == {"controls", "cancel"}  # the close, confirmed
     else:
         assert actions["REPLAN"]["available"] is True
     from alphalattice.interface.local_application.cli_contract import outcome_of
@@ -586,7 +594,9 @@ def test_an_owner_stop_remains_a_stop_and_admits_no_resume(
     (entry,) = [item for item in guardian["tasks"] if item["task_id"] == task_id]
     assert entry["health"]["status"] == "TERMINAL_BLOCKED" and entry["lifecycle"] == "BLOCKED"
     assert [i["incident_code"] for i in entry["incidents"]] == [code]
-    assert [action["action"] for action in entry["actions"]] == ([] if newer_book else ["REPLAN"])
+    assert [action["action"] for action in entry["actions"]] == (
+        ["CANCEL"] if newer_book else ["CANCEL", "REPLAN"]
+    )
     assert entry["progress"]["total_stage_count"] == view["total_stage_count"]
     assert entry["next_requests"]["recovery"] == {
         "operation": "TASK_RECOVERY",
@@ -713,6 +723,7 @@ class _Held:
 
 def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_liveness(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Stale unreadable or unbound telemetry never establishes current liveness."""
 
@@ -761,7 +772,30 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
 
         # No signal for this execution: the durable timestamp alone, 60 s old, says not recent.
         assert reader.read(execution.execution_id) == readout()
-        durable_only = build(readout())
+        from alphalattice.control.product_host.composition import task_recovery
+
+        canonical_hash = task_recovery.canonical_hash
+        hashes = 0
+        thread = threading.get_ident()
+
+        def count_view_hash(payload: object) -> str:
+            nonlocal hashes
+            if (
+                threading.get_ident() == thread
+                and isinstance(payload, dict)
+                and payload.get("kind") == "TaskRecoveryView"
+            ):
+                hashes += 1
+            return canonical_hash(payload)
+
+        with monkeypatch.context() as probe:
+            probe.setattr(task_recovery, "canonical_hash", count_view_hash)
+            durable_only = build(readout())
+        assert hashes == 1
+        edited = durable_only.model_dump(mode="json")
+        edited["operation_running"] = False
+        with pytest.raises(ValueError, match="task recovery view hash is invalid"):
+            TaskRecoveryView.model_validate(edited)
         assert durable_only.liveness.status == "NOT_RECENT"
         assert durable_only.liveness.telemetry == "DURABLE_ONLY"
         assert durable_only.liveness.last_heartbeat_source == "DURABLE_TIMESTAMP"
@@ -770,33 +804,44 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
         assert "no runner heartbeat is recorded for this execution" in durable_only.liveness.note
         assert durable_only.health.status == "LIVENESS_STALE"
         # A fresh signal of a previous execution of this Task is never this execution's.
-        previous = uuid4()
-        write_heartbeat(
-            store_path,
-            TaskHeartbeatSignal.from_identity(
-                task_id=execution.task_id,
-                execution_id=previous,
-                worker_instance_id=execution.worker_instance_id,
-                sequence=9,
-                observed_at=now,
-            ),
+        previous = TaskHeartbeatSignal.from_identity(
+            task_id=execution.task_id,
+            execution_id=uuid4(),
+            worker_instance_id=execution.worker_instance_id,
+            sequence=9,
+            observed_at=now,
         )
-        assert reader.read(execution.execution_id) == readout(), "keyed by execution, not Task"
-        assert build(reader.read(execution.execution_id)).liveness.telemetry == "DURABLE_ONLY"
         # A signal for this execution from another worker is unbound and not counted.
-        write_heartbeat(
-            store_path,
-            TaskHeartbeatSignal.from_identity(
-                task_id=execution.task_id,
-                execution_id=execution.execution_id,
-                worker_instance_id=uuid4(),
-                sequence=3,
-                observed_at=now,
-            ),
+        foreign = TaskHeartbeatSignal.from_identity(
+            task_id=execution.task_id,
+            execution_id=execution.execution_id,
+            worker_instance_id=uuid4(),
+            sequence=3,
+            observed_at=now,
         )
-        foreign = _only(reader.read(execution.execution_id))
-        assert foreign is not None and foreign.worker_instance_id != execution.worker_instance_id
-        unbound = build(reader.read(execution.execution_id))
+        assert write_heartbeat(store_path, previous) is False
+        assert write_heartbeat(store_path, foreign) is False
+        # An old sidecar can already hold either reading when a Host opens it.
+        old_runtime = tmp_path / "old-checkpoints.sqlite"
+        old_reader = TaskHeartbeatReader(old_runtime)
+        with sqlite3.connect(heartbeat_store_path(old_runtime)) as legacy:
+            legacy.execute("CREATE TABLE workspace_task_heartbeat (execution_id, signal_json)")
+            legacy.execute(
+                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
+                (str(previous.execution_id), previous.model_dump_json()),
+            )
+            legacy.commit()
+            assert old_reader.read(execution.execution_id) == readout()
+            assert (
+                build(old_reader.read(execution.execution_id)).liveness.telemetry == "DURABLE_ONLY"
+            )
+            legacy.execute(
+                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
+                (str(foreign.execution_id), foreign.model_dump_json()),
+            )
+        legacy.close()
+        assert old_reader.read(execution.execution_id) == readout(foreign)
+        unbound = build(readout(foreign))
         assert unbound.liveness.status == "NOT_RECENT" and unbound.liveness.telemetry == "UNBOUND"
         assert unbound.liveness.signal_sequence is None and unbound.liveness.operational_at is None
         assert unbound.liveness.last_heartbeat_source == "DURABLE_TIMESTAMP"
@@ -806,7 +851,7 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
         hidden = build(readout(foreign, unreadable=1))
         assert hidden.liveness.telemetry == "UNREADABLE" and hidden.liveness.status == "NOT_RECENT"
         # Only the signal bound to this Task, execution and worker establishes liveness.
-        write_heartbeat(
+        assert write_heartbeat(
             store_path,
             TaskHeartbeatSignal.from_identity(
                 task_id=execution.task_id,
@@ -1062,7 +1107,7 @@ def test_a_cancelled_verification_sweep_offers_and_runs_its_replan(
             method="POST",
             payload={
                 "recovery_task_id": task_id,
-                "recovery_task_hash": "0" * 64,
+                "recovery_task_hash": fixture_digest("stale recovery task"),
             },
         )
         assert stale["failure_code"] == "local_application.confirmation_stale"
@@ -1225,3 +1270,71 @@ def test_every_declared_failure_keeps_its_owner_words_in_task_recovery():
     unknown = stop_detail("evidence_install", "owner.future_stop", "TASK_CONTROL")
     for code in runtime_json(REFUSAL_WORDS_RESOURCE):
         assert stop_detail("evidence_install", code, "TASK_CONTROL") != unknown, code
+
+    from alphalattice.control.product_host.composition.operation_route_families import (
+        WorkspaceOperationCall,
+    )
+    from alphalattice.control.product_host.composition.task_operations import execute
+    from alphalattice.interface.local_application.cli_contract import refusal_words
+
+    task_id = uuid4()
+    task_hash = fixture_digest("budget-stopped task")
+    code = "spawn.tree_memory_limit"
+    detail = refusal_words(code)["detail"]
+    statuses = iter(
+        [
+            {
+                "lifecycle": "RECOVERY_REQUIRED",
+                "latest_failure_code": code,
+                "detail": detail,
+                "resume_refusal": None,
+            },
+            {"lifecycle": "RUNNING"},
+        ]
+    )
+
+    def recover(kind, *, expected_task_hash):
+        assert (kind, expected_task_hash) == (task_id, task_hash)
+        return (task_id,)
+
+    operations = SimpleNamespace(
+        status=lambda _: next(statuses),
+        _stale_confirmation=lambda request, status: None,
+        recover_task=recover,
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="RECOVER", task_id=task_id, expected_task_hash=task_hash
+    )
+    resumed = execute(WorkspaceOperationCall(cast(Any, operations), request, "HUMAN"))
+    assert resumed is not None
+    assert resumed["lifecycle"] == "RUNNING"
+    assert resumed["resumed_task_ids"] == [str(task_id)]
+    assert resumed["previous_stop"] == {"code": code, "detail": detail}
+
+
+class _Unloaded(ModuleType):
+    """A command module that must not load: any name read from it fails the test."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"{self.__name__} was loaded for {name}")
+
+
+@pytest.mark.proves("composition.recovery_catalog_loads_only_the_resumed_kind")
+def test_the_recovery_catalog_keys_capture_and_data_update_without_their_modules(monkeypatch):
+    """Recovery names the Host's own kinds and loads a command's module only when that kind is
+    built, so an unrelated recovery reads neither input capture nor the data update."""
+    for name in (
+        "alphalattice.control.product_host.maintenance.data_update",
+        "alphalattice.control.product_host.research_authoring.input_revisions",
+        "alphalattice.control.product_host.data_preparation.input_capture",
+    ):
+        monkeypatch.setitem(sys.modules, name, _Unloaded(name))
+    operations = SimpleNamespace(has_portfolio=False, has_data_update=True, manifests=None)
+    owner = SimpleNamespace(
+        operations=operations,
+        workspace_manifest=SimpleNamespace(data_update=object()),
+        session=SimpleNamespace(task_control_registry=SimpleNamespace(tasks=list)),
+        review=None,
+    )
+    commands = LocalPortfolioWebSession._recovery_commands(cast(Any, owner))
+    assert CAPTURE_TASK_KIND in commands and WORKSPACE_DATA_UPDATE_TASK_KIND in commands

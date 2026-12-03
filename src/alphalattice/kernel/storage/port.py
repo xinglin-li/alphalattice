@@ -25,13 +25,22 @@
 from __future__ import annotations
 
 import atexit
+import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from functools import partial
 from os import PathLike
 from typing import Any, Protocol, cast
+from weakref import WeakKeyDictionary, finalize
+
+from alphalattice.kernel.resources import (
+    TaskResource,
+    active_task_resources,
+    register_task_resource,
+)
 
 MEMORY = ":memory:"
 """The in-memory target, counted as one target however many instances it names."""
@@ -43,6 +52,9 @@ class StoragePort(Protocol):
 
 class Driver(Protocol):
     """What opens an engine instance: DuckDB's `connect`, with the product's settings."""
+
+    connection_type: type
+    relation_type: type
 
     def connect(self, target: str, *, read_only: bool, config: Mapping[str, object]) -> Any:
         """Open `target` (a file path or ``:memory:``) in the access mode with `config`."""
@@ -67,6 +79,134 @@ class DriverMissing(RuntimeError):
     """An open in a process whose entry installed no driver."""
 
 
+class TaskRelations:
+    """The live relations borrowed from a Task's storage connection."""
+
+    def __init__(self) -> None:
+        """Keep only live borrows, so intermediate query expressions can disappear."""
+        self._live: WeakKeyDictionary[Any, TaskResource] = WeakKeyDictionary()
+
+    def hold(self, value: Any, opener: tuple[str, int]) -> Any:
+        """Enroll a relation without extending the lifetime of temporary query results."""
+        return _TaskRelation(value, self, opener) if active_task_resources() else value
+
+    def track(self, holder: Any, value: Any, opener: tuple[str, int]) -> TaskResource | None:
+        """Enroll a borrow that an existing connection wrapper already represents."""
+        resource = register_task_resource("relation", value.close, opener=opener)
+        if resource is not None:
+            self._live[holder] = resource
+            finalize(holder, resource.release)
+        return resource
+
+    def close(self) -> None:
+        """Close surviving relations before their connection returns."""
+        for resource in reversed(tuple(self._live.values())):
+            resource.close()
+
+
+class _TaskRelation:
+    def __init__(self, value: Any, owner: TaskRelations, opener: tuple[str, int]) -> None:
+        resource = owner.track(self, value, opener)
+        assert resource is not None
+        self._value, self._resource, self._owner = value, resource, owner
+
+    def close(self) -> None:
+        """Finish this relation's result and return the borrow."""
+        self._resource.close()
+
+    def __repr__(self) -> str:
+        self._resource.check_owner()
+        return repr(self._value)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        self._resource.check_owner()
+        value = getattr(self._value, name)
+        return partial(self._call, value) if callable(value) else value
+
+    def _call(self, method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        self._resource.check_owner()
+        result = method(
+            *(raw_relation(value) for value in args),
+            **{name: raw_relation(value) for name, value in kwargs.items()},
+        )
+        if result is self._value:
+            return self
+        if isinstance(result, type(self._value)):
+            caller = sys._getframe(1)
+            return self._owner.hold(result, (caller.f_code.co_filename, caller.f_lineno))
+        return result
+
+
+def raw_relation(value: Any) -> Any:
+    """Resolve a borrowed relation only for an engine call in its owning Task."""
+    if isinstance(value, _TaskRelation):
+        value._resource.check_owner()
+        return value._value
+    return value
+
+
+class _TaskConnection:
+    def __init__(self, connection: Any, driver: Driver) -> None:
+        self._value, self._driver = connection, driver
+        self._relations = TaskRelations()
+        self._resource: TaskResource | None = None
+
+    def close(self) -> None:
+        """Return surviving relations and then close the engine connection."""
+        try:
+            self._relations.close()
+        finally:
+            self._value.close()
+        if self._resource is not None:
+            self._resource.release()
+
+    def __enter__(self) -> _TaskConnection:
+        self._check_owner()
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        self.close()
+
+    def _check_owner(self) -> None:
+        if self._resource is not None:
+            self._resource.check_owner()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        self._check_owner()
+        value = getattr(self._value, name)
+        return partial(self._call, value) if callable(value) else value
+
+    def _call(self, method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        self._check_owner()
+        result = method(
+            *(raw_relation(value) for value in args),
+            **{name: raw_relation(value) for name, value in kwargs.items()},
+        )
+        if result is self._value:
+            return self
+        if isinstance(result, self._driver.relation_type):
+            caller = sys._getframe(1)
+            return self._relations.hold(result, (caller.f_code.co_filename, caller.f_lineno))
+        if isinstance(result, self._driver.connection_type):
+            caller = sys._getframe(1)
+            return _task_connection(
+                result, self._driver, "cursor", (caller.f_code.co_filename, caller.f_lineno)
+            )
+        return result
+
+
+def _task_connection(
+    value: Any, driver: Driver, kind: str, opener: tuple[str, int]
+) -> _TaskConnection:
+    connection = _TaskConnection(value, driver)
+    connection._resource = register_task_resource(kind, connection.close, opener=opener)
+    return connection
+
+
 def install_driver(driver: Driver | None) -> Driver | None:
     """Serve every later open through `driver` (None: no driver, so the next open is refused);
     the driver it replaces comes back."""
@@ -87,7 +227,11 @@ def _driver() -> Driver:
 
 
 def connect(
-    target: str, *, read_only: bool = False, config: Mapping[str, object] | None = None
+    target: str,
+    *,
+    read_only: bool = False,
+    config: Mapping[str, object] | None = None,
+    owner_lifetime: bool = False,
 ) -> Any:
     """Open an engine instance of `target` through the driver, counted by its target unless it
     is another connection to an instance already open (`attaching`)."""
@@ -95,7 +239,25 @@ def connect(
     if not _ATTACHING.get():
         with _LOCK:
             _OPENS[target] += 1
-    return driver.connect(target, read_only=read_only, config=dict(config or {}))
+    value = driver.connect(target, read_only=read_only, config=dict(config or {}))
+    if owner_lifetime or not active_task_resources():
+        return value
+    caller = sys._getframe(1)
+    return _task_connection(
+        value, driver, "connection", (caller.f_code.co_filename, caller.f_lineno)
+    )
+
+
+def cursor(owner: Any, *, owner_lifetime: bool = False) -> Any:
+    """Borrow an independent cursor and enroll it in the current Task."""
+    value = owner.cursor()
+    if owner_lifetime or not active_task_resources():
+        return value
+    driver = _driver()
+    if not isinstance(value, driver.connection_type):
+        return value  # the workspace or task connection already owns it
+    caller = sys._getframe(1)
+    return _task_connection(value, driver, "cursor", (caller.f_code.co_filename, caller.f_lineno))
 
 
 @contextmanager
@@ -122,7 +284,7 @@ def memory(config: Mapping[str, object] | None = None) -> Iterator[Any]:
     with _LOCK:
         root = _MEMORY[0] if _MEMORY else None
     if root is None:
-        opened = connect(MEMORY, config=config)
+        opened = connect(MEMORY, config=config, owner_lifetime=True)
         with _LOCK:
             if not _MEMORY:
                 _MEMORY.append(opened)
@@ -131,11 +293,23 @@ def memory(config: Mapping[str, object] | None = None) -> Iterator[Any]:
         if opened is not None:  # another thread opened it first
             opened.close()
     with _LOCK:
-        cursor = root.cursor()
+        borrowed = root.cursor()
+    if active_task_resources():
+        caller = sys._getframe(2)  # through contextlib to the with statement
+        borrowed = _task_connection(
+            borrowed, _driver(), "cursor", (caller.f_code.co_filename, caller.f_lineno)
+        )
     try:
-        yield cursor
+        yield borrowed
     finally:
-        cursor.close()
+        borrowed.close()
+
+
+def first(result: Any) -> Any:
+    """Read one row from DuckDB and finish the statement before returning."""
+    row = result.fetchone()
+    result.complete()
+    return row
 
 
 def schema[T](

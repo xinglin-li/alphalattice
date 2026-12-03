@@ -44,28 +44,21 @@ def failure_detail(
     if stage != "build_retrieval_generation":
         return str(error)
     issuer, filing = "UNKNOWN", "UNKNOWN"
-    frame = error.__traceback__
-    while frame is not None:
-        # The store's build takes each filing in turn (`recall.index_references`): the one it
-        # held when it failed is named.
-        if frame.tb_frame.f_code is recall.index_references.__code__:
-            document = frame.tb_frame.f_locals.get("document")
-            revision = frame.tb_frame.f_locals.get("revision")
-            try:
-                matches = [
-                    item
-                    for item in documents().documents
-                    if item.workspace_document_id == document
-                    and item.workspace_revision == revision
-                ]
-            except Exception:
-                matches = []  # Preserve the original failure when diagnostics are unavailable.
-            if len(matches) == 1:
-                ref = matches[0]
-                issuer = ref.entity_id
-                filing = f"{ref.semantic_handle} ({ref.document_type}, {ref.revision_label})"
-            break
-        frame = frame.tb_next
+    reference = recall.failed_reference(error)
+    if reference is not None:
+        document, revision = reference
+        try:
+            matches = [
+                item
+                for item in documents().documents
+                if item.workspace_document_id == document and item.workspace_revision == revision
+            ]
+        except Exception:
+            matches = []  # Preserve the original failure when diagnostics are unavailable.
+        if len(matches) == 1:
+            ref = matches[0]
+            issuer = ref.entity_id
+            filing = f"{ref.semantic_handle} ({ref.document_type}, {ref.revision_label})"
     code = getattr(getattr(error, "failure", None), "code", None) or getattr(error, "code", None)
     return f"Issuer {issuer}; filing {filing}; refused {code or type(error).__name__}. {error}"
 

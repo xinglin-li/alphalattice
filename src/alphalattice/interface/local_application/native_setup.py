@@ -34,9 +34,14 @@ from alphalattice.capabilities.domain_contracts.environment import (
     recorded_environment,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    bundle_tool_command,
     command_prefix,
+    recorded_data_root,
     resolve_playpen_root,
+    resolve_workspace_data_root,
     runtime_json,
+    tool_command,
 )
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
@@ -93,8 +98,9 @@ from alphalattice.interface.local_application.retrieval_environment import (
     setup_environment,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import logical_cpu_count
+from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
 
 PRODUCT_HOOK_MATCHER = "^alphalattice_.*$"
 """The matcher of the product's retired lifecycle hooks; configure removes groups with it."""
@@ -106,7 +112,7 @@ ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
 
 def _installed_leg() -> dict[str, Any]:
     """Compare the active distribution with this checkout, naming unproved PATH ownership."""
-    command = shutil.which(command_prefix()[0], path=fresh_path())
+    command = shutil.which(tool_command()[0], path=fresh_path())
     expected = None
     if (RESOURCE_ROOT / "pyproject.toml").is_file():
         expected = tomllib.loads((RESOURCE_ROOT / "pyproject.toml").read_text("utf-8"))["project"][
@@ -142,8 +148,11 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
 
     if binding is None:
         return {"scope": "LOCAL_PROCESS", "reason": "SESSION_NOT_BOUND"}
+    workspace = Path(binding.workspace)
     try:
-        client = LocalResearchClient(Path(binding.workspace), timeout=5)
+        root, _ = resolve_workspace_data_root(recorded_data_root(workspace))
+        with override(Change("doctor-host-root", {DATA_ROOT_ENV: str(root)})):
+            client = LocalResearchClient(workspace, timeout=5)
         storage = client.request({"operation": "STORAGE_CAP_SHOW"})
         return {
             "scope": "WORKSPACE_HOST",
@@ -153,8 +162,14 @@ def _host_facts(binding: NativeResearchBinding | None) -> dict[str, Any]:
             "network": client.request({"operation": "NETWORK_ACCESS"}),
             "queue": client.activity(limit=1).get("observer", {}).get("codex_queue"),
         }
-    except LocalResearchClientError as error:
+    except (LocalResearchClientError, WorkspaceDataRootRefusal) as error:
         return {"scope": "LOCAL_PROCESS", "reason": str(error).partition(":")[0]}
+
+
+def _named(operation: str) -> str | None:
+    """A read the doctor's facts name, as a constant every process shares: the tool command,
+    never one process's uvx launch or data root."""
+    return command({"operation": operation}, prefix=tool_command())
 
 
 HOST_DEPENDENCIES = {
@@ -173,7 +188,7 @@ HOST_DEPENDENCIES = {
         str(worded("doctor.model_store_scope.recovery")),
         "AGENT",
     ),
-    "python": ("Run locked Python", "Use Python 3.12 and uv sync --locked; disclose it.", "AGENT"),
+    "python": ("Run locked Python", "Use Python 3.14 and uv sync --locked; disclose it.", "AGENT"),
     "uv": (
         "Install the lock's dependencies",
         "Ask once to install uv, then the agent installs it; without it the locked "
@@ -204,8 +219,8 @@ HOST_DEPENDENCIES = {
     ),
     "disk": (
         "Keep admitted data within disk and storage capacity",
-        f"Read `{command({'operation': 'STORAGE_CAP_SHOW'})}` "
-        f"and `{command({'operation': 'STORAGE_PLAN'})}`; "
+        f"Read `{_named('STORAGE_CAP_SHOW')}` "
+        f"and `{_named('STORAGE_PLAN')}`; "
         "ask once before cleanup or changing the cap. "
         "Bind/start the Host to measure its cap; "
         "free space cannot prove it fits.",
@@ -213,14 +228,14 @@ HOST_DEPENDENCIES = {
     ),
     "cpu": (
         "Budget Task workers",
-        f"Read `{command({'operation': 'CPU_BUDGET_SHOW'})}`; "
+        f"Read `{_named('CPU_BUDGET_SHOW')}`; "
         "the agent sets workers and tasks_waiting within "
         "the reported machine budget.",
         "AGENT",
     ),
     "network": (
         "Know whether acquisition is admitted",
-        f"Read `{command({'operation': 'NETWORK_ACCESS'})}`; "
+        f"Read `{_named('NETWORK_ACCESS')}`; "
         "relay the person's permission before opening "
         "the network. A closed network remains a valid offline setting.",
         "PERSON",
@@ -308,11 +323,6 @@ MEMORY_DOMAINS: Final = ("operating", "person", "method", "strategy", "state")
 """A memory's `domain` (as `method:<card>`, `strategy:<package>`), each with its review moment."""
 REVIEW_DAYS: Final = 30
 """A method memory verified longer ago than this is due for review."""
-REVIEW_FIRST: Final = (
-    "The person's user layer needs review first ({subject}): start alphalattice_maintainer in "
-    "CLEAN mode, re-verifying, revising, merging or deleting each item by the maintenance Skill's "
-    "rules within its bounds; then record."
-)
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 type _Fields = dict[str, str]
 type _Layer = tuple[dict[str, tuple[_Fields, str]], _Fields, dict[str, _Fields]]
@@ -379,21 +389,6 @@ def _tiers(user: Path, workspace: Path | None) -> _Layer:
     added = (user / "guide.md", *user.glob("cards/*.md"), *user.glob("skills/*.md"))
     additions = {p.relative_to(user).as_posix(): _read(p)[0] or {} for p in added if p.is_file()}
     return memories, notes, additions
-
-
-def record_offer(answer: dict[str, Any], workspace: Path) -> None:
-    """A sealing answer's record offer lists what the person's layer needs reviewed first.
-
-    Args:
-        answer: The sealing answer, its detail changed in place; otherwise it stands.
-        workspace: Its workspace, whose notes count; the person's layer is the nearest up from
-            here.
-    """
-    here = Path.cwd()
-    project = next((p for p in (here, *here.parents) if (p / ".alphalattice/user").is_dir()), here)
-    if items := user_layer(project, workspace, _client(workspace)).get("items"):
-        review = str(worded(REVIEW_FIRST)).replace("{subject}", items)
-        answer["detail"] = f"{review} {answer.get('detail', '')}".rstrip()
 
 
 def _client(workspace: Path | None) -> Any:
@@ -534,12 +529,17 @@ def host_readiness(
     project: Path, host: str, binding: NativeResearchBinding | None
 ) -> list[dict[str, Any]]:
     """One advisory dependency list: the measured facts, what they enable and who fills them."""
-    from alphalattice.capabilities.knowledge.model_store import default_store_root, recipe_readiness
+    from alphalattice.capabilities.knowledge.model_store import (  # lazy: On demand for Doctor.
+        RETRIEVAL_STORE,
+        default_store_root,
+        recipe_readiness,
+    )
 
     facts = _host_facts(binding)
     # What the agent fills is read from the first use's own source, so the two never disagree.
     fillable = {key: dict(item) for key, item in agent_setup().items()}
-    packs = recipe_readiness(default_store_root())
+    store_root = default_store_root()
+    packs = recipe_readiness(store_root, RETRIEVAL_STORE)
     queue = (
         {"present": True, "scope": "HOST_FEATURE"}
         if host == "claude-code"
@@ -565,11 +565,12 @@ def host_readiness(
     user = project / ".alphalattice/user"
     backups = sorted(path.name for path in (user / "backups").glob("*") if path.is_dir())
     python_version = str(recorded_environment()["python"])
+    workbench_ready = workbench_assets.workbench_current()
     specifications = (
-        *_environment_specs(project, default_store_root()),
+        *_environment_specs(project, store_root),
         (
             "python",
-            python_version.split(".")[:2] == ["3", "12"],
+            python_version.split(".")[:2] == ["3", "14"],
             {"version": python_version, "interpreter": sys.executable},
         ),
         (
@@ -582,7 +583,7 @@ def host_readiness(
             (tool := fillable["installed_leg"]).pop("present"),
             {**{k: v for k, v in _installed_leg().items() if k != "present"}, **tool},
         ),
-        ("workbench_build", workbench_assets.workbench_current(), {"command": _workbench_build()}),
+        ("workbench_build", workbench_ready, {} if INSTALLED else {"command": _workbench_build()}),
         (
             "retrieval_runtime",
             (retrieval := fillable["retrieval_runtime"]).pop("present"),
@@ -605,6 +606,11 @@ def host_readiness(
                 "logical_cores": logical_cpu_count(),
                 "host": facts.get("cpu"),
                 "host_scope": facts["scope"],
+                "open_file_limit": (
+                    open_file_limit()
+                    if facts["scope"] == "LOCAL_PROCESS"
+                    else ((facts.get("cpu") or {}).get("machine") or {}).get("open_file_limit")
+                ),
             },
         ),
         (
@@ -625,6 +631,13 @@ def host_readiness(
         ("user_backup", bool(backups), {"latest": backups[-1] if backups else None}),
     )
     guidance = dict(HOST_DEPENDENCIES)
+    if INSTALLED:
+        enables, _, who = guidance["workbench_build"]
+        guidance["workbench_build"] = (
+            enables,
+            "" if workbench_ready else guidance["installed_leg"][1],
+            who,
+        )
     if host == "claude-code":
         guidance["background_notices"] = (
             "Continue after background work ends",
@@ -922,8 +935,47 @@ def _declarations() -> Path:
     )
 
 
-def _guidance_renderer(prefix: tuple[str, ...], host: str) -> Callable[[bytes, str], bytes]:
-    """Compile this project's command projection once, preserving permissions and other prose."""
+def _guidance_renderer(
+    prefix: tuple[str, ...],
+    host: str,
+    *,
+    ordinary: Callable[[bytes, str], bytes] | None = None,
+) -> Callable[[bytes, str], bytes]:
+    """Use the bundle launch for its exact actions in Claude role permissions."""
+    render = ordinary if ordinary is not None else _installed_command_renderer(prefix, host)
+    bundle = bundle_tool_command(prefix) if host == "claude-code" else prefix
+    if bundle == prefix:
+        return render
+    installed = re.escape(join(list(prefix), "posix").encode("utf-8"))
+    action = re.compile(
+        rb"(?<=Bash\()" + installed + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    )
+    launcher = join(list(bundle), "posix").encode("utf-8")
+
+    def render_role(data: bytes, relative: str) -> bytes:
+        data = render(data, relative)
+        if not relative.startswith(".claude/agents/") or not data.startswith(b"---\n"):
+            return data
+        field = b"\ntools:"
+        start = data.find(field, 3, data.find(b"\n---", 4))
+        if start == -1:
+            return data
+        end = data.find(b"\n", start + 1)
+        tools, replaced = action.subn(lambda _: launcher, data[start + len(field) : end].strip())
+        if not replaced:
+            return data
+        # JSON's double-quoted string form is also a YAML scalar. Shell quoting alone
+        # leaves spaces followed by # (and other YAML syntax) significant here.
+        encoded = json.dumps(tools.decode("utf-8"), ensure_ascii=False).encode("utf-8")
+        return data[:start] + field + b" " + encoded + data[end:]
+
+    return render_role
+
+
+def _installed_command_renderer(
+    prefix: tuple[str, ...], host: str
+) -> Callable[[bytes, str], bytes]:
+    """Compile this project's installed command projection once."""
     portable = command_prefix(portable=True)
     if prefix == portable:
         return lambda data, _relative: data
@@ -979,7 +1031,10 @@ def _guidance_renderer(prefix: tuple[str, ...], host: str) -> Callable[[bytes, s
 
 
 def _guidance_document(
-    relative: str, host: str, render: Callable[[bytes, str], bytes]
+    relative: str,
+    host: str,
+    render: Callable[[bytes, str], bytes],
+    ordinary: Callable[[bytes, str], bytes],
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
@@ -991,17 +1046,31 @@ def _guidance_document(
     declaration = ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
     if relative == declaration and previous is not None:
         data = _merge_installed_declaration(data, previous, host)
-    elif previous is not None and previous != data and ROOT != RESOURCE_ROOT:
+    elif (
+        previous is not None
+        and previous != data
+        and ROOT != RESOURCE_ROOT
+        and not (
+            host == "claude-code"
+            and relative.startswith(".claude/agents/")
+            and previous == ordinary(original, relative)
+        )
+    ):
         raise NativeBridgeError("native_bridge.existing_configuration_differs")
     return path, data, previous
 
 
 def _install_declarations(host: str) -> None:
-    """Project shipped commands into guidance; default host declarations add no product hooks."""
-    prefix = command_prefix()
+    """Project shipped guidance and match each bundle action to its installed launch.
+
+    General guidance keeps the installed tool command. The bundle permissions use the
+    same launch as the README and leave workspace, data root and key to the command.
+    """
+    prefix = tool_command()
     if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
         return
-    render = _guidance_renderer(prefix, host)
+    ordinary = _installed_command_renderer(prefix, host)
+    render = _guidance_renderer(prefix, host, ordinary=ordinary)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
@@ -1020,7 +1089,7 @@ def _install_declarations(host: str) -> None:
     inputs.append(declaration)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render)
+        path, data, previous = _guidance_document(relative, host, render, ordinary)
         documents[path] = data, previous
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1156,7 +1225,27 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
     """
     folder = project.resolve()
     claude = host == "claude-code"
-    command = f'cd "{folder}"; claude' if claude else f'codex -C "{folder}"'
+    quoting = shell()
+    directory = folder.as_posix() if quoting == "posix" else str(folder)
+    prompt = (
+        "Report which shipped AlphaLattice specialist roles this session can start, "
+        "then return without starting work."
+    )
+    if claude:
+        launch = join(["claude", "--print", "--output-format", "json", "--", prompt], quoting)
+        if quoting == "powershell":
+            enter = join(
+                ["Set-Location", "-LiteralPath", directory, "-ErrorAction", "Stop"], quoting
+            )
+            command = f"{enter}; {launch}"
+        else:
+            enter = join(["cd", "--", directory], quoting)
+            command = f"({enter} && {launch})"
+    else:
+        command = join(
+            ["codex", "exec", "--json", "--skip-git-repo-check", "-C", directory, "--", prompt],
+            quoting,
+        )
     skill = folder / (".claude" if claude else ".agents") / "skills/alphalattice-research"
     return {
         "read": [str(folder / "AGENTS.md"), str(skill / "SKILL.md")],
@@ -1627,18 +1716,22 @@ def _missing_setup(host: str) -> list[dict[str, Any]]:
     steps, seen = [], set()
     readiness = host_readiness(ROOT, host, None)
     build = next(
-        (item["facts"]["command"] for item in readiness if item["key"] == "workbench_build"),
-        WORKBENCH_BUILD,
+        (item["facts"].get("command") for item in readiness if item["key"] == "workbench_build"),
+        None if INSTALLED else WORKBENCH_BUILD,
     )
     for item in readiness:
         if item["key"] not in required or item["present"] is not False:
             continue
         facts = item.get("facts") or {}
         commands = facts.get("commands") or ([facts["command"]] if facts.get("command") else [])
-        commands = [build if command == WORKBENCH_BUILD else command for command in commands]
+        commands = [
+            offered
+            for command in commands
+            if (offered := build if command == WORKBENCH_BUILD else command)
+        ]
         unique = [command for command in commands if command not in seen]
         seen.update(unique)
-        if item["key"] == "installed_leg" and facts.get("includes_workbench_build"):
+        if build and item["key"] == "installed_leg" and facts.get("includes_workbench_build"):
             seen.add(build)
         steps.append(
             {

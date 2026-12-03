@@ -9,7 +9,6 @@ added factor, under its own hash.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Literal
@@ -19,11 +18,12 @@ import duckdb
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.database import table_columns, table_info
+from alphalattice.control.workspace_runtime.reader_threads import install_blake3_sql
 from alphalattice.control.workspace_runtime.verified_facts import ensure_year_fact_schema
-from alphalattice.kernel.identity import change_sha256, identity_sha256
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
 
 FeatureStorageLayout = Literal["CURRENT_BY_ROW_CATALOG", "CURRENT_ONLY", "LEGACY_BY_CATALOG"]
-_HEX = re.compile(r"[0-9a-f]{64}")
 
 
 class FeatureRowCatalogAuthorityError(RuntimeError):
@@ -80,9 +80,11 @@ def cutoff_set_hash(canonical_payload: str) -> str:
     keys and writes the mapping exactly as ``payload`` already spells it --
     without encoding the mapping a second time.
     """
-    return identity_sha256(
-        f'{{"cutoffs":{canonical_payload},"kind":"FeatureInputCutoffSet"}}'.encode()
-    ).hexdigest()
+    return tagged_blake3(
+        identity_blake3(
+            f'{{"cutoffs":{canonical_payload},"kind":"FeatureInputCutoffSet"}}'.encode()
+        )
+    )
 
 
 def refuse_before_0_2_7(tables: Mapping[str, str]) -> None:
@@ -165,13 +167,15 @@ def ensure_feature_current_schema(
         """
     )
     table_exists = bool(
-        connection.execute(
-            """
+        storage.first(
+            connection.execute(
+                """
             SELECT count(*) FROM information_schema.tables
             WHERE table_schema = 'main' AND table_name = 'feature_daily_current'
               AND table_type = 'BASE TABLE'
             """
-        ).fetchone()[0]
+            )
+        )[0]
     )
     if not table_exists:
         factor_columns = ",\n                ".join(
@@ -227,6 +231,8 @@ def ensure_feature_current_schema(
     )
     connection.execute("DROP VIEW IF EXISTS feature_daily_runtime")
     if layout == "CURRENT_BY_ROW_CATALOG":
+        if layer is not None:
+            install_blake3_sql(connection)
         connection.execute(
             f"CREATE VIEW feature_daily_runtime AS {_runtime_view(catalog_hash, factors, layer)}"
         )
@@ -241,10 +247,13 @@ def ensure_feature_current_schema(
 
 def runtime_view_hash(connection: duckdb.DuckDBPyConnection) -> str:
     """The runtime view's definition, by hash: a seal of its rows holds under that one only."""
-    row = connection.execute(
-        "SELECT sql FROM duckdb_views() WHERE view_name = 'feature_daily_runtime' AND NOT internal"
-    ).fetchone()
-    return change_sha256(str(row[0] if row is not None else "").encode()).hexdigest()
+    row = storage.first(
+        connection.execute(
+            "SELECT sql FROM duckdb_views() "
+            "WHERE view_name = 'feature_daily_runtime' AND NOT internal"
+        )
+    )
+    return tagged_blake3(identity_blake3(str(row[0] if row is not None else "").encode()))
 
 
 def layered_row_hash(catalog_hash: str, part_row_hashes: Sequence[str]) -> str:
@@ -260,9 +269,9 @@ def layered_row_hash(catalog_hash: str, part_row_hashes: Sequence[str]) -> str:
     Returns:
         The composed row's hash.
     """
-    return identity_sha256(
-        "|".join(("FeatureLayeredRow", catalog_hash, *part_row_hashes)).encode()
-    ).hexdigest()
+    return tagged_blake3(
+        identity_blake3("|".join(("FeatureLayeredRow", catalog_hash, *part_row_hashes)).encode())
+    )
 
 
 def _layer(
@@ -280,7 +289,7 @@ def _layer(
         or sorted(owned) != sorted(factors)
         or len(set(hashes)) != len(hashes)
         or catalog_hash in hashes
-        or not all(_HEX.fullmatch(value) for value in (catalog_hash, *hashes))
+        or not all(is_blake3(value) for value in (catalog_hash, *hashes))
     ):
         raise ValueError("feature.catalog_layer_invalid")
     return layer
@@ -311,12 +320,32 @@ def _runtime_view(
         JOIN feature_input_cutoff_set AS cutoffs USING (cutoff_set_hash)"""
     if layer is None:
         return rows
-    owner = {factor_id: index for index, (_hash, axis) in enumerate(layer) for factor_id in axis}
-    values = ", ".join(f'p{owner[factor_id]}."{factor_id}"' for factor_id in factors)
+    owner = {
+        factor_id: (part, field)
+        for part, (_hash, axis) in enumerate(layer)
+        for field, factor_id in enumerate(axis, start=1)
+    }
+    values = ", ".join(f'p{owner[factor_id][0]}."{factor_id}"' for factor_id in factors)
+    fields = ", ".join(f'"{factor_id}"' for factor_id in factors)
+    # DuckDB binds quoted identifiers case-insensitively as well.
+    factor_names = {factor_id.casefold() for factor_id in factors}
+    default_prefix = "_part_cutoffs_"
+    cutoff_prefix = default_prefix
+    if any(f"{default_prefix}{part}" in factor_names for part in range(len(layer))):
+        cutoff_prefix = "_" * max(map(len, factor_names)) + default_prefix
     cutoffs = ", ".join(
-        f"'{factor_id}', json_extract(c{owner[factor_id]}.input_cutoffs_json, '$.\"{factor_id}\"')"
-        for factor_id in sorted(factors)
+        f"'{factor_id}', {cutoff_prefix}{part}[{field}]"
+        for factor_id, (part, field) in sorted(owner.items())
     )
+    # Extract each part's cutoff fields in one parse. One json_extract per factor retains
+    # a separate parser allocation for every field in the projection.
+    cutoff_arrays = []
+    for part, (_hash, axis) in enumerate(layer):
+        paths = ", ".join(f"""'$."{factor_id}"'""" for factor_id in axis)
+        cutoff_arrays.append(
+            f"json_extract(c{part}.input_cutoffs_json, [{paths}]) AS {cutoff_prefix}{part}"
+        )
+    cutoff_projection = ", ".join(cutoff_arrays)
     identities = " || '|' || ".join(f"p{index}.row_hash" for index in range(len(layer)))
     updated = ", ".join(f"p{index}.updated_at" for index in range(len(layer)))
     joins = "".join(
@@ -332,14 +361,20 @@ def _runtime_view(
     return f"""{rows}
         WHERE f.catalog_hash <> '{catalog_hash}'
         UNION ALL
-        SELECT p0.listing_id, p0.session_date, '{catalog_hash}',
-               p0.raw_input_hash, p0.action_set_hash,
-               p0.market_reference_revision, CAST(json_object({cutoffs}) AS VARCHAR),
-               sha256('FeatureLayeredRow|{catalog_hash}|' || {identities}),
-               greatest({updated}), CAST(NULL AS VARCHAR), {values}
-        FROM feature_daily_current AS p0
-        JOIN feature_input_cutoff_set AS c0 ON c0.cutoff_set_hash = p0.cutoff_set_hash{joins}
-        WHERE p0.catalog_hash = '{layer[0][0]}'"""
+        SELECT listing_id, session_date, '{catalog_hash}', raw_input_hash, action_set_hash,
+               market_reference_revision, CAST(json_object({cutoffs}) AS VARCHAR),
+               row_hash, updated_at, CAST(NULL AS VARCHAR), {fields}
+        FROM (
+            SELECT p0.listing_id, p0.session_date, p0.raw_input_hash, p0.action_set_hash,
+                   p0.market_reference_revision,
+                   system.main.alphalattice_blake3(
+                       'FeatureLayeredRow|{catalog_hash}|' || {identities}
+                   ) AS row_hash,
+                   greatest({updated}) AS updated_at, {values}, {cutoff_projection}
+            FROM feature_daily_current AS p0
+            JOIN feature_input_cutoff_set AS c0 ON c0.cutoff_set_hash = p0.cutoff_set_hash{joins}
+            WHERE p0.catalog_hash = '{layer[0][0]}'
+        ) AS parts"""
 
 
 def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
@@ -347,13 +382,15 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
 
     Copied once, every row and column kept in place; a table already keyed is left as it is.
     """
-    key = connection.execute(
-        """
+    key = storage.first(
+        connection.execute(
+            """
         SELECT constraint_column_names FROM duckdb_constraints()
         WHERE schema_name = 'main' AND table_name = 'feature_daily_current'
           AND constraint_type = 'PRIMARY KEY'
         """
-    ).fetchone()
+        )
+    )
     if key is None or list(key[0]) == ["listing_id", "session_date", "catalog_hash"]:
         return
     definitions = ", ".join(
@@ -362,8 +399,7 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
             connection, "feature_daily_current"
         )
     )
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with storage.transaction(connection):
         connection.execute(
             "CREATE TEMPORARY TABLE feature_rows_before_keying AS "
             "SELECT * FROM feature_daily_current"
@@ -377,17 +413,15 @@ def _key_rows_by_catalog(connection: duckdb.DuckDBPyConnection) -> None:
             "INSERT INTO feature_daily_current SELECT * FROM feature_rows_before_keying"
         )
         connection.execute("DROP TABLE feature_rows_before_keying")
-        connection.execute("COMMIT")
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
 
 
 def assert_current_catalog(connection: duckdb.DuckDBPyConnection, *, catalog_hash: str) -> None:
     """Refuse a storage binding that differs from the required catalog hash."""
-    row = connection.execute(
-        "SELECT catalog_hash FROM feature_catalog_current WHERE singleton = TRUE"
-    ).fetchone()
+    row = storage.first(
+        connection.execute(
+            "SELECT catalog_hash FROM feature_catalog_current WHERE singleton = TRUE"
+        )
+    )
     if row is None or str(row[0]) != catalog_hash:
         raise ValueError("feature catalog hash does not match current storage binding")
 

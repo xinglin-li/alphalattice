@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Final
 
-RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+)
 
 
 def holds_foreign_files(workspace: Path) -> bool:

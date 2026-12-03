@@ -3,61 +3,115 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import importlib.util
 import json
 import os
 import sys
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    DataRootInvalid,
+    WorkspaceDataRootRefusal,
+    apply_data_root_option,
+    hand_on_launch,
+    recorded_data_root,
+    resolve_playpen_root,
+    resolve_workspace_data_root,
+)
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
 
 
 def serve(arguments: list[str]) -> int:
     """Start the Local Web Host with its declared retrieval environment."""
-    from alphalattice.control.product_host.composition.research_workspace import (
+    entry = argparse.ArgumentParser(add_help=False)
+    entry.add_argument("--workspace", type=Path, required=True)
+    entry.add_argument("--new-research", action="store_true")
+    entry.add_argument("--detach", action="store_true")
+    entry.add_argument("--stop-on-stdin", action="store_true")
+    selected, _rest = entry.parse_known_args(arguments)
+
+    from .web_launcher import (  # lazy: only serve prepares and launches a Host
+        _refusal,
+        attached_child,
+        detached_refusal,
+        prepare_native_threads,
+        refuse_residency_setting,
+    )
+    from .web_launcher import main as start  # lazy: only serve starts a Host
+
+    _bound_module(start.__module__)
+    if thin_cli.configured_residency() is None:
+        return refuse_residency_setting()
+    if (
+        selected.detach
+        and (refusal := detached_refusal(selected.workspace, stop_on_stdin=selected.stop_on_stdin))
+        is not None
+    ):
+        return refusal
+    from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
+
+    from .research_workspace import (  # lazy: Host manifest
         RESEARCH_WORKSPACE_MANIFEST_NAME,
+        ResearchWorkspaceError,
         read_research_workspace_manifest,
     )
+
+    _bound_module(
+        "alphalattice.interface.local_application.cli_contract",
+        read_research_workspace_manifest.__module__,
+    )
+    try:
+        manifest = (
+            read_research_workspace_manifest(selected.workspace)
+            if (selected.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+            else None
+        )
+    except ResearchWorkspaceError as error:
+        code = str(error)
+        if code != "research_workspace.manifest_before_blake3":
+            raise
+        words = refusal_words(code)
+        return _refusal(code, words["detail"], words["next_action"])
+    try:
+        _require_data_root_log_schema(data_root())
+    except WorkspaceDataRootRefusal as error:
+        return _refusal(error.failure_code, error.detail, error.next_action)
+
+    _install_storage_driver()
+    prepare_native_threads(selected.workspace)
+
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,
         LOCKED_SETUP_WORDS,
         fill_command,
         interpreter_path,
+        load,
     )
 
     from .first_use_road import serve_road
-    from .web_launcher import attached_child  # lazy: only serve launches a Host
-    from .web_launcher import main as start  # lazy: only serve starts a Host
 
-    entry = argparse.ArgumentParser(add_help=False)
-    entry.add_argument("--workspace", type=Path, required=True)
-    entry.add_argument("--new-research", action="store_true")
-    selected, _rest = entry.parse_known_args(arguments)
+    _bound_module(interpreter_path.__module__, serve_road.__module__)
+
     # Before anything starts: the project's completed first use in another workspace is its
     # daily road, unless the person said yes to separate new research.
     if not selected.new_research and (road := serve_road(selected.workspace)) is not None:
         print(json.dumps(road))
         return 2
     arguments = [a for a in arguments if a != "--new-research"]
-    manifest = (
-        read_research_workspace_manifest(selected.workspace)
-        if (selected.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
-        else None
-    )
     interpreter = interpreter_path()
     root = resolve_playpen_root(Path(__file__))
     checkout = (root / "pyproject.toml").is_file()
     packaged = manifest is not None and manifest.evidence_review is not None
     # The Host runs in the declared retrieval environment whenever it exists, so an Evidence
     # package installed while it runs is served by it; a package with none to run in refuses.
-    if importlib.util.find_spec("fastembed") is None and (
-        packaged or (checkout and interpreter.is_file())
-    ):
+    # An installed distribution reads the environment its setup built beside it (`load`).
+    held = importlib.util.find_spec("fastembed") is not None if checkout else load()
+    if not held and (packaged or (checkout and interpreter.is_file())):
         if not checkout or not interpreter.is_file():
             print(
                 json.dumps(
@@ -75,9 +129,12 @@ def serve(arguments: list[str]) -> int:
             )
             return 2
         # Detach before a venv trampoline adds its own Job; that Job can mask the caller's.
-        if "--detach" in arguments:
+        if selected.detach:
             return start(
-                arguments, host_interpreter=interpreter, new_research=selected.new_research
+                arguments,
+                host_interpreter=interpreter,
+                new_research=selected.new_research,
+                native_threads_prepared=True,
             )
         # Inherit cwd/stdin/env. The workspace and input file arguments retain
         # their caller-relative meaning; no source is loaded from a sibling tree.
@@ -100,9 +157,9 @@ def serve(arguments: list[str]) -> int:
             env=environment,
         )
     return (
-        start(arguments, new_research=selected.new_research)
-        if "--detach" in arguments
-        else start(arguments, own_process_tree=True)
+        start(arguments, new_research=selected.new_research, native_threads_prepared=True)
+        if selected.detach
+        else start(arguments, own_process_tree=True, native_threads_prepared=True)
     )
 
 
@@ -115,8 +172,10 @@ def restore(
     root: Path | None,
 ) -> dict[str, object]:
     """Restore one backup generation from the backup root alone, with no Host."""
+    _install_storage_driver()
     from alphalattice.control.product_host.storage.backup import restore_from_root
 
+    _bound_module(restore_from_root.__module__)
     return restore_from_root(
         workspace, target, workspace_id=workspace_id, generation_hash=generation_hash, root=root
     )
@@ -127,28 +186,24 @@ def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -
 
     Its saved-object readback is shared with the checkout verification probe.
     """
+    _install_storage_driver()
     from .model_sandbox import run_sandbox  # lazy: a CLI call that sends no trial loads no store
 
+    _bound_module(run_sandbox.__module__)
     answer: dict[str, object] = run_sandbox(workspace, model_id, study=study, keep=keep)
     return answer
 
 
-def _closed_output_pipe(error: OSError) -> bool:
-    """Windows may report EINVAL when flushing a pipe whose reader has closed."""
-    if isinstance(error, BrokenPipeError):
-        return True
-    if sys.platform != "win32" or error.errno != errno.EINVAL:
-        return False
-    import ctypes  # lazy: only Windows needs pipe-handle inspection.
-    import msvcrt  # lazy: only Windows has CRT handles.
+def plugin(workspace: Path, verb: str, name: str) -> dict[str, object]:
+    """Write (`new`) or verify (`verify`) a workspace plugin, with no Host and no confirmation."""
+    from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
+        new_plugin,
+        verify_plugin,
+    )
 
-    try:
-        handle = msvcrt.get_osfhandle(sys.stdout.fileno())  # noqa: TID251  # inspect CLI pipe
-        return bool(
-            ctypes.windll.kernel32.GetFileType(ctypes.c_void_p(handle)) == 3
-        )  # FILE_TYPE_PIPE
-    except (OSError, ValueError, AttributeError):
-        return False
+    _bound_module(new_plugin.__module__)
+    answer: dict[str, object] = (new_plugin if verb == "new" else verify_plugin)(workspace, name)
+    return answer
 
 
 def _install_storage_driver() -> None:
@@ -157,6 +212,13 @@ def _install_storage_driver() -> None:
     from alphalattice.control.workspace_runtime import reader_threads  # lazy: past the thin path
 
     storage.install_driver(reader_threads.DRIVER)
+    _bound_module(reader_threads.__name__)
+
+
+def _bound_module(*names: str) -> None:
+    from alphalattice.interface.local_application.cli_profile import note_loaded  # lazy: full CLI
+
+    note_loaded(*names)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -166,13 +228,66 @@ def main(argv: list[str] | None = None) -> int:
         return _run(argv)
 
 
+def _require_data_root_log_schema(root: Path) -> None:
+    """Read the log format before a workspace or Host can write."""
+    from alphalattice.capabilities.data.errors import DataError  # lazy: Host format refusal
+    from alphalattice.foundation.data_layer.root import require_log_schema  # lazy: Host log
+
+    _bound_module(DataError.__module__, require_log_schema.__module__)
+    log = root / "machine" / "log.sqlite"
+    if log.is_file():
+        try:
+            require_log_schema(log)
+        except DataError as error:
+            raise WorkspaceDataRootRefusal(
+                error.failure.code,
+                None,
+                detail=str(error),
+                next_action="USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT",
+            ) from error
+
+
+def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
+    """Bind the same root for the caller, endpoint lookup and the Host it starts."""
+    recorded = recorded_data_root(workspace)
+    if recorded is None:
+        return
+    chosen, relocate = resolve_workspace_data_root(
+        recorded, require_matching_override=require_matching_override
+    )
+    if relocate:
+        from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
+
+        _bound_module(relocate_workspace_data_root.__module__)
+        before, after = relocate_workspace_data_root(workspace, admit=_require_data_root_log_schema)
+        if before != after:
+            from alphalattice.interface.local_application.cli_contract import (  # lazy: relocation
+                worded,
+            )
+
+            notice = str(worded("research_workspace.data_root_relocated.detail"))
+            print(notice.format(before=before, after=after), file=sys.stderr)  # noqa: TID251
+    if process_config().public.get(DATA_ROOT_ENV) != str(chosen):
+        declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(chosen)}), native=True)
+
+
 def _run(argv: list[str] | None) -> int:
+    line = sys.argv[1:] if argv is None else argv
+    try:
+        arguments = apply_data_root_option(line)
+    except DataRootInvalid as error:  # refused before the thin path or any command reads it
+        from alphalattice.interface.local_application.cli import refuse_usage  # lazy: refusal
+
+        return refuse_usage(str(error))
+    hand_on_launch()
     process_config()
-    arguments = sys.argv[1:] if argv is None else argv
+    bind_data_root = partial(
+        _bind_workspace_data_root, require_matching_override=len(arguments) != len(line)
+    )
     try:
         if argv is None:
             try:
-                if (code := thin_cli.invoke(arguments)) is not None:
+                if (code := thin_cli.invoke(arguments, bind_data_root=bind_data_root)) is not None:
                     return code
             except thin_cli.DeliveryLost as error:
                 from alphalattice.interface.local_application.cli import (  # lazy: lost reply
@@ -180,24 +295,43 @@ def _run(argv: list[str] | None) -> int:
                 )
 
                 return delivery_lost(arguments, error)
-        _install_storage_driver()
         from alphalattice.interface.local_application.cli import main as root  # lazy: CLI dispatch
 
-        result = int(root(arguments, serve=serve, restore=restore, sandbox=sandbox))
+        result = int(
+            root(
+                arguments,
+                serve=serve,
+                restore=restore,
+                sandbox=sandbox,
+                plugin=plugin,
+                bind_data_root=bind_data_root,
+            )
+        )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
+    except WorkspaceDataRootRefusal as error:
+        from alphalattice.interface.local_application.cli import (  # lazy: named root refusal
+            refuse_workspace_data_root,
+        )
+
+        return refuse_workspace_data_root(arguments, error)
     except OSError as error:
-        if not _closed_output_pipe(error):
+        from alphalattice.interface.local_application import (  # lazy: closed-pipe diagnosis
+            cli_contract,
+            cli_invocation,
+        )
+
+        if not cli_invocation.closed_output_pipe(error, sys.stdout):  # noqa: TID251
             raise
         # Avoid a second flush of buffered stdout during interpreter shutdown.
         with suppress(OSError, ValueError, AttributeError), open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), sys.stdout.fileno())  # noqa: TID251  # stop shutdown flush
-        from alphalattice.interface.local_application import cli_contract  # lazy: pipe refusal.
-
-        print(
-            cli_contract.worded("cli.output_pipe_closed"),
-            file=sys.stderr,  # noqa: TID251  # CLI stderr
-        )
+        stderr = sys.stderr  # noqa: TID251  # CLI stderr
+        try:
+            print(cli_contract.worded("cli.output_pipe_closed"), file=stderr, flush=True)
+        except OSError as diagnostic_error:
+            if not cli_invocation.closed_output_pipe(diagnostic_error, stderr):
+                raise
         return 1
     except ModuleNotFoundError as error:
         # A runtime dependency this interpreter lacks, named with the locked setup that
@@ -228,7 +362,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.9",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.10",
                         ]
                     ),
                     "interpreter": sys.executable

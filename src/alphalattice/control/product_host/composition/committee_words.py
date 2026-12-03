@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import Final
 
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.message_catalog import catalog_words
 
-COMMAND: Final = join(list(command_prefix()), shell())
+COMMAND: Final = join(list(tool_command()), shell())
 RULE_WORDS: Final = {
     "ROLE": "Only its senders send this kind, each with the key in its own bundle: a STANCE or "
     "REPLY any member, a CHALLENGE or PASS a specialist, a RULING, VERDICT or PERSON_ANSWER the "
@@ -61,11 +62,7 @@ RULE_WORDS: Final = {
     "turn after the discussion window, is not recorded, and a silent turn counts as passed. "
     "Nothing more is taken from this member; return to your lead what you would have said, so "
     "the lead can carry it to the person.",
-    "AGENDA": "This message's positions do not fit the agenda of {subject} points: key positions "
-    "by agenda point or holding aliases, never by fact aliases, which are cited in "
-    "the text. The PM may raise one below-line point through a REPLY's positions; other messages "
-    "name only agenda or raised points, which `agenda_points` lists. Send the offered correction, "
-    "or revise the named text field.",
+    "AGENDA": catalog_words()["committee.agenda.detail"]["en"],
 }
 """Each floor rule's own words, as its refusal says them."""
 
@@ -83,7 +80,8 @@ VERDICT_RULE: Final = (
 ALIAS_RULE: Final = (
     "Name every target and position by its floor alias: a point (T1), a holding (H3), a message "
     "(M4) or a fact (S2); a member's role (ALPHA, RISK, CRO) is never a target, so answer its "
-    "message by M alias. Type no other digit, since the Host renders every number."
+    "message by M alias. Cite floor figures by alias. A STANCE or REPLY may include other "
+    "figures in its prose."
 )
 """How every member and the PM name what they speak of; NUMBER and TARGET refusals hold it."""
 BELOW_FINDING: Final = "Below the agenda line, a HIGH Evidence negative on {holdings}"
@@ -177,8 +175,8 @@ ROUTE_STANCE: Final = (
 ROUTE_END: Final = (
     "This route is the bundle's only final action: there is no answer file and nothing for "
     "the lead to submit. Its steps: send your STANCE, wait, then take the turn the wait "
-    "offers (TAKE_YOUR_DISCUSSION_TURN: a CHALLENGE or REPLY, or its offered pass) and wait "
-    "again until the floor settles or closes."
+    "offers (TAKE_YOUR_DISCUSSION_TURN: a CHALLENGE or REPLY, or its offered pass). Return "
+    "when the floor accepts your turn. The PM follows the floor to its verdict."
 )
 """A member route's last step: the route is its only final action."""
 

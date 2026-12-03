@@ -48,6 +48,7 @@ type PortfolioResearchOperation = Literal[
     "EXPERIENCE_BRIEF",
     "EXPERIENCE_CLASS",
     "EXPERIENCE_RECALL",
+    "EXPERIENCE_SQL",
     "EXPERIENCE_RECORD",
     "EXPERIMENT_COMPARE",
     "EXPERIMENT_ALPHA_COMPARE",
@@ -80,6 +81,7 @@ type PortfolioResearchOperation = Literal[
     "EXPERIMENT_PROMOTE",
     "EXPERIMENT_CONTINUE",
     "WORKSPACE_PREPARE_READBACK",
+    "PREPARATION_PREVIEW",
     "WORKSPACE_PREPARE_PLAN",
     "WORKSPACE_PREPARE_CONFIRM",
     "STORAGE_CAP_SHOW",
@@ -132,6 +134,7 @@ type PortfolioResearchOperation = Literal[
     "EVIDENCE_CONSENT_SET",
     "EVIDENCE_INSTALL",
     "PENDING_DECISIONS",
+    "DECISION_ANSWER",
     "ACTIVITY_REFUSALS",
     "CANCEL",
     "RESULTS",
@@ -190,6 +193,8 @@ type PortfolioResearchOperation = Literal[
     "COMMITTEE_SUBMIT",
     "COMMITTEE_DAILY_SET",
     "COMMITTEE_READ",
+    "PLUGIN_LIST",
+    "PLUGIN_INVOKE",
 ]
 
 

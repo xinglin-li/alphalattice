@@ -35,7 +35,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_payload_digest,
+)
 from alphalattice.control.guanyin.data.workspace_maintenance import (
     maintenance_failure_detail,
     maintenance_words,
@@ -80,6 +85,7 @@ from alphalattice.interface.local_application.failure_codes import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 STALE_HEARTBEAT_SECONDS = 30.0
 """The runner's own stale-execution threshold (`TaskControlRunner.stale_active_tasks`), reused,
@@ -229,7 +235,7 @@ class TaskAttentionFact(_Contract):
         "NOT_STOPPED", "STOPPED", "SUCCESSOR_SUCCEEDED", "INCIDENT_RESOLVED", "UNRECOVERABLE"
     ] = Field(description="Which current owner fact resolves or still holds this attention.")
     task_record_hash: str = Field(
-        pattern=r"^[0-9a-f]{64}$",
+        pattern=BLAKE3_PATTERN,
         description="The canonical Task record version this attention describes.",
     )
     successor_task_id: str | None = Field(
@@ -238,7 +244,7 @@ class TaskAttentionFact(_Contract):
     )
     successor_task_hash: str | None = Field(
         default=None,
-        pattern=r"^[0-9a-f]{64}$",
+        pattern=BLAKE3_PATTERN,
         description="The canonical linked successor record hash, when it was readable.",
     )
     successor_lifecycle: str | None = Field(
@@ -247,7 +253,7 @@ class TaskAttentionFact(_Contract):
     )
     incident_key: str | None = Field(
         default=None,
-        pattern=r"^[0-9a-f]{64}$",
+        pattern=BLAKE3_PATTERN,
         description="The matching Guanyin incident that held or resolved this attention.",
     )
 
@@ -292,7 +298,7 @@ class TaskRecoveryView(_Contract):
     owner's typed refusal, or Task Control's when the compatibility moved against the latest
     execution. Asked before any resume; None when it would resume or nothing waits."""
     liveness: LivenessFact
-    execution_binding_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    execution_binding_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The compatibility binding of the latest execution; absent until a Task has started."""
     verified_stage_count: int = Field(ge=0)
     total_stage_count: int = Field(ge=1)
@@ -313,7 +319,7 @@ class TaskRecoveryView(_Contract):
     guardian: RuntimeGuardianProjection | None = None
     guardian_availability: Literal["PUBLISHED", "NOT_PUBLISHED"]
     """A domain Guanyin projection for this Task, when one is published by its owner."""
-    task_record_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    task_record_hash: str = Field(pattern=BLAKE3_PATTERN)
     """The exact Task version every Task Control fact above describes; a confirmation carries
     it back and the owner refuses to act on any other version."""
     observed_at: datetime
@@ -321,7 +327,7 @@ class TaskRecoveryView(_Contract):
         default=None,
         description="Current recovery attention bound to task_record_hash, when requested.",
     )
-    view_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    view_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_serializer(mode="wrap")  # type: ignore[untyped-decorator]
     def omit_absent_attention(self, handler):  # type: ignore[no-untyped-def]
@@ -349,7 +355,7 @@ class TaskRecoveryView(_Contract):
             raise ValueError("task recovery view verified count exceeds plan")
         if (self.guardian is None) != (self.guardian_availability == "NOT_PUBLISHED"):
             raise ValueError("task recovery view guardian availability is inconsistent")
-        if self.view_hash != canonical_hash(self.model_dump(mode="json", exclude={"view_hash"})):
+        if self.view_hash != scoped_model_digest(self, "view_hash", digest=canonical_hash):
             raise ValueError("task recovery view hash is invalid")
         return self
 
@@ -357,7 +363,12 @@ class TaskRecoveryView(_Contract):
 def _with_hash(model, values: dict[str, object], field: str):  # type: ignore[no-untyped-def]
     provisional = model.model_construct(**values, **{field: "0" * 64})
     identity = provisional.model_dump(mode="json", exclude={field})
-    return model(**values, **{field: canonical_hash(identity)})
+    digest = (
+        seal_payload_digest(field, identity, digest=canonical_hash)
+        if model is TaskRecoveryView
+        else canonical_hash(identity)
+    )
+    return model(**values, **{field: digest})
 
 
 def _owner_words(code: str) -> str | None:
@@ -951,6 +962,9 @@ def _actions(
             if lifecycle is TaskLifecycle.QUEUED
             else "Cancelled at once: this Task's execution cannot be recovered."
             if task_is_unrecoverable(task)
+            else "Closed at once: the stopped Task ends as cancelled, what it verified stays as "
+            "recorded, and a goal it served no longer waits on it."
+            if lifecycle is TaskLifecycle.BLOCKED
             else CANCELLATION_PENDING
         ),
         reason=cancel_reason,
@@ -1285,7 +1299,9 @@ def build_task_recovery_view(
         "observed_at": observed_at,
         "attention": attention,
     }
-    return _with_hash(TaskRecoveryView, values, "view_hash")
+    # Background projections can be built outside a serving request or work item.
+    with stage_digests():
+        return _with_hash(TaskRecoveryView, values, "view_hash")
 
 
 def way_on(
@@ -1348,15 +1364,18 @@ __all__ = [
 
 
 def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
-    """A Task's kind, lifecycle, update clock and the successor that continued its stop.
+    """A Task's kind, lifecycle, update clock, the successor that continued its stop, its
+    record's version and its sealed input.
 
     Args:
         registry: Task Control's registry.
         task_id: The Task.
 
     Returns:
-        The facts a goal reads, the last the successor that succeeded (read as
-        `task_attention` reads it) or none; nothing when the Task is absent.
+        The facts a goal reads: the fourth the successor that succeeded (read as
+        `task_attention` reads it) or none, the fifth the version Task Control advances with
+        each write of the Task's record, the sixth its input's hash, the work it was admitted
+        to do; nothing when the Task is absent.
     """
     try:
         task = registry.task(task_id)
@@ -1364,7 +1383,7 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
         return None
     facts = task.task_kind, task.lifecycle.value, task.updated_at
     if task.lifecycle is not TaskLifecycle.BLOCKED:
-        return (*facts, None)
+        return (*facts, None, task.version, task.input.input_hash)
     links = registry.recovery_links(task.task_id)
     successors = {}
     for link in links:
@@ -1372,4 +1391,9 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
             successors[link.successor_task_id] = registry.task(link.successor_task_id)
     fact = task_attention(task, successors=successors, links=links)
     ended = fact.resolution == "SUCCESSOR_SUCCEEDED" and fact.successor_task_id
-    return (*facts, UUID(fact.successor_task_id) if ended else None)
+    return (
+        *facts,
+        UUID(fact.successor_task_id) if ended else None,
+        task.version,
+        task.input.input_hash,
+    )

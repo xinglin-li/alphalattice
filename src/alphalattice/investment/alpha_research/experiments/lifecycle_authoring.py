@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack, closing
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from pydantic import Field
 
-from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
-    chronological_lightgbm_booster_cache,
-)
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (
     DYNAMIC_PANEL_LIGHTGBM_SEEDS,
 )
@@ -32,10 +31,12 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
     AlphaPreparedRefit,
     AlphaTrainingObservations,
     copy_training_observations,
+    lifecycle_prediction_calls,
     prepare_alpha_refit,
     publish_lifecycle_projection,
     read_lifecycle_projection,
     read_training_prices,
+    refit_formula_ids,
     reuse_refit_child,
     verified_lifecycle_admissions,
     verified_prepared_values,
@@ -47,6 +48,10 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     _LifecycleContract,
     lifecycle_implementation_hash,
     resolve_alpha_refit_plan,
+)
+from alphalattice.investment.alpha_research.scores.product_replay import (
+    finish_heterogeneous_projection,
+    prepare_heterogeneous_projection,
 )
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
@@ -64,6 +69,9 @@ from alphalattice.protocols.research_authoring.contracts import (
 METHOD = "MODEL_LIFECYCLE_REPLAY"
 CATEGORY = "lifecycle-research-executions"
 EARLIER_SCHEME_REFUSAL = "alpha_research.lifecycle_program_scheme_superseded"
+
+_PREDICTION_BATCH_FORMATIONS = 16
+_PREDICTION_BATCH_BYTES = 8_388_608
 
 
 def lifecycle_method_binding(component_recipe_hash: str, lifecycle_hash: str) -> str:
@@ -274,6 +282,7 @@ class AlphaLifecycleExperiment:
         output_workspace: Path,
         recorder: NumericalCallRecorder | None = None,
     ) -> DeskExecutionResult:
+        """Replay the admitted lifecycle and publish each formation's model and scores."""
         envelope = ResearchExperimentEnvelope.create(**document["experiment"])
         compilation = self.compile_desk_program(
             envelope=envelope, document=document, authority=authority
@@ -288,6 +297,7 @@ class AlphaLifecycleExperiment:
             output_workspace / "alpha-lifecycle",
             packed_capacity=self.packed_capacity,
             sharing_workspace=self.sharing_workspace,
+            source=self.store,
         )
         observations = self.store._load(
             "lifecycle-training-observations",
@@ -295,7 +305,12 @@ class AlphaLifecycleExperiment:
             "content_hash",
             AlphaTrainingObservations,
         )
-        original = copy_training_observations(self.store, store, observations)
+        original = copy_training_observations(
+            self.store,
+            store,
+            observations,
+            formula_ids=refit_formula_ids(self.admission.component.ordered_feature_ids),
+        )
         copied_sources = {observations.content_hash}
         prepared_values = []
         retained = {item.plan.content_hash: item for item in self.admission.prepared}
@@ -309,7 +324,9 @@ class AlphaLifecycleExperiment:
                 AlphaTrainingObservations,
             )
             if period_source.content_hash not in copied_sources:
-                copy_training_observations(self.store, store, period_source)
+                copy_training_observations(
+                    self.store, store, period_source, formula_ids=frozenset()
+                )
                 copied_sources.add(period_source.content_hash)
             item = retained.get(plan.content_hash)
             if item is not None:
@@ -356,48 +373,98 @@ class AlphaLifecycleExperiment:
             ),
         )
         model_sets, projections, projection_files = [], [], []
-        calls = 0
-        fits = predictions = 0
+        inference = AdmittedRenewingInference(store.root.parent, admitted)
+        fitted = inference.fit_study(authority.sessions, cancelled=self.cancelled)
+        calls, fits = fitted.numerical_calls, fitted.calls
+        predictions = 0
         history = ComponentFeatureHistory(
             original,
             feature_ids=self.admission.component.ordered_feature_ids,
             through=authority.sessions[-1],
         )
         source_positions = {day: i for i, day in enumerate(original.formation_sessions)}
-        # One study predicts with the same few dozen models at every formation: each
-        # Booster is parsed from its model text once for the loop, not once a formation.
-        with chronological_lightgbm_booster_cache():
-            for day in authority.sessions:
-                if self.cancelled():
-                    raise AlphaDevelopmentCancelled(
-                        "alpha_research.lifecycle_cancelled_at_checkpoint"
+        with lifecycle_prediction_calls(
+            admitted.component,
+            count=rule.vintage_count * len(rule.seeds),
+            cancelled=self.cancelled,
+        ) as predict_batch:
+            # Bound the held Feature matrices and the formation count.
+            rows = len(original.ordered_listing_ids)
+            feature_bytes = rows * np.dtype(np.float64).itemsize
+            surface_bytes = feature_bytes * admitted.component.feature_count * rule.vintage_count
+            bytes_per_formation = surface_bytes + surface_bytes + feature_bytes + feature_bytes
+            batch_size = (
+                1
+                if predict_batch is None
+                else max(
+                    1,
+                    min(
+                        _PREDICTION_BATCH_FORMATIONS, _PREDICTION_BATCH_BYTES // bytes_per_formation
+                    ),
+                )
+            )
+            for days in batched(authority.sessions, batch_size):
+                with ExitStack() as scopes:
+                    plans, requests, scorers = [], [], []
+                    for day in days:
+                        if self.cancelled():
+                            raise AlphaDevelopmentCancelled(
+                                "alpha_research.lifecycle_cancelled_at_checkpoint"
+                            )
+                        position = source_positions[day]
+                        inference = AdmittedRenewingInference(store.root.parent, admitted)
+                        with model_fit_sidecar_scope():
+                            view, inputs = inference.prepare_score(
+                                formation=day,
+                                listing_ids=original.ordered_listing_ids,
+                                eligible=(
+                                    np.ones(len(original.ordered_listing_ids), dtype=np.bool_)
+                                    if original.reference_eligible is None
+                                    else original.reference_eligible[position]
+                                ),
+                                surfaces=inference.features(original, day, history=history),
+                                raw_12_1_momentum=(
+                                    original.formula_values["mom_252_21"][position]
+                                    if "mom_252_21" in original.formula_values
+                                    else None
+                                ),
+                            )
+                        plan = scopes.enter_context(
+                            closing(
+                                prepare_heterogeneous_projection(
+                                    component=view,
+                                    inputs=inputs,
+                                    declared_vintages=rule.vintages(day),
+                                )
+                            )
+                        )
+                        plans.append(plan)
+                        requests.append(next(plan))
+                        scorers.append(inference)
+                    values = (
+                        tuple(
+                            tuple(
+                                scorer.prediction_owner(
+                                    component=view, model=model, features=matrix
+                                )
+                                for model, matrix in row
+                            )
+                            for scorer, row in zip(scorers, requests, strict=True)
+                        )
+                        if predict_batch is None
+                        else predict_batch(view, tuple(requests))
                     )
-                position = source_positions[day]
-                inference = AdmittedRenewingInference(store.root.parent, admitted)
-                # Each child's sidecar is verified once for the formation, not once a use.
-                with model_fit_sidecar_scope():
-                    projection = inference.score(
-                        formation=day,
-                        listing_ids=original.ordered_listing_ids,
-                        eligible=(
-                            np.ones(len(original.ordered_listing_ids), dtype=np.bool_)
-                            if original.reference_eligible is None
-                            else original.reference_eligible[position]
-                        ),
-                        surfaces=inference.features(original, day, history=history),
-                        raw_12_1_momentum=(
-                            original.formula_values["mom_252_21"][position]
-                            if "mom_252_21" in original.formula_values
-                            else None
-                        ),
-                    )
-                assert inference.model_set_publication_hash is not None
-                model_sets.append(inference.model_set_publication_hash)
-                projections.append(projection.projection_hash)
-                projection_files.append(publish_lifecycle_projection(store, projection))
-                calls += inference.prediction_owner.predictions + inference.fit_numerical_calls
-                fits += inference.fit_calls
-                predictions += inference.prediction_owner.predictions
+                    for inference, plan, row, raw in zip(
+                        scorers, plans, requests, values, strict=True
+                    ):
+                        projection = finish_heterogeneous_projection(plan, raw)
+                        assert inference.model_set_publication_hash is not None
+                        model_sets.append(inference.model_set_publication_hash)
+                        projections.append(projection.projection_hash)
+                        projection_files.append(publish_lifecycle_projection(store, projection))
+                        calls += len(row) + inference.fit_numerical_calls
+                        fits += inference.fit_calls
+                        predictions += len(row)
         for _ in range(calls):
             if recorder is not None:
                 recorder.record(capability="alpha_model.lifecycle")
@@ -497,7 +564,7 @@ def verify_lifecycle_research(
             or value.component.recipe_hash != receipt.component_recipe_hash
             or projection.formation_session.isoformat() != day
             or projection.projection_hash != projection_hash
-            or projection.evidence_manifest_sha256 != value.content_hash
+            or projection.evidence_manifest_digest != value.content_hash
             or projection.live_vintages != value.lifecycle.vintages(value.formation)
             or projection.live_vintages != value.lifecycle.vintages(projection.formation_session)
             or projection.model_identity_hashes != tuple(c.estimator_hash for c in value.children)

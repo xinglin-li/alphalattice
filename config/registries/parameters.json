@@ -1,9 +1,84 @@
 {
 "entries": {
+"src/alphalattice/foundation/data_layer/root.py::_SQLITE_HEADER_BYTES::100": {
+"class": "METHOD",
+"count": 1,
+"description": "Read the SQLite database header to refuse a different log format before SQLite opens its WAL."
+},
+"src/alphalattice/capabilities/domain_contracts/host_stop.py::HOST_STOP_SECONDS::30.0": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the Host's full shutdown allowance at thirty seconds while retaining its lease for unfinished work."
+},
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_READ_BATCH_ROWS::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap a batch of stored Feature cells or sector revisions."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_BAR_READ_ROWS::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each DuckDB read block to 4096 decoded raw-bar or evidence rows while preserving listing order."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_STAGE_ENTRIES::64": {
+"class": "LIMIT",
+"count": 1,
+"description": "Admit original raw-evidence wires only while the stage digest holder has room below 64 entries."
+},
+"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_WIRE_BYTES::32768": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each retained canonical raw-evidence wire to 32768 bytes and stream larger wires into BLAKE3."
+},
+"src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::_KEY_HASH_BATCH_ROWS::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap the Arrow batch packing the ordered panel key stream without changing its digest."
+},
+"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_LOGICAL_ROW_HASH_BATCH_ROWS::16384": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap the Arrow batch packing logical panel rows for independent BLAKE3 hashes."
+},
+"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_ROW_DIGEST_BYTES::32": {
+"class": "METHOD",
+"count": 1,
+"description": "The ordered session hash uses the existing 32-byte BLAKE3 digest for each logical row."
+},
+"src/alphalattice/capabilities/domain_contracts/identity_successors.py::maxsize::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound retention of raw digest format decisions across long-lived Workbench queries."
+},
+"src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest::64": {
+"class": "METHOD",
+"count": 1,
+"description": "Audit-only untagged SHA-256 predecessors have 64 hexadecimal characters."
+},
+"src/alphalattice/foundation/data_layer/knowledge.py::width::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Tantivy divides its default 128 MB writer arena across admitted workers and requires 15 MB per worker; eight is the largest valid width without growing the arena."
+},
+"src/alphalattice/foundation/data_layer/backup.py::MANIFEST_VERSION::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Version three introduces tagged BLAKE3 seals in the backup manifest."
+},
+"src/alphalattice/foundation/data_layer/backup.py::GENERATIONS_KEPT::7": {
+"class": "LIMIT",
+"count": 1,
+"description": "A machine repository keeps its newest seven generations, as a workspace's backups do; older ones and the pooled files only they name are removed."
+},
 "src/alphalattice/interface/local_application/portfolio_request_fields/__init__.py::_FAMILIES_HELD::8": {
 "class": "LIMIT",
 "count": 1,
 "description": "A process keeps one request family's field definitions for each of the 8 families."
+},
+"src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::schema_version::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Version two binds the score closure with tagged BLAKE3 digests."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_package.py::_ROOTS_HELD::8": {
 "class": "LIMIT",
@@ -32,8 +107,13 @@
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::complete_onboarding_audit::-2": {
 "class": "METHOD",
-"count": 1,
+"count": 2,
 "description": "The staged raw-bar row ends with ingestion_id and original observed_at, after the RawDailyBar fields."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::half::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A refused audit group is published again as its two halves, so only a refused unit is audited alone."
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::ingestion_id::-2": {
 "class": "METHOD",
@@ -89,6 +169,21 @@
 "class": "METHOD",
 "count": 1,
 "description": "A full session's minutes past its hours; a shorter session is a half day."
+},
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_BATCH_ROWS::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "The sorted rows a sealed index's content hash holds at once: one record batch of one table, as a power of two."
+},
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::capacity::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "The workspace selections one process keeps read, one per file and catalog root; a research input's sealed copy counts as one."
+},
+"src/alphalattice/kernel/execution/spawn.py::_HOST_BREACH_RESERVE_BYTES::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep one MiB within the Windows Host Job budget for recording a breach and ending the tree."
 },
 "src/alphalattice/control/data_platform/delegation.py::DataDecisionRule.max_cases::10": {
 "class": "METHOD",
@@ -1158,13 +1253,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_decision_cell::20": {
+"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_ADV20_SESSIONS::20": {
 "class": "METHOD",
-"count": 1
-},
-"src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_decision_cell::20.0": {
-"class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The existing decision-tradability history has twenty sessions through formation."
 },
 "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_prepare_inputs::19": {
 "class": "METHOD",
@@ -1248,7 +1340,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::1024": {
 "class": "LIMIT",
-"count": 2
+"count": 3
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::12": {
 "class": "LIMIT",
@@ -1256,7 +1348,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::120": {
 "class": "LIMIT",
-"count": 3
+"count": 4
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::1200": {
 "class": "LIMIT",
@@ -1308,7 +1400,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::32": {
 "class": "LIMIT",
-"count": 21
+"count": 23
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::4": {
 "class": "LIMIT",
@@ -1352,11 +1444,11 @@
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::80": {
 "class": "LIMIT",
-"count": 16
+"count": 17
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::max_length::96": {
 "class": "LIMIT",
-"count": 1
+"count": 2
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/contracts.py::validate_candidate::2": {
 "class": "METHOD",
@@ -1446,9 +1538,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/analysis/matters.py::core::2": {
+"src/alphalattice/evidence/alternative_evidence/analysis/matters.py::core_priorities::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Treat region openings and named matter openings as the core evidence for a reference."
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/matters.py::current_lead::80": {
 "class": "METHOD",
@@ -1579,13 +1672,14 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/analysis/packet.py::litigation_matter_summary::4": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/evidence/alternative_evidence/analysis/packet.py::middle::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/evidence/alternative_evidence/analysis/packet.py::need_summary_limit::4": {
+"class": "METHOD",
+"count": 1,
+"description": "Bound each need summary to four times the number of next reads shown."
 },
 "src/alphalattice/evidence/alternative_evidence/analysis/packet.py::ratio::4": {
 "class": "METHOD",
@@ -2138,6 +2232,16 @@
 "src/alphalattice/evidence/alternative_evidence/runtime/coverage.py::max_length::80": {
 "class": "LIMIT",
 "count": 2
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_HEADROOM::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Auto keeps two available logical processors for foreground work."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_MAXIMUM_SHARE::0.75": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Auto gives parallel first-use work at most three quarters of allowed logical processors."
 },
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::MAXIMUM_SESSION_THREADS::16": {
 "class": "LIMIT",
@@ -2854,9 +2958,10 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_validate_hash::64": {
+"src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_mapping_name::64": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Snapshot mapping names require the 64 hexadecimal characters of a SHA-256 digest."
 },
 "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::provisional::64": {
 "class": "METHOD",
@@ -3810,17 +3915,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::2": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::2": {
 "class": "METHOD",
-"count": 3
+"count": 3,
+"description": "Square the span and intraday return in the declared excursion components."
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::2.0": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::2.0": {
 "class": "METHOD",
-"count": 4
+"count": 4,
+"description": "Apply the declared scale and intraday correction in the squared excursion components."
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_components::4.0": {
+"src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::_component_value::4.0": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Apply the registered scale in the previous-close excursion span square."
 },
 "src/alphalattice/foundation/feature_engine/producers/factors/session_observation.py::absolute_tolerance::1e-10": {
 "class": "METHOD",
@@ -4218,6 +4326,16 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/feature_engine/producers/reference_data.py::_SPY_MANIFEST_AS_OF::1993": {
+"class": "METHOD",
+"count": 1,
+"description": "The market-reference manifest uses SPY's published inception date, January 22, 1993."
+},
+"src/alphalattice/foundation/feature_engine/producers/reference_data.py::_SPY_MANIFEST_AS_OF::22": {
+"class": "METHOD",
+"count": 1,
+"description": "The day of SPY's published inception date, January 22, 1993."
+},
 "src/alphalattice/foundation/feature_engine/producers/reference_data.py::__post_init__::2": {
 "class": "METHOD",
 "count": 1
@@ -4249,6 +4367,21 @@
 "src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_WRITES::8": {
 "class": "EXECUTION",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/runtime/service.py::PREPARATION_HOST_LISTINGS::17": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound in-Host Feature preparation to the candidate count of the sufficient development workspace."
+},
+"src/alphalattice/foundation/feature_engine/runtime/service.py::_FAILURE_TRACEBACK_MAX_FRAMES::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep at most sixteen structural traceback frames beside a Feature build failure."
+},
+"src/alphalattice/foundation/feature_engine/runtime/service.py::_PREPARATION_HOST_DAYS::733": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound in-Host Feature preparation to two calendar years of history, counting both endpoints and allowing for leap days."
 },
 "src/alphalattice/foundation/feature_engine/runtime/service.py::_PANEL_CONNECTION_SESSION_BUDGET::630": {
 "class": "LIMIT",
@@ -4330,9 +4463,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/market_data_ops/publication/projection.py::provider_adjusted_ratio_diagnostics::2": {
+"src/alphalattice/foundation/market_data_ops/publication/projection.py::adjusted_ratio_columns::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "A ratio diagnostic needs at least two ordered sessions, one previous close for each gross ratio."
 },
 "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::draft::64": {
 "class": "METHOD",
@@ -4486,21 +4620,25 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy_hash::2700": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::2700": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The persisted retry delay after a third hydration deferral, in seconds."
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy_hash::30": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::30": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The persisted upper bound on jitter added to hydration retry delays, in seconds."
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy_hash::300": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::300": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The persisted first retry delay in the hydration policy, in seconds."
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy_hash::900": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::900": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The persisted second retry delay in the hydration policy, in seconds."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::retry_budget::2": {
 "class": "LIMIT",
@@ -4537,6 +4675,21 @@
 "src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::golden_relative_tolerance::1e-09": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::0.15": {
+"class": "METHOD",
+"count": 1,
+"description": "A named split explains an open-to-open jump within 15% of its unrepaired ratio, as validate_split_adjusted_history judges."
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Only a split of at least two-for-one, or one-for-two, is checked for an unrepaired jump, as validate_split_adjusted_history judges."
+},
+"src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::split_adjusted_history_holds::5.0": {
+"class": "METHOD",
+"count": 1,
+"description": "An open-to-open ratio of five or more, or a fifth or less, with no action that day is unexplained, as validate_split_adjusted_history judges."
 },
 "src/alphalattice/foundation/market_data_ops/sources/price_integrity.py::validate_split_adjusted_history::0.15": {
 "class": "METHOD",
@@ -4762,9 +4915,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/candidates/qualification.py::_oos_evidence::0.05": {
+"src/alphalattice/investment/alpha_research/candidates/qualification.py::confirmed::0.05": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Set the Holm significance threshold for confirming either Alpha evidence direction."
 },
 "src/alphalattice/investment/alpha_research/candidates/qualification.py::_score_correlations::2": {
 "class": "METHOD",
@@ -5590,6 +5744,16 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::_PREDICTION_BATCH_BYTES::8388608": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Target byte limit for grouping the retained Feature matrices and masks of complete formations."
+},
+"src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::_PREDICTION_BATCH_FORMATIONS::16": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Maximum formations queued together in one ordered lifecycle prediction batch."
+},
 "src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py::compile_desk_program::2": {
 "class": "METHOD",
 "count": 1
@@ -6126,13 +6290,20 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_fast_micro_raw_features::2.0": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_fast_micro_window::2.0": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Normalize log relative volume to base two."
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_rolling_windows::2": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_FAST_MICRO_LOOKBACK::5": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Carry the five prior sessions needed by the fast volume baseline, true range, and log-close slope."
+},
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_rolling_batches::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Require the rolling source to have exactly two axes for sessions and listings."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::alpha::2.0": {
 "class": "METHOD",
@@ -6186,9 +6357,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::measured::2": {
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_trend_r2::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Square the window covariance to obtain the numerator of the trend coefficient of determination."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::natr_5::5": {
 "class": "METHOD",
@@ -6209,6 +6381,11 @@
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_FORMATION_WINDOW::128": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_ROLLING_BATCH_CELLS::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each float64 rolling window buffer to eight MiB unless a single session is wider."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_prepared_rows::21": {
 "class": "METHOD",
@@ -6270,13 +6447,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::16": {
-"class": "METHOD",
-"count": 1
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_STOCK_SCALE_COLUMNS::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep each stock cross-section scaling block at sixteen feature columns."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::2": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_STOCK_SCALE_BATCH_CELLS::1048576": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit the stock cross-section scaling scratch to this many cells per session batch unless one session is wider."
+},
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section_rows::2": {
 "class": "METHOD",
-"count": 3
+"count": 3,
+"description": "Preserve the minimum reference population and the original session, feature, and listing axes."
 },
 "src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_scale_cross_section::3": {
 "class": "METHOD",
@@ -6318,17 +6502,20 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::21": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::21": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 21-session aggregation span in Panel Feature preflight."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::42": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::42": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 42-session aggregation span in Panel Feature preflight."
 },
-"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::preflight_panel_feature_plan::63": {
+"src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::_preflight_panel_features::63": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Admit the 63-session aggregation span in Panel Feature preflight."
 },
 "src/alphalattice/investment/alpha_research/inputs/panel_feature_materialization.py::residual::2": {
 "class": "METHOD",
@@ -6526,10 +6713,6 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/surfaces.py::_encoded_hashes::64": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::_training_binding_source_hashes::64": {
 "class": "METHOD",
 "count": 1
@@ -6550,17 +6733,14 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_fold_bytes::128": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_fold_bytes::16": {
 "class": "METHOD",
 "count": 1
 },
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_fold_bytes::2": {
 "class": "METHOD",
-"count": 1
+"count": 2,
+"description": "Each row has two completeness masks and two full tagged provenance digests."
 },
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_fold_bytes::8": {
 "class": "METHOD",
@@ -6570,13 +6750,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_surface_bytes::128": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_surface_bytes::2": {
 "class": "METHOD",
-"count": 1
+"count": 2,
+"description": "Each row has two completeness masks and two full tagged provenance digests."
 },
 "src/alphalattice/investment/alpha_research/inputs/surfaces.py::estimate_surface_bytes::4": {
 "class": "METHOD",
@@ -7198,11 +7375,12 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/scores/product_replay.py::quarter_start::3": {
+"src/alphalattice/investment/alpha_research/scores/product_replay.py::prepare_heterogeneous_projection::2": {
 "class": "METHOD",
-"count": 2
+"count": 1,
+"description": "Lifecycle scoring requires at least two eligible rows for every ranked model input."
 },
-"src/alphalattice/investment/alpha_research/scores/product_replay.py::score_heterogeneous_component::2": {
+"src/alphalattice/investment/alpha_research/scores/product_replay.py::quarter_start::3": {
 "class": "METHOD",
 "count": 2
 },
@@ -7814,6 +7992,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::book_effect_bps::10000": {
+"class": "METHOD",
+"count": 1,
+"description": "A return difference is disclosed in basis points, ten thousand to one."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::binding::10000": {
 "class": "METHOD",
 "count": 1
@@ -7821,6 +8004,11 @@
 "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::limit::140": {
 "class": "LIMIT",
 "count": 1
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::content_hash::64": {
+"class": "METHOD",
+"count": 1,
+"description": "A publication draft holds a placeholder seal of 64 zeros while its rendering-free digest is minted, since the digest excludes the seal."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::costs::10": {
 "class": "METHOD",
@@ -8773,6 +8961,11 @@
 "src/alphalattice/investment/portfolio_strategy_lab/policies/post_observed_authority.py::resolve_frozen_book_components::20": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/portfolio_strategy_lab/policies/post_observed_authority.py::schema_version::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Version two uses tagged BLAKE3 digests throughout the authority contract."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/policies/post_observed_authority.py::sensitivity_cost_bps_per_side::10": {
 "class": "METHOD",
@@ -10626,13 +10819,19 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/investment/risk_research/surfaces/grouped.py::GROUP_ROWS::20": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap the native factor rows a replay holds before admitting its Risk surfaces as one catalog snapshot."
+},
 "src/alphalattice/investment/risk_research/surfaces/producer.py::_require_hash::64": {
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/investment/risk_research/surfaces/producer.py::standardized::1e-12": {
+"src/alphalattice/investment/risk_research/surfaces/producer.py::produce::1e-12": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Floor the conditional-volatility divisor before standardizing returns."
 },
 "src/alphalattice/investment/risk_research/surfaces/producer.py::state::1e-08": {
 "class": "METHOD",
@@ -11208,6 +11407,11 @@
 "count": 1,
 "description": "The longest a later unit waits for its book's first unit before it takes its share of the cores."
 },
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::_YAHOO_DST_MIDNIGHT_HOUR::22": {
+"class": "METHOD",
+"count": 1,
+"description": "Match yfinance's daily chart normalization: its DST-shifted 22:00 and 23:00 timestamps belong to the following local session."
+},
 "src/alphalattice/foundation/market_data_ops/sources/providers.py::RATE_LIMIT_BACKOFF_CAP_SECONDS::30.0": {
 "class": "EXECUTION",
 "count": 1,
@@ -11358,6 +11562,16 @@
 "count": 1,
 "description": "Years are zero-padded to 4 digits in each ISO date's text, as %04d-%02d-%02d."
 },
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::_MAX_CANONICAL_PROOF_BYTES::32768": {
+"class": "LIMIT",
+"count": 1,
+"description": "The process proof memo keeps exact canonical payloads up to 32 KiB, with larger payloads kept in their stage."
+},
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::capacity::2048": {
+"class": "LIMIT",
+"count": 1,
+"description": "The process retains at most 2048 exact canonical payload proofs to bound their wire content to 64 MiB."
+},
 "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::default_capacity::1024": {
 "class": "LIMIT",
 "count": 1,
@@ -11453,10 +11667,20 @@
 "count": 1,
 "description": "The last wait, 0.1 seconds, in the catalog swap's retry schedule before the swap is refused."
 },
+"src/alphalattice/capabilities/domain_contracts/persistence.py::replace::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The Windows MoveFileExW write-through flag waits for the replacement to reach disk."
+},
 "src/alphalattice/capabilities/domain_contracts/runtime_resources.py::_RESOURCES_HELD::64": {
 "class": "LIMIT",
 "count": 1,
 "description": "The count of shipped JSON resources one process holds, a few dozen registries and catalogs."
+},
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_LAUNCH_ANCESTORS::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "A uvx launch is looked for in this process's nearest four parents: uvx, the uv it starts and uv's entry trampoline sit within three."
 },
 "src/alphalattice/capabilities/domain_contracts/project_layout.py::timeout::10": {
 "class": "EXECUTION",
@@ -11520,8 +11744,8 @@
 },
 "src/alphalattice/capabilities/domain_contracts/source_identity.py::capacity::2048": {
 "class": "LIMIT",
-"count": 1,
-"description": "A process keeps the parsed canonical forms of at most 2048 settled module files."
+"count": 2,
+"description": "The exact source-syntax projection memo and the settled canonical module memo each retain at most 2048 entries."
 },
 "src/alphalattice/capabilities/domain_contracts/source_identity.py::deciding::3": {
 "class": "METHOD",
@@ -12228,6 +12452,31 @@
 "count": 1,
 "description": "The fewest finite pairs a decile spread needs; with fewer, the spread is not computed and returns None."
 },
+"src/alphalattice/foundation/causal_outcomes/execution/methods.py::exit_offset::22": {
+"class": "METHOD",
+"count": 1,
+"description": "The exit is 22 common sessions from formation, after entry at the next open and a 21-session hold."
+},
+"src/alphalattice/foundation/factor_research/inputs/__init__.py::FactorHorizon::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Admit a five-session holding period for weekly Factor evidence."
+},
+"src/alphalattice/foundation/research_foundation/contracts.py::prediction_horizon_sessions::5": {
+"class": "METHOD",
+"count": 2,
+"description": "Retain the declared Factor evidence horizon in the foundation and its report."
+},
+"src/alphalattice/foundation/factor_research/inputs/__init__.py::FactorHorizon::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Admit a twenty-one-session holding period for roughly monthly Factor evidence."
+},
+"src/alphalattice/foundation/research_foundation/contracts.py::prediction_horizon_sessions::21": {
+"class": "METHOD",
+"count": 2,
+"description": "Retain the declared Factor evidence horizon in the foundation and its report."
+},
 "src/alphalattice/capabilities/validation/screening_statistics.py::lag::100.0": {
 "class": "METHOD",
 "count": 1,
@@ -12403,6 +12652,11 @@
 "count": 1,
 "description": "The bit shift that sets the 128 KiB size from which the integrity hash runs threaded."
 },
+"src/alphalattice/foundation/data_layer/arrays.py::VERIFY_BATCH_BYTES::262144": {
+"class": "LIMIT",
+"count": 1,
+"description": "The decoded bytes of one typed array column requested in each backup verification batch."
+},
 "src/alphalattice/foundation/data_layer/backup.py::_file_digest::1024": {
 "class": "EXECUTION",
 "count": 2,
@@ -12487,6 +12741,11 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The intra-op threads each encoder session runs, capped at four and at the machine's logical CPU count."
+},
+"src/alphalattice/foundation/data_layer/encoders.py::_PASSAGE_BATCH::128": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each CPU passage inference to 128 rows while retaining the original padded width and row order."
 },
 "src/alphalattice/foundation/data_layer/encoders.py::body::8": {
 "class": "METHOD",
@@ -12628,6 +12887,11 @@
 "count": 1,
 "description": "Nanoseconds per microsecond, which converts a microsecond offset from the epoch into a timestamp in nanoseconds."
 },
+"src/alphalattice/foundation/data_layer/inputs.py::_FILE_DIGEST_WINDOW_BYTES::67108864": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit each research-input seal mapping to 64 MiB, aligned to the operating system allocation granularity."
+},
 "src/alphalattice/foundation/data_layer/inputs.py::import_carried::-5": {
 "class": "METHOD",
 "count": 4,
@@ -12657,6 +12921,16 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The most candidates one source contributes to a precise search's single fused shortlist."
+},
+"src/alphalattice/foundation/data_layer/knowledge.py::top::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Double the score-ranked collection width only while the last returned match is still tied at the selected cutoff."
+},
+"src/alphalattice/foundation/data_layer/knowledge.py::SMALL_LEXICAL_BATCH::10000": {
+"class": "METHOD",
+"count": 1,
+"description": "Below this many new chunks the lexical view writes with one native worker to avoid parallel startup cost (pc1: one wrote 18 chunks in 0.09-0.11 s, eight in 0.25-0.27 s)."
 },
 "src/alphalattice/foundation/data_layer/knowledge.py::WINDOW::32": {
 "class": "LIMIT",
@@ -12998,12 +13272,17 @@
 "count": 1,
 "description": "The fewest series, two, needed before the effective number of independent trials is computed."
 },
+"src/alphalattice/foundation/data_layer/root.py::COMPARE_BLOCK_BYTES::1048576": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Compare a held file with the bytes it should hold one MiB at a time, so a link keeps no second body-sized buffer."
+},
 "src/alphalattice/foundation/data_layer/root.py::LAKE_THREAD_CEILING::8": {
 "class": "EXECUTION",
 "count": 1,
 "description": "The most threads a lake statement fans out to, past which extra threads cost more than they gain."
 },
-"src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::16": {
+"src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
 "class": "METHOD",
 "count": 1,
 "description": "The PRAGMA user_version of databases this code creates, and the version it refuses any other database for."
@@ -13025,8 +13304,13 @@
 },
 "src/alphalattice/foundation/data_layer/spans.py::force_flush::30000": {
 "class": "EXECUTION",
-"count": 3,
-"description": "The milliseconds a span flush may take before it gives up, bounding how long a flush waits."
+"count": 4,
+"description": "The milliseconds a span or metric flush may take before it gives up, bounding how long a flush waits."
+},
+"src/alphalattice/foundation/data_layer/spans.py::on_end::1000000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Nanoseconds per second converts a Host request span's start and end times to the seconds its duration histogram records."
 },
 "src/alphalattice/foundation/data_layer/spans.py::occurred_us::1000": {
 "class": "METHOD",
@@ -13053,6 +13337,16 @@
 "count": 1,
 "description": "The hexadecimal base that reads a stored trace identifier back into the integer of its trace."
 },
+"src/alphalattice/foundation/data_layer/sql_read.py::CHARACTERS::8192": {
+"class": "LIMIT",
+"count": 1,
+"description": "The longest statement, in characters, an agent's read-only SQL takes."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::ROWS::1000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most rows an agent's read-only SQL answers with; a longer answer is cut and says so."
+},
 "src/alphalattice/foundation/data_layer/store.py::DERIVED_REWRITE::0.5": {
 "class": "EXECUTION",
 "count": 1,
@@ -13063,10 +13357,25 @@
 "count": 1,
 "description": "The catalog snapshot count that, with the one-day rule, triggers idle maintenance at the Host's next idle turn."
 },
+"src/alphalattice/foundation/data_layer/store.py::MERGE_BELOW::8388608": {
+"class": "LIMIT",
+"count": 1,
+"description": "The data file size in bytes from which idle maintenance leaves a file unmerged, so a merge never decodes a settled file again."
+},
 "src/alphalattice/foundation/data_layer/store.py::OWED_EVENTS_VERSION::2": {
 "class": "METHOD",
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
+"src/alphalattice/foundation/data_layer/store.py::REWRITE_BYTES_PER_PASS::33554432": {
+"class": "LIMIT",
+"count": 1,
+"description": "The compressed input and delete file bytes one idle rewrite pass admits across all catalog tables."
+},
+"src/alphalattice/foundation/data_layer/store.py::_compact::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "A compressed output file uses at most one eighth of the DuckDB maintenance quota as its size target, allowing room for decoded and encoded buffers."
 },
 "src/alphalattice/foundation/data_layer/store.py::_known::2": {
 "class": "METHOD",
@@ -13082,6 +13391,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The days the catalog keeps each snapshot, which sets how far back past commits can be read."
+},
+"src/alphalattice/foundation/data_layer/store.py::limit::4": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Maintenance can use one quarter of the registered Host tree budget, leaving the remainder to the Host's other work."
 },
 "src/alphalattice/foundation/data_layer/telemetry.py::_IDS::16": {
 "class": "METHOD",

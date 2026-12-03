@@ -3,6 +3,7 @@ collection, the deletion queue, the live_ref guard and the writer's fences."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -11,10 +12,12 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import duckdb
 import pyarrow as pa
@@ -22,8 +25,10 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.foundation.data_layer import create_data_root, governance
 from alphalattice.foundation.data_layer import log as host
+from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, envelope
@@ -40,6 +45,7 @@ from alphalattice.foundation.data_layer.store import (
 )
 from alphalattice.foundation.data_layer.telemetry import decode
 from alphalattice.kernel.config import Change, override
+from alphalattice.protocols.plugin_contract import CatalogRead
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store.py"
 LISTING, MOVED = str(uuid.UUID(int=7)), str(uuid.UUID(int=8))
@@ -552,7 +558,7 @@ elif batch.get("market"):
     from alphalattice.foundation.data_layer import history
     from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
     workspace, manifest = root.parent / "workspace", acquisition_manifest()
-    market = MarketDataRepository(workspace, universe_reader="workspace")
+    market = MarketDataRepository(workspace)
     market.bootstrap(manifest)  # journaled, for the Host's first publish
     history.open_history("w1", "workspace", workspace, root=root)
     world.publish_pending(market.path, "w1")  # the Host's open: the bars below are a later delta
@@ -847,8 +853,7 @@ def _an_array_after_a_kill(root, point, given):
             assert refused.value.failure.code == "data_layer.array_missing"
 
 
-@pytest.mark.proves("data_layer.start_collects_what_no_write_owns")
-def test_start_collects_orphan_staging_and_unnamed_data_files(root, monkeypatch):
+def _check_start_collects_orphan_staging(root, monkeypatch):
     """Start collects staging no producer holds and data files no snapshot names, keeps a held
     producer's and every named file, and a producer paused before its lock commits or is refused."""
     with (
@@ -905,6 +910,131 @@ def test_start_collects_orphan_staging_and_unnamed_data_files(root, monkeypatch)
     taken = "committed" if sys.platform == "win32" else "data_layer.staging_taken"
     assert (starts[0].started["collected"], outcome) == ([], taken)
     assert list((root / "staging").iterdir()) == []
+
+
+def _check_staging_writes_each_reader_batch(tmp_path, _monkeypatch, chunks):
+    import pyarrow.parquet as pq
+
+    root = tmp_path
+    rows = bars(2)
+
+    def batches():
+        for index, batch in enumerate(rows.to_batches(max_chunksize=2 // chunks)):
+            if index:
+                assert list((root / "staging").glob("*/*.parquet"))
+            yield batch
+
+    reader = pa.RecordBatchReader.from_batches(rows.schema, batches())
+    with stage(root, "raw_bar", "yf", reader) as staged:
+        assert staged.row_count == 2
+        read = pq.read_table(root / "staging" / staged.admission_id / "raw_bar.parquet")
+        assert read.equals(rows.append_column("provider_id", pa.array(["yf", "yf"])))
+
+
+def _check_failed_stage_removes_partial_write(tmp_path, monkeypatch):
+    import pyarrow.parquet as pq
+
+    def fail(_rows, path):
+        path.write_bytes(b"partial")
+        raise OSError("write failed")
+
+    root = tmp_path
+    monkeypatch.setattr(pq, "write_table", fail)
+    with (
+        pytest.raises(OSError, match="write failed"),
+        stage(root, "raw_bar", "yf", bars(1)),
+    ):
+        pytest.fail("a partial file is not an admission")
+    assert list((root / "staging").iterdir()) == []
+
+
+_OPEN_HELPERS = {
+    "configure_read_cache": None,
+    "load_extensions": None,
+    "bound_reads": None,
+    "catalog": False,
+    "enable_catalog_wal": None,
+    "attach_catalog": None,
+    "catalog_matches": None,
+    "world_table_ids": (),
+    "view_statements": ("CREATE VIEW open_test_view AS SELECT 1",),
+    "start": {},
+    "schema_text": "CREATE SCHEMA open_test_schema",
+}
+_OPEN_FAILURE_STEPS = (
+    *_OPEN_HELPERS,
+    "TimeZone",
+    "CREATE VIEW agent_telemetry",
+    "CREATE VIEW open_test_view",
+    "CREATE SCHEMA open_test_schema",
+    "owner",
+)
+
+
+def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("open failed")
+
+    lake = Mock(spec=["execute", "close"])
+    statement = Mock(spec=["complete"])
+    lake.execute.side_effect = lambda sql: fail() if step in sql else statement
+    owner = Mock(cursor=Mock(return_value=lake)) if step == "owner" else None
+    monkeypatch.setattr(storeport.storage, "connect", lambda *args, **kwargs: lake)
+    for name, result in _OPEN_HELPERS.items():
+        monkeypatch.setattr(
+            storeport, name, fail if name == step else lambda *a, value=result, **kw: value
+        )
+    if owner is not None:
+        monkeypatch.setattr(storeport, "configure_read_cache", fail)
+    log = SimpleNamespace(reading=nullcontext)
+    with pytest.raises(RuntimeError, match="open failed"):
+        storeport.StorePort.open(tmp_path, log, owner=owner)
+    lake.close.assert_called_once_with()
+    if owner is not None:
+        owner.close.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        pytest.param(
+            _check_start_collects_orphan_staging,
+            marks=pytest.mark.proves("data_layer.start_collects_what_no_write_owns"),
+        ),
+        pytest.param(
+            partial(_check_staging_writes_each_reader_batch, chunks=1),
+            marks=pytest.mark.proves("data_layer.staging_streams_reader_batches"),
+        ),
+        pytest.param(
+            partial(_check_staging_writes_each_reader_batch, chunks=2),
+            marks=pytest.mark.proves("data_layer.staging_streams_reader_batches"),
+        ),
+        pytest.param(
+            _check_failed_stage_removes_partial_write,
+            marks=pytest.mark.proves("data_layer.failed_stage_cleans_its_files"),
+        ),
+        *(
+            pytest.param(
+                partial(_check_open_failure_closes_its_session, step=step),
+                marks=pytest.mark.proves("data_layer.failed_open_closes_its_session"),
+            )
+            for step in _OPEN_FAILURE_STEPS
+        ),
+    ],
+    ids=("orphan-staging", "one-batch", "many-batches", "failed-write", *_OPEN_FAILURE_STEPS),
+)
+def test_start_collects_orphan_staging_and_unnamed_data_files(
+    request, tmp_path, monkeypatch, check
+):
+    root = (
+        request.getfixturevalue("root")
+        if check is _check_start_collects_orphan_staging
+        else tmp_path
+    )
+    check(root, monkeypatch)
 
 
 @pytest.mark.proves("data_layer.held_files_wait_in_the_deletion_queue")
@@ -997,7 +1127,7 @@ def test_an_admission_is_read_as_of_before_and_after_its_correction(root, monkey
 
 def _one_snapshot(root, refused: bool) -> None:
     """Admissions in one block share one snapshot, each keeping its own admission and event, one
-    whose rows all drop against the block's own writes included; a refusal inside commits those
+    whose rows never win against the block's own writes included; a refusal inside commits those
     made before it."""
     with HostLog.open(root) as log:
         port = StorePort.open(root, log)
@@ -1007,7 +1137,7 @@ def _one_snapshot(root, refused: bool) -> None:
 
         def block() -> None:
             with port.admitting():
-                for close, day in ((1.0, 1), (2.0, 2), (0.5, 1)):  # the last is older: dropped
+                for close, day in ((1.0, 1), (2.0, 2), (0.5, 1), (0.5, 1)):
                     with stage(root, "raw_bar", yf, bars(2, close=close, day=day)) as staged:
                         port.commit(staged)
                     made.append(staged.admission_id)
@@ -1033,14 +1163,19 @@ def _one_snapshot(root, refused: bool) -> None:
             "SELECT admission_id, count(*) FROM lake.world.raw_bar GROUP BY ALL ORDER BY ALL"
         ).fetchall()
         newest = port.lake.execute("SELECT max(close) FROM raw_bar_asof(?)", [2**62]).fetchone()
-        replaced = port.lake.execute("SELECT DISTINCT by_admission_id FROM lake.world.superseded")
-        superseded = replaced.fetchall()
+        superseded = port.lake.execute(
+            "SELECT DISTINCT isfinite(superseded_asof), by_admission_id"
+            " FROM lake.world.superseded ORDER BY ALL"
+        ).fetchall()
+        visible = port.lake.execute("SELECT DISTINCT close FROM raw_bar_versions ORDER BY 1")
+        history = visible.fetchall()
         port.close()
     assert len(snapshots) == 1
     assert [event["subject_id"] for event in owed_events(info)] == made
     assert sorted(admitted) == sorted((made_id, snapshots[0][0]) for made_id in made)
-    assert rows == sorted((made_id, 2) for made_id in made[:2])
-    assert newest == (2.0,) and superseded == [(made[1],)]
+    assert rows == sorted((made_id, 2) for made_id in made[:3])
+    assert newest == (2.0,) and history == [(1.0,), (2.0,)]
+    assert superseded == [(False, made[2]), (True, made[1])]
 
 
 def _published_once_they_commit(root) -> None:
@@ -1050,11 +1185,11 @@ def _published_once_they_commit(root) -> None:
         port = StorePort.open(root, log)
         yf = log.require_lineage("provider", "yf")
         published: list[int] = []
+        versions: list[pa.Table] = []
 
         def block(interrupted: bool) -> list[int]:
             with port.admitting():
-                with stage(root, "raw_bar", yf, bars(1)) as staged:
-                    port.commit(staged)
+                port.publish("raw_bar", yf, bars(1), capture_versions=versions.append)
                 count = "SELECT count(*) FROM admission"
                 port.after_commit(lambda: published.append(log.read(count)[0][0]))
                 inside = list(published)
@@ -1070,8 +1205,242 @@ def _published_once_they_commit(root) -> None:
             block(interrupted=True)
         rolled_back = list(published)
         inside = block(interrupted=False)
+        assert len(versions) == 1
+        retained = port.publish("raw_bar", yf, bars(1, close=2.0), capture_versions=versions.append)
+        repeated = port.publish("raw_bar", yf, bars(1, close=2.0), capture_versions=versions.append)
+        assert retained.snapshot is not None and repeated.snapshot is None
+        assert versions[1].equals(versions[2])
+        [(winner,), (older,)] = port.lake.execute(
+            "SELECT CAST(version_id AS VARCHAR) FROM lake.world.raw_bar ORDER BY close"
+        ).fetchall()
+        assert [str(receipt["version_id"][0].as_py()) for receipt in versions] == [
+            winner,
+            older,
+            older,
+        ]
         port.close()
     assert (rolled_back, inside, published) == ([], [], [1])
+
+
+def _legacy_rows_read_the_blocks_own_sessions(root) -> None:
+    """A legacy row counts its lag from the sessions its block admitted before it, though an
+    earlier legacy row of the block read the sessions before they were written; the block's
+    commit leaves no lookup it held behind."""
+    with HostLog.open(root) as log:
+        port = seed(root, log, [("2024-01-05", "21:00:00", False)])
+        calendar = log.require_lineage("provider", "calendar")
+        yf = log.require_lineage("provider", "yf")
+        market = port.lake.execute("SELECT market_id FROM lake.world.market").fetchone()[0]
+        bar, rule = {"listing_id": LISTING, "adjusted_close": 0.5} | WRITTEN, ("yf-close", 1)
+        later = {"market_id": str(market), "session_date": "2024-01-08", "half_day": False}
+        later |= {"close_utc": "2024-01-08 21:00:00+00"}
+        with port.admitting():
+            port.publish("raw_bar", yf, arrow([bar | {"session_date": "2024-01-05"}]), rule)
+            port.publish("session", calendar, arrow([later]))
+            port.publish("raw_bar", yf, arrow([bar | {"session_date": "2024-01-08"}]), rule)
+            port.publish("session", calendar, arrow([later | {"session_date": "2024-01-09"}]))
+        known = port.lake.execute(
+            "SELECT list(strftime(known_asof, '%d %H') ORDER BY session_date)"
+            " FROM lake.world.raw_bar"
+        ).fetchone()[0]
+        held = port.lake.execute(
+            "SELECT count(*) FROM duckdb_tables() WHERE temporary AND table_name IN"
+            " ('session_current', 'listing_market')"
+        ).fetchone()[0]
+        port.close()
+    assert known == ["05 22", "08 22"]  # each an hour after its own session's close
+    assert held == 0  # the last session write left its lookup stale, and the commit dropped it
+
+
+RECEIPT_BYTES = "1e03c644afd3a4fe87d8c420b1193c6a238e1bf3d96de6db4b1221483143d8ca"
+"""The sha256 of `_receipts_keep_their_bytes`' receipts, read at the store's base and head alike."""
+
+
+def _minted(value: object) -> bool:
+    """Whether a value is an id a fresh root mints anew: a UUIDv7, never a listing's own UUIDv5."""
+    try:
+        return uuid.UUID(str(value)).version == 7
+    except ValueError:
+        return False
+
+
+def _receipts_keep_their_bytes(root) -> None:
+    """A block's admission receipts keep their bytes under a fixed clock: each event, the world
+    rows it wrote, the versions it superseded and the writes it saw again, every minted id and
+    catalog snapshot mapped one to one in the order they appear."""
+    with pytest.MonkeyPatch.context() as fixed:
+        # after the root's own creation: the log's clock then counts from it by one each read
+        fixed.setattr(host, "wall_time_ns", lambda: 4_102_444_800_000_000_000)  # 2100-01-01 UTC
+        with HostLog.open(root) as log:
+            received, world = _block_receipts(root, log)
+    tokens: dict[str, str] = {}
+
+    def mapped(value, kind=None):
+        """A minted value or snapshot by its first appearance, the same value always the same."""
+        kind = kind or ("id" if _minted(value) else None)
+        if kind:
+            return (
+                value
+                if value is None
+                else tokens.setdefault(f"{kind}:{value}", f"{kind}{len(tokens)}")
+            )
+        if isinstance(value, dict):
+            return {key: mapped(item, MINTED_FIELDS.get(key)) for key, item in value.items()}
+        return [mapped(item) for item in value] if isinstance(value, list) else value
+
+    receipt = mapped({"events": received, "world": world})  # events, then rows in key order
+    for table in ("superseded", "rewritten"):  # their order is the engine's: read in token order
+        receipt["world"][table].sort()
+    admissions = {event["subject_id"] for event in receipt["events"]}
+    rows = [
+        row
+        for table in ("session", "raw_bar", "provider_symbol")
+        for row in receipt["world"][table]
+    ]
+    versions = {row[-1] for row in rows}
+    assert {row[-2] for row in rows} <= admissions  # each row names an admission the log holds
+    assert {row[-1] for row in receipt["world"]["superseded"]} <= versions  # and replaces a row
+    assert {row[-1] for row in receipt["world"]["rewritten"]} <= versions  # or sees one again
+    assert len({event["attrs"]["catalog_snapshot"] for event in receipt["events"][-5:]}) == 1
+    assert receipt["world"]["superseded"] and receipt["world"]["rewritten"]
+    digest = hashlib.sha256(json.dumps(receipt, sort_keys=True).encode()).hexdigest()
+    assert digest == RECEIPT_BYTES, digest
+
+
+MINTED_FIELDS = {"catalog_snapshot": "snapshot", "trace_id": "trace", "span_id": "trace"}
+"""The receipt fields a fresh root numbers or draws anew, beside its UUIDv7 ids."""
+
+
+def _block_receipts(root, log) -> tuple[list[dict], dict[str, list[list[str]]]]:
+    """One block's admissions, a legacy row over the block's own session, a supersession, a
+    value written again and an interval among them; their events and the world they wrote."""
+    port = seed(root, log, [("2024-01-05", "21:00:00", False)])
+    calendar = log.require_lineage("provider", "calendar")
+    yf = log.require_lineage("provider", "yf")
+    market = port.lake.execute("SELECT market_id FROM lake.world.market").fetchone()[0]
+    bar, rule = {"listing_id": LISTING, "session_date": "2024-01-05"}, ("yf-close", 1)
+    changed = bar | {"adjusted_close": 0.6, "source_observed_at": "2024-02-02 00:00:00+00"}
+    day = {"market_id": str(market), "session_date": "2024-01-08", "half_day": False}
+    symbol = {"listing_id": LISTING, "symbol": "AAA", "valid_from": "2024-01-05"}
+    with port.admitting():
+        port.publish("raw_bar", yf, arrow([bar | {"adjusted_close": 0.5} | WRITTEN]), rule)
+        port.publish("session", calendar, arrow([day | {"close_utc": "2024-01-08 21:00:00+00"}]))
+        later = bar | {"session_date": "2024-01-08", "adjusted_close": 0.5} | WRITTEN
+        port.publish("raw_bar", yf, arrow([changed, later]), rule)  # supersedes the first
+        again = changed | {"source_observed_at": "2024-02-03 00:00:00+00"}
+        port.publish("raw_bar", yf, arrow([again]), rule)  # the same value, written again
+        port.publish("provider_symbol", yf, arrow([symbol | {"valid_to": "2024-01-08"}]), rule)
+    events = log.read(
+        "SELECT * FROM event WHERE type IN (SELECT type FROM event_type_name"
+        " WHERE named = 'admission.committed') ORDER BY seq"
+    )
+    received = []
+    for row in events:
+        event = dict(zip(row.keys(), row, strict=True))
+        del event["seq"]  # numbered among each log's other events
+        received.append(event | {"attrs": json.loads(event["attrs"])})
+    world = {}
+    for table in ("session", "raw_bar", "provider_symbol", "superseded", "rewritten"):
+        order = (
+            f"ORDER BY {', '.join(WORLD_KEYS[table])}, known_asof" if table in WORLD_KEYS else ""
+        )
+        query = f"SELECT * EXCLUDE (version_id), version_id FROM lake.world.{table} {order}"
+        world[table] = [
+            [str(value) for value in row] for row in port.lake.execute(query).fetchall()
+        ]
+    port.close()
+    return received, world
+
+
+def _check_a_reader_publishes_one_admission(root, chunks):
+    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+        yf = log.require_lineage("provider", "yf")
+        rows = bars(2)
+        if chunks == "duplicate":
+
+            def admit_then_repeat():
+                port.publish("raw_bar", yf, bars(1))
+                repeated = pa.RecordBatchReader.from_batches(rows.schema, rows.to_batches() * 2)
+                port.publish("raw_bar", yf, repeated)
+
+            with pytest.raises(DataError, match="appears twice in one admission"), port.admitting():
+                admit_then_repeat()
+            expected = 1
+        else:
+            reader = rows.to_reader(max_chunksize=2 // chunks)
+            assert port.publish("raw_bar", yf, reader).rows == 2
+            expected = 2
+        [(count, admissions)] = port.lake.execute(
+            "SELECT count(*), count(DISTINCT admission_id) FROM lake.world.raw_bar"
+        ).fetchall()
+        assert (count, admissions) == (expected, 1)
+
+
+def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
+    cells = pa.table(
+        {
+            "artifact_id": ["risk-a", "risk-a"],
+            "listing_i": [MOVED, LISTING],
+            "listing_j": [LISTING, LISTING],
+            "value": [0.25, 0.5],
+        }
+    )
+    if dictionary:
+        cells = pa.table(
+            {
+                name: cells[name].dictionary_encode()
+                for name in ("artifact_id", "listing_i", "listing_j")
+            }
+            | {"value": cells["value"]}
+        )
+    axis = pa.table(
+        {"artifact_id": ["risk-a", "risk-a"], "position": [1, 0], "listing_id": [MOVED, LISTING]}
+    )
+    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+        publish = getattr(port, "publish_results", None)
+        assert callable(publish), "the writer has no direct Arrow results admission"
+        before = port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()[0][0]
+        execute = duckdb.DuckDBPyConnection.execute
+        inserts = []
+        probes = []
+
+        def record_insert(connection, query, *args, **kwargs):
+            if query.startswith("INSERT INTO lake.results.risk_covariance_"):
+                inserts.append(query)
+            if query.startswith("SELECT 1 FROM lake.results.risk_covariance_"):
+                probes.append((query, args))
+            return execute(connection, query, *args, **kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(duckdb.DuckDBPyConnection, "execute", record_insert)
+            result = publish({"risk_covariance_cell": cells, "risk_covariance_order": axis})
+        assert (result.snapshot, result.rows) == (before + 1, 4)
+        assert len(inserts) == 2 and all("ORDER BY" not in insert for insert in inserts)
+        assert len(probes) == 2
+        assert all(
+            "t.artifact_id IN (?)" in query and args == (("risk-a",),) for query, args in probes
+        )
+        with pytest.raises(DataError, match="already holds rows of these keys"):
+            publish({"risk_covariance_cell": cells, "risk_covariance_order": axis})
+        assert port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall() == [
+            (result.snapshot,)
+        ]
+        assert port.lake.execute(
+            "SELECT listing_i::VARCHAR, listing_j::VARCHAR, value"
+            " FROM lake.results.risk_covariance_cell ORDER BY listing_i, listing_j"
+        ).fetchall() == [(LISTING, LISTING, 0.5), (MOVED, LISTING, 0.25)]
+        assert port.lake.execute(
+            "SELECT position, listing_id::VARCHAR FROM lake.results.risk_covariance_order"
+            " ORDER BY position"
+        ).fetchall() == [(0, LISTING), (1, MOVED)]
+        [(attrs,)] = log.read(
+            "SELECT attrs FROM event WHERE type IN (SELECT type FROM event_type_name"
+            " WHERE named = 'admission.committed')"
+        )
+        assert json.loads(attrs)["tables"] == {
+            "risk_covariance_cell": 2,
+            "risk_covariance_order": 2,
+        }
 
 
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
@@ -1081,6 +1450,23 @@ def _published_once_they_commit(root) -> None:
         pytest.param(partial(_one_snapshot, refused=False), id="whole"),
         pytest.param(partial(_one_snapshot, refused=True), id="a-refusal-inside"),
         pytest.param(_published_once_they_commit, id="a-record-naming-its-rows"),
+        pytest.param(_legacy_rows_read_the_blocks_own_sessions, id="its-own-sessions"),
+        pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
+        pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
+        pytest.param(
+            partial(_check_arrow_results_publish_as_one_admission, dictionary=True),
+            id="results-dictionary-arrow",
+        ),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks=1), id="publish-one-batch"
+        ),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks=2), id="publish-many-batches"
+        ),
+        pytest.param(
+            partial(_check_a_reader_publishes_one_admission, chunks="duplicate"),
+            id="publish-cross-batch-duplicate",
+        ),
     ],
 )
 def test_a_block_of_admissions_is_one_snapshot_each_keeping_its_own_admission(root, scenario):
@@ -1116,9 +1502,10 @@ def roots(*tables: pa.Table) -> list[tuple[str, str, str]]:
 
 
 @pytest.mark.proves("data_layer.storeport_writes_each_derived_partition_once")
-def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root):
+def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root, monkeypatch):
     """StorePort writes each derived partition once, valid for its inputs alone, and keeps it
-    while a workspace roots it."""
+    while a workspace roots it; parts written together store what each part alone stores; and
+    the catalog connection it holds idle is closed when that hold or the writer's close fails."""
     with HostLog.open(root) as log:
         port = StorePort.open(root, log)
         derive = partial(port.derive, FEATURES, recipe_key="r1", compute_ms=5)
@@ -1156,20 +1543,35 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root)
                 port.derive(table, rows, recipe_key="r1", parts=named, compute_ms=1)
             refused.append(error.value.failure.code)
 
-        def risk(digest: str, recipe: str = "r1") -> list[Derivation]:
-            """A Risk stage's two tables on one day under `digest`, derived as one snapshot."""
-            day = pa.table({"part": ["2024-01-05"], "input_digest": [digest]})
-            row = {"recipe_key": "r1", "input_digest": digest, "as_of": "2024-01-05", "value": 0.1}
+        def risk(*digests: str, recipe: str = "r1") -> list[Derivation]:
+            """A Risk stage's two tables on one day, a part under each digest (its value set by the
+            digest's last character), derived as one snapshot."""
+            day = pa.table({"part": ["2024-01-05"] * len(digests), "input_digest": list(digests)})
+            rows = [
+                {
+                    "recipe_key": "r1",
+                    "input_digest": d,
+                    "as_of": "2024-01-05",
+                    "value": int(d[1]) / 10,
+                }
+                for d in digests
+            ]
             cov, specific = {"factor_i": "m", "factor_j": "m"}, {"listing_id": LISTING}
             return [
-                Derivation("factor_cov", arrow([row | cov]), "r1", day, 1),
-                Derivation("specific_risk", arrow([row | specific]), recipe, day, 1),
+                Derivation("factor_cov", arrow([row | cov for row in rows]), "r1", day, 1),
+                Derivation(
+                    "specific_risk", arrow([row | specific for row in rows]), recipe, day, 1
+                ),
             ]
 
         snapshots = "SELECT count(*) FROM lake.snapshots()"
         before = port.lake.execute(snapshots).fetchall()[0][0]
         batched = [port.derive_set(risk("k1"), rooted_by="w3"), port.derive_set(risk("k1"))]
         taken = port.lake.execute(snapshots).fetchall()[0][0] - before
+        # On Windows the writer's idle catalog connection keeps a commit's closing connection from
+        # checkpointing the catalog (each commit is still synced); elsewhere no connection is held.
+        wal = root / "machine" / "catalog.sqlite-wal"
+        committed_wal = wal.is_file()
         with pytest.raises(DataError) as error:  # k2's second names another recipe: none written
             port.derive_set(risk("k2", recipe="r2"))
         refused.append(error.value.failure.code)
@@ -1178,10 +1580,50 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root)
             " (SELECT count(*) FROM lake.derived.specific_risk)"
         ).fetchall()[0]
         risk_rooted = log.read("SELECT count(*) FROM cache_root WHERE workspace_id = 'w3'")
+        # A group's parts in one derive_set store what each part's own derive_set stores.
+        grouped = [
+            port.derive_set(risk("g1", "g2")),
+            *(port.derive_set(risk(d)) for d in ("s1", "s2")),
+        ]
+        arms = {
+            table: port.lake.execute(
+                f"SELECT input_digest[1] AS arm, * EXCLUDE (input_digest), input_digest[2] AS part"
+                f" FROM lake.derived.{table} WHERE input_digest[1] IN ('g', 's') ORDER BY ALL"
+            ).fetchall()
+            for table in ("factor_cov", "specific_risk")
+        }
         owed = repair(log, port.lake)  # a derived commit owes no event
         port.close()
+    closes: list[str] = []  # a held connection whose WAL-index read fails is closed, then raises
+
+    def unreadable(_sql: str) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    unread = SimpleNamespace(execute=unreadable, close=lambda: closes.append("closed"))
+    monkeypatch.setattr(data_root_module, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        data_root_module, "sqlite3", SimpleNamespace(connect=lambda *_, **__: unread)
+    )
+    with pytest.raises(sqlite3.OperationalError):
+        data_root_module.hold_catalog(root)
+
+    def failing_close() -> None:
+        raise RuntimeError("the writer's close failed")
+
+    writer = SimpleNamespace(  # a writer whose own close fails still closes the catalog it held
+        _writer=nullcontext(),
+        lake=SimpleNamespace(close=failing_close),
+        _held_catalog=SimpleNamespace(close=lambda: closes.append("released")),
+    )
+    with pytest.raises(RuntimeError, match="close failed"):
+        StorePort.close(cast("StorePort", writer))
+    assert closes == ["closed", "released"]
+    assert (committed_wal, wal.exists()) == (sys.platform == "win32", False)  # closed: checkpointed
     assert batched == [[1, 1], [0, 0]] and taken == 1 and risk_held == (1, 1)
     assert risk_rooted[0][0] == 2  # both tables' partitions, rooted together
+    assert grouped == [[2, 2], [1, 1], [1, 1]]
+    for rows in arms.values():
+        assert len(rows) == 4 and [row[1:] for row in rows[:2]] == [row[1:] for row in rows[2:]]
     assert written == [4, 0, 2, 2, 4] and (dropped, collected) == (4, 6) and owed == []
     assert [tuple(row) for row in rooted] == [("w1", "d2")]  # derive rooted it under the writer
     assert held == (6, 0, 2, 4, "VARCHAR")  # d2's 2024 and d1's rooted 2023 alone
@@ -1214,15 +1656,177 @@ def _check_maintenance_keeps_owed_snapshots(root, log, port):
     assert read == (4, "d2")
 
 
+def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
+    limit = 64 * 1024 * 1024  # the opener's limit: compaction never moves it
+    monkeypatch.setattr(reader_threads, "MEMORY_LIMIT_BYTES", limit)
+    run = port.lake.execute
+    run("SET memory_limit = ?", (f"{limit}B",)).complete()
+    run("SET temp_directory = ?", (str(root / "machine" / "test-spill"),)).complete()
+    run("SET threads = 1").complete()
+    run("CREATE TABLE lake.derived.maintenance_probe (payload VARCHAR)").complete()
+    for part in range(22):
+        run(
+            "INSERT INTO lake.derived.maintenance_probe"
+            " SELECT sha256((i + ? * 28000)::VARCHAR) || sha256('x' || i::VARCHAR)"
+            " FROM range(28000) x(i)",
+            (part,),
+        ).complete()
+    contents = (
+        "SELECT count(*), sum(octet_length(encode(payload))), sum(hash(payload))"
+        " FROM lake.derived.maintenance_probe"
+    )
+    files = (
+        "SELECT file_count FROM ducklake_table_info('lake') WHERE table_name = 'maintenance_probe'"
+    )
+    [before] = run(contents).fetchall()
+    [(before_files,)] = run(files).fetchall()
+    assert before[1] > limit  # decoded values, before any Arrow, Python or DuckDB row overhead
+    calls = []
+
+    class Lake:
+        def __getattr__(self, name):
+            return getattr(lake, name)
+
+        def execute(self, statement, parameters=()):
+            if statement.startswith("CALL ducklake_merge_adjacent_files") and (
+                not parameters or parameters[0] == "maintenance_probe"
+            ):
+                [(setting,)] = run("SELECT current_setting('memory_limit')").fetchall()
+                calls.append((parameters, setting))
+            return run(statement, parameters)
+
+    lake = port.lake
+    monkeypatch.setattr(port, "lake", Lake())
+    [(previous,)] = run("SELECT current_setting('memory_limit')").fetchall()
+    port.maintain()
+    [(restored,)] = run("SELECT current_setting('memory_limit')").fetchall()
+    assert calls == [(("maintenance_probe", "derived", storeport.MERGE_BELOW), "64.0 MiB")]
+    assert restored == previous
+    assert run(contents).fetchall() == [before]
+    [(after_files,)] = run(files).fetchall()
+    assert after_files < before_files
+
+
 @pytest.mark.proves("data_layer.maintenance_bounds_the_catalog")
-@pytest.mark.parametrize("listings", [None, 108, 1080], ids=["owed", "inlined", "parquet"])
-def test_maintenance_bounds_catalog_and_preserves_its_readers(root, listings, monkeypatch):
+@pytest.mark.parametrize(
+    "case",
+    ["owed", "inlined", "parquet", "settled", "over-budget", "rewrite-budget", "oversized-rewrite"],
+)
+def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch, caplog):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
     with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
-        if listings is None:
+        if case == "owed":
             _check_maintenance_keeps_owed_snapshots(root, log, port)
+        elif case == "settled":
+            _check_a_settled_file_is_left_unmerged(log, port, monkeypatch)
+        elif case == "over-budget":
+            _check_maintenance_table_larger_than_budget(root, port, monkeypatch)
+        elif case in {"rewrite-budget", "oversized-rewrite"}:
+            _check_rewrite_fits_one_pass(
+                port, monkeypatch, caplog, oversized=case == "oversized-rewrite"
+            )
         else:
+            listings = {"inlined": 108, "parquet": 1080}[case]
             _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch)
+
+
+def _check_rewrite_fits_one_pass(port, monkeypatch, caplog, *, oversized):
+    """The cap defers work, names a file too large for any pass, and preserves rows."""
+    run = port.lake.execute
+    tables = ("rewrite_budget_first", "rewrite_budget_second")
+    for table in tables:
+        rows = 5000 if oversized and table == tables[0] else 2500
+        run(f"CREATE TABLE lake.derived.{table} (id BIGINT, payload VARCHAR)").complete()
+        run(
+            f"INSERT INTO lake.derived.{table} SELECT i, sha256(i::VARCHAR) FROM range(?) r(i)",
+            (rows,),
+        ).complete()
+        run(f"DELETE FROM lake.derived.{table} WHERE id < ?", (rows - 50,)).complete()
+
+    def files():
+        return run(
+            "SELECT t.table_name, f.path, f.data_file_id, f.file_size_bytes,"
+            " coalesce(sum(d.file_size_bytes), 0)"
+            " FROM __ducklake_metadata_lake.main.ducklake_data_file f"
+            " JOIN __ducklake_metadata_lake.main.ducklake_table t USING (table_id)"
+            " LEFT JOIN __ducklake_metadata_lake.main.ducklake_delete_file d"
+            " ON d.data_file_id = f.data_file_id AND d.end_snapshot IS NULL"
+            " WHERE t.table_name IN (?, ?) AND f.end_snapshot IS NULL"
+            " GROUP BY ALL ORDER BY t.table_name",
+            tables,
+        ).fetchall()
+
+    def rows():
+        return [
+            run(f"SELECT * FROM lake.derived.{table} ORDER BY id").fetchall() for table in tables
+        ]
+
+    before, expected = files(), rows()
+    costs = [size + deleted for _, _, _, size, deleted in before]
+    assert len(costs) == 2 and all(deleted > 0 for _, _, _, _, deleted in before)
+    if oversized:
+        assert before[0][3] > costs[1]
+        monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", costs[1])
+        monkeypatch.setattr(storeport, "IDLE_MAINTENANCE_WRITES", 1)
+        skipped = [{"path": before[0][1], "size_bytes": costs[0]}]
+        message = f"Idle catalog maintenance skipped oversized rewrites {json.dumps(skipped)}"
+
+        def reports():
+            return [row.getMessage() for row in caplog.records if row.name == storeport.__name__]
+
+        now = datetime.now(UTC)
+        with caplog.at_level("WARNING", logger=storeport.__name__):
+            port.maintain_idle(now)
+            assert reports() == [message]
+            after = files()
+            assert after[0] == before[0] and after[1][-1] == 0
+            port.maintain_idle(now)
+            assert reports() == [message]
+            port.maintain_idle(now + storeport.IDLE_MAINTENANCE_AGE)
+            assert reports() == [message, message]
+        assert files() == after and rows() == expected
+        return
+    monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", min(costs) - 1, raising=False)
+    port.maintain()
+    assert files() == before
+    monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", max(costs), raising=False)
+    port.maintain()
+    assert [deleted > 0 for _, _, _, _, deleted in files()] == [False, True]
+    port.maintain()
+    assert [deleted for _, _, _, _, deleted in files()] == [0, 0]
+    assert rows() == expected
+
+
+def _check_a_settled_file_is_left_unmerged(log, port, monkeypatch):
+    """A file already at the merge bound is never decoded again; the smaller ones after it merge,
+    and every row reads as before."""
+    run = port.lake.execute
+    provider = log.require_lineage("provider", "yf")
+    for day, listings in enumerate((4000, 1200, 1200)):  # over the inlining limit: one file each
+        run(
+            "INSERT INTO lake.world.raw_bar BY NAME "
+            " SELECT ? AS provider_id, md5(i::VARCHAR)::UUID AS listing_id,"
+            " (?::DATE + ?::INTEGER) AS session_date,"
+            " md5(i::VARCHAR || ':' || session_date::VARCHAR)::UUID AS version_id,"
+            " i::DOUBLE AS close, ? AS known_asof, false AS retracted,"
+            " 'synthetic-maintenance' AS admission_id"
+            " FROM range(?) t(i) ORDER BY listing_id",
+            (provider, date(2024, 1, 1), day, datetime(2024, 4, 1, tzinfo=UTC), listings),
+        ).complete()
+    files = (
+        "SELECT f.data_file_id, f.file_size_bytes FROM"
+        " __ducklake_metadata_lake.main.ducklake_data_file f JOIN"
+        " __ducklake_metadata_lake.main.ducklake_table t USING (table_id)"
+        " WHERE t.table_name = 'raw_bar' AND f.end_snapshot IS NULL ORDER BY f.data_file_id"
+    )
+    rows = "SELECT count(*), sum(hash(r)) FROM lake.world.raw_bar r"
+    (settled, *small), before = run(files).fetchall(), run(rows).fetchall()
+    monkeypatch.setattr(storeport, "MERGE_BELOW", settled[1])  # the first file is at the bound
+    port.maintain(datetime.now(UTC))
+    (kept, merged), after = run(files).fetchall(), run(rows).fetchall()
+    assert len(small) == 2 and all(size < settled[1] for _, size in small)
+    assert kept == settled and merged[0] not in {file for file, _ in small}
+    assert after == before
 
 
 def _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch):
@@ -1260,22 +1864,28 @@ def _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monk
         ).fetchone()
     assert active <= 2 + storeport.IDLE_MAINTENANCE_WRITES
     assert 0 <= 126 * listings - filed < storeport.IDLE_MAINTENANCE_WRITES * listings
-    before = run(image, (at,)).to_arrow_table()
-    before_cutoff = run(image, (at - timedelta(seconds=1),)).to_arrow_table()
+    before = port.lake.sql(image, params=(at,)).to_arrow_table()
+    before_cutoff = port.lake.sql(image, params=(at - timedelta(seconds=1),)).to_arrow_table()
     old = run("SELECT count(*) FROM lake.snapshots()").fetchone()[0]
     port.maintain_idle(now + timedelta(days=8))
-    assert run("SELECT count(*) FROM lake.snapshots()").fetchone()[0] == 1
+    assert run("SELECT count(*) FROM lake.snapshots()").fetchall() == [(1,)]
     assert old > 1 and before.num_rows == 126 * listings and before_cutoff.num_rows == 0
-    assert run(image, (at,)).to_arrow_table().equals(before)
-    assert run(image, (at - timedelta(seconds=1),)).to_arrow_table().equals(before_cutoff)
+    assert port.lake.sql(image, params=(at,)).to_arrow_table().equals(before)
+    cutoff = port.lake.sql(image, params=(at - timedelta(seconds=1),))
+    assert cutoff.to_arrow_table().equals(before_cutoff)
     assert run("SELECT current_setting('threads')").fetchone() == (6,)
+
+
+def snapshot(read: CatalogRead) -> int:
+    """The catalog snapshot a read names."""
+    return int(read.snapshot_id.removeprefix("lake:"))
 
 
 @pytest.mark.proves("data_layer.legacy_rows_are_known_from_their_lag_rule")
 def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_trip(root):
-    """Every catalog table is admitted; a legacy row is known its rule's lag after its market's
-    first close on or after its valid date; a batch moving a listing's market or naming an
-    unregistered scheme is refused; typed columns read back whole."""
+    """Every catalog table is admitted, moving its own version alone; a legacy row is known its
+    rule's lag after its market's first close on or after its valid date; a batch moving a
+    listing's market or naming an unregistered scheme is refused; typed columns read back whole."""
     assert WORLD_KEYS["session"] == ("market_id", "session_date")
     bar = {"listing_id": LISTING, "session_date": "2024-01-05", "adjusted_close": 0.5}
     bar |= WRITTEN
@@ -1305,6 +1915,10 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
         )
         calendar = log.require_lineage("provider", "calendar")
         yf = log.require_lineage("provider", "yf")
+        watched = ("execution_outcome", "raw_bar")  # a results table and a world one
+        reads = [port.catalog_read(watched)]
+        versions = [reads[0].input_versions]
+        moved = []  # each batch: the watched inputs its commit moved, and those it should
         for table, rows, lag in batches:
             if table == "listing":
                 rows = [
@@ -1325,6 +1939,21 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
                     port.commit(staged)
                 except DataError as error:
                     refused.append(error.failure.code)
+                else:
+                    reads.append(port.catalog_read(watched))
+                    versions.append(reads[-1].input_versions)
+                    changed = {k for k in watched if versions[-1][k] != versions[-2][k]}
+                    moved.append((changed, {table} & set(watched)))
+        unversioned = []
+        unread: tuple[tuple[tuple[str, ...], int | str | None], ...] = (
+            (("no_such_table",), None),  # undefined
+            (watched, 10**9),  # unreached
+            (watched, "market:42"),  # an id the catalog never named
+        )
+        for tables, at in unread:
+            with pytest.raises(DataError) as error:
+                port.catalog_read(tables, at)
+            unversioned.append(error.value.failure.code)
         read = port.lake.execute
         known = [
             read(
@@ -1374,8 +2003,11 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
             renamed = {"market_id": str(market_id), "mic": mic}
             if changed:
                 renamed["valid_from"] = "2024-02-01"
+            before = port.catalog_read(("market",)).input_versions
             with stage(root, "market", calendar, arrow([renamed])) as staged:
                 assert port.commit(staged).rows == int(changed), label
+            # A commit that admits no row changes nothing, so it moves no version.
+            assert (port.catalog_read(("market",)).input_versions != before) == changed, label
             assert (
                 read(
                     "SELECT market_id, session_date, version_id, close_utc FROM lake.world.session"
@@ -1431,7 +2063,47 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
             port.commit(staged)
         with pytest.raises(DataError, match="names several recorded markets"):
             port.market_id("XNYS", calendar)
+        # An earlier kept snapshot reads its own versions; a collection, which commits deletes
+        # and no admission, moves the results table's.
+        first = snapshot(reads[1])
+        again = port.catalog_read(watched, reads[1].snapshot_id)  # by the id that read named
+        held = port.catalog_read(watched)
+        bare = port.catalog_read(())  # a capability that declares no input
+        log.queue_deletion("results/art-1", "rows", "collected")
+        storeport.remove_bodies(root, log, port.lake)
+        collected = port.catalog_read(watched)
+        # An expired snapshot between kept ones is refused by name; maintenance that only moves
+        # bytes and an expiry move no version; a missing change record falls back to the read.
+        lake = port.lake.execute
+        lake("CALL ducklake_expire_snapshots('lake', versions => ?)", ([first + 1],)).fetchall()
+        with pytest.raises(DataError) as interior:
+            port.catalog_read(watched, first + 1)
+        port.maintain(datetime.now(UTC))
+        maintained = port.catalog_read(watched)
+        port.maintain(datetime.now(UTC) + timedelta(days=30))
+        expired = port.catalog_read(watched)
+        lake("DELETE FROM lake.world.raw_bar WHERE rowid = 0")  # one row of a flushed file
+        deleted = port.catalog_read(watched)
+        lake("CALL lake.set_option('rewrite_delete_threshold', 0.0)").fetchall()
+        lake("CALL ducklake_rewrite_data_files('lake')").fetchall()  # applies that delete's file
+        rewritten = port.catalog_read(watched)
+        lake(f"DELETE FROM {storeport.CHANGES} WHERE snapshot_id = ?", [snapshot(rewritten)])
+        lost = port.catalog_read(watched)
         port.close()
+    assert all(changed == expected for changed, expected in moved)  # its own commits alone
+    assert all(versions[-1].values()) and min(versions[0].values()) <= min(versions[-1].values())
+    assert again == reads[1] and held.input_versions != again.input_versions
+    assert bare == CatalogRead(snapshot_id=held.snapshot_id, input_versions={})
+    assert collected.input_versions["raw_bar"] == held.input_versions["raw_bar"]
+    assert collected.input_versions["execution_outcome"] > held.input_versions["execution_outcome"]
+    assert interior.value.failure.code == "data_layer.input_unversioned"
+    assert maintained.input_versions == expired.input_versions == collected.input_versions
+    assert snapshot(maintained) > snapshot(collected)  # the flush committed a snapshot
+    assert deleted.input_versions["raw_bar"] > expired.input_versions["raw_bar"]
+    assert rewritten.input_versions == deleted.input_versions
+    assert snapshot(rewritten) > snapshot(deleted)  # the rewrite committed a snapshot
+    assert lost.input_versions == dict.fromkeys(watched, snapshot(lost))
+    assert unversioned == ["data_layer.input_unversioned"] * 3
     schemas = dict(tables)
     kept = ("superseded", "rewritten")  # the versions' own records, keyed by no fact
     assert sorted(WORLD_KEYS) == [table for table in schemas["world"] if table not in kept]
@@ -1562,6 +2234,8 @@ ACTION = {
 } | WRITTEN
 RULE, MOVED_RULE = ("yf-close", 1), ("yf-close", 2)
 SAME = (None, 0, 0, {}, 1, 0)
+NEVER_WINS = "never wins"
+"""`added`: the held version is retained or carried, never current, before the staged one."""
 
 
 @pytest.mark.proves("data_layer.a_correction_is_known_from_its_admission")
@@ -1641,7 +2315,8 @@ SAME = (None, 0, 0, {}, 1, 0)
             ([HELD], None),
             ([HELD | {"close": 6.0, "source_observed_at": "2024-01-31 00:00:00+00"}], None),
             None,
-            (None, 0, 0, {"older": 1}, 1, 0),
+            # the older value is kept once, its superseded row closing it before it opens
+            (None, 0, 0, {"older": 1}, 2, 1),
             id="an all-dropped batch",
         ),
         pytest.param(
@@ -1667,6 +2342,14 @@ SAME = (None, 0, 0, {}, 1, 0)
             None,
             ("admission_out_of_order", 0, 0, {}, 1, 0),
             id="known before the held version",
+        ),
+        pytest.param(
+            "raw_bar",
+            ([FUTURE], RULE),
+            ([FUTURE | {"close": 6.0} | LATER], None),
+            NEVER_WINS,
+            (None, 1, 0, {}, 2, 1),
+            id="known before a held version that never wins",
         ),
         pytest.param(
             "provider_symbol",
@@ -1705,7 +2388,12 @@ def test_one_fact_is_one_version_however_it_is_staged(
             root, table, log.require_lineage("provider", "yf"), arrow(held[0]), lag=held[1]
         ) as first:
             port.commit(first)
-        if added:  # a nullable column the table gains after the held version
+        if added == NEVER_WINS:  # the held version made never current, as a carry leaves it
+            port.lake.execute(
+                f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'), version_id,"
+                f" TIMESTAMPTZ '-infinity', admission_id FROM lake.world.{table}"
+            )
+        elif added:  # a nullable column the table gains after the held version
             port.lake.execute(f"ALTER TABLE lake.world.{table} ADD COLUMN {added} DOUBLE")
         refused, done, admission = None, None, None
         try:
@@ -1754,11 +2442,14 @@ def test_one_fact_is_one_version_however_it_is_staged(
             " AND epoch_us(known_asof) NOT IN (SELECT unnest(?::BIGINT[]))",
             (admission, sorted(known)),
         ).fetchone()[0]
+        written = read(
+            f"SELECT count(*) FROM lake.world.{table} WHERE admission_id = ?", (admission,)
+        ).fetchone()[0]
         port.close()
     got = (done.rows, done.rewritten, done.dropped) if done else (0, 0, {})
     assert (refused, *got, versions, replaced) == expected
     if (
-        done and not done.rows and not done.rewritten and done.dropped
+        done and not done.rows and not done.rewritten and done.dropped and not written
     ):  # no catalog commit carries it
         assert kept == 1, "an all-dropped admission's judgment is committed before its staging goes"
     assert most <= 1
@@ -1838,16 +2529,18 @@ def test_an_interval_keeps_its_history_and_a_source_supersedes_only_with_a_later
         [date(2024, 1, 5)],
         [date(2024, 1, 8)],
     ]
+    # A row that does not win is still kept once, as a version with no interval in the current
+    # view: its batch takes a snapshot, and the latest close is unchanged.
     assert [(d.snapshot is None, d.rows, d.dropped, d.rewritten) for d in done] == [
         (False, 1, {}, 0),
-        (True, 0, {"older": 1}, 0),
-        (True, 0, {"equal_time": 1}, 0),
+        (False, 0, {"older": 1}, 0),
+        (False, 0, {"equal_time": 1}, 0),
         (False, 1, {}, 0),
         (False, 0, {}, 1),
-        (True, 0, {"older": 1}, 0),
+        (False, 0, {"older": 1}, 0),
         (True, 0, {}, 0),
     ]
-    assert (closes, versions) == ([(2.0,)], [1.0, 2.0])
+    assert (closes, versions) == ([(2.0,)], [0.5, 0.7, 1.0, 2.0, 3.0])
 
 
 STAGE = r"""
@@ -1855,7 +2548,7 @@ import sys, uuid
 from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
-from contextlib import closing
+from contextlib import closing, nullcontext
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.project import require_lineage
 from alphalattice.foundation.data_layer.store import as_columns, stage
@@ -1933,6 +2626,7 @@ _REMOVAL = {
     "missing within grace": "missing",
     "missing after grace": "deleted",
     "unreadable after grace": "missing",
+    "file returned in place of folder": "missing",
     "returned within grace": "active",
     "returned after deletion": "deleted",
     "collection twice": "deleted",
@@ -1969,6 +2663,8 @@ def _removed_workspace(root, monkeypatch, case, kept):
         assert history_runtime.mark_missing() == (["w1", "w3"] if unreadable else ["w1"])
         if case == "returned within grace":
             folder.mkdir()
+        elif case == "file returned in place of folder":
+            folder.write_bytes(b"a regular file")
         wall = host.wall_time_ns()
         days = -1 if kept and not unreadable else 1
         elapsed = (REMOVED_GRACE + timedelta(days=days)) // timedelta(microseconds=1)

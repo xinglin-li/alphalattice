@@ -13,7 +13,18 @@ from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorOosEvidenceReport,
 )
 from alphalattice.foundation.factor_research.evaluation.redundancy import FactorRedundancyStructure
+from alphalattice.foundation.factor_research.inputs import FactorHorizon
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
+from alphalattice.kernel.identity import BLAKE3_PATTERN
+
+_CORE_EVIDENCE = frozenset(
+    {
+        FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE,
+        FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED,
+    }
+)
+"""The classes a CORE choice may take: a positive direction out of sample, confirmed by BY or
+not. Curation chooses among them; the class says which the evidence confirms."""
 
 
 class FactorResearchInputBoundaryError(ValueError):
@@ -24,7 +35,7 @@ class FactorResearchCandidateRole(StrEnum):
     """Declare the evidence-qualified role proposed for a Factor candidate.
 
     Attributes:
-        CORE: Choice requiring positive out-of-sample evidence.
+        CORE: Choice requiring a positive out-of-sample direction, confirmed or not.
         CONDITIONAL: Choice requiring mixed out-of-sample evidence and a rationale.
     """
 
@@ -49,8 +60,8 @@ class FactorResearchProposalChoice(_Contract):
 
     factor_id: str = Field(min_length=1)
     role: FactorResearchCandidateRole
-    evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    cluster_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
+    cluster_id: str = Field(pattern=BLAKE3_PATTERN)
     rationale: str = Field(min_length=1, max_length=500)
 
 
@@ -67,11 +78,11 @@ class FactorResearchProposal(_Contract):
     """
 
     kind: Literal["FactorResearchProposal"] = "FactorResearchProposal"
-    evidence_report_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    redundancy_structure_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_report_hash: str = Field(pattern=BLAKE3_PATTERN)
+    redundancy_structure_hash: str = Field(pattern=BLAKE3_PATTERN)
     choices: tuple[FactorResearchProposalChoice, ...]
     limitations_acknowledged: tuple[str, ...]
-    proposal_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    proposal_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_proposal(self) -> FactorResearchProposal:
@@ -105,7 +116,7 @@ class FactorResearchExclusion(_Contract):
     factor_id: str = Field(min_length=1)
     classification: FactorEvidenceClassification
     reason_codes: tuple[str, ...]
-    evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class FactorEvidenceReference(_Contract):
@@ -117,7 +128,7 @@ class FactorEvidenceReference(_Contract):
     """
 
     factor_id: str = Field(min_length=1)
-    evidence_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
 class FactorRedundancyClusterReference(_Contract):
@@ -129,17 +140,17 @@ class FactorRedundancyClusterReference(_Contract):
         member_factor_ids: Nonempty factor axis belonging to the cluster.
     """
 
-    cluster_id: str = Field(pattern=r"^[0-9a-f]{64}$")
-    cluster_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cluster_id: str = Field(pattern=BLAKE3_PATTERN)
+    cluster_hash: str = Field(pattern=BLAKE3_PATTERN)
     member_factor_ids: tuple[str, ...] = Field(min_length=1)
 
 
 class FactorHorizonResearchInput(_Contract):
-    """Seal complete one-session evidence dispositions for downstream Alpha modeling.
+    """Seal complete horizon-specific evidence dispositions for downstream Alpha modeling.
 
     Attributes:
         kind: Research-input discriminator.
-        horizon_sessions: One-session prediction horizon.
+        horizon_sessions: Sessions between entry and exit.
         formation_frequency: Daily formation schedule.
         execution_timing: Next-common-session open entry.
         evidence_report_hash: Qualified complete evidence report.
@@ -155,19 +166,19 @@ class FactorHorizonResearchInput(_Contract):
     """
 
     kind: Literal["FactorHorizonResearchInput"] = "FactorHorizonResearchInput"
-    horizon_sessions: Literal[1] = 1
+    horizon_sessions: FactorHorizon = 1
     formation_frequency: Literal["DAILY"] = "DAILY"
     execution_timing: Literal["NEXT_COMMON_SESSION_OPEN"] = "NEXT_COMMON_SESSION_OPEN"
-    evidence_report_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    redundancy_structure_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    proposal_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_report_hash: str = Field(pattern=BLAKE3_PATTERN)
+    redundancy_structure_hash: str = Field(pattern=BLAKE3_PATTERN)
+    proposal_hash: str = Field(pattern=BLAKE3_PATTERN)
     core_factor_ids: tuple[str, ...]
     conditional_factor_ids: tuple[str, ...]
     excluded_factors: tuple[FactorResearchExclusion, ...]
     complete_factor_evidence_refs: tuple[FactorEvidenceReference, ...] = Field(min_length=1)
     redundancy_cluster_refs: tuple[FactorRedundancyClusterReference, ...] = Field(min_length=1)
     limitations: tuple[str, ...]
-    input_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_input(self) -> FactorHorizonResearchInput:
@@ -272,11 +283,7 @@ def compile_factor_horizon_research_input(
     eligible = {
         item.factor_id
         for item in evidence.items
-        if item.classification
-        in {
-            FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE,
-            FactorEvidenceClassification.MIXED_OOS_EVIDENCE,
-        }
+        if item.classification in {*_CORE_EVIDENCE, FactorEvidenceClassification.MIXED_OOS_EVIDENCE}
     }
     if eligible and not proposal.choices:
         raise FactorResearchInputBoundaryError(
@@ -292,7 +299,7 @@ def compile_factor_horizon_research_input(
             raise FactorResearchInputBoundaryError("factor_research.proposal_reference_invalid")
         selected_clusters.add(cluster.cluster_id)
         if choice.role is FactorResearchCandidateRole.CORE:
-            if item.classification is not FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE:
+            if item.classification not in _CORE_EVIDENCE:
                 raise FactorResearchInputBoundaryError(
                     "factor_research.proposal_core_evidence_not_positive"
                 )
@@ -339,6 +346,7 @@ def compile_factor_horizon_research_input(
     return seal_contract(
         FactorHorizonResearchInput,
         "input_hash",
+        horizon_sessions=evidence.prediction_horizon_sessions,
         evidence_report_hash=evidence.report_hash,
         redundancy_structure_hash=redundancy.structure_hash,
         proposal_hash=proposal.proposal_hash,

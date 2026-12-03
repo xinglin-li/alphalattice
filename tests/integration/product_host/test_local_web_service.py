@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import http.client
 import http.cookiejar
 import json
@@ -13,11 +14,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import suppress
+from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import connect
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
@@ -27,6 +29,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -50,7 +53,7 @@ from alphalattice.control.task_control.registry import TaskQueueFull
 from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
-from alphalattice.interface.local_application import client, native_bridge
+from alphalattice.interface.local_application import client, native_bridge, workbench_assets
 from alphalattice.interface.local_application.answers import continuation_problem
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -77,7 +80,9 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_change,
     format_book_weight,
 )
+from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     _agent,
@@ -117,11 +122,8 @@ def test_assets_are_cached_by_content_hash_and_nothing_else_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     "Assets are cached by content hash and nothing else is."
-    manifest_path = (
-        Path(__file__).resolve().parents[3]
-        / "src/alphalattice/interface/local_application/assets/workbench-manifest.json"
-    )
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    built_assets = workbench_assets.built_files(workbench_assets.ROOT)
+    manifest = json.loads(built_assets["workbench-manifest.json"])
     _status, headers, body = _request(read_only_live, "/")
     page = body.decode("utf-8")
     assert headers.get("Cache-Control") == "no-store"
@@ -500,8 +502,96 @@ def test_an_invalid_strategy_declaration_offers_its_real_repair_route(live):
     assert "alpha_task_ids" in controls["declaration_schema"]["properties"]
 
 
+@pytest.mark.proves("product_host.plugin_activation_answers_share_person_authority")
+@pytest.mark.parametrize("surface", ["cli", "host", "workbench"])
+def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, capsys, monkeypatch):
+    """A person answers the exact question once through any existing surface."""
+    from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    decisions = live.operations.goals.store.decisions
+    fingerprint = fixture_digest("activation through the public answer surfaces")
+    allowed, question = decisions.plugin_confirmation(
+        "a-custom-factor", fingerprint, ("result",), attended=True
+    )
+    assert not allowed and question is not None
+    if surface == "workbench":
+        # An older workspace filed the question's fingerprint and effects without its words.
+        with closing(connect(decisions.path)) as connection, connection:
+            connection.execute(
+                "UPDATE decision SET request = json_remove(request, '$.words') WHERE id = ?",
+                (str(question.id),),
+            )
+    [pending] = [
+        row
+        for row in _json(live, "/api/decisions")["decisions"]
+        if row["kind"] == "PLUGIN_ACTIVATION"
+    ]
+    assert pending["waits_on"] == "PERSON" and pending["detail"] == question.words
+    offer = pending["next_requests"]["approve"]
+    assert offer["decision_id"] == str(question.id)
+    request = PortfolioResearchOperationRequest(
+        operation="DECISION_ANSWER", decision_id=question.id, decision_answer="approve"
+    )
+    agent = live.operations.execute(request, caller="INSTALLED_AGENT")
+    assert agent["status"] == "REFUSED" and agent["failure_code"] == "door.person_required"
+
+    if surface == "cli":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
+        command = [
+            "--workspace",
+            str(live.workspace),
+            "--view",
+            "full",
+            "decision",
+            "answer",
+            "--decision",
+            str(question.id),
+            "--answer",
+            "approve",
+            "--person-said",
+            "Yes, go ahead.",
+            "--asked",
+        ]
+        wrong = main([*command, "May I enable network access?"], serve=lambda _: 99)
+        mismatch = json.loads(capsys.readouterr().out)["data"]
+        assert wrong == 2, mismatch
+        assert mismatch["failure_code"] == "person_confirmation.question_words_differ"
+        assert decisions.pending_plugin_activations(question.id) == (question,)
+        code = main([*command, question.words], serve=lambda _: 99)
+        answered = json.loads(capsys.readouterr().out)["data"]
+        assert code == 0, answered
+    elif surface == "host":
+        answered = live.operations.execute(request)
+    else:
+        answered = _json(live, "/api/decisions/answer", method="POST", payload=offer)
+    assert answered["status"] == "DECISION_ANSWERED" and answered["decision_id"] == str(question.id)
+    if surface == "workbench":
+        with closing(connect(decisions.path)) as connection:
+            recorded = connection.execute(
+                "SELECT answer, json_extract(request, '$.words') FROM decision WHERE id = ?",
+                (str(question.id),),
+            ).fetchone()
+        assert recorded == ("CONFIRMED", pending["detail"])
+    duplicate = _json(live, "/api/decisions/answer", method="POST", payload=offer)
+    assert duplicate["status"] == "REFUSED"
+    assert duplicate["failure_code"] == "door.decision_not_pending"
+    assert decisions.plugin_confirmation(
+        "a-custom-factor", fingerprint, ("result",), attended=True
+    ) == (True, None)
+
+
 def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+
+    from alphalattice.control.workspace_runtime.database import open_workspace_database
+    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.data_layer import recall
     from alphalattice.interface.local_application import dispatcher
+    from alphalattice.kernel import storage
 
     before = live.dispatcher._last_needed
     ticks = [before + 100]
@@ -509,6 +599,84 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
     client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
     assert live.dispatcher._last_needed == before
+    trim = getattr(live, "trim_idle", None)
+    assert callable(trim)
+    lease, address = live.session.writer_lease, live.url
+    store = live.workspace / "qa-resident-trim.duckdb"
+
+    def read_store():
+        with open_workspace_database(store, read_only=False) as connection:
+            assert connection.execute("SELECT 1").fetchone() == (1,)
+
+    read_store()
+    opened = storage.opens()[str(store.resolve())]
+    assert not trim() and lease.held  # less than two idle minutes
+    read_store()
+    assert storage.opens()[str(store.resolve())] == opened
+    ticks[0] = before + 120
+    released, finish_trim, arrived = (threading.Event() for _ in range(3))
+    close, scope = WorkspaceWriterLease.close, live.web.application.request_scope
+
+    def held_close(current):
+        close(current)
+        if current is lease and not released.is_set():
+            released.set()
+            assert finish_trim.wait(20)
+
+    @contextmanager
+    def entered_request():
+        arrived.set()
+        with scope():
+            assert finish_trim.is_set()
+            yield
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as calls:
+        patch.setattr(WorkspaceWriterLease, "close", held_close)
+        patch.setattr(live.web.application, "request_scope", entered_request)
+        trimming = calls.submit(trim)
+        try:
+            assert released.wait(20) and not lease.held
+            other = WorkspaceWriterLease.acquire(live.workspace)
+            try:
+                read_store()
+                assert storage.opens()[str(store.resolve())] == opened + 1
+            finally:
+                other.close()
+            reading = calls.submit(_json, live, "/api/session")
+            assert arrived.wait(20) and not reading.done()
+        finally:
+            finish_trim.set()
+        assert trimming.result(timeout=20)
+        assert reading.result(timeout=20)["workspace_id"] == live.workspace_manifest.workspace_id
+    assert live.session.writer_lease is lease and lease.held and live.url == address
+
+    kept = live._kept
+    assert kept is not None
+    failed = RuntimeError("kept databases failed to close")
+
+    def close_kept():
+        kept()
+        raise failed
+
+    live._kept = close_kept
+    try:
+        with pytest.raises(RuntimeError, match="kept databases failed to close") as failure:
+            live._suspend_workspace()
+        assert failure.value is failed
+        assert not lease.held
+    finally:
+        live._reopen_workspace()
+    assert lease.held
+
+    pressure_trims = []
+    with monkeypatch.context() as patch:
+        patch.setattr(recall, "close", lambda: pressure_trims.append(ticks[0]))
+        assert trim(memory_pressure=True) and lease.held
+        assert not trim(memory_pressure=True)
+        assert pressure_trims == [before + 120]
+        assert not live.dispatcher.worker_alive
+        assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
+
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]
@@ -543,7 +711,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     ]
     assert refused["detail"] == words["en"]
     assert refused["terminal_command"] == [
-        "alphalattice",
+        *command_prefix(),
         "--workspace",
         str(live.workspace),
         "serve",
@@ -808,14 +976,11 @@ def test_shutdown_joins_a_slow_authenticated_handler(
 
     live.web.application.route("GET", "/api/qa-slow")(slow_handler)
     if held == "source":
-        from stat import S_IFREG, S_ISREG
-
         from alphalattice.capabilities.domain_contracts import source_identity
         from alphalattice.control.product_host.composition import portfolio_research_operations
 
         source_package = Path(source_identity.__file__).resolve().parents[2]
-        windows = source_identity.os_name == "nt"
-        source_stat = source_identity.file_stamp if windows else Path.stat
+        source_version = source_identity.FileDigestTrust.version
         reading_source = False
 
         def watch_source_admission(check):
@@ -827,14 +992,19 @@ def test_shutdown_joins_a_slow_authenticated_handler(
                 reading_source = entered_scope
                 entered_scope = True
 
-            return source_identity.source_read_admission(mark_source_read)
+            # The RUN reads as its Host process's first read would: a process holds the role it
+            # read first, so after an earlier test in this worker it would read no source.
+            stack = ExitStack()
+            stack.enter_context(source_identity.source_read_admission(mark_source_read))
+            stack.enter_context(source_identity.observe_source_closures(lambda _closure: None))
+            return stack
 
-        def finish_one_source_read(path, **kwargs):
-            facts = source_stat(path, **kwargs)
+        def finish_one_source_read(path):
+            facts = source_version(path)
             if (
                 reading_source
                 and threading.current_thread().name == "local-web-request"
-                and S_ISREG(getattr(facts, "st_mode", S_IFREG))
+                and facts[0]
                 and path.suffix == ".py"
                 and path.is_relative_to(source_package)
             ):
@@ -847,10 +1017,9 @@ def test_shutdown_joins_a_slow_authenticated_handler(
         monkeypatch.setattr(
             portfolio_research_operations, "source_read_admission", watch_source_admission
         )
-        if windows:
-            monkeypatch.setattr(source_identity, "file_stamp", finish_one_source_read)
-        else:
-            monkeypatch.setattr(Path, "stat", finish_one_source_read)
+        monkeypatch.setattr(
+            source_identity.FileDigestTrust, "version", staticmethod(finish_one_source_read)
+        )
 
     dispatcher = live.dispatcher
     before = dispatcher.admissions
@@ -1277,7 +1446,8 @@ def test_export_describes_the_result_not_whatever_is_in_the_form(
 
 
 def test_an_unfrozen_candidate_reports_not_frozen(read_only_live: LocalPortfolioWebSession) -> None:
-    status = _json(read_only_live, f"/api/finalization?candidate_hash={'a' * 64}")
+    candidate_hash = fixture_digest("unfrozen candidate")
+    status = _json(read_only_live, f"/api/finalization?candidate_hash={candidate_hash}")
     assert status["disposition"] == "NOT_FROZEN"
     assert status["candidate"] is None
 
@@ -1719,6 +1889,7 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
         strategy_catalog_hash=application.resolver.strategy_catalog_hash,
         selected_strategy_package_id=admitted.authorities.strategy_package_id,
         executor=application.executor,
+        publish_result=application._publish_task_result,
     )
     started = registry.start_next(
         compatibility=adapter.compatibility(task),
@@ -1736,11 +1907,12 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
         stage_id=definition.stage_id,
         observed_at=task.admitted_at,
     )
+    result_hash = fixture_digest("metadata result")
     evidence = (
         TaskEvidence(
             evidence_kind=definition.required_evidence_kinds[0],
-            reference=f"fixture://portfolio-result/{'c' * 64}",
-            content_hash="c" * 64,
+            reference=f"fixture://portfolio-result/{result_hash}",
+            content_hash=result_hash,
         ),
     )
     registry.mark_ready(
@@ -1771,10 +1943,12 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
         PortfolioResearchPipelineManifest.create(
             workspace_id=live.operations.workspace_manifest.workspace_id,
             task_id=task,
-            task_record_hash=completed.record_hash if task == first else str(index) * 64,
-            program_hash="b" * 64,
-            result_hash="c" * 64,
-            report_hash="d" * 64,
+            task_record_hash=completed.record_hash
+            if task == first
+            else fixture_digest(("reused task", index)),
+            program_hash=fixture_digest("metadata program"),
+            result_hash=result_hash,
+            report_hash=fixture_digest("metadata report"),
             completed_at=moment + timedelta(minutes=index),
         )
         for index, task in enumerate((first, reused), start=1)
@@ -1787,7 +1961,7 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
 
     monkeypatch.setattr(type(live.operations), "report", no_report)
     collection = _json(live, "/api/results")
-    assert next(row for row in collection["results"] if row["result_hash"] == "c" * 64)[
+    assert next(row for row in collection["results"] if row["result_hash"] == result_hash)[
         "task_id"
     ] == str(first)
     index_path = pipeline._task_index(reused)
@@ -1800,7 +1974,8 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
         )
     elif association in {"missing-keys", "wrong-shape"}:
         index_path.write_text("{}" if association == "missing-keys" else "[]", encoding="utf-8")
-    pipeline._result_index("e" * 64).write_text("{", encoding="utf-8")
+    bad_hash = fixture_digest("damaged result index")
+    pipeline._result_index(bad_hash).write_text("{", encoding="utf-8")
     browser = _json(live, f"/api/results?task_id={reused}")
     agent = _agent(live, PortfolioResearchAgentRequest(operation="RESULTS", task_id=reused))
     assert agent == browser
@@ -1826,7 +2001,6 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
             assert refusal["failure_code"] == "portfolio_application.pipeline_task_index_tampered"
     healthy_task_id = str(first)
     healthy_result = {"result_hash": values[0].result_hash}
-    bad_hash = "e" * 64
     pipeline._result_index(bad_hash).write_text("{", encoding="utf-8")
     agent_results = _agent(live, PortfolioResearchAgentRequest(operation="RESULTS"))
     assert agent_results == _json(live, "/api/results")
@@ -1952,13 +2126,58 @@ def test_the_evidence_and_cro_section_names_why_it_waits(
     assert preview["failure_code"] == "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY", preview
 
 
-def test_storage_cleanup_offers_its_exact_confirmation(tmp_path: Path) -> None:
-    """A cleanup preview offers its exact confirmation and asks the person once."""
+def test_storage_cleanup_offers_its_exact_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cleanup preview with nothing to clean says so and asks nothing; one with a target
+    offers its exact confirmation and asks the person once."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
     from tests.portfolio_strategy_lab.node_runner import read_in_chinese
 
     with LocalPortfolioWebSession.from_workspace(tmp_path) as live:
+        empty = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
+        assert (empty["status"], empty["next_requests"], empty["ask_now"]) == (
+            "NOTHING_TO_CLEAN",
+            {},
+            "",
+        )
+        nothing = _json(
+            live,
+            "/api/workspace/storage/confirm",
+            method="POST",
+            payload={"storage_plan_hash": empty["plan_hash"]},
+        )
+        assert nothing["status"] == "COMPLETED" and nothing["plan_hash"] == empty["plan_hash"]
+        # One published Panel generation, current, and a chunk no generation published.
+        panel = tmp_path / "artifacts/feature-panel"
+        current = "blake3:" + "c" * 64
+        (panel / "manifests").mkdir(parents=True)
+        (panel / "chunks").mkdir()
+        (panel / "manifests" / f"{blake3_filename(current)}.json").write_text("{}")
+        kept = panel / "chunks" / f"{blake3_filename(current)}.parquet"
+        kept.write_bytes(b"the current generation's chunk")
+        orphan = panel / "chunks" / f"{blake3_filename('blake3:' + 'e' * 64)}.parquet"
+        orphan.write_bytes(b"a chunk no Panel generation published")
+        monkeypatch.setattr(
+            PanelStateRepository,
+            "feature_panel_snapshot_for_active",
+            lambda *_: {"snapshot_hash": current},
+        )
+        monkeypatch.setattr(
+            PanelStateRepository,
+            "feature_panel_snapshot_lifecycles",
+            lambda *_: ({"snapshot_hash": current, "lifecycle": "ACTIVE"},),
+        )
+        monkeypatch.setattr(
+            ArtifactResolver,
+            "load_feature_panel_manifest",
+            lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
+        )
+        released = orphan.relative_to(tmp_path).as_posix()
         plan = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
+        assert list(plan["targets"]) == [released], plan
         offer = plan["next_requests"]["confirm"]
         assert offer == {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan["plan_hash"]}
         assert plan["ask_now"].count("?") == 1 and "\n" not in plan["ask_now"]
@@ -1966,26 +2185,21 @@ def test_storage_cleanup_offers_its_exact_confirmation(tmp_path: Path) -> None:
         assert chinese["missing"] == [] and chinese["read"][0] != plan["ask_now"]
         assert continuation_problem(plan) is None
         continued = client.continued("STORAGE_CONFIRM", plan, {}, frozenset({"storage_plan_hash"}))
-        assert continued == offer
-        applied = _json(
-            live,
-            "/api/workspace/storage/confirm",
-            method="POST",
-            payload={key: value for key, value in continued.items() if key != "operation"},
-        )
-        assert applied["status"] == "COMPLETED" and applied["plan_hash"] == plan["plan_hash"]
+        assert continued == offer  # applying it is the storage owner's, proved with real Panels
+        assert orphan.exists() and kept.exists()  # a preview deletes nothing
+        monkeypatch.undo()
 
         pending = tmp_path / "artifacts/storage-governance/input-cleanup-started"
         pending.mkdir(parents=True, exist_ok=True)
         intent = {"plan_hash": plan["plan_hash"]}
-        (pending / f"{canonical_hash(intent)}.json").write_text(
+        (pending / f"{blake3_filename(canonical_hash(intent))}.json").write_text(
             json.dumps(intent), encoding="utf-8"
         )
         blocked = _json(
             live,
             "/api/workspace/storage/pin",
             method="POST",
-            payload={"input_binding_hash": "a" * 64, "input_pinned": True},
+            payload={"input_binding_hash": fixture_digest("input to pin"), "input_pinned": True},
         )
         assert blocked["status"] == "REFUSED"
         assert blocked["failure_code"] == "storage.cleanup_recovery_required"
@@ -2321,6 +2535,39 @@ def test_the_kept_backups_are_read_without_making_one(tmp_path: Path):
         assert again["generations"] == first["generations"]
 
 
+@pytest.mark.proves("product_host.cpu_budget_answers_without_opening_the_review")
+def test_the_cpu_budget_answers_without_opening_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """requirement: setting and showing the CPU budget answer the preparations running and the
+    machine's load without opening the Evidence review."""
+    from alphalattice.control.product_host.composition import local_web_session
+    from alphalattice.evidence.alternative_evidence.runtime import execution
+
+    root = tmp_path / "workspace"
+    publish_research_workspace_manifest(root, _manifest("cpu-budget-set"))
+    monkeypatch.setattr(execution, "busy_logical_processors", lambda **read: 1.0)  # no real wait
+    opened: list[object] = []
+    build = local_web_session.build_evidence_review_application
+    monkeypatch.setattr(
+        local_web_session,
+        "build_evidence_review_application",
+        lambda *args, **kwargs: opened.append("") or build(*args, **kwargs),
+    )
+    with _session(root) as live:  # its own setup sets two cores
+        operations = live.operations
+        assert operations is not None and operations.review_factory is not None
+        cores = operations.set_cpu_budget("2", chosen_by="EXTERNAL_AUTOMATION")
+        machine = cores["machine"]
+        assert (cores["cpu_budget"], machine["busy_processors"]) == (2, 1.0)
+        assert machine["preparations_running"] == 0
+        assert cores["a_task_now"]["cores"] == min(2, machine["processors"])
+        auto = operations.set_cpu_budget("auto", chosen_by="EXTERNAL_AUTOMATION")
+        assert auto["machine"]["busy_processors"] == 1.0
+        assert operations.cpu_budget()["machine"]["busy_processors"] == 1.0
+        assert opened == []  # neither the session's own setup, a set nor show opened it
+
+
 @pytest.mark.proves("research_program.factor_small_input_is_refused_before_a_task")
 def test_small_input_reports_the_production_requirement_before_any_task(
     tmp_path: Path,
@@ -2336,7 +2583,17 @@ def test_small_input_reports_the_production_requirement_before_any_task(
     workspace = tmp_path / "research"
     publish_research_workspace_manifest(workspace, _manifest("small-factor"))
     outcome, _ref = publish_causal_outcomes(source, at=datetime(2026, 8, 2, tzinfo=UTC))
+    seen, closed = [], factor_inputs.market_snapshots.closed_selection
+
+    def observed(*args: object) -> object:  # the standalone bind's scratch, as its index sees it
+        seen.append(factor_inputs.task_scratch_directory())
+        return closed(*args)
+
+    monkeypatch.setattr(factor_inputs.market_snapshots, "closed_selection", observed)
     bind_factor_inputs(workspace=workspace, source=source.workspace, outcome_snapshot_hash=outcome)
+    owner = workspace.resolve() / "staging" / "task-scratch"
+    assert seen and all(scratch is not None and scratch.parent == owner for scratch in seen)
+    assert not any(owner.iterdir())  # its lease's scratch is gone with the bind
     with _session(workspace) as session:
         controls = _json(session, "/api/experiments/controls")
         result = _json(
@@ -2425,29 +2682,38 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    copy_input = owner._copy_input
+    staged_copy = "_copy_input_bytes" if os.name == "nt" else "_copy_input"
+    copy_input = getattr(owner, staged_copy)
     original_bytes = lifecycle.read_bytes()
+    original_stat = lifecycle.stat()
 
     def move_source_after_copy(workspace_, src, target):
         copy_input(workspace_, src, target)
         if src.samefile(lifecycle):
-            lifecycle.write_bytes(original_bytes + b"\n")
+            lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
+            os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
 
-    monkeypatch.setattr(owner, "_copy_input", move_source_after_copy)
+    monkeypatch.setattr(owner, staged_copy, move_source_after_copy)
     try:
         with pytest.raises(AuthoringError, match="source_changed_during_binding"):
             bind_factor_inputs(**bind)
     finally:
         lifecycle.write_bytes(original_bytes)
-        monkeypatch.setattr(owner, "_copy_input", copy_input)
+        monkeypatch.setattr(owner, staged_copy, copy_input)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
-    # digest is refused by a read, and by a later binding that would reuse it:
-    # equal bytes are kept once, so the source's own view holds the same body
-    # and the Panel reader refuses the changed chunk before anything is kept.
+    # digest is refused by a read, and by a later binding that would reuse it.
+    # On one volume equal bytes are kept once, so the source's own view holds
+    # the same body and the Panel reader refuses the changed chunk before
+    # anything is kept; across volumes the kept body is its own file, and the
+    # kept check refuses it.
     binding = bind_factor_inputs(**bind)
     enhanced = read_factor_bundle(workspace, binding.binding_hash)
-    kept = next(factor_input_paths(workspace, binding.binding_hash)[0].rglob("*.parquet"))
+    view = factor_input_paths(workspace, binding.binding_hash)[0]
+    kept = next(view.rglob("*.parquet"))
+    twin = source / kept.relative_to(view)
+    shared = twin.is_file() and twin.samefile(kept)
+    refusal = r"feature_panel\.chunk_unresolved" if shared else "input_file_tampered"
     poisoned = kept.read_bytes()
     kept.write_bytes(poisoned[:-1] + bytes([poisoned[-1] ^ 1]))
     try:
@@ -2456,7 +2722,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         other = tmp_path / "other"
         other.mkdir()
         publish_research_workspace_manifest(other, _manifest("binding-boundaries-other"))
-        with pytest.raises(AuthoringError, match=r"feature_panel\.chunk_unresolved"):
+        with pytest.raises(AuthoringError, match=refusal):
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
@@ -2582,7 +2848,7 @@ def test_bad_requests_admit_no_task_and_do_not_affect_portfolio(inputs: Path) ->
             session,
             "/api/experiments/run",
             method="POST",
-            payload={"experiment_plan_hash": "0" * 64},
+            payload={"experiment_plan_hash": fixture_digest("unpreviewed experiment plan")},
         )
         assert stale["status"] == "REFUSED" and "preview_required" in stale["failure_code"]
         assert len(session.session.task_control_registry.tasks()) == before
@@ -2650,7 +2916,8 @@ def test_alpha_sector_coverage_follows_the_selected_panel_axis(monkeypatch, tmp_
 
     from alphalattice.control.product_host.research_authoring import authority, execution
 
-    revision, sector_revision = "1" * 64, "2" * 64
+    revision = fixture_digest("source universe revision")
+    sector_revision = fixture_digest("source sector revision")
     manifest = SimpleNamespace(profile=SimpleNamespace(market_profile_id="fixture"))
     seen = []
 
@@ -2791,3 +3058,84 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             payload={"experiment_plan_hash": plan["plan_hash"]},
         )
         assert reused["status"] == "REUSED_EXACT" and reused["publication_task_id"] == task
+
+
+@pytest.mark.proves("product_host.a_hosts_own_process_hands_its_heap_to_its_exit")
+@pytest.mark.parametrize(
+    ("own_process", "platform", "hard", "soft_at_start"),
+    [
+        pytest.param(True, "darwin", 32_768, 8192, id="raises-to-os-cap"),
+        pytest.param(True, "darwin", 256, 256, id="hard-limit"),
+        pytest.param(True, "win32", None, None, id="windows"),
+        pytest.param(False, "darwin", 32_768, 256, id="embedded"),
+    ],
+)
+def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
+    tmp_path, monkeypatch, own_process, platform, hard, soft_at_start
+):
+    """Serving raises the owned Host's soft limit before startup and freezes its heap at exit."""
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+    from alphalattice.kernel import resources
+
+    order: list[str] = []
+    breach_paths: list[Path | None] = []
+
+    def current_tree(kind, *, ended=None, host_instance=None):
+        assert kind == "host" and len(host_instance) == 32
+        breach_paths.append(ended)
+        return nullcontext()
+
+    limits = (256, hard) if hard is not None else None
+    queried = []
+
+    def get_limit(kind):
+        assert limits is not None
+        queried.append(kind)
+        return limits
+
+    def set_limit(kind, requested):
+        nonlocal limits
+        assert kind == 8 and requested == (8192, hard)
+        limits = requested
+
+    def sysctl(name, value, *_args):
+        assert name == b"kern.maxfilesperproc"
+        ctypes.cast(value, ctypes.POINTER(ctypes.c_int))[0] = 8192
+        return 0
+
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform=platform), raising=False)
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace(sysctlbyname=sysctl))
+    monkeypatch.setitem(
+        sys.modules,
+        "resource",
+        SimpleNamespace(
+            RLIMIT_NOFILE=8, RLIM_INFINITY=-1, getrlimit=get_limit, setrlimit=set_limit
+        ),
+    )
+
+    class Session(SimpleNamespace):
+        operations = dispatcher = None
+
+        def start(self):  # stopped while starting: the launcher's own stop, then its finally
+            assert limits == ((soft_at_start, hard) if hard is not None else None)
+            self.stop_host()
+            return "http://127.0.0.1:12345/"
+
+        def stop(self, **_allowance):
+            order.append("stopped")
+
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.delenv("ALPHALATTICE_HOST_RESIDENT", raising=False)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: Session()
+    )
+    monkeypatch.setattr(web_launcher.gc, "freeze", lambda: order.append("frozen"))
+    monkeypatch.setattr(spawn, "current_tree", current_tree)
+    arguments = ["--workspace", str(tmp_path), "--no-browser"]
+    launched = web_launcher.main(
+        arguments, own_process_tree=own_process, native_threads_prepared=True
+    )
+    assert launched == 0
+    assert queried == ([8] if own_process and hard is not None else [])
+    assert order == (["stopped", "frozen"] if own_process else ["stopped"])
+    assert breach_paths == ([web_launcher.ended_path(tmp_path.resolve())] if own_process else [])

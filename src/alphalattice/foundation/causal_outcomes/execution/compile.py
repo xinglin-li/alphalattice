@@ -6,15 +6,17 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple, Protocol
 
+import numpy as np
 import pyarrow as pa
+from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus, ExecutionVenueStatus
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.returns.execution import open_to_open_simple_return
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    RawDailyBar,
 )
 
 from .contracts import CausalExecutionSchedulePoint
@@ -75,8 +77,41 @@ def _schema() -> pa.Schema:
     )
 
 
+class ExecutionOpen(NamedTuple):
+    """The two market fields used by the causal open and return rules."""
+
+    open: float
+    volume: int | None
+
+
+class _OpenObservation(Protocol):
+    @property
+    def open(self) -> float: ...
+    @property
+    def volume(self) -> int | None: ...
+
+
+class ExecutionOpens:
+    """One listing's Arrow columns with a session index for execution lookups."""
+
+    def __init__(self, bars: pa.Table) -> None:
+        self.offsets: dict[date, int] = {
+            session: offset
+            for offset, session in enumerate(bars.column("session_date").to_numpy().tolist())
+        }
+        self.opens: NDArray[np.float64] = bars.column("open").to_numpy()
+        self.volumes = bars.column("volume")
+
+    def get(self, session: date) -> ExecutionOpen | None:
+        """Project only the two fields of the observation the schedule requests."""
+        offset = self.offsets.get(session)
+        if offset is None:
+            return None
+        return ExecutionOpen(float(self.opens[offset]), self.volumes[offset].as_py())
+
+
 def execution_session_status(
-    bar: RawDailyBar | None,
+    bar: _OpenObservation | None,
     *,
     venue_status: ExecutionVenueStatus | None = None,
 ) -> ExecutionSessionStatus:
@@ -137,8 +172,8 @@ def _action_dividends(
 
 def _execution_values(
     *,
-    entry_bar: RawDailyBar | None,
-    holding_bar: RawDailyBar | None,
+    entry_bar: _OpenObservation | None,
+    holding_bar: _OpenObservation | None,
     period_dividend_split_adjusted: float,
     entry_venue_status: ExecutionVenueStatus | None = None,
     holding_venue_status: ExecutionVenueStatus | None = None,
@@ -170,8 +205,8 @@ def _execution_values(
 
 def causal_execution_simple_return(
     *,
-    entry_bar: RawDailyBar | None,
-    holding_bar: RawDailyBar | None,
+    entry_bar: _OpenObservation | None,
+    holding_bar: _OpenObservation | None,
     period_dividend_split_adjusted: float,
     entry_venue_status: ExecutionVenueStatus | None = None,
     holding_venue_status: ExecutionVenueStatus | None = None,
@@ -205,8 +240,8 @@ def derive_causal_execution_row(
     listing_id: str,
     symbol: str,
     point: CausalExecutionSchedulePoint,
-    entry_bar: RawDailyBar | None,
-    holding_bar: RawDailyBar | None,
+    entry_bar: _OpenObservation | None,
+    holding_bar: _OpenObservation | None,
     period_dividend_split_adjusted: float,
     entry_venue_status: ExecutionVenueStatus | None = None,
     holding_venue_status: ExecutionVenueStatus | None = None,
@@ -312,7 +347,7 @@ class ListingRowDerivation:
         *,
         listing_id: str,
         symbol: str,
-        bars: Sequence[RawDailyBar],
+        bars: pa.Table,
         actions: Sequence[CorporateActionEvent],
     ) -> ListingExecutionRows:
         """Derive one listing's ordered execution rows and source bindings.
@@ -329,7 +364,7 @@ class ListingRowDerivation:
         """
         axis = ExecutionOutcomeSessionAxis(self.ordered_sessions)
         through = self.ordered_sessions[-1]
-        bar_by_session = {value.session_date: value for value in bars}
+        bar_by_session = ExecutionOpens(bars)
         dividends = _action_dividends(tuple(actions), through=through)
         rows_by_split_year: dict[tuple[str, int], list[dict[str, object]]] = {}
         bindings: list[tuple[str, str, str, str]] = []
@@ -381,7 +416,7 @@ def _initialize_derivation_worker(derivation: ListingRowDerivation) -> None:
 
 
 def _derive_in_worker(
-    payload: tuple[str, str, tuple[RawDailyBar, ...], tuple[CorporateActionEvent, ...]],
+    payload: tuple[str, str, pa.Table, tuple[CorporateActionEvent, ...]],
 ) -> ListingExecutionRows:
     if _WORKER_DERIVATION is None:
         raise RuntimeError("causal execution derivation worker is not initialized")

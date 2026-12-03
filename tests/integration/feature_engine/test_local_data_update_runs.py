@@ -38,7 +38,9 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
 from alphalattice.kernel import storage
+from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -48,11 +50,19 @@ from tests.portfolio_strategy_lab.local_web_support import (
     admit_market_fixture,
 )
 from tests.pytest_environment import admitted
+from tests.researcher_methodology_surface.golden_variants import (
+    QUARANTINE_LISTINGS,
+    QUARANTINE_SYMBOLS,
+)
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     SYMBOLS,
 )
-from tests.researcher_methodology_surface.session_workspace import copy_workspace, session_workspace
+from tests.researcher_methodology_surface.session_workspace import (
+    copy_workspace,
+    restore_seed,
+    session_workspace,
+)
 from tests.workspace_maintenance.data_update_support import (
     _activate,
     _active_panel_manifest,
@@ -70,14 +80,6 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
-
-TEN_SECTOR_SYMBOLS = tuple(f"QD{index:03d}" for index in range(60))  # UI QA scenes
-QUARANTINE_LISTINGS = (
-    development_universe.LISTINGS[0],
-    *sufficient_universe.LISTINGS[len(development_universe.LISTINGS) :][:59],
-)
-"""59/60 clears Panel coverage. One audit fits the shipped 2% bound and two exceed it."""
-QUARANTINE_SYMBOLS = tuple(item.symbol for item in QUARANTINE_LISTINGS)
 
 
 @pytest.fixture(scope="module")
@@ -219,7 +221,7 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
         ingestion_id="qualified-history",
         observed_at=NOW,
     )
-    before = market.raw_bars("listing-aapl")
+    before = market.raw_bar_tables({"listing-aapl": None})["listing-aapl"]
     rejected = () if empty else ({**valid, "session_date": "2026-07-31", "volume": -1},)
     with pytest.raises(CorruptedPayload) as caught:
         sanitize_payload(manifest, "fixture", {"AAPL": rejected}, ("AAPL",))
@@ -263,7 +265,7 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
             "repaired_sessions": [],
         },
     }
-    assert market.raw_bars("listing-aapl") == before
+    assert market.raw_bar_tables({"listing-aapl": None})["listing-aapl"] == before
     assert market.manifest_raw_through(manifest) == date(2026, 7, 30)
 
 
@@ -490,8 +492,9 @@ def test_a_restarted_host_runs_a_maintenance_plan_by_its_hash_within_its_hour(qu
     finally:
         service.stop()
     plan_hash = planned["plan_hash"]
-    assert (workspace / f"runtime/plan-previews/data-update/{plan_hash}.json").is_file()
-    assert not (workspace / f"runtime/artifacts/data-update-plans/{plan_hash}.json").exists()
+    name = f"{blake3_filename(plan_hash)}.json"
+    assert (workspace / "runtime/plan-previews/data-update" / name).is_file()
+    assert not (workspace / "runtime/artifacts/data-update-plans" / name).exists()
     clock[0] = NOW + timedelta(minutes=59)
     service = boot()
     try:
@@ -499,7 +502,7 @@ def test_a_restarted_host_runs_a_maintenance_plan_by_its_hash_within_its_hour(qu
         assert owner.last_plan is None
         assert owner.prepare(plan_hash).content_hash == plan_hash
         clock[0] = NOW + timedelta(minutes=61)
-        for hash_sent in (plan_hash, "e" * 64):
+        for hash_sent in (plan_hash, fixture_digest("unknown update plan")):
             refused = _json(
                 service,
                 "/api/data-update/run",
@@ -534,6 +537,7 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
     request_a = SimpleNamespace(
         membership_revision=revision_a,
         target_market_session=session_date,
+        request_clock=datetime(2026, 8, 3, 23, tzinfo=UTC),
         full_history_listing_ids=(),
     )
     cycle_a = SimpleNamespace(
@@ -555,6 +559,7 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
                 ),
                 ListingMarketDataChange(listing_id="l2", new_sessions=(session_date,)),
             ),
+            membership_additions=("discarded-candidate",),
         ),
     )
     manifests = {revision_a: SimpleNamespace(revision_sha256=revision_a)}
@@ -650,7 +655,10 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
     monkeypatch.setattr(
         application,
         "_registry",
-        lambda: SimpleNamespace(market_data_scope=lambda cycle_id: scopes.get(cycle_id)),
+        lambda: SimpleNamespace(
+            market_data_scope=lambda cycle_id: scopes.get(cycle_id),
+            working_binds=lambda cycle_id: (),
+        ),
     )
 
     # A cycle recorded before the scope record existed: its own request, verified against
@@ -698,11 +706,21 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
         "corrected": 1,
         "reverified": 1,
     }
-    cycle = application._cycle_readback(plan)
+    cycle = application._cycle_readback(plan, ())
     assert cycle["change_set"]["listings_with_corrections"] == 1
     assert cycle["change_set"]["restated_sessions"] == 1
     assert cycle["change_set"]["new_sessions"] == 2
     assert cycle["change_set"]["listings_with_new_sessions"] == 2
+    assert cycle["change_set"]["membership_additions"] == 0
+    plan.change = SimpleNamespace(action="UNIVERSE")
+    plan.before = SimpleNamespace(manifest_revision=revision_b)
+    departure = SimpleNamespace(
+        observed_at=request_a.request_clock,
+        manifest_revision=revision_a,
+        kind="EXIT",
+    )
+    settled = application._cycle_readback(plan, (departure,))["change_set"]
+    assert (settled["membership_additions"], settled["membership_removals"]) == (0, 1)
     # A membership revision the store no longer resolves is unavailable by name.
     request_a.membership_revision = "missing"
     unavailable = application._maintenance_readback(plan)
@@ -840,7 +858,9 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
             for name in expired["next_requests"]
             if not name.startswith("continue:") and name != "pending"
         ] == []
-        before = MarketDataRepository(workspace).raw_bars(case["listing_ids"][0])
+        before = MarketDataRepository(workspace).raw_bar_tables({case["listing_ids"][0]: None})[
+            case["listing_ids"][0]
+        ]
         decision = _json(live, "/api/workspace/data-issues/confirm", method="POST", payload=choice)
         assert decision["status"] == "CONFIRMED_PENDING_REVALIDATION"
         assert decision["continuations"][0]["task_id"] == admitted["task_id"]
@@ -865,7 +885,12 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
         # Listing acquisition was already complete. SPY was still owed because
         # the first command stopped at quality before its benchmark phase.
         assert all(symbols == ("SPY",) for symbols, _start, _end in provider.calls[len(calls) :])
-        assert MarketDataRepository(workspace).raw_bars(case["listing_ids"][0]) == before
+        assert (
+            MarketDataRepository(workspace).raw_bar_tables({case["listing_ids"][0]: None})[
+                case["listing_ids"][0]
+            ]
+            == before
+        )
         assert len(live.session.task_control_registry.tasks()) == 1
         repeated = _json(live, "/api/data-update/run", method="POST", payload=request)
         assert repeated["status"] == "REUSED_EXACT" and repeated["task_id"] is None
@@ -1121,6 +1146,7 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
 
     day_one, day_two_clock = NOW, NOW + timedelta(days=1)
     source, metadata = standing_quarantine_seed
+    restore_seed(source)  # its published market rows live in the machine it was built on
     workspace, boot = _quarantine_review_workspace(
         source, tmp_path, monkeypatch, anomaly="level_shift"
     )
@@ -1446,11 +1472,15 @@ def _feature_rows(workspace: Path, catalog) -> dict[tuple[str, date], dict[str, 
         item.listing_id
         for item in market.load_universe_manifest(readiness.active_manifest_id).listings
     )
-    rows = FeatureStateRepository(workspace, installed_catalog=catalog).feature_rows(
-        listing_ids=listings,
-        catalog_hash=catalog.binding.catalog_hash,
-        start=HISTORY_START,
-        end=NOW.date(),
+    rows = (
+        FeatureStateRepository(workspace, installed_catalog=catalog)
+        .feature_rows(
+            listing_ids=listings,
+            catalog_hash=catalog.binding.catalog_hash,
+            start=HISTORY_START,
+            end=NOW.date(),
+        )
+        .to_pylist()
     )
     assert isinstance(rows, list)
     return {(str(row["listing_id"]), row["session_date"]): row for row in rows}
@@ -1777,6 +1807,10 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
         "first_target_session": "2026-09-01",
         "last_target_session": NOW.date().isoformat(),
         "detail": "",
+        "traceback": (
+            "service.py:1143 in build",
+            "repositories.py:2402 in seal_closed_feature_years",
+        ),
     }
 
     def exhausted(self, request, **kwargs):
@@ -1791,9 +1825,9 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
     def unexplained(self, *_args, **_kwargs):  # a set change no session it lacked explains
         return (
             ProviderAdjustedSeriesRevision(
-                receipt_hash="1" * 64,
-                next_series_hash="1" * 64,
-                source_receipt_hash="1" * 64,
+                receipt_hash=fixture_digest("changed series receipt"),
+                next_series_hash=fixture_digest("changed series"),
+                source_receipt_hash=fixture_digest("changed series receipt"),
                 listing_id="listing-a",
                 provider="fixture",
                 prior_series_hash=None,
@@ -1844,6 +1878,7 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
             }
         else:
             assert status["failure_code"] == "feature.materialization_failed"
+            cause["traceback"] = list(failure["traceback"])
         assert status["failure_cause"] == cause
         assert _json(service, "/api/data-update")["failure_cause"] == cause
     finally:
@@ -1965,13 +2000,13 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
             (
                 workspace
                 / "artifacts/feature-panel/manifests"
-                / f"{planned['inputs']['panel_hash']}.json"
+                / f"{blake3_filename(planned['inputs']['panel_hash'])}.json"
             ).read_text()
         )
         chunk = (
             workspace
             / "artifacts/feature-panel/chunks"
-            / f"{panel['chunks'][0]['chunk_hash']}.parquet"
+            / f"{blake3_filename(panel['chunks'][0]['chunk_hash'])}.parquet"
         )
         held = chunk.with_suffix(".held")
         chunk.rename(held)

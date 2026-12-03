@@ -8,9 +8,11 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import ClassVar
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sector_treatment import SECTOR_HISTORY_BACKFILLED
 from alphalattice.foundation.market_data_ops.sources.membership import membership_identity
+from alphalattice.kernel.identity import is_blake3
 
 PANEL_ROW_IDENTITY_BY_BINDING = "PANEL_BINDING"
 """The row-identity rule of Panels built before temporal membership.
@@ -228,8 +230,8 @@ class FeatureInvalidation:
             and not self.listing_id
         ):
             raise ValueError("listing-scoped invalidation requires a listing_id")
-        if self.source_receipt_hash is not None and len(self.source_receipt_hash) != 64:
-            raise ValueError("feature invalidation receipt requires a SHA-256 identity")
+        if self.source_receipt_hash is not None and not is_blake3(self.source_receipt_hash):
+            raise ValueError("feature invalidation receipt requires a BLAKE3 identity")
         if self.affected_sessions != tuple(sorted(set(self.affected_sessions))):
             raise ValueError("feature invalidation sessions must be sorted and unique")
         if self.source_fields != tuple(sorted(set(self.source_fields))):
@@ -451,7 +453,9 @@ def panel_cross_section_identity(
         if not set(excluded).issubset(members):
             raise ValueError("source exclusion is outside the nominal cross-section")
         payload["source_exclusions"] = excluded
-    return canonical_hash(payload)
+    # One session axis shares its cross-section across many sessions and readers in a stage.
+    slot = ("panel-cross-section", tuple(members), tuple(sorted(set(source_exclusions))))
+    return stage_digest(slot, payload, canonical_hash, snapshot=lambda _: tuple(map(tuple, pairs)))
 
 
 @dataclass(frozen=True)
@@ -475,8 +479,7 @@ class PanelSourceExclusion:
             not self.listing_id
             or self.first_session > self.last_session
             or not self.reason_codes
-            or len(self.evidence_hash) != 64
-            or any(value not in "0123456789abcdef" for value in self.evidence_hash)
+            or not is_blake3(self.evidence_hash)
             or any(not reason for reason in self.reason_codes)
         ):
             raise ValueError("invalid Panel source exclusion")
@@ -594,6 +597,17 @@ class PanelCrossSectionRange:
             cross_section_identity=str(payload["cross_section_identity"]),
             member_count=int(str(payload["member_count"])),
         )
+
+
+def listing_set_digest(listing_ids: Sequence[str], *, verified_digest: str | None = None) -> str:
+    """Hold the ordered axis's digest. A kept worker can enter with its caller's exact proof."""
+    axis = tuple(listing_ids)
+    if verified_digest is not None:
+        digest = stage_digest(("listing-set", axis), list(axis), lambda _: verified_digest)
+        if digest != verified_digest:
+            raise ValueError("feature_panel.listing_axis_mismatch")
+        return digest
+    return stage_digest(("listing-set", axis), list(axis), canonical_hash)
 
 
 @dataclass(frozen=True)
@@ -837,11 +851,11 @@ class PanelMembership:
         latest = self.epochs[-1].listing_ids
         payload: dict[str, object] = {
             "axis_listing_count": len(self.listing_ids),
-            "axis_listing_set_hash": canonical_hash(sorted(self.listing_ids)),
+            "axis_listing_set_hash": listing_set_digest(sorted(self.listing_ids)),
             # Members effective at the latest session, not the latest admitted
             # roster (which may already include future-effective entries).
             "as_of_member_count": len(latest),
-            "as_of_listing_set_hash": canonical_hash(sorted(latest)),
+            "as_of_listing_set_hash": listing_set_digest(sorted(latest)),
             "journal_sequence": self.journal_sequence,
             "bootstrap_record_hash": self.bootstrap_record_hash,
             "bootstrap_t0_session": (
@@ -1004,7 +1018,7 @@ def panel_source_manifest_revision(manifest: Mapping[str, object]) -> str:
     summary = manifest.get("safe_summary")
     lineage = summary.get("lineage") if isinstance(summary, Mapping) else None
     revision = lineage.get("manifest_revision") if isinstance(lineage, Mapping) else None
-    if not isinstance(revision, str) or len(revision) != 64:
+    if not isinstance(revision, str) or not is_blake3(revision):
         raise ValueError("feature_panel.source_manifest_revision_missing")
     return revision
 
@@ -1268,22 +1282,29 @@ class FactorSessionInvalidationPlan:
         ordered = tuple(sorted(items, key=lambda item: item.factor_id))
         if len({item.factor_id for item in ordered}) != len(ordered):
             raise ValueError("factor-session plan contains duplicate factor identities")
-        payload = {
-            "items": [
+        sources = tuple(sorted(set(source_receipt_hashes)))
+        expected = tuple(sorted(set(expected_input_hashes)))
+
+        def digest(items: tuple[FactorSessionInvalidation, ...]) -> str:
+            return canonical_hash(
                 {
-                    "factor_id": item.factor_id,
-                    "ranges": [asdict(value) for value in item.ranges],
+                    "items": [
+                        {
+                            "factor_id": item.factor_id,
+                            "ranges": [asdict(value) for value in item.ranges],
+                        }
+                        for item in items
+                    ],
+                    "source_receipt_hashes": sources,
+                    "expected_input_hashes": expected,
                 }
-                for item in ordered
-            ],
-            "source_receipt_hashes": sorted(set(source_receipt_hashes)),
-            "expected_input_hashes": sorted(set(expected_input_hashes)),
-        }
+            )
+
         return cls(
             items=ordered,
-            source_receipt_hashes=tuple(payload["source_receipt_hashes"]),
-            expected_input_hashes=tuple(payload["expected_input_hashes"]),
-            plan_hash=canonical_hash(payload),
+            source_receipt_hashes=sources,
+            expected_input_hashes=expected,
+            plan_hash=stage_digest((cls, sources, expected, ordered), ordered, digest),
         )
 
     @property

@@ -5,11 +5,11 @@ import multiprocessing
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from threading import Event, Lock, get_ident
+from threading import Event, Lock, Thread, get_ident
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -47,6 +47,7 @@ from alphalattice.control.task_control.queue import (
 )
 from alphalattice.control.task_control.registry import (
     DuckDbTaskControlRegistry,
+    TaskAdmission,
     TaskBoardSnapshot,
     TaskQueueFull,
     TaskQueueHeadAuthorityError,
@@ -69,7 +70,14 @@ from alphalattice.interface.local_application.dispatcher import (
     LocalBackgroundDispatcher,
     TaskVersionMovedError,
 )
-from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    register_task_resource,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests.workspace_task_runner.task_control_support import (
     FixtureTaskAdapter as _FixtureTaskAdapter,
 )
@@ -632,11 +640,15 @@ def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_pl
         )
     assert registry.queued_task() == registry.task(admitted[1].task_id)  # the queue's head
 
-    # The Host that held the first Task stopped; the next one finds it owed a recovery.
+    # The next writer keeps the cause that stopped its predecessor.
+    failure_code = "spawn.tree_memory_limit"
     (interrupted,) = registry.reconcile_after_writer_acquisition(
-        observed_at=now + timedelta(seconds=5)
+        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code
     )
-    assert interrupted.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert (interrupted.lifecycle, interrupted.failure_code) == (
+        TaskLifecycle.RECOVERY_REQUIRED,
+        failure_code,
+    )
     second = registry.start_next(
         compatibility=compatibility(contracts[1][2]),
         worker_instance_id=uuid4(),
@@ -702,6 +714,56 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     )
     assert repeated.lifecycle is TaskLifecycle.CANCELLED
     assert repeated_command.command_hash == command.command_hash
+    # A request supersedes the same work owed its recovery in its own admission: a full queue
+    # refuses first and leaves it owed, a Task a recovery claimed is joined, else it ends.
+    owed = registry.mark_recovery_required(
+        task_id=started[0].task_id,
+        failure_code="TASK_WRITER_INTERRUPTED",
+        observed_at=now + timedelta(seconds=7),
+    )
+    again = task_contract(salt="first-again")
+
+    def replace(at: int) -> TaskAdmission:
+        return registry.admit(
+            input_envelope=again[0],
+            goal=again[1],
+            plan=again[2],
+            observed_at=now + timedelta(seconds=at),
+            same_work=lambda task: task.task_id == owed.task_id,
+            supersede_owed=True,
+        )
+
+    waiting = registry.admit(
+        input_envelope=third[0],
+        goal=third[1],
+        plan=third[2],
+        observed_at=now + timedelta(seconds=8),
+    ).record
+    with pytest.raises(TaskQueueFull):
+        replace(9)
+    assert registry.task(owed.task_id).record_hash == owed.record_hash
+    registry.request_cancel(
+        task_id=waiting.task_id,
+        expected_task_hash=waiting.record_hash,
+        observed_at=now + timedelta(seconds=10),
+    )
+    claimed, _ = registry.restart_recovery(
+        task_id=owed.task_id,
+        compatibility=compatibility(first[2]),
+        worker_instance_id=uuid4(),
+        observed_at=now + timedelta(seconds=11),
+    )
+    joined = replace(12)
+    assert joined.duplicate_active and joined.record.task_id == owed.task_id
+    assert registry.task(owed.task_id).lifecycle is claimed.lifecycle is TaskLifecycle.RUNNING
+    registry.mark_recovery_required(
+        task_id=owed.task_id,
+        failure_code="TASK_WRITER_INTERRUPTED",
+        observed_at=now + timedelta(seconds=13),
+    )
+    admitted = replace(14)
+    assert not admitted.duplicate_active and admitted.record.task_id != owed.task_id
+    assert registry.task(owed.task_id).lifecycle is TaskLifecycle.CANCELLED
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):
@@ -928,13 +990,208 @@ def test_runner_preserves_typed_failure_class_from_verification(tmp_path: Path) 
     assert failed.failure_code == "AUTHORITY_FAILURE:FIXTURE_EVIDENCE_AUTHORITY_INVALID"
 
 
-@pytest.mark.parametrize("ready", [False, True])
+@pytest.mark.proves("task_control.task_success_waits_for_resources")
+@pytest.mark.parametrize(
+    "scenario", ["run", "recover", "alone", "overlap", "join-timeout", "cancel-during-join"]
+)
+def test_runner_returns_resources_before_publishing_success(
+    tmp_path: Path,
+    scenario: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Task proves teardown and resolves cancellation before sealing success."""
+    if scenario not in {"run", "recover"}:
+        _check_fold_settlement(tmp_path, scenario, monkeypatch)
+        return
+    recover = scenario == "recover"
+    now = datetime(2026, 8, 13, 18, tzinfo=UTC)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="leaked-resource")
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+    closed = []
+
+    class LeakingAdapter(_FixtureTaskAdapter):
+        interrupted = False
+
+        def verify_stage(self, *, task, execution, work_item, evidence):
+            if work_item.stage_id == "publish_result":
+                if recover and not self.interrupted:
+                    self.interrupted = True
+                    raise RuntimeError("simulated process interruption")
+                register_task_resource("connection", lambda: closed.append("connection"))
+            return evidence
+
+    adapter = LeakingAdapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: now + timedelta(seconds=1),
+        heartbeat_seconds=0.01,
+    )
+    lease = ResourceLease(task.task_id, ResourceAmounts(cpu=1, workers=1))
+    try:
+        if recover:
+            with pytest.raises(RuntimeError, match="simulated process interruption"):
+                runner.run_next()
+        run = partial(runner.recover, task.task_id) if recover else runner.run_next
+        with (
+            pytest.raises(ResourceLeftOpen, match=r"host\.resource_left_open: connection"),
+            use_resource_lease(lease),
+            task_resource_lifetime(strict=True),
+        ):
+            run()
+    finally:
+        runner.close()
+
+    failed = registry.task(task.task_id)
+    assert failed.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert failed.failure_code == "host.resource_left_open"
+    assert closed == ["connection"]
+    assert [receipt.stage_id for receipt in registry.stage_receipts(task.task_id)] == [
+        "resolve_inputs"
+    ]
+
+
+def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from joblib.externals import loky
+
+    from alphalattice.kernel.execution import pool as execution_pool
+
+    class Workers:
+        def __init__(self, **_options):
+            self._flags = SimpleNamespace(shutdown=False, flag_as_shutting_down=self.stop)
+            self._executor_manager_thread = self
+            self._executor_manager_thread_wakeup = None
+            self.running = True
+            self.kill = False
+
+        def stop(self, kill: bool) -> None:
+            self.kill = kill
+
+        def join(self, *, timeout: float) -> None:
+            self.running = not join_processes(self, kill=self.kill)
+
+        def is_alive(self) -> bool:
+            return self.running
+
+        def shutdown(self, *, wait: bool, kill_workers: bool) -> None:
+            assert wait and not self.running
+            self._flags.shutdown = True
+
+    now = datetime(2026, 8, 13, 18, tzinfo=UTC)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt=scenario)
+    task_id = registry.admit(
+        input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+    ).record.task_id
+    port = execution_pool.ExecutionPool()
+    events: list[str] = []
+    disposable = scenario != "alone"
+    peers: list[Workers] = []
+
+    def open_folds() -> Workers:
+        backend = port._loky_backend(name="settlement-test")
+        backend.configure(2, SimpleNamespace(_id=uuid4().hex), temp_folder=str(tmp_path))
+        workers = backend._workers
+        backend.completed = True
+        backend.terminate()
+        return workers
+
+    def join_processes(workers: Workers, *, kill: bool) -> bool:
+        if workers in peers:
+            return True
+        events.append("abort" if kill else "join")
+        if events == ["join"] and scenario == "join-timeout":
+            return False
+        if events == ["join"] and scenario == "cancel-during-join":
+            current = registry.task(task_id)
+            requested, _ = registry.request_cancel(
+                task_id=task_id, expected_task_hash=current.record_hash, observed_at=now
+            )
+            assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
+            events.append("accepted")
+        return True
+
+    class Adapter(_FixtureTaskAdapter):
+        def verify_stage(self, *, task, execution, work_item, evidence):
+            if work_item.stage_id == "publish_result":
+                open_folds()
+            return evidence
+
+    verify = registry.verify_work_item
+
+    def observe_receipt(receipt):
+        if receipt.stage_id == "publish_result":
+            assert port._idle_loky is None, "the primary pool stays with its Task until commit"
+        result = verify(receipt)
+        if result.lifecycle is TaskLifecycle.SUCCEEDED:
+            events.append("success")
+        return result
+
+    @contextmanager
+    def scope(task):
+        with (
+            use_resource_lease(ResourceLease(task.task_id, ResourceAmounts(cpu=2, workers=2))),
+            task_resource_lifetime(strict=True),
+        ):
+            yield
+
+    monkeypatch.setattr(loky, "ProcessPoolExecutor", Workers)
+    monkeypatch.setattr(registry, "verify_work_item", observe_receipt)
+    adapter = Adapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        task_scope=scope,
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: now,
+    )
+    try:
+        with scope(SimpleNamespace(task_id=uuid4())) if disposable else nullcontext():
+            if disposable:
+                peers.append(open_folds())
+            expected = {
+                "alone": (TaskLifecycle.SUCCEEDED, ["success"]),
+                "overlap": (TaskLifecycle.SUCCEEDED, ["join", "success"]),
+                "join-timeout": (TaskLifecycle.RECOVERY_REQUIRED, ["join", "abort"]),
+                "cancel-during-join": (TaskLifecycle.CANCELLED, ["join", "accepted"]),
+            }
+            lifecycle, order = expected[scenario]
+            if scenario == "join-timeout":
+                with pytest.raises(
+                    ResourceLeftOpen, match=r"host\.resource_left_open.*process-pool"
+                ):
+                    runner.run_next()
+            else:
+                runner.run_next()
+            held = registry.task(task_id)
+            assert (held.lifecycle, events) == (lifecycle, order)
+            if scenario == "join-timeout":
+                assert held.failure_code == "host.resource_left_open"
+            assert (port._idle_loky is not None) == (scenario == "alone")
+            receipts = [receipt.stage_id for receipt in registry.stage_receipts(task_id)]
+            assert receipts == (
+                ["publish_result", "resolve_inputs"]
+                if lifecycle is TaskLifecycle.SUCCEEDED
+                else ["resolve_inputs"]
+            )
+    finally:
+        runner.close()
+        port.close()
+
+
+@pytest.mark.parametrize("case", ["cancelled", "ready", "child-deadline"])
 def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
     tmp_path: Path,
-    ready: bool,
+    case: str,
     monkeypatch,
 ) -> None:
-    """Control: Checkpoints cancel."""
+    """An accepted cancellation settles only after its workers, or names the child still live."""
     now = datetime(2026, 8, 10, 17, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
@@ -947,8 +1204,19 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
         observed_at=now,
     )
     adapter = _CancellingTaskAdapter(
-        registry=registry, observed_at=now + timedelta(seconds=1), ready=ready
+        registry=registry, observed_at=now + timedelta(seconds=1), ready=case == "ready"
     )
+    if case == "child-deadline":
+        from alphalattice.kernel.execution.cancel import cancel_execution
+
+        cancel_stage = adapter.execute_stage
+
+        def missed_child_deadline(**inputs):
+            cancel_stage(**inputs)
+            cancel_execution(inputs["execution"].execution_id)
+            raise child.ChildStopDeadline([SimpleNamespace(worker=1)])
+
+        monkeypatch.setattr(adapter, "execute_stage", missed_child_deadline)
     settled = False
 
     def join(**_options):
@@ -983,14 +1251,27 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
         result = runner.run_next()
     finally:
         runner.close()
-    assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
-    assert adapter.executed == (["resolve_inputs"] if ready else [])
+    if case == "child-deadline":
+        assert result is not None and result.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        assert result.failure_code == "task_control.child_stop_deadline"
+        (failed,) = [
+            item
+            for item in registry.work_items(result.task_id)
+            if item.stage_id == "resolve_inputs"
+        ]
+        assert "worker 1" in failed.failure_cause.detail
+    else:
+        assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
+    assert adapter.executed == (["resolve_inputs"] if case == "ready" else [])
 
 
+@pytest.mark.parametrize("boundary", ["claim", "final-receipt"])
 def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_claim(
     tmp_path: Path,
+    boundary: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: Claim races cancel."""
+    """A cancel accepted before the stage claim or final receipt wins that transition."""
 
     now = datetime(2026, 8, 10, 18, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
@@ -1000,21 +1281,29 @@ def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_clai
     registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now)
     adapter = _FixtureTaskAdapter()
     original_begin = registry.begin_work_item
-    claims: list[str] = []
+    original_verify = registry.verify_work_item
+
+    def accept_cancel(task_id):
+        current = registry.task(task_id)
+        requested, _ = registry.request_cancel(
+            task_id=task_id,
+            expected_task_hash=current.record_hash,
+            observed_at=now + timedelta(seconds=2),
+        )
+        assert requested.lifecycle is TaskLifecycle.CANCEL_REQUESTED
 
     def cancel_then_begin(**values):
-        # The cancel lands after the runner read RUNNING and before the claim.
-        claims.append(values["stage_id"])
-        if len(claims) == 1:
-            current = registry.task(values["task_id"])
-            registry.request_cancel(
-                task_id=values["task_id"],
-                expected_task_hash=current.record_hash,
-                observed_at=now + timedelta(seconds=1),
-            )
+        if boundary == "claim":
+            accept_cancel(values["task_id"])
         return original_begin(**values)
 
-    registry.begin_work_item = cancel_then_begin  # type: ignore[method-assign]
+    def cancel_then_verify(receipt):
+        if boundary == "final-receipt" and receipt.stage_id == "publish_result":
+            accept_cancel(receipt.task_id)
+        return original_verify(receipt)
+
+    monkeypatch.setattr(registry, "begin_work_item", cancel_then_begin)
+    monkeypatch.setattr(registry, "verify_work_item", cancel_then_verify)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1028,7 +1317,8 @@ def test_a_cancel_between_the_runner_s_read_and_its_claim_is_applied_at_the_clai
         runner.close()
     assert result is not None and result.lifecycle is TaskLifecycle.CANCELLED
     assert result.failure_code != "TASK_EXECUTION_INTERRUPTED"
-    assert claims == ["resolve_inputs"] and adapter.executed == []
+    expected = [] if boundary == "claim" else ["resolve_inputs"]
+    assert [receipt.stage_id for receipt in registry.stage_receipts(result.task_id)] == expected
 
 
 def _accepted_commands(task_id: UUID) -> int:
@@ -1088,6 +1378,73 @@ def test_a_duplicated_cancel_never_reaches_a_newer_task_version(tmp_path: Path) 
     assert _accepted_commands(queued.task_id) == 1
 
 
+@pytest.mark.proves("execution.heartbeat_settlement_is_required")
+def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An overdue heartbeat can neither settle normally nor renew a closed execution."""
+    from alphalattice.kernel.execution import ExecutionHeartbeat, execution_port
+    from alphalattice.kernel.execution import pool as execution_pool
+    from alphalattice.kernel.execution.spawn import TreeNotStopped
+
+    now = datetime(2026, 8, 5, tzinfo=UTC)
+    clock = [now]
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    runtime = tmp_path / "runtime" / "task-execution.sqlite"
+    runner = TaskControlRunner(
+        registry=registry, adapters={}, runtime_path=str(runtime), clock=lambda: clock[0]
+    )
+    envelope, goal, plan = task_contract()
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+    started = registry.start_next(
+        compatibility=compatibility(plan),
+        worker_instance_id=runner.worker_instance_id,
+        observed_at=now,
+    )
+    assert started is not None
+    _, execution = started
+    entered, release, stopped = Event(), Event(), Event()
+    watchers: list[Thread] = []
+
+    class HeartbeatThread(Thread):
+        def join(self, timeout: float | None = None) -> None:
+            assert timeout == 2.0
+            watchers.append(self)
+
+    def renew(_sequence: int) -> None:
+        # The renewal observed its scope live before pausing on the way to publication.
+        still_running = not stopped.is_set()
+        entered.set()
+        if release.wait(timeout=5):
+            runner._publish_heartbeat(execution, 2, stopped=lambda: not still_running)
+
+    runner._publish_heartbeat(execution, 1, stopped=stopped.is_set)
+    first = runner.heartbeat_signal(execution.execution_id)
+    assert first is not None and first.sequence == 1
+    monkeypatch.setattr(execution_pool, "Thread", HeartbeatThread)
+    heartbeat = ExecutionHeartbeat(renew, 1.0, "blocked-test-heartbeat", stopped)
+    refusal = None
+    try:
+        with execution_port().running(execution.execution_id, None, heartbeat):
+            assert entered.wait(timeout=5)
+            registry.mark_recovery_required(
+                task_id=task.task_id, failure_code="fixture.stop", observed_at=now
+            )
+            clock[0] += timedelta(seconds=31)
+    except TreeNotStopped as error:
+        refusal = str(error)
+    finally:
+        release.set()
+        for watcher in watchers:
+            Thread.join(watcher, timeout=5)
+    assert all(not watcher.is_alive() for watcher in watchers)
+    assert refusal == f"spawn.tree_not_stopped: heartbeat for {execution.execution_id}"
+    assert runner.heartbeat_signal(execution.execution_id) == first
+    assert tuple(record.task_id for record in runner.stale_active_tasks()) == (task.task_id,)
+
+
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     tmp_path: Path,
 ) -> None:
@@ -1132,9 +1489,12 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
     assert heartbeats[-1].execution_id == completed.latest_execution_id
     assert runner.heartbeat_signal(completed.latest_execution_id) == heartbeats[-1]
     assert not (tmp_path / "task-runtime-heartbeats.sqlite").exists()
-    assert history.held().read(
-        "SELECT 1 FROM wait WHERE task_id = ? AND purpose = 'task.heartbeat'",
-        (str(task.task_id),),
+    assert (
+        history.held().read(
+            "SELECT signal_json FROM workspace_task_heartbeat WHERE execution_id = ?",
+            (str(completed.latest_execution_id),),
+        )[0][0]
+        == heartbeats[-1].model_dump_json()
     )
 
     second_envelope, second_goal, second_plan = task_contract(salt="recovery")
@@ -1164,20 +1524,26 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
 
 
 class _RaisingAdapter(_FixtureTaskAdapter):
-    """A stage that raises an error its owner does not name, on every attempt."""
+    """A stage that raises the fixture's error on every attempt."""
+
+    def __init__(self, error_type: type[Exception], detail: str) -> None:
+        super().__init__()
+        self.error_type = error_type
+        self.detail = detail
 
     def execute_stage(self, *, task, execution, work_item):
         del task, execution
         self.executed.append(work_item.stage_id)
-        raise KeyError("a database error the owner does not classify")
+        raise self.error_type(self.detail)
 
 
+@pytest.mark.parametrize("allocation_refused", [False, True], ids=["unnamed", "arrow-allocation"])
 def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_again(
-    tmp_path: Path,
+    tmp_path: Path, allocation_refused: bool
 ) -> None:
-    """regression (LS1's acceptance): one raise is a stop the next run recovers from, and the
-    same stage raising on each attempt is blocked on its third with the error's type, so a
-    resume no longer loops on a failure its owner did not name."""
+    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound."""
+
+    from pyarrow import ArrowMemoryError
 
     from alphalattice.control.task_control.runner import REPEATED_STAGE_RAISES
 
@@ -1187,7 +1553,13 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     )
     envelope, goal, plan = task_contract(salt="raising")
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    adapter = _RaisingAdapter()
+    error_type = ArrowMemoryError if allocation_refused else KeyError
+    detail = (
+        "the allocator refused the request"
+        if allocation_refused
+        else ("a database error the owner does not classify")
+    )
+    adapter = _RaisingAdapter(error_type, detail)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1196,18 +1568,30 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
         heartbeat_seconds=0.01,
     )
     try:
-        with pytest.raises(KeyError):
-            runner.run_next()
-        for _ in range(REPEATED_STAGE_RAISES - 2):
-            assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+        if allocation_refused:
+            try:
+                stopped = runner.run_next()
+            except MemoryError as error:
+                raise AssertionError("the allocation refusal escaped the Task runner") from error
+        else:
             with pytest.raises(KeyError):
-                runner.recover(task.task_id)
-        stopped = runner.recover(task.task_id)
+                runner.run_next()
+            for _ in range(REPEATED_STAGE_RAISES - 2):
+                assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                with pytest.raises(KeyError):
+                    runner.recover(task.task_id)
+            stopped = runner.recover(task.task_id)
     finally:
         runner.close()
-    assert stopped.lifecycle is TaskLifecycle.BLOCKED
-    assert stopped.failure_code == "TASK_STAGE_RAISED:KeyError"
-    assert adapter.executed == ["resolve_inputs"] * REPEATED_STAGE_RAISES
+    assert stopped is not None and stopped.lifecycle is TaskLifecycle.BLOCKED
+    assert stopped.failure_code == (
+        "execution.memory_allocation_refused"
+        if allocation_refused
+        else "TASK_STAGE_RAISED:KeyError"
+    )
+    assert adapter.executed == ["resolve_inputs"] * (
+        1 if allocation_refused else REPEATED_STAGE_RAISES
+    )
     # What was raised rides beside the code, as an owner's cause does.
     (item,) = [
         state
@@ -1215,8 +1599,9 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
         if state.lifecycle is WorkItemLifecycle.BLOCKED
     ]
     assert item.failure_cause is not None
-    assert item.failure_cause.exception_type == "KeyError"
-    assert "a database error the owner does not classify" in item.failure_cause.detail
+    assert item.failure_cause.exception_type == error_type.__name__
+    if not allocation_refused:
+        assert detail in item.failure_cause.detail
     assert item.failure_cause.step is not None
     file, _, line = item.failure_cause.step.rpartition(":")
     assert file == Path(__file__).name and line.isdecimal()
@@ -1368,8 +1753,16 @@ def test_deferred_stage_can_recover_without_leaving_a_blocked_work_item(
     )
 
 
+@pytest.mark.parametrize(
+    "interrupted_by",
+    [
+        pytest.param("fixture.interrupted", id="ordinary interruption"),
+        pytest.param("spawn.tree_memory_limit", id="memory limit requires explicit recovery"),
+    ],
+)
 def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_running(
     tmp_path: Path,
+    interrupted_by: str,
 ) -> None:
     """Control: Held recoveries read queued; stopped admissions never read running."""
 
@@ -1406,7 +1799,7 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
             runner.close()
         recovering = registry.mark_recovery_required(
             task_id=admitted("recovering").task_id,
-            failure_code="fixture.interrupted",
+            failure_code=interrupted_by,
             observed_at=now,
         )
 
@@ -1428,7 +1821,20 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
 
         dispatcher = LocalBackgroundDispatcher(registry)
         try:
-            dispatcher.submit(Found(recovering, hold=True))
+            command = Found(recovering, hold=True)
+            if interrupted_by == "spawn.tree_memory_limit":
+                commands = {"factor_research": command}
+                assert dispatcher.resume(commands) == ()
+                assert registry.task(recovering.task_id).failure_code == interrupted_by
+                assert (
+                    dispatcher.status(recovering.task_id).lifecycle
+                    is TaskLifecycle.RECOVERY_REQUIRED
+                )
+                assert dispatcher.resume(commands, only_task_id=recovering.task_id) == (
+                    recovering.task_id,
+                )
+            else:
+                dispatcher.submit(command)
             assert held.wait(10)
             assert dispatcher.status(recovering.task_id).lifecycle is TaskLifecycle.QUEUED
             dispatcher.submit(Found(stopped, hold=False))
@@ -1477,8 +1883,14 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
                     finished.append(self.salt)
 
         deferring = Command("deferred", _FixtureTaskAdapter(defer_once=True))
+
+        def recovery_commands():
+            assert registry.tasks(), "recovery commands opened without a Task to own"
+            return {"factor_research": deferring}
+
         dispatcher = LocalBackgroundDispatcher(registry, version_moved_error=TaskTransitionRejected)
         try:
+            assert dispatcher.resume(recovery_commands) == ()
             held = dispatcher.submit(deferring).task_id
             dispatcher.drain_for_tests()
             assert registry.task(held).lifecycle is TaskLifecycle.DEFERRED
@@ -1497,7 +1909,7 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
                 registry.mark_recovery_required(
                     task_id=held, failure_code="RETRY_DUE", observed_at=now
                 )
-                assert dispatcher.resume({"factor_research": deferring}, only_task_id=held)
+                assert dispatcher.resume(recovery_commands, only_task_id=held) == (held,)
             else:
                 assert dispatcher.request_cancel(held)
                 assert registry.task(held).lifecycle is TaskLifecycle.CANCELLED
@@ -1536,20 +1948,37 @@ class _RefusingTaskAdapter(_FixtureTaskAdapter):
 
     refusal = "risk_research.covariance_chunk_identity_invalid:" + "checkpoint " * 24
 
+    def __init__(self, refusal_phase: str) -> None:
+        super().__init__()
+        self.refusal_phase = refusal_phase
+        self.interrupted = False
+
     def execute_stage(self, *, task, execution, work_item):
+        if self.refusal_phase != "execute":
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
         del task, execution
         self.executed.append(work_item.stage_id)
         return StageExecutionResult(StageDisposition.BLOCKED, failure_code=self.refusal)
 
+    def verify_stage(self, *, task, execution, work_item, evidence):
+        del task, execution, work_item, evidence
+        if self.refusal_phase == "recovery" and not self.interrupted:
+            self.interrupted = True
+            raise RuntimeError("simulated process interruption")
+        return StageExecutionResult(StageDisposition.BLOCKED, failure_code=self.refusal)
 
-def test_runner_records_an_overlong_stage_refusal_as_a_block(tmp_path: Path) -> None:
+
+@pytest.mark.parametrize("refusal_phase", ["execute", "verify", "recovery"])
+def test_runner_records_an_overlong_stage_refusal_as_a_block(
+    tmp_path: Path, refusal_phase: str
+) -> None:
     now = datetime(2026, 9, 16, 9, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
     )
     envelope, goal, plan = task_contract(salt="overlong-refusal")
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    adapter = _RefusingTaskAdapter()
+    adapter = _RefusingTaskAdapter(refusal_phase)
     assert len(adapter.refusal) > FAILURE_CODE_MAX_LENGTH
     runner = TaskControlRunner(
         registry=registry,
@@ -1559,7 +1988,12 @@ def test_runner_records_an_overlong_stage_refusal_as_a_block(tmp_path: Path) -> 
         heartbeat_seconds=0.01,
     )
     try:
-        result = runner.run_next()
+        if refusal_phase == "recovery":
+            with pytest.raises(RuntimeError, match="simulated process interruption"):
+                runner.run_next()
+            result = runner.recover(task.task_id)
+        else:
+            result = runner.run_next()
     finally:
         runner.close()
 
@@ -2091,8 +2525,8 @@ def test_every_registered_task_kind_retains_a_child_start_stop_and_can_recover(
             input_envelope=envelope, goal=goal, plan=plan, observed_at=observed_at
         ).record
 
-    # Only the installed preparation Task starts a worker before its first work item.
-    ahead = task_kind == "workspace_preparation"
+    # Preparation and the Daily start a worker before their first work item.
+    ahead = task_kind in {"workspace_preparation", "portfolio_public_watermark_advancement"}
     if ahead:
         set_tasks_waiting(tmp_path, 2, now)
     admitted = admit(task_kind, now)
@@ -2100,8 +2534,10 @@ def test_every_registered_task_kind_retains_a_child_start_stop_and_can_recover(
 
     class ChildStartAdapter(_FixtureTaskAdapter):
         needs_child = True
+        entered = 0
 
         def execute_stage(self, **arguments):
+            self.entered += 1
             if self.needs_child:
                 run_in_child("builtins:str", {})
             return super().execute_stage(**arguments)
@@ -2154,6 +2590,8 @@ def test_every_registered_task_kind_retains_a_child_start_stop_and_can_recover(
         assert registry.task(admitted.task_id) == stopped
         assert projections[-1].latest_failure_code == stopped.failure_code
         assert adapter.executed == []  # first attempt; no repeated untyped interruption
+        # A Task that starts its worker ahead stops at claim, before its first stage runs.
+        assert adapter.entered == (0 if ahead else 1)
         if successor is not None:
             assert registry.queued_task().task_id == successor.task_id
         adapter.needs_child = False

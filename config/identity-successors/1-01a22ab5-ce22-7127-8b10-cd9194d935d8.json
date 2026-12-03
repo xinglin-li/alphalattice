@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:7b528056ade846665866d3ae2f027f4e8777569111ad12aa209dcb34e947709a",
+   "successor": "blake3:1f258686a03c3442244024d8bb734b0ded20f255d66bced696938daca01854db",
+   "change": "Keep macOS first use within file limits and report the effective limit",
+   "reason": "First use on a Mac raises its own open-file limit and verifies bundles with at most four files open at once, and doctor reads the bound Host on the workspace's recorded root; the whole development replay reads all 48,884 records equal across 11 listings and publication timed no slower in alternating pairs, so the two roles move because their source changed, never a value a user sees"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4714d679ddc3d323eec961e2f79112ea494aa927b09babdf3bfcbc59e070b3b5",
+   "successor": "blake3:4dd522af70ef61af76ae2bc4bede54b79680aa3a4225d64a4523cf69c747c63c",
+   "change": "Keep macOS first use within file limits and report the effective limit",
+   "reason": "First use on a Mac raises its own open-file limit and verifies bundles with at most four files open at once, and doctor reads the bound Host on the workspace's recorded root; the whole development replay reads all 48,884 records equal across 11 listings and publication timed no slower in alternating pairs, so the two roles move because their source changed, never a value a user sees"
+  }
+ ]
+}

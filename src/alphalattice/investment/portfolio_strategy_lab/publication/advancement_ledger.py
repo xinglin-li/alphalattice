@@ -19,6 +19,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
 )
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.advancement import (
     AdvancementLaneId,
     DomainLaneReceipt,
@@ -29,7 +30,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement impo
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     ObservationStore,
+    ledger_peers,
 )
+from alphalattice.kernel.identity import blake3_filename
 
 
 class AdvancementLedgerStoreError(ValueError):
@@ -38,8 +41,6 @@ class AdvancementLedgerStoreError(ValueError):
 
 class AdvancementLedgerStore(ObservationStore):
     """Content-addressed advancement artifacts plus one by-program receipt index."""
-
-    _observation_category = "market-inputs"
 
     def __init__(self, artifact_root: Path) -> None:
         """Bind content-addressed advancement evidence to the caller-owned artifact root.
@@ -51,6 +52,8 @@ class AdvancementLedgerStore(ObservationStore):
         self.content = ContentAddressedStore(
             self.root,
             uri_prefix="playpen://portfolio-strategy-lab/advancement",
+            peers=ledger_peers(self.root.parent)["advancement"],
+            link=link_body,
         )
 
     def publish_program(self, value: WatermarkAdvancementProgram) -> str:
@@ -230,10 +233,12 @@ class AdvancementLedgerStore(ObservationStore):
         return receipt
 
     def _receipt_index(self, program_hash: str) -> Path:
-        return self.root / "index" / "by-program" / f"{program_hash}.json"
+        return self.root / "index" / "by-program" / f"{blake3_filename(program_hash)}.json"
 
     def _outcome_index(self, *, program_hash: str, lane: str) -> Path:
-        return self.root / "index" / "by-program-lane" / program_hash / f"{lane}.json"
+        return (
+            self.root / "index" / "by-program-lane" / blake3_filename(program_hash) / f"{lane}.json"
+        )
 
 
 __all__ = ["AdvancementLedgerStore", "AdvancementLedgerStoreError"]

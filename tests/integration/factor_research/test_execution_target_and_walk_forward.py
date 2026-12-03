@@ -10,7 +10,6 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.validation.screening_statistics import (
     average_ranks,
     gross_decile_spread,
@@ -19,6 +18,8 @@ from alphalattice.capabilities.validation.screening_statistics import (
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
     CausalExecutionOutcomeMarker,
+    DevelopmentOnlyExecutionOutcomeManifest,
+    DevelopmentOnlyExecutionOutcomeMarker,
 )
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ExecutionOutcomeMethodBinding,
@@ -28,8 +29,9 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     build_execution_outcome_method_seal_marker,
     build_five_session_recipe,
     build_installed_execution_outcome_method_catalog,
-    build_installed_execution_outcome_publication_policy,
+    build_installed_execution_outcome_publication_policy_catalog,
     build_one_session_recipe,
+    build_twenty_one_session_recipe,
 )
 from alphalattice.foundation.factor_research.evaluation.oos_evidence import (
     FactorEvidenceClassification,
@@ -53,6 +55,7 @@ from alphalattice.foundation.factor_research.inputs.execution_target import (
     FactorTargetBoundaryError,
     FactorTargetPolicy,
     build_factor_target_policy,
+    build_factor_target_policy_for_method,
     compile_factor_target_surface,
 )
 from alphalattice.foundation.factor_research.inputs.research_input import (
@@ -62,11 +65,14 @@ from alphalattice.foundation.factor_research.inputs.research_input import (
     build_factor_research_proposal,
     compile_factor_horizon_research_input,
 )
+from alphalattice.foundation.factor_research.programs.sealed import seal_contract
 from alphalattice.foundation.factor_research.programs.walk_forward import (
     FactorWalkForwardBoundaryError,
     build_factor_walk_forward_policy,
     compile_factor_walk_forward_plan,
+    factor_walk_forward_development_sessions,
 )
+from tests._support.identity_fixtures import fixture_digest
 from tests.factor_research_pipeline_correctness.walk_forward_source import (
     _manifest,
     _source_table,
@@ -143,11 +149,11 @@ def test_target_rejects_duplicate_rows_and_formula_tamper() -> None:
 def test_target_policy_identity_rejects_tamper() -> None:
     policy = build_factor_target_policy()
     with pytest.raises(ValueError, match="policy hash"):
-        FactorTargetPolicy(**{**policy.model_dump(), "policy_hash": "0" * 64})
+        FactorTargetPolicy(**{**policy.model_dump(), "policy_hash": fixture_digest("0")})
 
 
 def _binding(
-    manifest: CausalExecutionOutcomeManifest,
+    manifest: CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest,
     recipe: ExecutionOutcomeMethodRecipe,
     *,
     schedule_hash: str | None = None,
@@ -163,24 +169,26 @@ def _binding(
     able to reach numerical work.
     """
 
-    catalog = build_installed_execution_outcome_method_catalog()
+    catalog = build_installed_execution_outcome_method_catalog(recipe.recipe_id)
     return build_execution_outcome_method_binding(
         recipe=recipe,
         catalog_hash=catalog_hash or catalog.binding.catalog_hash,
         publication_policy_hash=(
             publication_policy_hash
-            or build_installed_execution_outcome_publication_policy().policy_hash
+            or build_installed_execution_outcome_publication_policy_catalog(recipe.recipe_id)
+            .resolve(recipe.recipe_id)
+            .policy_hash
         ),
         snapshot_hash=manifest.snapshot_hash,
         schedule_hash=schedule_hash or manifest.schedule_hash,
         ordered_session_triples_hash=manifest.ordered_session_triples_hash,
-        source_watermark_hash="7" * 64,
-        action_lineage="6" * 64,
+        source_watermark_hash=fixture_digest("7"),
+        action_lineage=fixture_digest("6"),
     )
 
 
 def _seal(
-    manifest: CausalExecutionOutcomeManifest,
+    manifest: CausalExecutionOutcomeManifest | DevelopmentOnlyExecutionOutcomeManifest,
     recipe: ExecutionOutcomeMethodRecipe,
     *,
     manifest_ref: str = "playpen://outcomes/manifest",
@@ -203,16 +211,18 @@ def _seal(
         catalog_hash=catalog_hash,
         publication_policy_hash=publication_policy_hash,
     )
+    marker_type = (
+        DevelopmentOnlyExecutionOutcomeMarker
+        if isinstance(manifest, DevelopmentOnlyExecutionOutcomeManifest)
+        else CausalExecutionOutcomeMarker
+    )
     marker_values = {
-        "kind": "CausalExecutionOutcomeMarker",
         "snapshot_hash": manifest.snapshot_hash,
         "manifest_ref": manifest_ref,
         "schedule_hash": manifest.schedule_hash,
         "listing_set_hash": manifest.listing_set_hash,
     }
-    outcome_marker = CausalExecutionOutcomeMarker(
-        **marker_values, marker_hash=canonical_hash(marker_values)
-    )
+    outcome_marker = seal_contract(marker_type, "marker_hash", **marker_values)
     seal_marker = build_execution_outcome_method_seal_marker(
         outcome_marker_hash=outcome_marker.marker_hash,
         outcome_marker_ref="playpen://outcomes/markers",
@@ -230,10 +240,10 @@ def _seal(
 
 
 def test_frozen_one_session_target_policy_identity_is_unchanged() -> None:
-    """Frozen one session target policy identity is unchanged."""
+    """Pin the current identity of the frozen one-session target policy."""
 
     assert build_factor_target_policy().policy_hash == (
-        "b98fa43b091ebacb5a1b1c997f6e92ffdf9c715e87f52802e0122034d0e7c72d"
+        "blake3:64a500d2d387f15fe47afdfc79ba253f80193f876cab9b885aa4fa2cdc83235f"
     )
 
 
@@ -297,7 +307,7 @@ def test_seal_from_another_snapshot_is_refused() -> None:
     listings = ("listing-a",)
     manifest = _manifest(listings)
     source = _source_table((date(2026, 1, 2),), listings)
-    foreign = _seal(manifest, build_one_session_recipe(), schedule_hash="2" * 64)
+    foreign = _seal(manifest, build_one_session_recipe(), schedule_hash=fixture_digest("2"))
 
     with pytest.raises(FactorTargetBoundaryError, match="target_outcome_method_unbound"):
         compile_factor_target_surface(
@@ -318,8 +328,8 @@ def test_seal_citing_an_uninstalled_catalog_or_policy_cannot_reach_numerical_wor
     recipe = build_one_session_recipe()
 
     for forged in (
-        _seal(manifest, recipe, catalog_hash="9" * 64),
-        _seal(manifest, recipe, publication_policy_hash="8" * 64),
+        _seal(manifest, recipe, catalog_hash=fixture_digest("9")),
+        _seal(manifest, recipe, publication_policy_hash=fixture_digest("8")),
     ):
         assert forged.method_bound.snapshot_hash == manifest.snapshot_hash
         assert forged.method_bound.schedule_hash == manifest.schedule_hash
@@ -413,27 +423,99 @@ def test_shifted_schedule_axis_is_refused_before_target_compilation() -> None:
         )
 
 
-def test_walk_forward_uses_all_complete_folds_and_exact_one_day_purge() -> None:
-    panel_sessions = tuple(date(2026, 1, 2) + timedelta(days=index) for index in range(11))
-    surface = _surface(panel_sessions[:8], ("listing-a",))
-    policy = build_factor_walk_forward_policy(
-        train_sessions=3,
-        validation_sessions=2,
-        step_sessions=2,
-        sealed_holdout_sessions=2,
-        minimum_folds=2,
+@pytest.mark.proves("factor_research.declared_horizon_reaches_sealed_evidence")
+@pytest.mark.parametrize(
+    ("horizon", "purge", "folds", "lag"), [(1, 1, 8, 3), (5, 6, 7, 4), (21, 22, 3, 20)]
+)
+def test_factor_walk_forward_purges_labels_and_adjusts_the_full_family(
+    horizon: int, purge: int, folds: int, lag: int
+) -> None:
+    """Use the declared method's purge and account for overlaps in IC and spread tests."""
+    recipes = {
+        1: build_one_session_recipe,
+        5: build_five_session_recipe,
+        21: build_twenty_one_session_recipe,
+    }
+    recipe = recipes[horizon]()
+    sessions = tuple(date(2026, 1, 2) + timedelta(days=index) for index in range(80))
+    listings = tuple(f"listing-{index:02d}" for index in range(10))
+    frozen_at = datetime(2027, 1, 1, tzinfo=UTC)
+    walk = build_factor_walk_forward_policy(
+        prediction_horizon_sessions=horizon,
+        train_sessions=4,
+        validation_sessions=8,
+        step_sessions=8,
+        sealed_holdout_sessions=8,
+        minimum_folds=1,
     )
-
+    consumed = factor_walk_forward_development_sessions(
+        panel_sessions=sessions, frozen_at=frozen_at, policy=walk
+    )
+    base = _manifest(listings)
+    manifest = base if horizon == 1 else _development_manifest(base, recipe)
+    seal = _seal(manifest, recipe)
+    assert seal.binding is not None
+    target_policy = build_factor_target_policy_for_method(seal.binding)
+    assert target_policy.prediction_horizon_sessions == horizon
+    surface = compile_factor_target_surface(
+        source_table=_source_table(consumed, listings, exit_offset=recipe.exit_offset_sessions),
+        source_manifest=manifest,
+        source_manifest_ref="playpen://outcomes/manifest",
+        policy=target_policy,
+        outcome_method=seal,
+    )
     plan = compile_factor_walk_forward_plan(
-        panel_sessions=panel_sessions,
-        target_surface=surface,
-        frozen_at=datetime(2027, 1, 1, tzinfo=UTC),
-        policy=policy,
+        panel_sessions=sessions, target_surface=surface, frozen_at=frozen_at, policy=walk
     )
+    assert len(plan.formal_split.windows) == folds
+    assert all(len(fold.purge_sessions) == purge for fold in plan.formal_split.windows)
+    last_exit = max(surface.table["holding_end_session"].to_pylist())
+    assert last_exit <= plan.formal_split.sealed_holdout.first_session
+    if horizon > 1:
+        assert last_exit < plan.formal_split.sealed_holdout.first_session
+    factors = pa.Table.from_pylist(
+        [
+            {"session_date": session, "listing_id": listing, "a": -index, "b": index}
+            for session in consumed
+            for index, listing in enumerate(listings)
+        ]
+    )
+    report = compute_factor_oos_evidence(
+        feature_table=factors,
+        feature_panel_snapshot_hash=fixture_digest("9"),
+        feature_panel_manifest_ref="playpen://feature-panel/manifest",
+        target_surface=surface,
+        walk_forward_plan=plan,
+        factor_ids=("a", "b"),
+        policy=build_factor_evidence_policy(
+            prediction_horizon_sessions=horizon, minimum_cross_section_observations=10
+        ),
+    )
+    assert report.prediction_horizon_sessions == horizon
+    assert report.hypothesis_count == 2
+    for item in report.items:
+        assert item.rank_ic_hac_lag == item.simple_spread_hac_lag == lag
+        assert item.rank_ic_by_q_value >= item.rank_ic_raw_p_value
 
-    assert len(plan.formal_split.windows) == 2
-    assert all(len(window.purge_sessions) == 1 for window in plan.formal_split.windows)
-    assert plan.consumed_development_session_count == 8
+
+def _development_manifest(
+    base: CausalExecutionOutcomeManifest, recipe: ExecutionOutcomeMethodRecipe
+) -> DevelopmentOnlyExecutionOutcomeManifest:
+    values = base.model_dump(
+        exclude={"kind", "snapshot_hash", "sealed_holdout_chunks", "sealed_holdout_formation_count"}
+    )
+    values["development_chunks"] = base.development_chunks
+    return seal_contract(
+        DevelopmentOnlyExecutionOutcomeManifest,
+        "snapshot_hash",
+        **(
+            values
+            | {
+                "return_formula_identity": recipe.return_formula_identity,
+                "maturity_lag_sessions": recipe.maturity_lag_sessions,
+            }
+        ),
+    )
 
 
 def test_walk_forward_rejects_missing_consumed_label() -> None:
@@ -496,7 +578,7 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
     )
     report = compute_factor_oos_evidence(
         feature_table=pa.Table.from_pylist(rows),
-        feature_panel_snapshot_hash="9" * 64,
+        feature_panel_snapshot_hash=fixture_digest("9"),
         feature_panel_manifest_ref="playpen://feature-panel/manifest",
         target_surface=target_surface,
         walk_forward_plan=plan,
@@ -525,7 +607,7 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
     ]
     redundancy = build_factor_redundancy_structure(
         feature_table=pa.Table.from_pylist(redundancy_rows),
-        feature_panel_snapshot_hash="9" * 64,
+        feature_panel_snapshot_hash=fixture_digest("9"),
         feature_panel_manifest_ref="playpen://feature-panel/manifest",
         factor_ids=factor_ids,
         policy=build_factor_redundancy_policy(
@@ -541,8 +623,10 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
     }
     stable = by_factor["factor_stable"]
     stable_peer = by_factor["factor_stable_peer"]
-    assert stable.classification is FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE
-    assert stable_peer.classification is FactorEvidenceClassification.POSITIVE_OOS_EVIDENCE
+    # A favorable direction BY does not confirm has its own class, and curation may still
+    # choose it as CORE.
+    assert stable.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
+    assert stable_peer.classification is FactorEvidenceClassification.DIRECTIONAL_NOT_CONFIRMED
     assert stable.reason_codes == ("DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED",)
     assert (
         cluster_by_factor["factor_stable"].cluster_id
@@ -635,6 +719,7 @@ def test_oos_evidence_freezes_training_orientation_and_uses_full_by_family() -> 
             "MIXED_OOS_DIRECTION",
         ),
     ),
+    ids=("confirmed-positive", "confirmed-negative", "undetected", "mixed"),
 )
 def test_evidence_classification_distinguishes_direction_from_by_strength(
     mean_ic: float,
@@ -828,7 +913,7 @@ def test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit() ->
     policy = build_factor_evidence_policy(minimum_cross_section_observations=100)
     report = compute_factor_oos_evidence(
         feature_table=pa.Table.from_pylist(rows),
-        feature_panel_snapshot_hash="9" * 64,
+        feature_panel_snapshot_hash=fixture_digest("9"),
         feature_panel_manifest_ref="playpen://feature-panel/manifest",
         target_surface=target_surface,
         walk_forward_plan=plan,
@@ -1015,14 +1100,14 @@ def test_redundancy_uses_absolute_rank_distance_and_average_linkage() -> None:
 
     structure = build_factor_redundancy_structure(
         feature_table=table,
-        feature_panel_snapshot_hash="8" * 64,
+        feature_panel_snapshot_hash=fixture_digest("8"),
         feature_panel_manifest_ref="playpen://feature-panel/manifest",
         factor_ids=factor_ids,
         policy=policy,
     )
     shuffled = build_factor_redundancy_structure(
         feature_table=table.take(pa.array(list(reversed(range(table.num_rows))))),
-        feature_panel_snapshot_hash="8" * 64,
+        feature_panel_snapshot_hash=fixture_digest("8"),
         feature_panel_manifest_ref="playpen://feature-panel/manifest",
         factor_ids=factor_ids,
         policy=policy,
@@ -1060,7 +1145,7 @@ def test_redundancy_fails_closed_when_a_formal_pair_is_unresolved() -> None:
     ):
         build_factor_redundancy_structure(
             feature_table=table,
-            feature_panel_snapshot_hash="7" * 64,
+            feature_panel_snapshot_hash=fixture_digest("7"),
             feature_panel_manifest_ref="playpen://feature-panel/manifest",
             factor_ids=("factor_a", "factor_b"),
             policy=build_factor_redundancy_policy(minimum_formal_periods=2),

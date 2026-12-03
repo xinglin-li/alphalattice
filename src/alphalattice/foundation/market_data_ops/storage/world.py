@@ -34,9 +34,10 @@ import re
 import sqlite3
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from importlib import import_module
 from itertools import groupby
 from pathlib import Path
@@ -46,8 +47,12 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.quant.sector_history import SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
+    bind_each_connection,
+    catalog_answer,
+    hand_off,
     open_workspace_database,
     release_workspace_database,
+    table_columns,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import canonical, digest
@@ -57,7 +62,7 @@ from alphalattice.foundation.data_layer.project import (
     lineage,
     require_lineage,
 )
-from alphalattice.foundation.data_layer.store import KNOWN, as_columns, newest, stage
+from alphalattice.foundation.data_layer.store import KNOWN, StorePort, as_columns, newest, stage
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     MarketProfile,
@@ -72,9 +77,19 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
 )
 from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     UniverseWorkspaceReader,
+    bootstrap_values,
+    manifest_values,
+    membership_values,
 )
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import change_xxh3_128_hex
+
+from . import market_snapshots
 
 DATASET: Final = "market"
+UNIVERSE_STAGE_TABLES: Final = ("universe_bootstrap", "universe_membership_event")
+_MANIFEST_TABLES: Final = ("universe_manifest", "universe_manifest_listing")
+_UNIVERSE_HOME: Final = "alphalattice.world-universe:"
 WORKSPACE_MARKET_FORMAT: Final = "alphalattice.world-market.v1"
 """A market profile created by a writer that already admits its observations to world."""
 MARKET_CLOSE: Final = ("market-close", 1)
@@ -245,15 +260,20 @@ def membership_events(
     *,
     workspace_id: str,
     connection: Any = None,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
 ) -> tuple[Any, ...]:
     """Rebuild the 0.2.7 journal from the machine's registered events."""
     connection = _universe_surface(connection)
+    sequence_bound = "" if through is None else " AND seq <= ?"
     rows = _log_rows(
         "SELECT type, occurred_us, attrs FROM event WHERE subject_kind = 'universe'"
         " AND subject_id = ? AND type IN ('universe.member_added', 'universe.member_removed')"
         " AND (? IS NULL OR occurred_us <= ?)"
-        " ORDER BY CAST(json_extract(attrs, '$.sequence') AS INTEGER)",
-        (universe_lineage(workspace_id, market_profile_id), cutoff_us, cutoff_us),
+        f"{sequence_bound} ORDER BY CAST(json_extract(attrs, '$.sequence') AS INTEGER)",
+        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us, cutoff_us)
+        + (() if through is None else (through,)),
+        log=log,
     )
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
     values = []
@@ -277,6 +297,19 @@ def membership_events(
     return tuple(values)
 
 
+def merge_membership_events(
+    settled: Sequence[MembershipEvent], pending: Sequence[MembershipEvent]
+) -> tuple[MembershipEvent, ...]:
+    """Read the durable journal and its stage's pending tail as one sequence."""
+    events = {event.sequence: event for event in settled}
+    for event in pending:
+        if events.setdefault(event.sequence, event) != event:
+            raise ValueError(
+                "universe membership sequence is already recorded with different content"
+            )
+    return tuple(events[key] for key in sorted(events))
+
+
 def world_listing(listing_id: str) -> str:
     """A 0.2.7 listing's world id."""
     return str(uuid.uuid5(LISTINGS, listing_id))
@@ -287,9 +320,11 @@ def universe_name(workspace_id: str, profile_id: str) -> str:
     return f"{workspace_id}/{profile_id}"
 
 
-def universe_lineage(workspace_id: str, profile_id: str) -> str | None:
+def universe_lineage(
+    workspace_id: str, profile_id: str, *, log: sqlite3.Connection | None = None
+) -> str | None:
     """The universe definition id assigned to a workspace's governed profile."""
-    return _lineage("universe", universe_name(workspace_id, profile_id))
+    return _lineage("universe", universe_name(workspace_id, profile_id), log=log)
 
 
 def universe_set_digest(listing_ids: Iterable[str]) -> str:
@@ -347,28 +382,37 @@ def _commit_universe_members(
 
 
 @contextmanager
-def _log_connection() -> Iterator[sqlite3.Connection | None]:
+def _log_connection(root: Path | None = None) -> Iterator[sqlite3.Connection | None]:
     """Read the Host's current batch, or the same data root's committed log outside a Host."""
     host = history.opened_log()
     held = host[0] if host is not None else history.holding()
     if held is not None:
         with held.reading() as con:
+            if (
+                root is None
+                or Path(con.execute("PRAGMA database_list").fetchall()[0][2]).resolve()
+                == (root / "machine" / "log.sqlite").resolve()
+            ):
+                yield con
+                return
+    root = root or history.data_root()
+    if (root / "machine" / "log.sqlite").is_file():
+        with closing(attach(root)) as con:
             yield con
     else:
-        root = history.data_root()
-        if (root / "machine" / "log.sqlite").is_file():
-            with closing(attach(root)) as con:
-                yield con
-        else:
-            yield None
+        yield None
 
 
-def _log_rows(sql: str, params: Sequence[Any]) -> list[tuple[Any, ...]]:
-    with _log_connection() as con:
+def _log_rows(
+    sql: str, params: Sequence[Any], *, log: sqlite3.Connection | None = None
+) -> list[tuple[Any, ...]]:
+    with nullcontext(log) if log is not None else _log_connection() as con:
         return [] if con is None else [tuple(row) for row in con.execute(sql, params)]
 
 
-def _lineage(family: str, name: str) -> str | None:
+def _lineage(family: str, name: str, *, log: sqlite3.Connection | None = None) -> str | None:
+    if log is not None:
+        return lineage(log, family, name)
     with _log_connection() as con:
         return None if con is None else lineage(con, family, name)
 
@@ -386,36 +430,64 @@ def _universe_surface(connection: Any = None) -> Any:
     return port.lake
 
 
-def _member_ids(connection: Any, set_id: str, cutoff_us: int) -> tuple[str, ...]:
-    """Read a content-keyed set's members known at the cutoff, named by their 0.2.7 aliases (read
-    at LATEST), and verify its world content."""
+def _member_ids(
+    connection: Any, set_id: str, cutoff_us: int, *, log: sqlite3.Connection | None = None
+) -> tuple[str, ...]:
+    """Read one content-keyed member set with its aliases known at the cutoff."""
+    return _member_sets(connection, (set_id,), cutoff_us, log=log)[set_id]
+
+
+def _member_sets(
+    connection: Any,
+    set_ids: Sequence[str],
+    cutoff_us: int,
+    *,
+    log: sqlite3.Connection | None = None,
+) -> dict[str, tuple[str, ...]]:
+    """Read and verify content-keyed sets at the cutoff, with their 0.2.7 aliases at LATEST."""
+    if not set_ids:
+        return {}
     rows = connection.execute(
-        "SELECT DISTINCT CAST(m.listing_id AS VARCHAR), p.symbol FROM universe_member_asof(?) m"
-        " JOIN lake.world.provider_symbol p USING (listing_id) WHERE m.universe_id = ?"
+        "SELECT DISTINCT CAST(m.universe_id AS VARCHAR) AS set_id,"
+        " CAST(m.listing_id AS VARCHAR) AS listing_id, p.symbol FROM universe_member_asof(?) m"
+        " JOIN lake.world.provider_symbol p USING (listing_id)"
+        " WHERE m.universe_id = ANY(?::VARCHAR[])"
         " AND p.provider_id = ? AND NOT p.retracted AND p.known_asof <= make_timestamptz(?)"
         " AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = ?"
         " AND s.version_id = p.version_id"
-        " AND s.superseded_asof <= make_timestamptz(?)) ORDER BY ALL",
+        " AND s.superseded_asof <= make_timestamptz(?))",
         [
             cutoff_us,
-            set_id,
-            _lineage("provider", LISTING_ALIAS),
+            list(set_ids),
+            _lineage("provider", LISTING_ALIAS, log=log),
             LATEST,
-            _lineage("world_table", "provider_symbol"),
+            _lineage("world_table", "provider_symbol", log=log),
             LATEST,
         ],
-    ).fetchall()
-    definition = _log_rows(
-        "SELECT spec FROM definition_version WHERE definition_id = ? AND version = 1",
-        (set_id,),
+    ).fetchnumpy()
+    definitions = dict(
+        _log_rows(
+            "SELECT definition_id, spec FROM definition_version WHERE version = 1"
+            " AND definition_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(set_ids)),),
+            log=log,
+        )
     )
-    if (
-        len(definition) != 1
-        or digest(canonical(sorted({row[0] for row in rows})))
-        != json.loads(definition[0][0])["content_digest"]
+    identities: dict[str, set[str]] = {set_id: set() for set_id in set_ids}
+    aliases: dict[str, list[str]] = {set_id: [] for set_id in set_ids}
+    for set_id, listing, symbol in zip(
+        rows["set_id"], rows["listing_id"], rows["symbol"], strict=True
     ):
-        raise ValueError("market_data_ops.universe_manifest_membership_changed")
-    return tuple(sorted(row[1] for row in rows))
+        identities[set_id].add(listing)
+        aliases[set_id].append(symbol)
+    for set_id, listings in identities.items():
+        if (
+            set_id not in definitions
+            or digest(canonical(sorted(listings)))
+            != json.loads(definitions[set_id])["content_digest"]
+        ):
+            raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    return {set_id: tuple(sorted(members)) for set_id, members in aliases.items()}
 
 
 def _after_commit(publish: Callable[[], None]) -> None:
@@ -503,14 +575,23 @@ def admit_universe_bootstrap(record: Any, provider: str, workspace_id: str) -> N
 
 
 def universe_bootstrap(
-    market_profile_id: str, cutoff_us: int, *, workspace_id: str, connection: Any = None
+    market_profile_id: str,
+    cutoff_us: int,
+    *,
+    workspace_id: str,
+    connection: Any = None,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
 ) -> Any:
     """Rebuild the frozen bootstrap boundary and its cohort at the selection's cutoff."""
     connection = _universe_surface(connection)
+    sequence_bound = "" if through is None else " AND seq <= ?"
     found = _log_rows(
         "SELECT attrs FROM event WHERE type = 'universe.bootstrapped'"
-        " AND subject_id = ? AND occurred_us <= ?",
-        (universe_lineage(workspace_id, market_profile_id), cutoff_us),
+        f" AND subject_id = ? AND occurred_us <= ?{sequence_bound}",
+        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us)
+        + (() if through is None else (through,)),
+        log=log,
     )
     if not found:
         return None
@@ -518,7 +599,7 @@ def universe_bootstrap(
         raise ValueError("universe bootstrap is ambiguous")
     attrs = json.loads(found[0][0])
     set_id = attrs.pop("member_set")
-    attrs["cohort_listing_ids"] = _member_ids(connection, set_id, cutoff_us)
+    attrs["cohort_listing_ids"] = _member_ids(connection, set_id, cutoff_us, log=log)
     for key in ("t0_session", "history_start"):
         attrs[key] = date.fromisoformat(attrs[key])
     for key in ("source_observed_at", "admitted_at"):
@@ -607,22 +688,27 @@ def load_universe_manifest(
     )
     if len(found) != 1:
         raise ValueError("workspace manifest does not exist or is ambiguous")
-    spec = json.loads(found[0][0])
-    universe = spec.pop("member_set")
-    listings = tuple(ManifestListing(**item) for item in spec.pop("listings"))
-    expected = tuple(sorted(item.listing_id for item in listings))
+    manifest, universe = _frozen_manifest(found[0][0])
+    expected = tuple(sorted(item.listing_id for item in manifest.listings))
     if (
         universe_set_id(expected) != universe
         or _member_ids(connection, universe, cutoff_us) != expected
     ):
         raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    return manifest
+
+
+def _frozen_manifest(raw: str) -> tuple[UniverseManifest, str]:
+    """Decode the registered manifest while retaining its catalog member set reference."""
+    spec = json.loads(raw)
+    universe = spec.pop("member_set")
+    spec["listings"] = tuple(ManifestListing(**item) for item in spec["listings"])
     profile = spec.pop("profile")
     profile["manifest_as_of"] = date.fromisoformat(profile["manifest_as_of"])
     spec["profile"] = MarketProfile(**profile)
-    spec["listings"] = listings
     for key in ("universe_components", "qualification_obligations"):
         spec[key] = tuple(spec[key])
-    return UniverseManifest(**spec)
+    return UniverseManifest(**spec), universe
 
 
 def membership_schedule(
@@ -817,57 +903,111 @@ def admit_universe(database: Path, workspace_id: str) -> None:
     admit(database, workspace_id)
 
 
+def carry_workspace(source: Path, database: Path) -> int:
+    """Move the workspace whose market database is `database`, published on the data root
+    `source`, onto this one: its selection's bodies are written back into its own pending tables
+    from `source`'s catalog and the selection dropped (`market_snapshots.write_back`), so this
+    root's admission publishes them under its own providers and its next publish selects them
+    again. Content and source identity stay; version ids are this root's. A workspace with no
+    published selection is left as it is, so a repeated carry writes nothing. No instance of the
+    file is kept across it, since one would hold `source`'s catalog. Returns the rows written."""
+    end = hand_off([database])
+    try:
+        with closing(open_workspace_database(database, read_only=False)) as connection:
+            if not market_snapshots.anchored(connection):
+                return 0
+            archive = universe_archive_tables(database, connection, root=source)
+            connection.attach_market_catalog(source)
+            return market_snapshots.write_back(connection, database, archive=archive)
+    finally:
+        end()
+
+
+def carry_selection(source: Path, database: Path) -> int:
+    """Carry into this Host's catalog the world rows that the selection of `database`, a
+    workspace's market database or a research-input copy of one, names in the catalog of the data
+    root `source` it was published on (`StorePort.carry`): each version as it is, never current
+    here, so the selection reads on this root as it read there: a research input keeps every
+    version id. A repeated carry adds no row. The recovery a moved research input's refusal names
+    (market_data_ops.catalog_selection_unavailable); a workspace a Host serves moves by
+    `carry_workspace`. Returns the rows carried: none for a database with no selection."""
+    port = history.store()
+    if port is None:
+        raise ValueError("workspace_database.market_catalog_unavailable")
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        if not market_snapshots.enabled(connection):
+            return 0
+        versions = connection.sql(
+            "SELECT world_table, CAST(version_id AS VARCHAR) AS version_id"
+            f" FROM {market_snapshots.VERSIONS}"
+        ).to_arrow_table()
+    return int(port.carry(source, versions))
+
+
 def _admit_universe_contents(
     database: Path, workspace_id: str, connection: Any, scopes: Sequence[str] | None
-) -> None:
+) -> tuple[
+    list[UniverseManifest],
+    dict[str, tuple[UniverseBootstrapRecord | None, tuple[MembershipEvent, ...]]],
+]:
     """Copy the manifests, bootstrap and journal of the workspace's market profiles `scopes`
     (every profile, None) before its publish is recorded, read through `connection`, the
     publish's own connection of the file."""
     market = UniverseWorkspaceReader(database.parent, through=connection)
     scoped = "" if scopes is None else " WHERE market_profile_id IN (SELECT unnest(?))"
     named = [] if scopes is None else [list(scopes)]
-    tables = {row[0] for row in connection.execute("SHOW TABLES").fetchall()}
-    if "universe_manifest" not in tables:
-        return
-    manifest_ids = [
-        row[0]
-        for row in connection.execute(
-            f"SELECT manifest_id FROM universe_manifest{scoped}"
-            " ORDER BY market_profile_id, as_of_date, manifest_id",
-            named,
-        ).fetchall()
-    ]
-    profiles = (
-        [
-            row[0]
-            for row in connection.execute(
-                f"SELECT market_profile_id FROM universe_bootstrap{scoped}"
-                " ORDER BY market_profile_id",
-                named,
-            ).fetchall()
-        ]
-        if "universe_bootstrap" in tables
-        else []
-    )
-    providers: dict[str, str] = {}
-    for name in manifest_ids:
+    if not table_columns(connection, "universe_manifest"):
+        return [], {}
+    manifest_ids = connection.sql(
+        f"SELECT manifest_id FROM universe_manifest{scoped}"
+        " ORDER BY market_profile_id, as_of_date, manifest_id",
+        params=named,
+    ).to_arrow_table()["manifest_id"]
+    profiles = set()
+    for table in UNIVERSE_STAGE_TABLES:
+        if table_columns(connection, table):
+            staged = connection.sql(
+                f"SELECT DISTINCT market_profile_id FROM {table}{scoped}", params=named
+            ).to_arrow_table()
+            profiles.update(staged["market_profile_id"].to_numpy(zero_copy_only=False))
+    manifests = []
+    for name in manifest_ids.to_numpy(zero_copy_only=False):
         manifest = market._workspace_load_universe_manifest(name)
         admit_universe_manifest(manifest, workspace_id)
-        providers[manifest.profile.market_profile_id] = manifest.profile.provider
+        manifests.append(manifest)
+    if not profiles:
+        return manifests, {}
+    source_providers = connection.execute(
+        "SELECT market_profile_id, provider FROM market_profile WHERE market_profile_id = ANY(?)",
+        [sorted(profiles)],
+    ).fetchnumpy()
+    providers = dict(
+        zip(source_providers["market_profile_id"], source_providers["provider"], strict=True)
+    )
     minted: list[Callable[[], None]] = []
-    for profile in profiles:
-        bootstrap = market._workspace_universe_bootstrap(profile)
+    placed = {}
+    for profile in sorted(profiles):
+        staged = market._workspace_universe_bootstrap(profile)
+        bootstrap = staged or universe_bootstrap(profile, LATEST, workspace_id=workspace_id)
         if bootstrap is None:
             continue
-        events = market._workspace_membership_events(profile)
+        pending = market._workspace_membership_events(profile)
+        settled = membership_events(profile, workspace_id=workspace_id)
+        events = merge_membership_events(settled, pending)
+        tail = events[len(settled) :]
         provider = providers[profile]
-        admit_universe_bootstrap(bootstrap, provider, workspace_id)
+        if staged is not None:
+            admit_universe_bootstrap(staged, provider, workspace_id)
+        placed[profile] = (staged, pending)
 
         def intervals(
-            bootstrap: Any = bootstrap, events: Sequence[Any] = events, provider: str = provider
+            bootstrap: Any = bootstrap,
+            events: Sequence[MembershipEvent] = events,
+            tail: Sequence[MembershipEvent] = tail,
+            provider: str = provider,
         ) -> None:
             _admit_universe_intervals(bootstrap, events, provider, workspace_id)
-            _after_commit(lambda: _universe_journal(events, workspace_id))
+            _after_commit(lambda: _universe_journal(tail, workspace_id))
 
         if universe_lineage(workspace_id, profile) is None:
             minted.append(intervals)
@@ -877,6 +1017,324 @@ def _admit_universe_contents(
         # the lineage these intervals name is minted by the manifest's version, published at
         # this block's commit: they take a snapshot of their own after it
         _after_commit(lambda: _admitted_together(minted))
+    return manifests, placed
+
+
+def _retire_universe_stage(
+    connection: Any,
+    workspace_id: str,
+    manifests: Sequence[UniverseManifest],
+    placed: Mapping[str, tuple[UniverseBootstrapRecord | None, tuple[MembershipEvent, ...]]],
+) -> None:
+    """Clear only staged rows whose records and cohort are readable in World."""
+    with storage.transaction(connection):
+        if manifests:
+            _retire_manifest_stage(connection, workspace_id, manifests)
+        for profile, (bootstrap, pending) in placed.items():
+            if bootstrap is not None:
+                if universe_bootstrap(profile, LATEST, workspace_id=workspace_id) != bootstrap:
+                    raise ValueError("world did not settle the staged universe bootstrap")
+                connection.execute(
+                    "DELETE FROM universe_bootstrap"
+                    " WHERE market_profile_id = ? AND record_hash = ?",
+                    [profile, bootstrap.record_hash],
+                )
+            if pending:
+                settled = {
+                    item.sequence: item
+                    for item in membership_events(profile, workspace_id=workspace_id)
+                }
+                if any(settled.get(item.sequence) != item for item in pending):
+                    raise ValueError("world did not settle the staged universe membership journal")
+                connection.execute(
+                    "DELETE FROM universe_membership_event WHERE market_profile_id = ?"
+                    " AND event_hash IN (SELECT unnest(?))",
+                    [profile, [item.event_hash for item in pending]],
+                )
+        [(sequence, event_id)] = _log_rows(
+            "SELECT seq, event_id FROM event WHERE type = 'admission' AND subject_id = ?"
+            " AND json_extract(attrs, '$.dataset') = ? ORDER BY seq DESC LIMIT 1",
+            (workspace_id, DATASET),
+        )
+        reference = (_UNIVERSE_HOME + json.dumps([workspace_id, sequence, event_id])).replace(
+            "'", "''"
+        )
+        connection.execute(f"COMMENT ON TABLE universe_bootstrap IS '{reference}'")
+
+
+def _retire_manifest_stage(
+    connection: Any, workspace_id: str, manifests: Sequence[UniverseManifest]
+) -> None:
+    """Select a registered definition when it can reproduce every portable source column."""
+    index = market_snapshots.UNIVERSE_SELECTION
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS universe_manifest_selection (manifest_id VARCHAR PRIMARY KEY,"
+        " registered_seq BIGINT NOT NULL)"
+    )
+    selected: list[tuple[str, int, str, tuple[str, ...]]] = []
+    for manifest in manifests:
+        key = manifest.manifest_id
+        pending = storage.first(
+            connection.execute("SELECT * FROM universe_manifest WHERE manifest_id = ?", [key])
+        )
+        if pending != manifest_values(manifest):
+            continue  # this workspace still owns a legacy field the registered manifest lacks
+        [(sequence, spec)] = _log_rows(
+            "SELECT v.registered_seq, v.spec FROM definition_version v JOIN definition_lineage l"
+            " USING (definition_id) WHERE l.family = 'universe' AND l.name = ?"
+            " AND json_extract(v.spec, '$.revision_sha256') = ?",
+            (
+                universe_name(workspace_id, manifest.profile.market_profile_id),
+                manifest.revision_sha256,
+            ),
+        )
+        registered, set_id = _frozen_manifest(spec)
+        expected = tuple(sorted(item.listing_id for item in manifest.listings))
+        if registered != manifest or universe_set_id(expected) != set_id:
+            raise ValueError("market_data_ops.universe_manifest_membership_changed")
+        selected.append((key, sequence, set_id, expected))
+    sets = _member_sets(
+        _universe_surface(), sorted({set_id for _, _, set_id, _ in selected}), LATEST
+    )
+    for key, sequence, set_id, expected in selected:
+        if sets[set_id] != expected:
+            raise ValueError("market_data_ops.universe_manifest_membership_changed")
+        connection.execute(f"INSERT OR REPLACE INTO {index} VALUES (?, ?)", [key, sequence])
+        connection.execute("DELETE FROM universe_manifest_listing WHERE manifest_id = ?", [key])
+        connection.execute("DELETE FROM universe_manifest WHERE manifest_id = ?", [key])
+
+
+def _manifest_tables(
+    database: Path,
+    connection: Any,
+    home: tuple[str, int, str],
+    log: sqlite3.Connection,
+) -> dict[str, Any]:
+    """Read the exact manifest versions selected by this workspace, without opening a catalog."""
+    index = market_snapshots.UNIVERSE_SELECTION
+    if not _manifest_indexed(connection):
+        return {}
+    references = connection.sql(f"SELECT registered_seq, manifest_id FROM {index}").to_arrow_table()
+    selected = dict(
+        zip(
+            map(int, references["registered_seq"].to_numpy(zero_copy_only=False)),
+            references["manifest_id"].to_numpy(zero_copy_only=False),
+            strict=True,
+        )
+    )
+    if not selected:
+        return {}
+    workspace_id, limit, _event = home
+    registered = _log_rows(
+        "SELECT v.registered_seq, v.spec FROM definition_version v JOIN definition_lineage l"
+        " USING (definition_id) WHERE l.family = 'universe' AND instr(l.name, ?) = 1"
+        " AND v.registered_seq <= ? AND v.registered_seq IN (SELECT value FROM json_each(?))",
+        (workspace_id + "/", limit, json.dumps(list(selected))),
+        log=log,
+    )
+    if len(registered) != len(selected):
+        raise ValueError("market_data_ops.catalog_selection_unavailable")
+    headers, members = [], []
+    for sequence, spec in registered:
+        manifest, _set_id = _frozen_manifest(spec)
+        if selected[sequence] != manifest.manifest_id:
+            raise ValueError("market_data_ops.catalog_selection_unavailable")
+        headers.append(manifest_values(manifest))
+        members.extend((manifest.manifest_id, item.listing_id) for item in manifest.listings)
+    return {
+        name: _archive_table(connection, market_snapshots.pending_table(database, name), rows)
+        for name, rows in zip(_MANIFEST_TABLES, (headers, members), strict=True)
+    }
+
+
+def _manifest_indexed(connection: Any) -> bool:
+    return bool(table_columns(connection, market_snapshots.UNIVERSE_SELECTION))
+
+
+def selected_manifest_matches(connection: Any, manifest: UniverseManifest) -> bool:
+    """A repeat write of a selected manifest requires no staged row or new admission."""
+    if not _manifest_indexed(connection):
+        return False
+    row = storage.first(
+        connection.execute(
+            f"SELECT registered_seq FROM {market_snapshots.UNIVERSE_SELECTION}"
+            " WHERE manifest_id = ?",
+            [manifest.manifest_id],
+        )
+    )
+    if not row:
+        return False
+    home = _universe_home(connection)
+    if home is None:
+        raise ValueError("market_data_ops.catalog_selection_unavailable")
+    owner, limit, _event_id = home
+    found = _log_rows(
+        "SELECT v.spec FROM definition_version v JOIN definition_lineage l USING (definition_id)"
+        " WHERE l.family = 'universe' AND l.name = ? AND v.registered_seq = ?"
+        " AND v.registered_seq <= ?",
+        (universe_name(owner, manifest.profile.market_profile_id), row[0], limit),
+    )
+    if len(found) != 1:
+        raise ValueError("market_data_ops.catalog_selection_unavailable")
+    registered, _set_id = _frozen_manifest(found[0][0])
+    return manifest_values(registered) == manifest_values(manifest)
+
+
+def _archive_table(connection: Any, name: str, rows: Sequence[tuple[object, ...]]) -> Any:
+    import pyarrow as pa  # lazy: the agent can run without the data extra
+
+    schema = catalog_answer(
+        connection,
+        f"portable_universe_schema:{name}",
+        lambda: connection.sql(f"SELECT * FROM {name} LIMIT 0").to_arrow_table().schema,
+    )
+    values = [dict(zip(schema.names, row, strict=True)) for row in rows]
+    return pa.Table.from_pylist(values, schema=schema)
+
+
+def _bind_manifest_tables(connection: Any, database: Path) -> None:
+    """Every workspace SQL reader sees the selected manifest rows and its pending writes."""
+    if database.name != "market-data.duckdb":
+        return
+
+    def bind() -> None:
+        if not _manifest_indexed(connection):
+            return
+        home = _universe_home(connection)
+        if home is None:
+            raise ValueError("market_data_ops.catalog_selection_unavailable")
+        with _log_connection() as log:
+            if log is None:
+                raise ValueError("market_data_ops.catalog_selection_unavailable")
+            projected = _manifest_tables(database, connection, home, log)
+        views = []
+        for name, table in projected.items():
+            relation = f"settled_{name}"
+            connection.register(relation, table)
+            pending = market_snapshots.pending_table(database, name)
+            key = "manifest_id, listing_id" if name.endswith("_listing") else "manifest_id"
+            overlay = market_snapshots.overlay(pending, relation, key)
+            views.append(f"CREATE OR REPLACE TEMP VIEW {name} AS {overlay}")
+        if views:
+            connection.execute(";".join(views))
+
+    # The membership name also contains this stem, so one binding makes both relations.
+    connection.bind_on_use({"universe_manifest": bind}, before_transaction=False)
+
+
+bind_each_connection(_bind_manifest_tables)
+
+
+def _universe_home(connection: Any) -> tuple[str, int, str] | None:
+    """Read the workspace's published journal owner without changing a sealed file."""
+
+    def read_comment() -> str | None:
+        row = storage.first(
+            connection.execute(
+                "SELECT comment FROM duckdb_tables() WHERE database_name = current_database()"
+                " AND schema_name = 'main' AND table_name = 'universe_bootstrap'"
+            )
+        )
+        return row[0] if row else None
+
+    comment = catalog_answer(connection, "universe_home", read_comment)
+    if comment and comment.startswith(_UNIVERSE_HOME):
+        try:
+            workspace_id, sequence, event_id = json.loads(comment.removeprefix(_UNIVERSE_HOME))
+        except (TypeError, ValueError) as error:
+            raise ValueError("market_data_ops.catalog_selection_unavailable") from error
+        if not (
+            isinstance(workspace_id, str)
+            and type(sequence) is int
+            and sequence > 0
+            and isinstance(event_id, str)
+        ):
+            raise ValueError("market_data_ops.catalog_selection_unavailable")
+        return workspace_id, sequence, event_id
+    return None
+
+
+@contextmanager
+def read_universe_selection(
+    connection: Any, *, root: Path | None = None
+) -> Iterator[tuple[tuple[str, int, str], Any, sqlite3.Connection] | None]:
+    """Open the world and log proved by a workspace's sealed universe selection."""
+    home = _universe_home(connection)
+    if home is None:
+        yield None
+        return
+    workspace_id, sequence, event_id = home
+    with history.catalog_session(root) as catalog, _log_connection(root) as log:
+        if (
+            catalog is None
+            or log is None
+            or not _log_rows(
+                "SELECT 1 FROM event WHERE seq = ? AND event_id = ? AND subject_id = ?",
+                (sequence, event_id, workspace_id),
+                log=log,
+            )
+        ):
+            raise ValueError("market_data_ops.catalog_selection_unavailable")
+        yield home, catalog, log
+
+
+def universe_archive_tables(
+    database: Path, connection: Any, *, root: Path | None = None
+) -> dict[str, Any]:
+    """Preserve the legacy table shape for a backup or a frozen selection of this workspace."""
+    with read_universe_selection(connection, root=root) as selected:
+        if selected is None:
+            return {}
+        home, catalog, log = selected
+        return _universe_archive_tables(database, connection, home, catalog, log)
+
+
+def _universe_archive_tables(
+    database: Path,
+    connection: Any,
+    home: tuple[str, int, str],
+    catalog: Any,
+    log: sqlite3.Connection,
+) -> dict[str, Any]:
+    staged = UniverseWorkspaceReader(database.parent, through=connection)
+    workspace_id, sequence, _event_id = home
+    profiles = connection.sql(
+        "SELECT market_profile_id FROM market_profile ORDER BY market_profile_id"
+    ).to_arrow_table()
+    bootstraps, events = [], []
+    for profile in profiles["market_profile_id"].to_numpy(zero_copy_only=False):
+        pending_bootstrap = staged._workspace_universe_bootstrap(profile)
+        record = pending_bootstrap or universe_bootstrap(
+            profile,
+            LATEST,
+            workspace_id=workspace_id,
+            connection=catalog,
+            log=log,
+            through=sequence,
+        )
+        if record is not None:
+            bootstraps.append(bootstrap_values(record))
+        settled = membership_events(
+            profile, workspace_id=workspace_id, connection=catalog, log=log, through=sequence
+        )
+        pending = staged._workspace_membership_events(profile)
+        events.extend(map(membership_values, merge_membership_events(settled, pending)))
+    result = {
+        name: _archive_table(connection, name, rows)
+        for name, rows in zip(UNIVERSE_STAGE_TABLES, (bootstraps, events), strict=True)
+    }
+    for name, archived in _manifest_tables(database, connection, home, log).items():
+        pending = market_snapshots.pending_table(database, name)
+        key = "manifest_id, listing_id" if name.endswith("_listing") else "manifest_id"
+        connection.register("archived_manifest", archived)
+        try:
+            overlay = market_snapshots.overlay(pending, "archived_manifest", key)
+            result[name] = connection.sql(overlay).to_arrow_table()
+        finally:
+            connection.unregister("archived_manifest")
+    for name, table in result.items():
+        result[name] = table.sort_by([(field.name, "ascending") for field in table.schema])
+    return result
 
 
 def market_of(calendar: str) -> str:
@@ -903,14 +1361,34 @@ def _record_admission_summary(
 
 
 def admit(database: Path, workspace_id: str) -> dict[str, Any] | None:
-    """Publish every market row the workspace in `database` holds, as a 0.2.7 workspace's
-    upgrade does (`publish`, whole), read from the file opened read-only, which it leaves as it
-    is, journal included; None with no Host history or no market database."""
-    if history.store() is None or not database.is_file():
+    """Publish every market row the workspace in `database` holds (`publish`, whole), read from
+    the file opened read-only, which it leaves as it is, journal included; None with no Host
+    history or no market database."""
+    port = history.store()
+    if port is None or not database.is_file():
         return None
     release_workspace_database(database)  # an instance of the file this process keeps open
     with closing(open_workspace_database(database, read_only=True)) as connection:
         return publish(database, connection, workspace_id, whole=True, emptying=False)
+
+
+def _selection_snapshot(port: StorePort) -> int:
+    return storage.first(port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
+
+
+def _journal_head(connection: Any) -> int | None:
+    if (
+        storage.first(
+            connection.execute(
+                "SELECT 1 FROM duckdb_tables() WHERE database_name = current_database()"
+                " AND table_name = ?",
+                [JOURNAL],
+            )
+        )
+        is None
+    ):
+        return None
+    return storage.first(connection.execute(f"SELECT max(seq) FROM {JOURNAL}"))[0]
 
 
 def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
@@ -918,22 +1396,50 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
     world has not published (`publish`), a stage's writes committed before a crash or writes made
     outside a Host since its last publish. The file is opened read-only to find them and writable
     only when the journal holds rows, which the publish then empties; a workspace this machine's
-    log has not published is published whole from the read-only connection, journal left. None
-    with no Host history, no market database or nothing to publish."""
+    log has not published is published whole from the read-only connection, journal left. One
+    holding bodies with no published selection (`_bodies_unselected`) is published whole from a
+    writable connection, its version index installed if missing: its selection then references
+    every body and the copies leave the file, in the transaction that places them. None with no
+    Host history, no market database or nothing to publish."""
     if history.store() is None or not database.is_file():
         return None
     with closing(open_workspace_database(database, read_only=True)) as connection:
-        held = connection.execute(
-            "SELECT count(*) FROM duckdb_tables() WHERE database_name = current_database()"
-            " AND table_name = ?",
-            [JOURNAL],
-        ).fetchone()[0]
-        if not (held and connection.execute(f"SELECT 1 FROM {JOURNAL} LIMIT 1").fetchone()):
+        held = storage.first(
+            connection.execute(
+                "SELECT count(*) FROM duckdb_tables() WHERE database_name = current_database()"
+                " AND table_name = ?",
+                [JOURNAL],
+            )
+        )[0]
+        moving = _bodies_unselected(connection)
+        if not moving and not (
+            held and storage.first(connection.execute(f"SELECT 1 FROM {JOURNAL} LIMIT 1"))
+        ):
             if published(workspace_id):
                 return None
             return publish(database, connection, workspace_id, whole=True, emptying=False)
     with closing(open_workspace_database(database, read_only=False)) as connection:
-        return publish(database, connection, workspace_id)
+        if moving and not market_snapshots.enabled(connection):
+            market_snapshots.install(connection)
+        return publish(database, connection, workspace_id, whole=moving)
+
+
+def _bodies_unselected(connection: Any) -> bool:
+    """Whether the workspace holds market bodies with no published selection to reference them
+    instead: one published whole from its file left as it was (`admit`), one written back to
+    move it (`carry_workspace`), or one with no version index yet. Its next writable whole
+    publish selects them and drops the copies (`publish`)."""
+    held = storage.first(
+        connection.execute(
+            "SELECT coalesce(list(table_name), []) FROM duckdb_tables()"
+            " WHERE database_name = current_database() AND schema_name = 'main'"
+        )
+    )[0]
+    return not market_snapshots.anchored(connection) and any(
+        storage.first(connection.execute(f"SELECT 1 FROM {table} LIMIT 1")) is not None
+        for table in DELTA
+        if table in held
+    )
 
 
 def published(workspace_id: str) -> bool:
@@ -975,7 +1481,7 @@ def publish(
     commits leaves the journal for the next publish; one after, before the journal is emptied,
     publishes the same rows again, each judged `same`, which takes no snapshot. `whole`
     publishes every row the tables hold, as does the first publish of a workspace this machine's
-    log has none of (`published`): a 0.2.7 workspace upgraded, or one copied from another
+    log has none of (`published`): a new workspace's first, or one copied from another
     machine. `emptying` False leaves the journal, for a file the publish only reads (`admit`).
     The rows each world table took,
     those StorePort dropped and the later writes of held values it recorded; None when nothing
@@ -985,32 +1491,56 @@ def publish(
     if port is None:
         return None
     held = set(
-        connection.execute(
-            "SELECT list(table_name) FROM duckdb_tables() WHERE database_name = current_database()"
-        ).fetchone()[0]
+        storage.first(
+            connection.execute(
+                "SELECT list(table_name) FROM duckdb_tables() WHERE database_name ="
+                " current_database()"
+            )
+        )[0]
         or ()
     )
     if not held >= set(TABLES):
         return None
     through = (
-        connection.execute(f"SELECT max(seq) FROM {JOURNAL}").fetchone()[0]
+        storage.first(connection.execute(f"SELECT max(seq) FROM {JOURNAL}"))[0]
         if JOURNAL in held
         else None
     )
     whole = whole or not published(workspace_id)
     if through is None and not whole:
         return None
+    snapshots = emptying and market_snapshots.VERSIONS in held
+    # A writable whole publish selects every row, so every body it references leaves the file.
+    moving = whole and snapshots
+    versions: dict[str, list[Any]] = {}
+
+    def remember(table: str, rows: Any) -> None:
+        versions.setdefault(table, []).append(rows)
+
+    if market_snapshots.VERSIONS in held and market_snapshots.anchored(connection):
+        market_snapshots.bind_pending_reads(connection, database, port.root, live=True)
     started = port.log.clock()
     run = port.lake.execute
+    universe_manifests, universe_stage = [], {}
     try:
         kinds, scopes, observed, days = _delta(port.lake, connection, None if whole else through)
         providers = _register(run)
         with port.admitting():  # one catalog snapshot holds every batch this publish makes
             admitted = (
-                _admit(port, providers, observed, days) if kinds & MARKET_KINDS else {"rows": {}}
+                _admit(
+                    port,
+                    providers,
+                    observed,
+                    days,
+                    capture_versions=remember if snapshots else None,
+                )
+                if kinds & MARKET_KINDS
+                else {"rows": {}}
             )
             if kinds & {"reference", "universe"}:
-                _admit_universe_contents(database, workspace_id, connection, scopes)
+                universe_manifests, universe_stage = _admit_universe_contents(
+                    database, workspace_id, connection, scopes
+                )
             if kinds & {"bars", "actions"}:
                 _revisions(port, workspace_id)
     finally:
@@ -1024,9 +1554,62 @@ def publish(
         started,
     )
     history.flush()
-    if through is not None and emptying:
+    if (universe_manifests or universe_stage) and emptying:
+        _retire_universe_stage(connection, workspace_id, universe_manifests, universe_stage)
+    if (through is not None or moving) and emptying and versions:
+        _place_selection(
+            port,
+            database,
+            connection,
+            versions,
+            through,
+            moving=moving,
+            snapshot=_selection_snapshot(port),
+        )
+    elif through is not None and emptying:
         connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
     return admitted
+
+
+def _place_selection(
+    port: StorePort,
+    database: Path,
+    connection: Any,
+    versions: Mapping[str, Sequence[Any]],
+    through: int | None,
+    *,
+    moving: bool,
+    snapshot: int,
+) -> None:
+    """Commit the workspace selection, remove only covered bodies and empty its journal."""
+    names = dict(
+        port.log.read(
+            "SELECT definition_id, name FROM definition_lineage WHERE family = 'provider'"
+        )
+    )
+    with storage.transaction(connection):
+        market_snapshots.place_versions(
+            connection, database, versions, names, world_listing, snapshot, port.log.clock()
+        )
+        for table, (kind, date_column) in DELTA.items():
+            physical = market_snapshots.pending_table(database, table)
+            version = "corporate_action" if kind == "actions" else "raw_bar"
+            action = " AND p.action_kind = v.action_key" if kind == "actions" else ""
+            journaled = (
+                ""
+                if moving
+                else f" AND EXISTS (SELECT 1 FROM {JOURNAL} d WHERE d.seq <= ? AND d.kind = ?"
+                " AND p.listing_id = d.listing_id AND p.provider = d.provider"
+                f" AND p.{date_column} = d.day)"
+            )
+            connection.execute(
+                f"DELETE FROM {physical} p USING {market_snapshots.VERSIONS} v"
+                " WHERE v.world_table = ? AND p.listing_id = v.listing_id"
+                f" AND p.provider = v.provider AND p.{date_column} = v.day{action}{journaled}",
+                [version] if moving else [version, through, kind],
+            )
+        if through is not None:
+            connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
 
 
 DELTA: Final = {
@@ -1062,11 +1645,13 @@ def _delta(
     )
     kinds, scopes, observed, days = set(JOURNAL_KINDS), None, {}, None
     if journal:
-        named_kinds, scopes = connection.execute(
-            "SELECT list(DISTINCT kind),"
-            f" coalesce(list(DISTINCT scope ORDER BY scope) FILTER (scope IS NOT NULL), [])"
-            f" FROM {journal}"
-        ).fetchone()
+        named_kinds, scopes = storage.first(
+            connection.execute(
+                "SELECT list(DISTINCT kind),"
+                f" coalesce(list(DISTINCT scope ORDER BY scope) FILTER (scope IS NOT NULL), [])"
+                f" FROM {journal}"
+            )
+        )
         kinds = set(named_kinds)
         whole = (
             "SELECT l.listing_id, NULL::VARCHAR AS provider, NULL::DATE AS day, d.kind,"
@@ -1099,18 +1684,24 @@ def _delta(
             " AND (d.provider IS NULL OR d.provider = t.provider AND d.day = t.effective_from)"
             " GROUP BY ALL"
         )
-        listed, times = connection.execute(
-            "SELECT coalesce(list(listing_id), []), coalesce(list(us), []) FROM (SELECT listing_id,"
-            " epoch_us(coalesce(max(observed_at) FILTER (kind = 'reference' AND provider IS NULL"
-            " AND NOT whole), max(observed_at) FILTER (kind = 'reference'), max(observed_at)))"
-            f" AS us FROM ({keyed} UNION ALL {whole}) GROUP BY ALL)"
-        ).fetchone()
+        listed, times = storage.first(
+            connection.execute(
+                "SELECT coalesce(list(listing_id), []), coalesce(list(us), []) FROM (SELECT"
+                " listing_id,"
+                " epoch_us(coalesce(max(observed_at) FILTER (kind = 'reference' AND provider"
+                " IS NULL"
+                " AND NOT whole), max(observed_at) FILTER (kind = 'reference'), max(observed_at)))"
+                f" AS us FROM ({keyed} UNION ALL {whole}) GROUP BY ALL)"
+            )
+        )
         observed = dict(zip(listed, times, strict=True))
-        dated, firsts = connection.execute(
-            "SELECT coalesce(list(day), []), coalesce(list(us), []) FROM (SELECT day,"
-            f" epoch_us(min(observed_at)) AS us FROM {journal} WHERE day IS NOT NULL"
-            " AND kind IN ('bars', 'actions') GROUP BY ALL)"
-        ).fetchone()
+        dated, firsts = storage.first(
+            connection.execute(
+                "SELECT coalesce(list(day), []), coalesce(list(us), []) FROM (SELECT day,"
+                f" epoch_us(min(observed_at)) AS us FROM {journal} WHERE day IS NOT NULL"
+                " AND kind IN ('bars', 'actions') GROUP BY ALL)"
+            )
+        )
         days = dict(zip(dated, firsts, strict=True))
     lake.execute(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
     for table, query in queries.items():
@@ -1122,74 +1713,71 @@ def _delta(
     return kinds, scopes, observed, days
 
 
+def _sector_change_mark(rows: Any) -> str:
+    """Mark the typed row multiset, including every copy of a repeated row."""
+    import pyarrow as pa  # lazy: the optional data extra, only for admission
+
+    keys = [(name, "ascending") for name in rows.column_names]
+    ordered = rows.sort_by(keys).replace_schema_metadata(None).combine_chunks()
+    with pa.BufferOutputStream() as stream:
+        with pa.ipc.new_stream(stream, ordered.schema) as writer:
+            for batch in ordered.to_batches():
+                writer.write_batch(batch)
+        return "arrow-rows-v1:" + change_xxh3_128_hex(memoryview(stream.getvalue()))
+
+
 def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
-    """Admit a workspace's legacy sector classifications after its market listings, its two
-    sector tables read as Arrow through a connection of the file, which inside a step's retained
-    instance is a cursor of it (open_workspace_database), never an attach of the file."""
+    """Admit a workspace's legacy sector classifications after its market listings.
+
+    Read the source once, as Arrow through a connection of its own file. Copy it to the lake
+    only when its typed row multiset differs from the last admission.
+    """
     port = history.store()
     if port is None or not database.is_file():
         return None
+    tables = {
+        "current": "sector_classification_current",
+        "revision": "sector_classification_revision",
+    }
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        present = {table for table in tables.values() if table_columns(connection, table)}
+        if tables["current"] not in present:
+            return None
+        source_rows = {
+            name: connection.sql(f"FROM {table}").to_arrow_table()
+            for name, table in tables.items()
+            if table in present
+        }
+    marks = {
+        name: _sector_change_mark(source_rows[name]) if name in source_rows else None
+        for name in tables
+    }
+    last = port.log.read(
+        "SELECT json_extract(attrs, '$.marks') FROM event WHERE type = 'admission'"
+        " AND subject_id = ? AND json_extract(attrs, '$.dataset') = ?"
+        " ORDER BY seq DESC LIMIT 1",
+        (workspace_id, "sector"),
+    )
+    if last and json.loads(last[0][0]) == marks:
+        return None
+    revision_columns = (
+        set(source_rows["revision"].column_names) if "revision" in source_rows else set()
+    )
+    forward = {"effective_session", "prior_sector_name", "sector_name"} <= revision_columns
+
     run = port.lake.execute
     run(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
     try:
-        with closing(open_workspace_database(database, read_only=True)) as connection:
-            for table in ("sector_classification_current", "sector_classification_revision"):
-                if connection.execute(
-                    "SELECT count(*) FROM duckdb_tables() WHERE database_name = current_database()"
-                    " AND table_name = ?",
-                    [table],
-                ).fetchone()[0]:
-                    rows = connection.sql(f"FROM {table}").to_arrow_table()
-                    port.lake.register("sector_rows", rows)
-                    try:
-                        run(f"CREATE TABLE {WORKSPACE}.{table} AS FROM sector_rows").complete()
-                    finally:
-                        port.lake.unregister("sector_rows")
-        tables = {
-            row[0]
-            for row in run(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = ?", [WORKSPACE]
-            ).fetchall()
-        }
-        if "sector_classification_current" not in tables:
-            return None
-        current_mark = run(
-            f"SELECT [count(*), bit_xor(hash(t))] FROM {WORKSPACE}.sector_classification_current t"
-        ).fetchone()[0]
-        revision_mark = (
-            run(
-                "SELECT [count(*), bit_xor(hash(t))] FROM "
-                f"{WORKSPACE}.sector_classification_revision t"
-            ).fetchone()[0]
-            if "sector_classification_revision" in tables
-            else None
-        )
-        marks = {"current": current_mark, "revision": revision_mark}
-        revision_columns = {
-            row[0]
-            for row in run(
-                "SELECT column_name FROM information_schema.columns WHERE table_catalog = ?"
-                " AND table_name = 'sector_classification_revision'",
-                [WORKSPACE],
-            ).fetchall()
-        }
-        forward = {"effective_session", "prior_sector_name", "sector_name"} <= revision_columns
-        last = port.log.read(
-            "SELECT json_extract(attrs, '$.marks') FROM event WHERE type = 'admission'"
-            " AND subject_id = ? AND json_extract(attrs, '$.dataset') = ?"
-            " ORDER BY seq DESC LIMIT 1",
-            (workspace_id, "sector"),
-        )
-        if last and json.loads(last[0][0]) == marks:
-            return None
+        for name, rows in source_rows.items():
+            port.lake.register("sector_rows", rows)
+            try:
+                run(f"CREATE TABLE {WORKSPACE}.{tables[name]} AS FROM sector_rows").complete()
+            finally:
+                port.lake.unregister("sector_rows")
         started = port.log.clock()
-        providers = [
-            row[0]
-            for row in run(
-                f"SELECT DISTINCT provider FROM {WORKSPACE}.sector_classification_current"
-                " ORDER BY 1"
-            ).fetchall()
-        ]
+        providers = sorted(
+            source_rows["current"]["provider"].unique().to_numpy(zero_copy_only=False)
+        )
         rows = 0
         dropped: dict[str, int] = {}
         for provider in providers:
@@ -1223,7 +1811,7 @@ def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
                 else ""
             )
             params = [alias, provider, *([alias, provider] if forward else []), scheme]
-            batch = run(
+            batch = port.lake.sql(
                 "WITH facts AS (SELECT a.listing_id, min(l.first_session) AS valid_from,"
                 f" coalesce({prior}, c.sector_name) AS sector_code"
                 f" FROM {WORKSPACE}.sector_classification_current c"
@@ -1236,13 +1824,15 @@ def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
                 " strftime(lead(valid_from) OVER (PARTITION BY listing_id ORDER BY valid_from)"
                 " - INTERVAL 1 DAY, '%Y-%m-%d') AS valid_to,"
                 " sector_code FROM facts ORDER BY listing_id, valid_from",
-                params,
+                params=params,
             ).to_arrow_table()
-            expected = run(
-                f"SELECT count(*) FROM {WORKSPACE}.sector_classification_current"
-                " WHERE provider = ?",
-                [provider],
-            ).fetchone()[0]
+            expected = storage.first(
+                run(
+                    f"SELECT count(*) FROM {WORKSPACE}.sector_classification_current"
+                    " WHERE provider = ?",
+                    [provider],
+                )
+            )[0]
             pc = import_module("pyarrow.compute")  # lazy: the optional data extra
 
             if len(pc.unique(batch["listing_id"])) != expected:
@@ -1287,25 +1877,27 @@ def sector_map(
     if not listings:
         return {}
     reader = cursor if cursor is not None else port.lake
-    (found,) = reader.execute(
-        "WITH choices AS (SELECT DISTINCT a.symbol, s.scheme_id, s.sector_code, s.valid_from"
-        " FROM sector_asof(?) s JOIN provider_symbol_asof(?) a ON a.listing_id = s.listing_id"
-        " WHERE a.provider_id = ? AND a.symbol IN (SELECT unnest(?))"
-        " AND s.valid_from <= ? AND (s.valid_to IS NULL OR s.valid_to >= ?)),"
-        " current AS (SELECT * FROM choices QUALIFY row_number() OVER"
-        " (PARTITION BY symbol, scheme_id ORDER BY valid_from DESC) = 1)"
-        " SELECT map(list(symbol ORDER BY symbol), list(code ORDER BY symbol)) FROM"
-        " (SELECT symbol, min(sector_code) AS code FROM current GROUP BY symbol"
-        " HAVING count(*) = 1)",
-        [
-            cutoff_us,
-            LATEST,
-            _lineage("provider", LISTING_ALIAS),
-            list(listings),
-            session,
-            session,
-        ],
-    ).fetchone()
+    (found,) = storage.first(
+        reader.execute(
+            "WITH choices AS (SELECT DISTINCT a.symbol, s.scheme_id, s.sector_code, s.valid_from"
+            " FROM sector_asof(?) s JOIN provider_symbol_asof(?) a ON a.listing_id = s.listing_id"
+            " WHERE a.provider_id = ? AND a.symbol IN (SELECT unnest(?))"
+            " AND s.valid_from <= ? AND (s.valid_to IS NULL OR s.valid_to >= ?)),"
+            " current AS (SELECT * FROM choices QUALIFY row_number() OVER"
+            " (PARTITION BY symbol, scheme_id ORDER BY valid_from DESC) = 1)"
+            " SELECT map(list(symbol ORDER BY symbol), list(code ORDER BY symbol)) FROM"
+            " (SELECT symbol, min(sector_code) AS code FROM current GROUP BY symbol"
+            " HAVING count(*) = 1)",
+            [
+                cutoff_us,
+                LATEST,
+                _lineage("provider", LISTING_ALIAS),
+                list(listings),
+                session,
+                session,
+            ],
+        )
+    )
     return found or {}
 
 
@@ -1342,7 +1934,9 @@ def _revisions(port: Any, workspace_id: str) -> None:
                 "durable": False,
             },
         )
-        ids = run(f"SELECT coalesce(list(revision_id), []) FROM {WORKSPACE}.{table}").fetchone()[0]
+        ids = storage.first(
+            run(f"SELECT coalesce(list(revision_id), []) FROM {WORKSPACE}.{table}")
+        )[0]
         held = port.log.read(
             "SELECT subject_id FROM event WHERE type = ? AND workspace_id = ?"
             " AND subject_id IN (SELECT value FROM json_each(?))",
@@ -1398,6 +1992,8 @@ def _admit(
     providers: set[str],
     observed: Mapping[str, int],
     days: Mapping[date, int] | None,
+    *,
+    capture_versions: Callable[[str, Any], None] | None = None,
 ) -> dict[str, Any]:
     """Every table's batches in world's order, from the rows `_delta` read; the rows each world
     table took, those StorePort dropped by reason, and the later writes of held values it
@@ -1407,7 +2003,7 @@ def _admit(
     of its day (`days`; a day beyond them, of the calendar's reach, at the latest), where the
     journal names them."""
     run, w = port.lake.execute, WORKSPACE
-    named = run(f"SELECT coalesce(list(listing_id), []) FROM {w}.listing").fetchone()[0]
+    named = storage.first(run(f"SELECT coalesce(list(listing_id), []) FROM {w}.listing"))[0]
     run("CREATE OR REPLACE TEMP TABLE market_ids (old VARCHAR, new UUID)").complete()
     port.lake.executemany(
         "INSERT INTO temp.market_ids VALUES (?, ?)", [(old, world_listing(old)) for old in named]
@@ -1445,7 +2041,14 @@ def _admit(
     def commit(table: str, provider: str, batch: Any, lag: Any) -> None:
         if not batch.num_rows:
             return
-        done = port.publish(table, provider_ids[provider], batch, lag)
+        selected = table in {"raw_bar", "corporate_action"} or (
+            table == "provider_symbol" and provider not in {LISTING_ALIAS, DISPLAY_ALIAS}
+        )
+        receive = partial(capture_versions, table) if capture_versions and selected else None
+        if receive is None:
+            done = port.publish(table, provider_ids[provider], batch, lag)
+        else:
+            done = port.publish(table, provider_ids[provider], batch, lag, capture_versions=receive)
         if done.rows:
             rows[table] = rows.get(table, 0) + done.rows
         for reason, count in done.dropped.items():
@@ -1537,12 +2140,14 @@ def _sessions(
     if not codes:
         return {}
     w = WORKSPACE
-    first, last = run(
-        f"SELECT min(d), max(d) FROM (SELECT session_date AS d FROM {w}.raw_daily_bar_current"
-        f" UNION ALL SELECT effective_date FROM {w}.corporate_action_current UNION ALL SELECT"
-        f" effective_from FROM {w}.provider_symbol_mapping UNION ALL SELECT effective_to FROM"
-        f" {w}.provider_symbol_mapping)"
-    ).fetchone()
+    first, last = storage.first(
+        run(
+            f"SELECT min(d), max(d) FROM (SELECT session_date AS d FROM {w}.raw_daily_bar_current"
+            f" UNION ALL SELECT effective_date FROM {w}.corporate_action_current UNION ALL SELECT"
+            f" effective_from FROM {w}.provider_symbol_mapping UNION ALL SELECT effective_to FROM"
+            f" {w}.provider_symbol_mapping)"
+        )
+    )
     if first is None:  # rows of no date: their markets' sessions are world's already
         return {market: [] for market in sorted(codes)}
     get_calendar = import_module("exchange_calendars").get_calendar  # lazy: untyped calendars

@@ -60,6 +60,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.evidence_cro import render_review_export
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -764,7 +765,7 @@ class EvidenceReviewDelivery:
         chosen = self.app._review_selector(selector)
         if isinstance(chosen, ReviewOutcome):
             return chosen
-        dossier, read_at = self.app._review_dossier_read(chosen, read_at=review_read_at)
+        dossier, read_at, awaiting = self.app._review_dossier_read(chosen, read_at=review_read_at)
         if isinstance(dossier, ReviewOutcome):
             return dossier
         # Bind the continuation to the cutoff the owner actually resolved from
@@ -784,11 +785,17 @@ class EvidenceReviewDelivery:
             "assessment_schema_hash": schema_hash,
             # The name an answer cites each finding by; the Host maps it back.
             "finding_aliases": finding_aliases(dossier),
-            "submission_template": self.app._review_submission(dossier, read_at=read_at),
+            "submission_template": {}
+            if awaiting
+            else self.app._review_submission(dossier, read_at=read_at),
             "claim": "EXTERNAL_ASSESSMENT_IS_NOT_A_ROUTE_OR_PROTECTED_VALIDATION",
             # The coverage in words beside its numbers: a quiet holding was checked and had
             # nothing to read; only the unreached share is unread.
-            "coverage_words": [*coverage_words(dossier.coverage), *review_cutoff_words(dossier)],
+            "coverage_words": [
+                *coverage_words(dossier.coverage),
+                *review_cutoff_words(dossier),
+                *([awaiting.detail] if awaiting is not None else []),
+            ],
             "review_state_words": REVIEW_STATE_WORDS,
             "external_host_usage": "UNAVAILABLE",
             # Beside the sealed dossier, never inside it: its hash and every
@@ -796,7 +803,9 @@ class EvidenceReviewDelivery:
             "evidence_sources": sources,
             # Only a resolved dossier offers its native cognition bundle; a
             # generic book read cannot settle the current Evidence scope (P1b).
-            "next_requests": {
+            "next_requests": {}
+            if awaiting
+            else {
                 "cro_bundle": {
                     "operation": "AGENT_BUNDLE_PREPARE",
                     "agent_role": "CRO",
@@ -1112,7 +1121,9 @@ class EvidenceReviewDelivery:
                 if value.finding_handle == finding_handle:
                     disposition = value.model_dump(mode="json")
         else:
-            resolved_dossier = self.app._resolve_review_dossier(chosen, read_at=review_read_at)
+            resolved_dossier, _read_at, _awaiting = self.app._review_dossier_read(
+                chosen, read_at=review_read_at
+            )
             if isinstance(resolved_dossier, ReviewOutcome):
                 return resolved_dossier
             dossier = resolved_dossier
@@ -1132,7 +1143,12 @@ class EvidenceReviewDelivery:
         if children:
             qualifier = finding.finding_handle.split("-")[1]
             publication_hash = next(
-                (value for value in publications if f"P{value[:8].upper()}" == qualifier), None
+                (
+                    value
+                    for value in publications
+                    if f"P{blake3_hex(value)[:8].upper()}" == qualifier
+                ),
+                None,
             )
             if publication_hash is None:
                 raise PortfolioEvidenceReviewError("chief_risk_officer.finding_handle_unknown")
@@ -1391,7 +1407,18 @@ class EvidenceReviewDelivery:
         chosen = self.app.default_selector(selector)
         if chosen is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_review_book_unselected")
-        book = self.app._open_book(self.app.inputs(), chosen)
+        inputs = self.app.inputs()
+        update_readback = None
+        if chosen.update_task_id is not None and inputs.read_update is not None:
+            read_update = inputs.read_update
+
+            def capture_update(task_id: UUID, publication_hash: str) -> dict[str, object]:
+                nonlocal update_readback
+                update_readback = read_update(task_id, publication_hash)
+                return update_readback
+
+            inputs = replace(inputs, read_update=capture_update)
+        book = self.app._open_book(inputs, chosen)
         view = (
             None
             if publication_hash is None
@@ -1433,11 +1460,8 @@ class EvidenceReviewDelivery:
             )
             base_html: str | None = render_experiment_report(portfolio)
         elif book.update_subject is not None:
-            assert self.app.read_update is not None
-            subject = book.update_subject
-            portfolio = self.app.read_update(
-                subject.update_task_id, subject.update_publication_hash
-            )
+            assert update_readback is not None
+            portfolio = update_readback
             base_html = cast(str | None, portfolio.get("html"))
             portfolio = {  # Task status stays outside the immutable export.
                 k: portfolio[k]

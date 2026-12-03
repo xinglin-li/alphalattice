@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from contextlib import redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from io import BytesIO, StringIO, TextIOWrapper
@@ -121,6 +122,24 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
     assert (workspace / "research-workspace.json").is_file()
 
 
+@pytest.mark.proves("composition.serve_offers_the_workbench_step_only_to_an_agent")
+@pytest.mark.parametrize(
+    ("environ", "step"),
+    [
+        pytest.param({}, None, id="a person's terminal"),
+        pytest.param({"CLAUDE_CODE_SESSION_ID": "s-1"}, OPEN_THE_WORKBENCH, id="claude-code"),
+        pytest.param({"CODEX_THREAD_ID": "t-1"}, OPEN_THE_WORKBENCH, id="codex"),
+        pytest.param({"CLAUDE_CODE_SESSION_ID": " "}, None, id="a blank session"),
+    ],
+)
+def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(environ, step):
+    """A person who runs `serve` reads the link and the stop line; an agent session reads its
+    next action, OPEN_THE_WORKBENCH, after them."""
+    from alphalattice.control.product_host.composition.web_launcher import workbench_step
+
+    assert workbench_step(environ) == step
+
+
 _WATCHED_STDIN = """
 import subprocess, sys, threading
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/src"]
@@ -134,11 +153,29 @@ watcher.join()
 """
 
 
-@pytest.mark.parametrize("during", [False, True])  # the stop after the start, or during it
-@pytest.mark.parametrize("lines", ["stop\n", "ignored\nstop\n", ""])
+@pytest.mark.parametrize(
+    ("lines", "during"),
+    [
+        pytest.param("stop\n", False, id="stop"),
+        pytest.param("ignored\nstop\n", False, id="after-noise"),
+        pytest.param("", False, id="eof"),
+        pytest.param("stop\n", True, id="stop-during-start"),
+        pytest.param("ignored\nstop\n", True, id="after-noise-during-start"),
+        pytest.param("", True, id="eof-during-start"),
+        pytest.param("ctrl-c", False, id="ctrl-c-spends-one-allowance"),
+        pytest.param("moved-root", False, id="moved-root-refusal"),
+        pytest.param("extension", False, id="extension-refusal-through-launch"),
+    ],
+)
 def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     tmp_path, monkeypatch, capsys, lines, during
 ):
+    if lines == "ctrl-c":
+        _check_attached_stop_deadline(tmp_path, monkeypatch)
+        return
+    if lines in {"moved-root", "extension"}:
+        _check_start_refusal(tmp_path, monkeypatch, capsys, lines)
+        return
 
     from scripts import run_local_portfolio_web
 
@@ -154,7 +191,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
 
     def shown_then_stoppable(*text, **options):
         builtins.print(*text, **options)
-        if text == (OPEN_THE_WORKBENCH,):
+        if text and str(text[0]).startswith("Loopback only."):
             launched.set()
 
     monkeypatch.setattr(web_launcher, "print", shown_then_stoppable, raising=False)
@@ -164,6 +201,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         operations = None
         dispatcher = None
         stop_requested = staticmethod(bool)
+
+        def seconds_to_trim(self):
+            return None
 
         def start(self):
             if during:  # a slow start: the stop, read from the start, is seen inside it
@@ -188,7 +228,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
             calls.append("start")
             return "http://127.0.0.1:12345/"
 
-        def stop(self):
+        def stop(self, **_allowance):
             calls.append("stop")
 
     launcher = run_local_portfolio_web.LocalPortfolioWebSession
@@ -201,7 +241,89 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     if during:  # stopped while starting: no launch line, no browser, and still stopped
         assert shown == []
     else:
-        assert shown[0].endswith(Session.launch_url) and shown[2] == OPEN_THE_WORKBENCH
+        assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
+
+
+def _check_start_refusal(tmp_path, monkeypatch, capsys, kind):
+    from alphalattice.capabilities.data.errors import DataError
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+
+    if kind == "extension":
+        code = "data_layer.extension_unavailable"
+        detail = "The extension path is too long for Windows. Set UV_TOOL_DIR and reinstall."
+        action = "RESTORE_LOCKED_DATA_DEPENDENCIES"
+    else:
+        code = "data_layer.root_moved"
+        detail = (
+            "The catalog is bound to /saved/data/. "
+            "Use the original root or restore a machine backup."
+        )
+        action = "USE_THE_ORIGINAL_DATA_ROOT_OR_RESTORE_A_MACHINE_BACKUP"
+    stopped = []
+
+    def start():
+        raise DataError(detail, code=code)
+
+    session = SimpleNamespace(start=start, stop=lambda **_: stopped.append(True))
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
+    )
+    try:
+        exit_code = web_launcher.main(
+            ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
+        )
+    except DataError as error:
+        exit_code = error.failure.code
+    assert exit_code == 2, exit_code
+    output = capsys.readouterr().out
+    answer = {"status": "REFUSED", "failure_code": code, "detail": detail, "next_action": action}
+    assert json.loads(output) == answer
+    assert stopped == [True]
+    if kind == "extension":
+        log = tmp_path / "host.log"
+        child = _Heard(log, output, exit_code=2)
+        child.wait()
+        assert web_launcher._failed_start(tmp_path, child, output, log) == 2
+        assert json.loads(capsys.readouterr().out) == answer
+
+
+def _check_attached_stop_deadline(tmp_path, monkeypatch):
+    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+
+    tick = 10.0
+    spent = []
+
+    def drain(*, timeout=30.0):
+        nonlocal tick
+        spent.append(timeout)
+        tick += timeout
+        return None
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    def teardown(*, deadline=None):
+        spent.append(30.0 if deadline is None else max(0.0, deadline - tick))
+
+    session = SimpleNamespace(
+        dispatcher=SimpleNamespace(_begin_drain=drain),
+        start=interrupt,
+        stop=teardown,
+    )
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    monkeypatch.setattr(web_launcher.time, "monotonic", lambda: tick)
+    monkeypatch.setattr(
+        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
+    )
+    assert (
+        web_launcher.main(
+            ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
+        )
+        == 0
+    )
+    assert spent == [30.0, 0.0]
 
 
 @WINDOWS
@@ -262,7 +384,7 @@ raise SystemExit(entry.main(sys.argv[1:]))
                     line = stream.readline()
                     if line:
                         lines.append(line)
-                        if OPEN_THE_WORKBENCH in line:
+                        if line.startswith("Loopback only."):
                             ready.set()
                             return
                     else:
@@ -416,21 +538,52 @@ IDLE_TIME = SimpleNamespace(ticks=0.0, wall=datetime(2026, 10, 9, tzinfo=UTC))
 IDLE_CLOCK = ReplayClock(IDLE_TIME.wall, ticks=lambda: IDLE_TIME.ticks, wall=lambda: IDLE_TIME.wall)
 
 
-@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize(
+    ("held", "stop_form", "selection"),
+    [
+        pytest.param(False, None, "default", id="idle"),
+        pytest.param(True, None, "default", id="held"),
+        pytest.param(False, None, "off", id="environment-off"),
+        pytest.param(False, None, "legacy", id="legacy-off"),
+        pytest.param(None, "awake", "attached", id="attached-default"),
+        pytest.param(None, "bare", "flag", id="resident-flag-bare"),
+        pytest.param(None, "null", "flag", id="resident-flag-null"),
+        pytest.param(None, "awake", "flag", id="resident-flag-awake"),
+        pytest.param(None, "bare", "environment", id="resident-environment-bare"),
+        pytest.param(None, "null", "environment", id="resident-environment-null"),
+        pytest.param(None, "awake", "environment", id="resident-environment-awake"),
+    ],
+)
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize("live", [IDLE_CLOCK], indirect=True, ids=["idle-clock"])
 def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
-    live, monkeypatch, capsys, held, language
+    live, monkeypatch, capsys, held, stop_form, selection, language
 ):
+    from alphalattice.control.observation_runtime.policy import PRODUCT_OPERATION_SCHEMA
+    from alphalattice.control.observation_runtime.telemetry import process_metrics
     from alphalattice.control.product_host.composition import web_launcher
-    from alphalattice.interface.local_application import cli_contract, dispatcher
+    from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.data_layer import recall
+    from alphalattice.interface.local_application import cli, dispatcher
+    from alphalattice.interface.local_application.activity import ActivityReadQuery
+    from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json
 
     origin = live.dispatcher._last_needed
-    monkeypatch.setattr(IDLE_TIME, "ticks", 0.0)
+    start = IDLE_TIME.ticks  # the shared replay clock never runs back: a case counts from here
     monkeypatch.setattr(IDLE_TIME, "wall", datetime.now(UTC) + timedelta(days=30))
-    monkeypatch.setattr(dispatcher, "monotonic", lambda: origin + IDLE_TIME.ticks)
+    monkeypatch.setattr(dispatcher, "monotonic", lambda: origin + (IDLE_TIME.ticks - start))
     owner, ran = live.operations.automation, []
+    unloaded = []
+    unload = recall.close
+    lease = live.session.writer_lease
+
+    def mark_unload():
+        unloaded.append(IDLE_TIME.ticks - start)
+        unload()
+
+    monkeypatch.setattr(recall, "close", mark_unload)
+    monkeypatch.setattr(process_metrics, "resident_memory_pressure", lambda: False)
     if held:
         owner.hold(live.clock() + timedelta(hours=7), lambda: ran.append(1))
 
@@ -440,10 +593,69 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
         def set(self):
             self.stopped = True
 
+        def clear(self):
+            self.stopped = False
+
         def is_set(self):
             return self.stopped
 
         def wait(self, seconds):
+            if held is None:
+                self.turn += 1
+                if self.turn == 1:
+                    assert 0 < seconds <= 120
+                    IDLE_TIME.ticks += 120
+                    return False
+                if self.turn == 2:
+                    assert seconds is not None and 0 < seconds <= 1680
+                    assert not lease.held and not unloaded, seconds
+                    IDLE_TIME.ticks += 1680
+                    return False
+                expected_wait = 1.0 if selection == "attached" and os.name == "nt" else None
+                assert self.turn == 3 and seconds == expected_wait
+                assert unloaded == [1800]
+                assert not lease.held
+                assert _json(live, "/api/session")["workspace_id"] == live.workspace_id
+                assert lease.held
+                ownership = contextlib.nullcontext()
+                if stop_form != "awake":
+                    # The answer reaches this caller before its served request's scope ends;
+                    # that end is the idle signal the resident launcher itself waits on.
+                    served = threading.Event()
+                    live.dispatcher.watch_foreground_idle(served.set)
+                    assert served.wait(10)
+                    IDLE_TIME.ticks += 120
+                    assert live.trim_idle() and not lease.held
+                    ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
+                with ownership as other:
+                    # Use the same authenticated exchange used by an explicit or replacing stop.
+                    live.operations.stop_host = live.stop_host
+                    caller = LocalResearchClient(live.workspace)
+                    connection = caller.connection
+                    caller.connection = replace(connection, token="a" * 32)
+                    denied = caller.request({"operation": "HOST_STOP"})
+                    assert denied["refused"] == "local_web.external_token_invalid"
+                    assert not self.stopped
+                    caller.connection = connection
+                    document = {"operation": "HOST_STOP"}
+                    if stop_form == "null":
+                        document["task_id"] = None
+                    answer = caller.request(document)
+                    assert answer["status"] == "HOST_STOPPING"
+                    assert self.stopped
+                    if other is not None:
+                        assert other.held and not lease.held
+                    rows = live.activity.read(ActivityReadQuery(limit=200))["items"]
+                    requested, returned = [
+                        row["payload"]
+                        for row in rows
+                        if row["schema_kind"] == PRODUCT_OPERATION_SCHEMA
+                        and row["payload"].get("operation") == "HOST_STOP"
+                    ]
+                    assert requested["phase"] == "REQUESTED" and returned["phase"] == "RETURNED"
+                    assert requested["operation_ref"] == returned["operation_ref"]
+                    assert returned["status"] == "HOST_STOPPING"
+                return True
             assert seconds == 1
             if self.stopped:
                 return True
@@ -457,18 +669,27 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 assert ran == [1]
             return False
 
-    monkeypatch.setenv(web_launcher.LAUNCH_KEY_VARIABLE, "controlled-child-key")
+    if selection == "attached":
+        monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(web_launcher.LAUNCH_KEY_VARIABLE, "controlled-child-key")
     monkeypatch.setattr(web_launcher, "threading", SimpleNamespace(Event=Timer))
     monkeypatch.setattr(type(live), "from_workspace", lambda *a, **k: live)
     monkeypatch.setattr(type(live), "start", lambda self: live.url)
-    token = cli_contract.ANSWER_LANGUAGE.set(language)
-    try:
-        assert web_launcher.main(["--workspace", str(live.workspace), "--no-browser"]) == 0
-    finally:
-        cli_contract.ANSWER_LANGUAGE.reset(token)
+    monkeypatch.delenv("ALPHALATTICE_HOST_RESIDENT", raising=False)
+    if selection in {"off", "flag", "environment", "legacy"}:
+        monkeypatch.setenv(
+            "ALPHALATTICE_HOST_RESIDENT", "0" if selection in {"off", "flag"} else "1"
+        )
+    arguments = ["--lang", language, "--workspace", str(live.workspace), "serve", "--no-browser"]
+    if selection == "flag":
+        arguments.append("--resident")
+    if selection == "legacy":
+        arguments.append("--no-resident")
+    assert cli.main(arguments, serve=web_launcher.main) == 0
     words = runtime_json("config/registries/messages.json")["entries"]["host.idle"]["words"]
     sentence = words["zh-CN" if language == "zh" else "en"].format(seconds=900)
-    assert sentence in capsys.readouterr().out
+    assert (sentence in capsys.readouterr().out) == (held is not None)
     if language == "zh":
         assert any("\u4e00" <= ch <= "\u9fff" for ch in sentence)
     assert live.clock.phase_metadata()["clock_drift"]
@@ -527,13 +748,40 @@ def _end_turn_after(command: list[str], root: Path, temp: Path) -> str:
                     os.killpg(turn.pid, signal.SIGKILL)
 
 
-@pytest.mark.parametrize("workspace_state", ["cp1252", "timeout", "attached"])
+@pytest.mark.parametrize("workspace_state", ["cp1252", "timeout", "attached", "invalid-residency"])
 def test_a_detached_host_outlives_the_turn_that_started_it(
     tmp_path: Path, workspace_state: str, request, monkeypatch, capsys
 ) -> None:
     """A turn's end kills everything its launch started; the Host `serve --detach` started, on
     a new workspace or an initialized one, serves a later client until `host stop`, with its
     key in no log; a second launch is refused by name and leaves no log."""
+    if workspace_state == "invalid-residency":
+        from alphalattice.control.product_host.composition import entry, web_launcher
+
+        workspace = tmp_path / "new-workspace"
+        monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
+        monkeypatch.setattr(
+            web_launcher, "prepare_native_threads", lambda _: pytest.fail("Host startup reached")
+        )
+        arguments = ["--workspace", str(workspace), "--detach", "--no-browser"]
+        for launch, selected in (
+            (entry.main, [*arguments[:2], "serve", *arguments[2:]]),
+            (web_launcher.main, arguments),
+        ):
+            assert launch(selected) == 2
+            answer = json.loads(capsys.readouterr().out)
+            assert answer["failure_code"] == "local_web.host_resident_invalid"
+            assert "ALPHALATTICE_HOST_RESIDENT" in answer["detail"]
+            assert not workspace.exists()
+        publish_research_workspace_manifest(
+            workspace, ResearchWorkspaceManifest.research_only("turn")
+        )
+        observe_starts(monkeypatch, lambda *a, **k: pytest.fail("on-demand Host spawned"))
+        with pytest.raises(
+            local_client.LocalResearchClientError, match=r"local_web\.host_resident_invalid"
+        ):
+            local_client.attached(workspace)
+        return
     if workspace_state == "attached":
         from alphalattice.capabilities.domain_contracts import spawn
         from alphalattice.control.product_host.composition import web_launcher
@@ -557,15 +805,21 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         from alphalattice.capabilities.domain_contracts import spawn
         from alphalattice.control.product_host.composition import web_launcher
 
-        stopped = []
+        stopped, held = [], []
+
+        def detached(*_args, inherit, **_kwargs):  # a Host that never serves holds its pipe end
+            held.append(os.dup(inherit))
+            return SimpleNamespace(pid=42)
+
         monkeypatch.setattr(spawn, "stop_tree", stopped.append)
-        monkeypatch.setattr(spawn, "detached", lambda *a, **k: SimpleNamespace(pid=42))
+        monkeypatch.setattr(spawn, "detached", detached)
         monkeypatch.setattr(web_launcher, "READY_SECONDS", 0)
         monkeypatch.setattr(web_launcher.tempfile, "tempdir", str(tmp_path))
         args = SimpleNamespace(workspace=tmp_path, no_browser=True, port=0, stop_on_stdin=False)
         assert web_launcher._detach(args) == 2
         answer = json.loads(capsys.readouterr().out)
         assert stopped == [42]
+        os.close(held[0])  # as the stopped Host's end closes
         assert answer["detail"] == (
             "The Host did not become ready within 0 seconds and was stopped. "
             f"Its log is {next(tmp_path.glob('alphalattice-host-*.log'))}. "
@@ -577,7 +831,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
 
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
-        args = SimpleNamespace(workspace=tmp_path, no_browser=True, pid=1)
+        args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
             with TextIOWrapper(data, encoding="cp1252") as stream, redirect_stdout(stream):
@@ -618,7 +872,16 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     temp = tmp_path / "temp"
     temp.mkdir()
     lang = "zh" if workspace_state == "initialized" else "en"
-    launch = ["--lang", lang, "--workspace", str(workspace), "serve", "--no-browser", "--detach"]
+    launch = [
+        "--lang",
+        lang,
+        "--workspace",
+        str(workspace),
+        "serve",
+        "--no-browser",
+        "--detach",
+        "--no-resident",
+    ]
     launch[5:5] = ["--port", "0"]
     out = _end_turn_after(launch, root, temp)
     if out.startswith("{"):
@@ -632,7 +895,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert words["zh-CN" if lang == "zh" else "en"].format(seconds=900) in out
     started = out.splitlines()[0]  # plainly STARTED, with the workspace and the address
     assert started.startswith("STARTED") and str(workspace.resolve()) in started
-    assert out.rstrip().endswith(OPEN_THE_WORKBENCH)  # the step right after the launch
+    assert OPEN_THE_WORKBENCH not in out  # a person's serve: the agent's step stays in JSON
     key = out.split("key=", 1)[1].split("#", 1)[0]
     logs = list(temp.glob("alphalattice-host-*.log"))
     assert len(logs) == 1 and key not in logs[0].read_text(encoding="utf-8")
@@ -682,6 +945,147 @@ class _ExitedHost:
         pass
 
 
+class _Heard:
+    """A detached Host the launcher waits on: it writes ``words`` to its log as it ends,
+    ``delay`` seconds into the wait."""
+
+    pid = 4242
+
+    def __init__(self, log: Path, words: str, delay: float = 0.0, *, exit_code: int = 1) -> None:
+        self.log, self.words, self.delay, self.returncode = log, words, delay, None
+        self.exit_code = exit_code
+
+    def wait(self, timeout=None):
+        time.sleep(self.delay)
+        self.log.write_text(self.words, encoding="utf-8")
+        self.returncode = self.exit_code
+        return self.exit_code
+
+
+@pytest.mark.proves("product_host.a_detached_launch_hears_its_host_on_its_ready_pipe")
+@pytest.mark.parametrize(
+    "end",
+    ["byte", "exit", "silence", "lost", "late", "deadline", "observed", "held-same", "held-other"],
+)
+def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
+    end, tmp_path, monkeypatch, capsys
+) -> None:
+    """requirement: a detached launch's wait ends on its Host's ready byte or end, at its bound
+    only when the Host does neither; an ended Host is judged by the log it left at its end, and
+    the serving check, or a losing start's check of the serving Host, has only what is left."""
+    # A served start also relays its Host's line saying it observes its memory budget, and why.
+    from alphalattice.control.product_host.composition import web_launcher
+
+    if end in {"held-same", "held-other"}:
+        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end == "held-same")
+        return
+
+    reader, writer = os.pipe()
+    log = tmp_path / "host.log"
+    log.write_text("", encoding="utf-8")
+
+    def host() -> None:
+        if end in {"byte", "deadline", "observed"}:
+            os.write(writer, b"1")
+        if end != "silence":
+            os.close(writer)
+
+    timer = threading.Timer({"lost": 0.0, "late": 0.0, "deadline": 0.6}.get(end, 0.2), host)
+    timer.start()
+    began = time.monotonic()
+    if end in {"byte", "exit", "silence"}:
+        said = web_launcher._ready(reader, 0.6 if end == "silence" else 30.0)
+        assert said == {"byte": b"1", "exit": b""}.get(end)
+    else:
+        monkeypatch.setattr(web_launcher, "READY_SECONDS", 1.0)
+        monkeypatch.setattr(web_launcher.spawn, "stop_tree", lambda *_a, **_k: None)
+        asked: list[float] = []
+
+        class _Client:
+            def __init__(self, _workspace, timeout):
+                asked.append(timeout)
+
+            def request(self, _body, timeout=None):
+                asked.extend([] if timeout is None else [timeout])
+                return {"operation_fields": {"HOST_STOP": {}}} if end == "observed" else {}
+
+            def activity(self, limit):
+                raise local_client.LocalResearchClientError("local_client.service_not_running")
+
+        launch = "Portfolio Research workspace: http://127.0.0.1:1/"
+        words = runtime_json("config/registries/messages.json")["entries"]
+        observed = words["host.memory_observed"]["words"]["zh-CN"].format(
+            reason="spawn.cgroup_admission_unproved: no user cgroup manager"
+        )
+        if end in {"deadline", "observed"}:
+            log.write_text(f"{launch}\nLoopback only.\n{observed}\n", "utf-8")
+        if end != "lost":
+            monkeypatch.setattr(local_client, "LocalResearchClient", _Client)
+        # A late loser waits out most of the window before it ends with its lease line.
+        lost = _Heard(log, "workspace_runtime.writer_already_owned\n", 0.6 * (end == "late"))
+        arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True)
+        served = web_launcher._heard_from(arguments, lost, reader, log, "k")
+        out = capsys.readouterr().out
+        assert served == (0 if end == "observed" else 2), out
+        answer = {} if end == "observed" else json.loads(out)
+        if end == "observed":  # it serves: its launch line and its memory line are relayed
+            assert out.splitlines()[1:3] == [launch, observed], out
+        elif end == "lost":  # read after its end: the serving Host is verified, not called exited
+            assert answer["failure_code"] == "local_web.serving_host_unverified", answer
+        elif end == "late":  # it ended 0.6 s into a 1 s deadline: its check had what was left
+            assert answer["failure_code"] == "local_web.serving_host_unverified", answer
+            assert asked and max(asked) <= 0.5, asked
+            capsys.readouterr()
+            assert web_launcher._failed_start(tmp_path, lost, lost.words, log, 0.0) == 2
+            spent = json.loads(capsys.readouterr().out)  # nothing left: unverified, nothing checked
+            assert spent["cause"] == "local_web.detached_host_not_ready" and len(asked) == 1, spent
+        else:  # deadline: the byte came 0.6 s into a 1 s deadline; the check had what was left
+            assert answer["failure_code"] == "local_web.detached_host_not_ready", answer
+            assert asked and max(asked) <= 0.5, asked
+    elapsed = time.monotonic() - began
+    timer.join(5)
+    if end == "silence":
+        os.close(writer)  # the stopped Host's end
+    tick = time.get_clock_info("monotonic").resolution  # Windows' is about 16 ms
+    assert elapsed < 10 and (end != "silence" or elapsed >= 0.6 - tick), elapsed
+
+
+def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
+    """A held root names the authenticated Host even when it serves another workspace."""
+    from alphalattice.control.product_host.composition import web_launcher
+
+    serving = tmp_path / "serving"
+    requested = serving if same_workspace else tmp_path / "requested"
+    address = "http://127.0.0.1:41871/"
+    closed = []
+    monkeypatch.setattr(
+        web_launcher,
+        "resident_host",
+        lambda _: (
+            {"workspace": str(serving), "url": address},
+            SimpleNamespace(close=lambda: closed.append(True)),
+        ),
+        raising=False,
+    )
+    log = tmp_path / "host.log"
+    refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
+    host = _Heard(log, json.dumps(refused), exit_code=2)
+    host.wait()
+    assert web_launcher._failed_start(requested, host, host.words, log) == (
+        0 if same_workspace else 2
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert answer.get("address") == address and answer["workspace"] == str(serving.resolve())
+    assert answer["next_action"] == (
+        "USE_THE_SERVING_HOST"
+        if same_workspace
+        else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+    )
+    assert closed == [True]
+    if not same_workspace:
+        assert answer["failure_code"] == refused["failure_code"]
+
+
 def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace:
     """Record the launcher's detached spawns, and fake Windows' job reads for the escape.
 
@@ -689,13 +1093,15 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
     """
     from alphalattice.control.product_host.composition import web_launcher
 
-    record = SimpleNamespace(spawned=[], flags=[], fault_handlers=[])
+    record = SimpleNamespace(spawned=[], flags=[], fault_handlers=[], outputs=None)
 
     def spawn(native, *args, **kwargs):
         if web_launcher.LAUNCH_KEY_VARIABLE not in kwargs.get("env", {}):
             return native(*args, **kwargs)  # any other child runs as it would
         if "alphalattice.control.product_host.composition.web_launcher" in args[0]:
             record.fault_handlers.append(kwargs["env"].get("PYTHONFAULTHANDLER"))
+        if record.outputs is not None:
+            record.outputs.callback(os.close, os.dup(kwargs["stdout"].fileno()))
         record.flags.append(kwargs.get("creationflags", 0))
         if real:
             # Started without breakaway: a runner whose Job forbids it still owns the child.
@@ -751,8 +1157,12 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
 ):
     """Detached refusals keep ownership checks and offer the agent panel before a person act."""
     from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.interface.local_application import retrieval_environment
     from alphalattice.interface.local_application.cli import main
 
+    monkeypatch.setattr(
+        retrieval_environment, "declared_environment", lambda: tmp_path / "retrieval-runtime"
+    )
     monkeypatch.setenv("ALPHALATTICE_TERMINAL_PANEL_HOST", panel_host or "")
     for name in ("TEMP", "TMP", "TMPDIR"):
         monkeypatch.setenv(name, str(tmp_path))
@@ -797,21 +1207,137 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
     record.write_text("{}", encoding="utf-8")
     assert web_launcher._workspace_refusal(taken) is None
     record.unlink()
-    with monkeypatch.context() as escaping:
-        escaping.setattr(
-            local_client.LocalResearchConnection,
-            "path",
-            lambda _: (_ for _ in ()).throw(local_client.LocalResearchClientError("escapes")),
-        )
-        assert web_launcher._workspace_refusal(taken) is None
     # A folder no Host can serve is named before any launch, with no command that could not work.
+    foreign_budget = taken / "runtime/execution/cpu-budget.json"
+    foreign_budget.parent.mkdir(parents=True, exist_ok=True)
+    foreign_budget.write_text("not a CPU budget", encoding="utf-8")
     assert main(launch, serve=web_launcher.main) == 2
     refused = json.loads(capsys.readouterr().out)
     assert refused["failure_code"] == "research_workspace.nonempty_manifest_absent"
     assert refused["workspaces"] == [str(beside.resolve())]
     assert "terminal_command" not in refused and not spawns.flags
+    if real:
+        from alphalattice.control.product_host.composition import entry
+
+        assert main(launch, serve=entry.serve) == 2
+        assert json.loads(capsys.readouterr().out) == refused
+
+        import sqlite3
+
+        from alphalattice.foundation.data_layer import history
+        from tests.portfolio_strategy_lab.cli_support import SCRIPT, cli_environment
+
+        legacy = tmp_path / "earlier"
+        legacy.mkdir()
+        manifest = legacy / "research-workspace.json"
+        manifest.write_text('{"manifest_schema":"research-workspace-manifest"}', encoding="utf-8")
+        data = tmp_path / "earlier-data"
+        log = data / "machine" / "log.sqlite"
+        log.parent.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(log)) as database:
+            database.execute("PRAGMA user_version = 16")  # the 0.2.9 archive
+            database.execute("PRAGMA journal_mode = WAL")
+        before = manifest.read_bytes(), log.read_bytes()
+        command = ["--workspace", str(legacy), "serve", "--no-browser"]
+        result = spawn.run(
+            [sys.executable, str(SCRIPT), *command, "--detach"],
+            env={**cli_environment(), "ALPHALATTICE_DATA_ROOT": str(data)},
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert result.returncode == 2, result.stderr
+        refused = json.loads(result.stdout)
+        assert refused["failure_code"] == "research_workspace.manifest_before_blake3"
+        assert refused["next_action"] == "START_A_NEW_WORKSPACE"
+        assert "fresh data root" in refused["detail"]
+        assert (manifest.read_bytes(), log.read_bytes()) == before
+        with history.own_root(data):
+            # The machine root refuses before an empty workspace can be initialized.
+            assert main(["--workspace", str(tmp_path / "fresh"), "serve"], serve=entry.serve) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "data_layer.schema_mismatch"
+        assert refused["next_action"] == "USE_THE_ORIGINAL_RELEASE_OR_START_A_FRESH_DATA_ROOT"
+        assert "fresh data root" in refused["detail"]
+        assert list(legacy.iterdir()) == [manifest]
+        assert list(data.iterdir()) == [log.parent] and list(log.parent.iterdir()) == [log]
+        assert log.read_bytes() == before[1] and not (tmp_path / "fresh").exists()
+
+        relocating = tmp_path / "relocating"
+        gone = tmp_path / "gone"
+        workspace_manifest = ResearchWorkspaceManifest.research_only("relocating").model_copy(
+            update={"data_root": str(gone)}
+        )
+        saved = publish_research_workspace_manifest(relocating, workspace_manifest)
+        original = saved.read_bytes()
+        location = ["--workspace", str(relocating)]
+
+        with history.own_root(data):
+            assert entry.main([*location, "serve", "--no-browser"]) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "data_layer.schema_mismatch"
+        assert saved.read_bytes() == original
+
+        replacement = tmp_path / "replacement"
+        with history.own_root(replacement):
+            assert entry.main([*location, "schema", "show", "WORKSPACE_SHOW"]) == 0
+        capsys.readouterr()
+        moved = json.loads(saved.read_bytes())
+        assert moved["data_root"] == str(replacement.resolve())
+        assert moved["manifest_hash"] == workspace_manifest.manifest_hash
+
+        replacement.mkdir(exist_ok=True)
+        chinese = ["--lang", "zh", *location, "workspace", "show"]
+        conflict = "research_workspace.data_root_conflict"
+        missing = "research_workspace.data_root_missing"
+        messages = runtime_json("config/registries/messages.json")["entries"]
+        with monkeypatch.context() as command:
+
+            def invoke(line, *, forwarded):
+                command.setattr(sys, "argv", ["alphalattice", *line])
+                return entry.main() if forwarded else entry.main(line)
+
+            for forwarded in (False, True):
+                with history.own_root(tmp_path / "conflicting"):
+                    plain = [*chinese[:-2], "schema", "show", "WORKSPACE_SHOW"]
+                    assert invoke(plain, forwarded=forwarded) == 0
+                    capsys.readouterr()
+                    wrong = ["--data-root", str(tmp_path / "conflicting"), *chinese]
+                    assert invoke(wrong, forwarded=forwarded) == 2
+                refused = json.loads(capsys.readouterr().out)
+                assert refused["failure_code"] == conflict
+                assert refused["recorded_data_root"] == str(replacement)
+                assert "required_options" not in refused
+                expected = messages[conflict + ".detail"]["words"]["zh-CN"]
+                assert refused["detail"] == expected.format(
+                    root=replacement, option="`--workspace`"
+                )
+                replacement.rmdir()
+                command.delenv("ALPHALATTICE_DATA_ROOT", raising=False)
+                assert invoke(chinese, forwarded=forwarded) == 2
+                refused = json.loads(capsys.readouterr().out)
+                assert refused["failure_code"] == missing
+                assert refused["detail"] == messages[missing + ".detail"]["words"]["zh-CN"].format(
+                    root=replacement, option="--data-root <absolute-folder>"
+                )
+                replacement.mkdir()
+    foreign_budget.unlink()
+    with monkeypatch.context() as escaping:
+        escaping.setattr(
+            web_launcher,
+            "connection_path",
+            lambda _: (_ for _ in ()).throw(ValueError("escapes")),
+        )
+        assert web_launcher._workspace_refusal(taken) is None
     (taken / "research-workspace.json").write_text("not a manifest", encoding="utf-8")
-    assert main(launch, serve=web_launcher.main) == 2
+    with contextlib.ExitStack() as outputs:
+        if sys.platform == "win32" and (escape, lang, panel_host) == ("denied", "en", None):
+            spawns.outputs = outputs
+            outputs.callback(setattr, spawns, "outputs", None)
+        try:
+            assert main(launch, serve=web_launcher.main) == 2
+        except PermissionError as failure:
+            pytest.fail(f"The refused launch obscured its answer: {failure}", pytrace=False)
     exited = json.loads(capsys.readouterr().out)
     if escape == "escaped" or os.name != "nt":
         assert exited["failure_code"] == "local_web.detached_host_exited"
@@ -825,6 +1351,22 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 child = web_launcher._spawn_detached([_PYTHON, "-c", host], written, "k")
             assert child.wait(timeout=60) == 0
             assert log.read_text(encoding="utf-8").split() == ["False"]
+            from alphalattice.kernel.config import Change, override
+
+            def premature():
+                raise AssertionError("The gated child entered serving after EOF")
+
+            handoff = dict.fromkeys(
+                (web_launcher.LAUNCH_KEY_VARIABLE, web_launcher.READY_VARIABLE), "73"
+            )
+            with override(Change("detached-child", handoff)), monkeypatch.context() as patch:
+                patch.setattr(web_launcher, "served_process", premature)
+                patch.setattr(sys, "stdin", StringIO(""))
+                args = ["--workspace", str(taken)]
+                status = web_launcher.main(
+                    args, own_process_tree=True, native_threads_prepared=True
+                )
+                assert status == 2
     else:
         assert exited["failure_code"] == "local_web.detached_breakaway_denied"
         assert exited["launch_context"] == {
@@ -853,8 +1395,15 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         assert Path(command[0]).stem.casefold() == "alphalattice"
         resolved = shutil.which(command[0])
         assert resolved and Path(resolved).is_file()
+        assert "terminal_environment" not in exited
         if escape == "denied" and lang == "en" and panel_host == "codex":
+            from alphalattice.control.product_host.composition import entry
+            from alphalattice.control.product_host.composition.research_workspace import (
+                initialize_research_workspace,
+            )
+            from alphalattice.foundation.data_layer import history
             from alphalattice.interface.local_application import native_setup
+            from alphalattice.kernel.config import DATA_ROOT_ENV
 
             marker = native_setup.ROOT / ".codex" / native_setup.PROJECT_DECLARATION_NAME
 
@@ -864,6 +1413,46 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             monkeypatch.setattr(native_setup, "declare_project", deny_declaration)
             configured = native_setup._configure("codex", taken)
             assert configured["next_commands"]["serve"] == exited["terminal_command"]
+
+            fresh = tmp_path / "unbound"
+            selected = tmp_path / "selected data"
+            terminal_default = tmp_path / "terminal default"
+            manifest = fresh / "research-workspace.json"
+            with monkeypatch.context() as terminal:
+                terminal.setattr(entry, "serve", web_launcher.main)
+                with history.own_root(terminal_default):
+                    assert (
+                        entry.main(
+                            [
+                                "--data-root",
+                                str(selected),
+                                "--workspace",
+                                str(fresh),
+                                "serve",
+                                "--no-browser",
+                                "--detach",
+                            ]
+                        )
+                        == 2
+                    )
+                handoff = json.loads(capsys.readouterr().out)
+                assert handoff["failure_code"] == exited["failure_code"]
+                assert not manifest.exists()
+                retry = handoff["terminal_command"]
+                assert "--data-root" not in retry
+                environment = handoff.get("terminal_environment", {})
+
+                def initialize(arguments: list[str]) -> int:
+                    workspace = Path(arguments[arguments.index("--workspace") + 1])
+                    initialize_research_workspace(workspace)
+                    return 0
+
+                terminal.setattr(entry, "serve", initialize)
+                with history.own_root(Path(environment.get(DATA_ROOT_ENV, terminal_default))):
+                    assert entry.main(retry[1:]) == 0
+            assert json.loads(manifest.read_text("utf-8"))["data_root"] == str(selected.resolve())
+            assert environment == {DATA_ROOT_ENV: str(selected.resolve())}
+            assert "terminal_environment" in handoff["detail"]
         assert not list(tmp_path.glob("alphalattice-host-*.log"))
     assert spawns.fault_handlers and all(value == "1" for value in spawns.fault_handlers)
     assert spawns.spawned and all(child.poll() is not None for child in spawns.spawned)

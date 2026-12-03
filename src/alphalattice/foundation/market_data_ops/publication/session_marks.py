@@ -35,7 +35,10 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_hash_with_row_lists,
+    canonical_row_hashes,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
@@ -43,9 +46,14 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    identity_blake3,
+    tagged_blake3,
+)
 
-_HASH = r"^[0-9a-f]{64}$"
+_HASH = BLAKE3_PATTERN
 
 SESSION_MARK_FORMULA_IDENTITY: Final = (
     "close_split_adjusted / open_split_adjusted - 1, within one session"
@@ -326,7 +334,7 @@ class SessionMarkSurface(BaseModel):  # type: ignore[misc]
         consumer binds this and a replay reopens exactly the surface the binding
         names instead of whatever the directory happens to hold.
         """
-        return f"manifests/{self.surface_hash}.json"
+        return f"manifests/{blake3_filename(self.surface_hash)}.json"
 
 
 def _seal[ContractT: BaseModel](
@@ -366,22 +374,19 @@ def _mark_schema() -> pa.Schema:
     )
 
 
-def _row_identities(ordered: pa.Table) -> list[str]:
+def _row_identities(ordered: pa.Table) -> pa.Array:
     """Each row's identity -- the canonical hash of its identity columns -- from the columns."""
-    return canonical_row_hashes(ordered.select(list(_ROW_IDENTITY_COLUMNS)))
+    return pa.array(
+        canonical_row_hashes(ordered.select(list(_ROW_IDENTITY_COLUMNS))), type=pa.string()
+    )
 
 
-def _chunk_identity(ordered: pa.Table, identities: Sequence[str]) -> str:
+def _chunk_identity(ordered: pa.Table, identities: pa.Array) -> str:
     """Hash the chunk's ``(session, listing, row identity)`` triples."""
-    sessions = [str(value) for value in ordered.column("session_date").to_pylist()]
-    listings = [str(value) for value in ordered.column("listing_id").to_pylist()]
-    return str(
-        canonical_hash(
-            {
-                "schema": _SCHEMA_ID,
-                "rows": tuple(zip(sessions, listings, identities, strict=True)),
-            }
-        )
+    return canonical_hash_with_row_lists(
+        {"schema": _SCHEMA_ID},
+        key="rows",
+        table=ordered.select(["session_date", "listing_id"]).append_column("row_hash", identities),
     )
 
 
@@ -391,7 +396,7 @@ def _metadata_identity(metadata: Mapping[bytes, bytes]) -> str:
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
-    return identity_sha256(serialized).hexdigest()
+    return tagged_blake3(identity_blake3(serialized))
 
 
 class SessionMarkArtifactStore:
@@ -413,10 +418,10 @@ class SessionMarkArtifactStore:
         self._capacity = capacity
 
     def _chunk_path(self, content_hash: str) -> Path:
-        return self.root / "chunks" / f"{content_hash}.parquet"
+        return self.root / "chunks" / f"{blake3_filename(content_hash)}.parquet"
 
     def _manifest_path(self, surface_hash: str) -> Path:
-        return self.root / "manifests" / f"{surface_hash}.json"
+        return self.root / "manifests" / f"{blake3_filename(surface_hash)}.json"
 
     def _publish_bytes(self, target: Path, content: bytes) -> None:
         if target.exists():
@@ -432,12 +437,12 @@ class SessionMarkArtifactStore:
     @staticmethod
     def chunk_uri(content_hash: str) -> str:
         """Return the canonical relative URI for a chunk hash."""
-        return f"chunks/{content_hash}.parquet"
+        return f"chunks/{blake3_filename(content_hash)}.parquet"
 
     @staticmethod
     def manifest_uri(surface_hash: str) -> str:
         """Return the canonical relative URI for a surface manifest."""
-        return f"manifests/{surface_hash}.json"
+        return f"manifests/{blake3_filename(surface_hash)}.json"
 
     def publish_chunk(self, table: pa.Table) -> SessionMarkChunk:
         """Seal a sorted mark block, publish it and verify its stored bytes."""
@@ -447,8 +452,8 @@ class SessionMarkArtifactStore:
         if ordered.num_rows == 0:
             raise SessionMarkError("market_data_ops.session_mark_chunk_empty")
         identities = _row_identities(ordered)
-        sessions = tuple(dict.fromkeys(ordered.column("session_date").to_pylist()))
-        listings = tuple(dict.fromkeys(ordered.column("listing_id").to_pylist()))
+        sessions = ordered["session_date"]
+        listings = pc.unique(ordered["listing_id"])
         content_hash = _chunk_identity(ordered, identities)
         target = self._chunk_path(content_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -461,7 +466,7 @@ class SessionMarkArtifactStore:
             sealed = pa.Table.from_arrays(
                 [
                     *(ordered.column(name) for name in _ROW_IDENTITY_COLUMNS),
-                    pa.array(identities, type=pa.string()),
+                    identities,
                 ],
                 # Built against the declared schema rather than by appending a
                 # column: an appended one is nullable, and a file written with a
@@ -474,9 +479,9 @@ class SessionMarkArtifactStore:
             content = buffer.getvalue().to_pybytes()
             self._publish_bytes(target, content)
         chunk = SessionMarkChunk(
-            first_session=sessions[0],
-            last_session=sessions[-1],
-            session_count=len(sessions),
+            first_session=sessions[0].as_py(),
+            last_session=sessions[-1].as_py(),
+            session_count=len(pc.unique(sessions)),
             listing_count=len(listings),
             row_count=ordered.num_rows,
             content_hash=content_hash,
@@ -526,12 +531,17 @@ class SessionMarkArtifactStore:
         # ratio of the two prices beside it -- the division and subtraction
         # are the same two IEEE operations whether the engine or Python runs
         # them, so the equality is exact.
-        row_hashes = ordered.column("row_hash").to_pylist()
-        if _row_identities(ordered) != row_hashes:
+        row_hashes = ordered["row_hash"].combine_chunks()
+        if not _row_identities(ordered).equals(row_hashes):
             raise SessionMarkError("market_data_ops.session_mark_chunk_tampered")
-        session_column = ordered.column("session_date").to_pylist()
-        listing_column = ordered.column("listing_id").to_pylist()
-        if len(dict.fromkeys(zip(session_column, listing_column, strict=True))) != len(row_hashes):
+        session_column = ordered["session_date"]
+        listing_column = ordered["listing_id"]
+        adjacent_pairs = ordered.num_rows - 1
+        repeated = pc.and_(
+            pc.equal(session_column.slice(1), session_column.slice(0, adjacent_pairs)),
+            pc.equal(listing_column.slice(1), listing_column.slice(0, adjacent_pairs)),
+        )
+        if pc.any(repeated).as_py():
             raise SessionMarkError("market_data_ops.session_mark_row_duplicated")
         opened = ordered.column("open_split_adjusted")
         closed = ordered.column("close_split_adjusted")
@@ -546,13 +556,12 @@ class SessionMarkArtifactStore:
             )
         ).as_py():
             raise SessionMarkError("market_data_ops.session_mark_row_not_the_formula")
-        sessions = tuple(dict.fromkeys(cast(list[date], session_column)))
-        listings = tuple(dict.fromkeys(str(value) for value in listing_column))
+        listings = pc.unique(listing_column)
         if (
             _chunk_identity(ordered, row_hashes) != chunk.content_hash
-            or sessions[0] != chunk.first_session
-            or sessions[-1] != chunk.last_session
-            or len(sessions) != chunk.session_count
+            or session_column[0].as_py() != chunk.first_session
+            or session_column[-1].as_py() != chunk.last_session
+            or len(pc.unique(session_column)) != chunk.session_count
             or len(listings) != chunk.listing_count
         ):
             raise SessionMarkError("market_data_ops.session_mark_chunk_tampered")
@@ -617,8 +626,8 @@ class SessionMarkArtifactStore:
         # validator holds (it refuses overlapping chunk ranges, and
         # ``resolve_chunk`` refuses a repeated ``(session, listing)`` inside
         # one block), kept as the second layer.
-        session_positions = {session: index for index, session in enumerate(sessions)}
-        listing_positions = {listing: index for index, listing in enumerate(listing_ids)}
+        session_axis = pa.array(sessions, type=pa.date32())
+        listing_axis = pa.array(listing_ids, type=pa.string())
         grid: npt.NDArray[np.float64] = np.full(
             (len(sessions), len(listing_ids)), np.nan, dtype=np.float64
         )
@@ -630,22 +639,12 @@ class SessionMarkArtifactStore:
                 self.resolve_chunk(chunk),
                 columns=["session_date", "listing_id", "intraday_simple_return"],
             )
-            row_positions: npt.NDArray[np.int64] = np.fromiter(
-                (
-                    session_positions.get(session, -1)
-                    for session in table.column("session_date").to_pylist()
-                ),
-                dtype=np.int64,
-                count=table.num_rows,
-            )
-            column_positions: npt.NDArray[np.int64] = np.fromiter(
-                (
-                    listing_positions.get(listing, -1)
-                    for listing in table.column("listing_id").to_pylist()
-                ),
-                dtype=np.int64,
-                count=table.num_rows,
-            )
+            row_positions = pc.fill_null(
+                pc.index_in(table["session_date"], value_set=session_axis), -1
+            ).to_numpy()
+            column_positions = pc.fill_null(
+                pc.index_in(table["listing_id"], value_set=listing_axis), -1
+            ).to_numpy()
             selected = (row_positions >= 0) & (column_positions >= 0)
             rows, columns = row_positions[selected], column_positions[selected]
             if filled[rows, columns].any():
@@ -672,19 +671,17 @@ def publish_market_session_marks(
 ) -> SessionMarkSurface:
     """Publish the local-bar projection shared by research and Campaign consumers."""
     bars_by_listing: dict[str, tuple[ProjectedBar, ...]] = {}
-    raw_by_listing = market.raw_bars_by_listing(
-        listing_ids, start=sessions[0], through=sessions[-1]
+    raw_by_listing = market.raw_bar_tables(
+        dict.fromkeys(listing_ids, sessions[0]), through=sessions[-1]
     )
-    if not all(raw_by_listing.values()):
+    if any(not bars.num_rows for bars in raw_by_listing.values()):
         raise SessionMarkError("market_data_ops.session_mark_source_absent")
     actions_by_listing = market.actions_by_listing(listing_ids)
     for listing in listing_ids:
         raw = raw_by_listing[listing]
-        actions = tuple(
-            v
-            for v in actions_by_listing[listing]
-            if raw[0].session_date <= v.effective_date <= raw[-1].session_date
-        )
+        axis = raw.column("session_date")
+        start, end = axis[0].as_py(), axis.slice(raw.num_rows - 1)[0].as_py()
+        actions = tuple(v for v in actions_by_listing[listing] if start <= v.effective_date <= end)
         projected = project_research_series(
             raw, actions, daily_price_basis=manifest.profile.daily_price_basis
         )

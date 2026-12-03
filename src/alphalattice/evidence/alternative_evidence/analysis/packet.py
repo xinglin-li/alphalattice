@@ -24,8 +24,10 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import NamedTuple
 
+from pydantic import ValidationError
+
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import identity_sha256
+from alphalattice.kernel.identity import identity_blake3
 
 from ..contracts import (
     AlternativeEvidenceClass,
@@ -55,6 +57,7 @@ from .contracts import (
     CandidateFrontier,
     ComparisonBindingRecord,
     EvidenceNeedRecord,
+    EvidenceNeedRefusalRecord,
     EvidenceQueryRecord,
     EvidenceSpanGroup,
     EvidenceTopic,
@@ -70,6 +73,7 @@ from .contracts import (
     TableViewRecord,
     TableViewRefusalRecord,
     TopicRoutingRecord,
+    TypedDisclosureAmendmentScope,
     TypedDisclosureField,
     TypedDisclosureInstance,
     TypedDisclosureObservation,
@@ -83,6 +87,7 @@ from .disclosures import (
     DraftObservation,
     TypedDisclosureState,
     definitions_hash,
+    effective_observations,
     extract_document,
 )
 from .events import (
@@ -150,8 +155,9 @@ class EvidenceQuery:
     resolution and routine-event families)."""
 
 
-EVIDENCE_QUERY_PROGRAM_ID = "alternative-evidence.query-program.v3"
-"""v3: the obligation's two checks are asked, not one. Each topic keeps its
+EVIDENCE_QUERY_PROGRAM_ID = "alternative-evidence.query-program.v4"
+"""v4 keeps a scoped residual inside its named ranges and orders lexical cutoff ties
+by the durable chunk rowid. The v3 obligation's two checks are still asked. Each topic keeps its
 focused adverse-event question and gains one or two *state* questions for the
 topic's compliance, resolution and routine-event families; each query's best
 twenty per issuer is read twelve deep per filing; same-filing hits whose whole
@@ -751,16 +757,28 @@ def select_typed_disclosures(
     drafts: list[tuple[str, DraftObservation, list[DraftInstance]]] = []
     skipped = 0
     issuers_with_periodic: set[str] = set()
-    for document in documents:
-        extraction = extract_document(document.text, document.structure)
+    filings = []
+    amendment_scopes: list[TypedDisclosureAmendmentScope] = []
+    for document, reference in zip(documents, session.document_set.documents, strict=True):
+        sec_filing = reference.source_name == "SEC_EDGAR"
+        extraction = extract_document(
+            document.text, document.structure, sec_amendment_scope=sec_filing
+        )
         if not extraction.observations:
             skipped += 1
             continue
         issuers_with_periodic.add(document.entity_id)
-        for draft in extraction.observations:
-            if draft.state is TypedDisclosureState.NOT_APPLICABLE:
-                continue
-            drafts.append((document.document_id, draft, list(draft.instances)))
+        filings.append((document, reference, extraction))
+        if sec_filing and document.document_type.endswith("/A"):
+            amendment_scopes.append(
+                TypedDisclosureAmendmentScope(
+                    document_handle=document.document_handle,
+                    revision_label=document.revision_label,
+                    declared_sections=extraction.amendment_scope,
+                )
+            )
+    for document, draft in effective_observations(filings):
+        drafts.append((document.document_id, draft, list(draft.instances)))
     # Spans are issued in two passes under the session's typed budget --
     # every observation's assertions document by document, then the
     # inspected scopes of the non-extracted observations; what the budget
@@ -918,6 +936,7 @@ def select_typed_disclosures(
         span_handles=tuple(ordered_handles),
         read_call_count=session.typed_span_read_count,
         issuers_without_periodic_filing=issuers[:8],
+        amendment_scopes=tuple(amendment_scopes[:96]),
     )
     return record, tuple(spans)
 
@@ -1288,7 +1307,61 @@ def select_matter_evidence(
     if not 0 <= allowance_reserve < allowance:
         raise ValueError("alternative_evidence.matter_allowance_reserve_invalid")
     allowance -= allowance_reserve
-    inspected, needs_by_document, skipped = inventory
+    inspected, inventoried, skipped = inventory
+    need_records: list[EvidenceNeedRecord] = []
+    need_refusals: list[EvidenceNeedRefusalRecord] = []
+
+    def record_need(
+        document: InspectedDocument,
+        need: EvidenceNeed,
+        status: str,
+        handle: str | None,
+        detail: str,
+        *,
+        target_state: str | None = None,
+        before_allocation: bool = False,
+    ) -> bool:
+        try:
+            record = _need_record(document, need, status, handle, detail, target_state=target_state)
+        except ValidationError as error:
+            failure = error.errors(include_url=False, include_input=False)[0]
+            cause = failure.get("ctx", {}).get("error")
+            location = failure["loc"]
+            invariant = getattr(cause, "invariant", location[0] if location else failure["type"])
+            need_refusals.append(
+                EvidenceNeedRefusalRecord(
+                    document_handle=document.document_handle,
+                    issuer=document.entity_id,
+                    kind=need.kind[:32],
+                    part=need.part,
+                    character_start=need.character_start,
+                    character_end=need.character_end,
+                    invariant=str(invariant)[:80],
+                )
+            )
+            return False
+        if not before_allocation:
+            need_records.append(record)
+        return True
+
+    # Only a need the receipt can represent can enter the plan or deliver a reference.
+    needs_by_document = dict(inventoried)
+    for filing_key, filing in inventoried.items():
+        valid = tuple(
+            need
+            for need in filing.needs
+            if record_need(
+                inspected[filing_key],
+                need,
+                "PENDING_ALLOWANCE",
+                None,
+                "",
+                target_state="LOCATED" if need.kind == "REFERENCE" else None,
+                before_allocation=True,
+            )
+        )
+        if len(valid) != len(filing.needs):
+            needs_by_document[filing_key] = replace(filing, needs=valid)
     documents = tuple(needs_by_document.values())
     # An exact repeat's earlier copy is served by the later unit's reading:
     # the need it is passed over as, by the later need at the same part.
@@ -1347,10 +1420,9 @@ def select_matter_evidence(
         """
         for handle, d_start, d_end, window in delivered.get(document_key, []):
             if d_start <= start and end <= d_end:
-                own = any(
-                    n.character_start == start and n.character_end == end for n in window.needs
+                shared = len(window.needs) != 1 or (
+                    window.needs[0].character_start != start or window.needs[0].character_end != end
                 )
-                shared = len(window.needs) > 1 or not own
                 return handle, shared
         return None
 
@@ -1573,8 +1645,8 @@ def select_matter_evidence(
         )
     reference_spans: list[AlternativeEvidenceResolvedSpan] = []
     searches = 0
-    need_records: list[EvidenceNeedRecord] = []
-    statuses: dict[tuple[str, int | None, int | None, str], tuple[str, str | None]] = {}
+    delivered_needs: dict[tuple[str, int | None, int | None, str], str] = {}
+
     for filing in documents:
         for need in filing.needs:
             need_window = need.window
@@ -1598,33 +1670,28 @@ def select_matter_evidence(
                 handle, shared = found
                 status = "PROVIDED_SHARED" if shared else "PROVIDED"
                 detail = need.detail
-            statuses[(need.document_key, need.character_start, need.character_end, need.kind)] = (
+            recorded = record_need(
+                inspected[need.document_key],
+                need,
                 status,
                 handle,
+                detail,
+                # A located heading outside the regions is its own window.
+                target_state=(
+                    None
+                    if need.kind != "REFERENCE"
+                    else ("DELIVERED" if handle is not None else "LOCATED")
+                ),
             )
-            need_records.append(
-                _need_record(
-                    inspected[need.document_key],
-                    need,
-                    status,
-                    handle,
-                    detail,
-                    # A located heading outside the regions is its own window:
-                    # delivered when read, located otherwise.
-                    target_state=(
-                        None
-                        if need.kind != "REFERENCE"
-                        else ("DELIVERED" if handle is not None else "LOCATED")
-                    ),
-                )
-            )
+            if recorded and handle is not None:
+                delivered_needs[_need_key(need)] = handle
     for filing in documents:
         for need in filing.needs:
             if need.priority != 0:
                 continue
             document_record = inspected[need.document_key]
             if need.kind == "QUALIFICATION":
-                statement = statuses.get(
+                statement = delivered_needs.get(
                     (
                         need.document_key,
                         need.character_start,
@@ -1632,21 +1699,15 @@ def select_matter_evidence(
                         "REGION_STATEMENT",
                     )
                 )
-                if statement is not None and statement[1] is not None:
-                    need_records.append(
-                        _need_record(
-                            document_record, need, "PROVIDED_SHARED", statement[1], need.detail
-                        )
-                    )
+                if statement is not None:
+                    record_need(document_record, need, "PROVIDED_SHARED", statement, need.detail)
                 else:
-                    need_records.append(
-                        _need_record(
-                            document_record,
-                            need,
-                            "PENDING_ALLOWANCE",
-                            None,
-                            f"{need.detail}; the statement was not delivered",
-                        )
+                    record_need(
+                        document_record,
+                        need,
+                        "PENDING_ALLOWANCE",
+                        None,
+                        f"{need.detail}; the statement was not delivered",
                     )
                 continue
             target = need.target
@@ -1745,9 +1806,7 @@ def select_matter_evidence(
                     detail = f"{need.detail}; one bounded search found nothing in the filing"
             elif target.kind == "UNLOCATED":
                 detail = f"{need.detail}; not located by structure, no search spent"
-            need_records.append(
-                _need_record(document_record, need, status, handle, detail, target_state=state)
-            )
+            record_need(document_record, need, status, handle, detail, target_state=state)
     read_by_document: dict[str, list[MatterWindowRecord]] = {}
     for record in window_records:
         read_by_document.setdefault(record.document_handle, []).append(record)
@@ -1757,9 +1816,10 @@ def select_matter_evidence(
         matter_planned: dict[str, int] = {}
         matter_read: dict[str, int] = {}
         for need in needs.needs:
+            # Region parts enter filing coverage. Only named matters enter this tally.
             if need.kind in {"LEAD", "CONTINUATION"} and need.matter_handle is not None:
                 matter_planned[need.matter_handle] = matter_planned.get(need.matter_handle, 0) + 1
-                if statuses.get(_need_key(need), ("PENDING_ALLOWANCE", None))[1] is not None:
+                if _need_key(need) in delivered_needs:
                     matter_read[need.matter_handle] = matter_read.get(need.matter_handle, 0) + 1
         document_records.append(
             _litigation_document(
@@ -1801,6 +1861,7 @@ def select_matter_evidence(
         read_source_bytes=sum(r.source_bytes for r in read_records),
         pending_source_bytes=sum(r.source_bytes for r in pending_records),
         needs=tuple(need_records[:1024]),
+        need_refusals=tuple(need_refusals[:1024]),
     )
     trace = MatterEvidenceTrace(
         documents=documents,
@@ -1888,6 +1949,7 @@ def _need_record(
         document_handle=document.document_handle,
         matter_handle=need.matter_handle,
         kind=need.kind,
+        part=need.part if need.kind in {"REGION_STATEMENT", "QUALIFICATION"} else 1,
         status=status,
         character_start=need.character_start,
         character_end=need.character_end,
@@ -2998,6 +3060,7 @@ def litigation_matter_summary(
     if matters is None:
         return None
     pending = [w for w in matters.windows if w.status == "PENDING"]
+    need_summary_limit = _MATTER_NEXT_READS * 4
     return {
         "rules_id": matters.rules_id,
         "allowance": {
@@ -3091,12 +3154,23 @@ def litigation_matter_summary(
         ],
         **(
             {}
-            if not matters.needs
+            if not (matters.needs or matters.need_refusals)
             else {
                 "allocation_rules_id": matters.allocation_rules_id,
                 "families": list(matters.families),
                 "needs": {
                     "target_completeness_unspecified": matters.historical_reference_needs,
+                    **(
+                        {
+                            "refusal_count": len(matters.need_refusals),
+                            "refused": [
+                                refusal.model_dump(mode="json")
+                                for refusal in matters.need_refusals[:need_summary_limit]
+                            ],
+                        }
+                        if matters.need_refusals
+                        else {}
+                    ),
                     "by_status": {
                         status: sum(1 for need in matters.needs if need.status == status)
                         for status in (
@@ -3112,6 +3186,7 @@ def litigation_matter_summary(
                             "matter_handle": need.matter_handle,
                             "kind": need.kind,
                             "status": need.status,
+                            **({} if need.part == 1 else {"part": need.part}),
                             **(
                                 {}
                                 if need.target_state is None
@@ -3126,7 +3201,7 @@ def litigation_matter_summary(
                         }
                         for need in matters.needs
                         if need.status in {"PENDING_ALLOWANCE", "UNRESOLVED"}
-                    ][: _MATTER_NEXT_READS * 4],
+                    ][:need_summary_limit],
                     "rule": (
                         "A need is one thing a complete reading of a filing's litigation "
                         "regions requires: a matter's opening and its further parts, a "
@@ -3636,12 +3711,22 @@ def typed_disclosure_summary(
         "issuers_without_periodic_filing": typed.issuers_without_periodic_filing,
         "span_handles": typed.span_handles,
         "read_call_count": typed.read_call_count,
+        **(
+            {
+                "amendment_scopes": tuple(
+                    value.model_dump(mode="json") for value in typed.amendment_scopes
+                )
+            }
+            if typed.amendment_scopes
+            else {}
+        ),
         "observations": tuple(
             {
                 "observation_id": value.observation_id,
                 "entity_id": value.entity_id,
                 "document_handle": value.document_handle,
                 "document_type": value.document_type,
+                **({"revision_label": value.revision_label} if typed.amendment_scopes else {}),
                 "family": value.family,
                 "state": value.state,
                 "reason": value.reason,
@@ -3753,7 +3838,7 @@ def render_evidence_packet(
     def limitation_codes(limitations: Sequence[str]) -> list[str]:
         codes = []
         for sentence in limitations:
-            code = f"L-{identity_sha256(sentence.encode('utf-8')).hexdigest()[:8]}"
+            code = f"L-{identity_blake3(sentence.encode('utf-8')).hexdigest()[:8]}"
             limitation_texts[code] = sentence
             codes.append(code)
         return codes

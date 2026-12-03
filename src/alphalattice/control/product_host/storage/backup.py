@@ -29,18 +29,28 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, nullcontext
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
-from typing import Any, BinaryIO, Final, Literal, Self
+from typing import Any, BinaryIO, Final, Literal, Self, cast
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    recorded_data_root,
+    resolve_workspace_data_root,
+)
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    seal_payload_digest,
+)
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
@@ -50,7 +60,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.task_control.registry import TASK_CONTROL_DATABASE_FILENAME
-from alphalattice.control.task_control.upgrade import create_0_2_7_store, task_rows
+from alphalattice.control.task_control.upgrade import (
+    create_0_2_7_store,
+    logged_tasks,
+    task_rows,
+)
 from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -58,24 +72,36 @@ from alphalattice.control.workspace_runtime.database import (
     open_workspace_database,
 )
 from alphalattice.control.workspace_runtime.lock import LOCK_SUFFIX
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate, gate_subject
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
 from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
+from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
+from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     create_market_profile,
     market_format,
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import DECISIONS_DATABASE
-from alphalattice.kernel.identity import integrity_sha256
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    blake3_from_filename,
+    blake3_hex,
+    integrity_blake3,
+    tagged_blake3,
+)
 
 MARKET_DATABASE: Final = "market-data.duckdb"
 TASK_CONTROL_DATABASE: Final = Path("runtime") / TASK_CONTROL_DATABASE_FILENAME
@@ -151,7 +177,7 @@ BYTE_ADDRESSED: Final[frozenset[tuple[str, ...]]] = frozenset(
     }
 )
 """The Alpha development store's packed arrays among the copied records: it names each by the
-SHA-256 of its bytes (`AlphaDevelopmentArtifactStore._publish_packed_bytes`) and its loaders
+BLAKE3 of its bytes (`AlphaDevelopmentArtifactStore._publish_packed_bytes`) and its loaders
 re-hash it on every read. A backup that already holds that object records the file by its name
 without reading it again; one it does not hold yet is read and stored as any other file."""
 GENERATIONS_KEPT: Final = 7
@@ -179,7 +205,7 @@ class BackupEntry(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["FILE", "TABLE", "LISTED"]
     path: str = Field(description="The workspace-relative path; for a table, `<store>/<table>`.")
-    digest: str = Field(pattern=r"^[0-9a-f]{64}$", description="SHA-256 of the stored bytes.")
+    digest: str = Field(pattern=BLAKE3_PATTERN, description="Tagged BLAKE3 of the stored bytes.")
     size: int = Field(ge=0, description="The stored bytes; a listed entry's bytes on disk.")
     rows: int | None = Field(default=None, ge=0, description="A table's rows.")
 
@@ -206,7 +232,7 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
         description="The market store's format mark when backed up; none in a generation "
         "written before the mark was kept, and absent from its sealed body.",
     )
-    generation_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    generation_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
     def seal(cls, **values: Any) -> Self:
@@ -219,7 +245,8 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
             The sealed generation.
         """
         draft = cls.model_construct(**{"market_format": None, **values}, generation_hash="0" * 64)
-        return cls(**values, generation_hash=canonical_hash(draft._body()))
+        sealed = seal_payload_digest("generation_hash", draft._body(), digest=canonical_hash)
+        return cls(**values, generation_hash=sealed)
 
     def _body(self) -> dict[str, Any]:
         """What the hash seals: every field but the hash, and no market format a generation
@@ -231,7 +258,12 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _sealed(self) -> Self:
-        if canonical_hash(self._body()) != self.generation_hash:
+        # Proved once in a stage: the payload its seal just hashed, or read again, hashes nothing.
+        expected = self.generation_hash
+        if (
+            scoped_payload_digest(self._body(), "generation_hash", expected, digest=canonical_hash)
+            != expected
+        ):
             raise WorkspaceBackupError("workspace_backup.generation_invalid")
         return self
 
@@ -295,14 +327,14 @@ def _copy_file(source: Path, destination: Path, *, kind: _ReadKind = "source") -
 
 
 def _digest_file(path: Path, *, kind: _ReadKind = "source") -> str:
-    sha = integrity_sha256()
+    digest = integrity_blake3()
     try:
         with path.open("rb") as handle:
             for block in iter(lambda: _read_block(handle, kind), b""):
-                sha.update(block)
+                digest.update(block)
     except OSError as error:
         raise _unreadable(kind) from error
-    return sha.hexdigest()
+    return tagged_blake3(digest)
 
 
 def _files(root: Path) -> Iterator[Path]:
@@ -322,30 +354,34 @@ class _Objects:
         self.root = root / "objects"
 
     def path(self, digest: str) -> Path:
-        return self.root / digest[:2] / digest
+        return self.root / blake3_hex(digest)[:2] / blake3_filename(digest)
 
     def held(self, source: Path) -> tuple[str, int] | None:
         """A byte-addressed file's object this store already holds, found by its name alone."""
-        name = source.stem
+        digest = blake3_from_filename(source.stem)
         if (
             source.suffix != ".bin"
             or source.parent.parts[-3:] not in BYTE_ADDRESSED
-            or len(name) != 64
-            or not set(name) <= _HEX
+            or digest is None
         ):
             return None
-        target = self.path(name)
+        target = self.path(digest)
         size = source.stat().st_size
         if not target.is_file() or target.stat().st_size != size:
             return None
-        return name, size
+        return digest, size
 
-    def put_file(self, source: Path) -> tuple[str, int]:
-        """Store a file's bytes under their digest, once."""
+    def put_file(self, source: Path, *, exported: bool = False) -> tuple[str, int]:
+        """Store a file's bytes under their digest, once. A file the backup `exported` into its
+        own staging folder, under no other name, is moved in: nothing else writes it, so the
+        bytes hashed are the bytes kept, with no copy and no second read."""
         digest = _digest_file(source)
         target = self.path(digest)
         if not target.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
+            if exported and source.stat().st_nlink == 1:
+                os.replace(source, target)
+                return digest, target.stat().st_size
             staged = target.with_suffix(".partial")
             _copy_file(source, staged)
             if _digest_file(staged, kind="object") != digest:
@@ -396,19 +432,17 @@ def _existing_tables(database: Path) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
-def _export_table(database: Path, table: str, staging: Path) -> tuple[Path, int]:
+def _export_table(
+    database: Path, table: str, staging: Path, arrow: pa.Table | None = None
+) -> tuple[Path, int]:
     """One table as Parquet, its rows in a stable order so an unchanged table dedups."""
-    connection = open_workspace_database(database, read_only=True)
-    try:
-        # The name comes from the held set's own list, never from a request.
-        try:
-            arrow: pa.Table = connection.execute(
-                f'SELECT * FROM "{table}" ORDER BY ALL'
-            ).to_arrow_table()
-        except duckdb.Error:
-            arrow = connection.execute(f'SELECT * FROM "{table}"').to_arrow_table()
-    finally:
-        connection.close()
+    if arrow is None:
+        with closing(open_workspace_database(database, read_only=True)) as connection:
+            # The name comes from the held set's own list, never from a request.
+            try:
+                arrow = connection.sql(f'SELECT * FROM "{table}" ORDER BY ALL').to_arrow_table()
+            except duckdb.Error:
+                arrow = connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
     target = staging / f"{table}.parquet"
     pq.write_table(arrow, target, compression="zstd", write_statistics=False)
     return target, arrow.num_rows
@@ -476,7 +510,10 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.generations_kept_invalid")
         self._writable_root()
         entries, absent = self._capture(
-            lambda path: self.objects.held(path) or self.objects.put_file(path), stop
+            lambda path, exported: (
+                self.objects.held(path) or self.objects.put_file(path, exported=exported)
+            ),
+            stop,
         )
         generation = BackupGeneration.seal(
             workspace_id=self.workspace_id,
@@ -490,7 +527,7 @@ class WorkspaceBackups:
         generations = self.root / "generations"
         generations.mkdir(parents=True, exist_ok=True)
         stamp = generation.created_at.strftime("%Y%m%dT%H%M%S%fZ")
-        path = generations / f"{stamp}-{generation.generation_hash[:16]}.json"
+        path = generations / f"{stamp}-{blake3_hex(generation.generation_hash)[:16]}.json"
         staged = path.with_suffix(".partial")
         staged.write_text(generation.model_dump_json(indent=1), encoding="utf-8")
         os.replace(staged, path)
@@ -499,10 +536,11 @@ class WorkspaceBackups:
 
     def _capture(
         self,
-        read_file: Callable[[Path], tuple[str, int]],
+        read_file: Callable[[Path, bool], tuple[str, int]],
         stop: Callable[[], bool],
     ) -> tuple[list[BackupEntry], list[str]]:
-        """Enumerate the same held set for publication and first-upgrade verification."""
+        """Enumerate the same held set for publication and first-upgrade verification;
+        `read_file` is told whether a file is one this capture exported into its staging."""
         entries: list[BackupEntry] = []
         absent: list[str] = []
         with staging_directory(self.root, ".export-") as staging_name:
@@ -521,6 +559,14 @@ class WorkspaceBackups:
                         present = set(tables)
                     else:
                         present = _existing_tables(database) if database.is_file() else set()
+                    universe_tables = {}
+                    if (
+                        store == "market"
+                        and database is not None
+                        and (present.issuperset(market_world.UNIVERSE_STAGE_TABLES))
+                    ):
+                        with closing(open_workspace_database(database, read_only=True)) as reader:
+                            universe_tables = market_world.universe_archive_tables(database, reader)
                     for table in tables:
                         if stop():
                             raise _Stopped
@@ -530,9 +576,9 @@ class WorkspaceBackups:
                         exported, rows = (
                             _export_rows(tasks[table], table, staging)
                             if database is None
-                            else _export_table(database, table, staging)
+                            else _export_table(database, table, staging, universe_tables.get(table))
                         )
-                        digest, size = read_file(exported)
+                        digest, size = read_file(exported, True)
                         entries.append(
                             BackupEntry(
                                 kind="TABLE",
@@ -549,7 +595,7 @@ class WorkspaceBackups:
             for path in sorted(carried.iterdir()) if carried.is_dir() else ():
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = (arrays.CARRIED / path.name).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
             # Carry the results and Evidence the machine alone keeps.
@@ -561,7 +607,7 @@ class WorkspaceBackups:
             ):
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
             for path in carry_risk_covariance(
@@ -569,7 +615,7 @@ class WorkspaceBackups:
             ):
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path)
+                digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
         decisions = self.workspace / DECISIONS_DATABASE
@@ -579,14 +625,16 @@ class WorkspaceBackups:
             # In rollback journal mode, the SQLite read transaction keeps the main file
             # stable through hashing and copying. A pending writer cannot commit over it.
             try:
-                with closing(
-                    sqlite3.connect(decisions.as_uri() + "?mode=ro", uri=True, timeout=1)
-                ) as reader:
-                    reader.execute("BEGIN")
+                with (
+                    closing(
+                        sqlite3.connect(decisions.as_uri() + "?mode=ro", uri=True, timeout=1)
+                    ) as reader,
+                    storage.transaction(reader, begin="BEGIN"),
+                ):
                     reader.execute("SELECT id FROM decision LIMIT 1").fetchone()
                     if reader.execute("PRAGMA journal_mode").fetchone() != ("delete",):
                         raise _unreadable("source")
-                    digest, size = read_file(decisions)
+                    digest, size = read_file(decisions, False)
             except sqlite3.Error as error:
                 raise _unreadable("source") from error
             entries.append(
@@ -602,7 +650,7 @@ class WorkspaceBackups:
                 absent.append(relative)
                 continue
             for path in _files(source):
-                digest, size = read_file(path)
+                digest, size = read_file(path, False)
                 entries.append(
                     BackupEntry(
                         kind="FILE",
@@ -640,14 +688,15 @@ class WorkspaceBackups:
         for child in sorted(source.iterdir()):
             size = sum(path.stat().st_size for path in _files(child))
             relative = child.relative_to(self.workspace).as_posix()
-            if child.is_dir() and len(child.name) == 64 and set(child.name) <= _HEX:
-                yield BackupEntry(kind="LISTED", path=relative, digest=child.name, size=size)
+            name_digest = blake3_from_filename(child.name)
+            if child.is_dir() and name_digest is not None:
+                yield BackupEntry(kind="LISTED", path=relative, digest=name_digest, size=size)
                 continue
-            sha = integrity_sha256()
+            digest = integrity_blake3()
             for path in _files(child):
-                sha.update(path.relative_to(child).as_posix().encode("utf-8") + b"\0")
-                sha.update(_digest_file(path).encode("ascii"))
-            yield BackupEntry(kind="LISTED", path=relative, digest=sha.hexdigest(), size=size)
+                digest.update(path.relative_to(child).as_posix().encode("utf-8") + b"\0")
+                digest.update(_digest_file(path).encode("ascii"))
+            yield BackupEntry(kind="LISTED", path=relative, digest=tagged_blake3(digest), size=size)
 
     def generations(self) -> tuple[BackupGeneration, ...]:
         """This workspace directory's kept generations, the newest first.
@@ -696,7 +745,18 @@ class WorkspaceBackups:
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
             try:
-                value = BackupGeneration.model_validate_json(path.read_text(encoding="utf-8"))
+                value = self._read_generation(path)
+            except WorkspaceBackupError as error:
+                refusals.append(
+                    {
+                        "status": "REFUSED",
+                        "failure_code": public_failure(
+                            error, "workspace_backup.generation_unreadable"
+                        ),
+                        "generation_file": path.name,
+                    }
+                )
+                continue
             except (OSError, ValueError, TypeError):
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
@@ -718,17 +778,31 @@ class WorkspaceBackups:
         stem = Path(name).stem
         suffix = stem.rsplit("-", 1)[-1]
         if len(suffix) == 16 and all(character in "0123456789abcdef" for character in suffix):
-            row["generation_hash"] = suffix
+            row["generation_hash"] = f"blake3:{suffix}"
         return row
+
+    @staticmethod
+    def _read_generation(path: Path, *, earlier_selector: str | None = None) -> BackupGeneration:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("kind") == "WorkspaceBackupGeneration":
+            seal = payload.get("generation_hash")
+            if (
+                isinstance(seal, str)
+                and len(seal) == 64
+                and set(seal) <= _HEX
+                and (earlier_selector is None or seal == earlier_selector)
+            ):
+                raise WorkspaceBackupError("workspace_backup.generation_before_blake3")
+        if earlier_selector is not None:
+            # An earlier selector only identifies a refusal from the matching earlier header.
+            raise WorkspaceBackupError("workspace_backup.generation_not_found")
+        return cast(BackupGeneration, BackupGeneration.model_validate(payload))
 
     def _all(self) -> list[tuple[Path, BackupGeneration]]:
         folder = self.root / "generations"
         if not folder.is_dir():
             return []
-        found = [
-            (path, BackupGeneration.model_validate_json(path.read_text(encoding="utf-8")))
-            for path in folder.glob("*.json")
-        ]
+        found = [(path, self._read_generation(path)) for path in folder.glob("*.json")]
         return sorted(found, key=lambda pair: pair[1].created_at, reverse=True)
 
     def _keep(self, generations_kept: int) -> None:
@@ -737,7 +811,7 @@ class WorkspaceBackups:
         for path, _ in mine[generations_kept:]:
             path.unlink()
         named = {
-            entry.digest
+            blake3_filename(entry.digest)
             for _, generation in self._all()
             for entry in generation.entries
             if entry.kind != "LISTED"
@@ -762,7 +836,14 @@ class WorkspaceBackups:
             paths = sorted(folder.glob("*.json"))
         except OSError as error:
             raise WorkspaceBackupError("workspace_backup.generation_not_found") from error
-        requested_prefix = generation_hash[:16]
+        prefix = generation_hash.removeprefix("blake3:")
+        earlier = prefix == generation_hash
+        if (
+            not (len(prefix) == 64 if earlier else 1 <= len(prefix) <= 64)
+            or not set(prefix) <= _HEX
+        ):
+            raise WorkspaceBackupError("workspace_backup.generation_not_found")
+        requested_prefix = prefix[:16]
         candidates = []
         for path in paths:
             suffix = path.stem.rsplit("-", 1)[-1]
@@ -774,9 +855,16 @@ class WorkspaceBackups:
                 candidates.append(path)
         found: list[BackupGeneration] = []
         unreadable = False
+        earlier_format: WorkspaceBackupError | None = None
         for path in candidates:
             try:
-                value = BackupGeneration.model_validate_json(path.read_text(encoding="utf-8"))
+                value = self._read_generation(
+                    path, earlier_selector=generation_hash if earlier else None
+                )
+            except WorkspaceBackupError as error:
+                if str(error) == "workspace_backup.generation_before_blake3":
+                    earlier_format = error
+                continue
             except (OSError, ValueError, TypeError):
                 unreadable = True
                 continue
@@ -792,6 +880,10 @@ class WorkspaceBackups:
             # A full validated content hash selects this exact body even if an unrelated damaged
             # file shares the truncated filename prefix.
             return exact[0]
+        if earlier_format is not None:
+            raise earlier_format
+        if earlier:
+            raise WorkspaceBackupError("workspace_backup.generation_not_found")
         if unreadable:
             # A short selector cannot be proven unique while a matching filename is unreadable.
             raise WorkspaceBackupError("workspace_backup.generation_unreadable")
@@ -817,7 +909,7 @@ class WorkspaceBackups:
                 self._verified_object(entry)
         if current:
             entries, absent = self._capture(
-                lambda path: (_digest_file(path), path.stat().st_size), lambda: False
+                lambda path, _exported: (_digest_file(path), path.stat().st_size), lambda: False
             )
             if chosen.entries != tuple(entries) or chosen.absent != tuple(absent):
                 raise WorkspaceBackupError("workspace_backup.generation_invalid")
@@ -915,7 +1007,20 @@ class WorkspaceBackups:
 
     def _restore_task_control(self, target: Path, entries: list[BackupEntry]) -> None:
         """Write the Tasks back as a 0.2.7 Task Control store, each table filled by name; the
-        restored workspace's first open moves them onto the log its process holds."""
+        restored workspace's first open moves them onto the log its process holds.
+
+        A Task the log of the root the restored workspace opens already holds under the
+        workspace's id stays as that log holds it, so it is not written: a generation may hold it
+        at an earlier state (one waiting for its review), and the move keeps the log's Task and
+        would refuse the earlier copy as unequal. This lookup alone never stops a restore: when
+        the root its manifest records cannot be resolved, or that root's log cannot be read (an
+        earlier release's schema, a file it cannot open), the generation's Tasks are restored
+        whole. Every other read of the log still fails closed."""
+        try:
+            opens_in, _ = resolve_workspace_data_root(recorded_data_root(target))
+            logged = logged_tasks(self.workspace_id, opens_in)
+        except (WorkspaceDataRootRefusal, DataError, sqlite3.Error, OSError):
+            logged = []
         database = target / TASK_CONTROL_DATABASE
         create_0_2_7_store(database)
         connection = open_workspace_database(database, read_only=False)
@@ -929,6 +1034,8 @@ class WorkspaceBackups:
                 source = self.objects.path(entry.digest).as_posix().replace("'", "''")
                 connection.execute(
                     f"INSERT INTO \"{table}\" BY NAME SELECT * FROM read_parquet('{source}')"
+                    " WHERE NOT list_contains(?::VARCHAR[], CAST(task_id AS VARCHAR))",
+                    [logged],
                 )
         finally:
             connection.close()
@@ -980,6 +1087,29 @@ def restore_from_root(
 def root_bytes(root: Path) -> int:
     """The bytes a backup root holds: its generations and the objects they name."""
     return sum(path.stat().st_size for path in _files(root)) if root.is_dir() else 0
+
+
+def keep_machine_backups() -> None:
+    """Hold the machine's data-root backups to their bound, as each new one does."""
+    keep_generations(default_backup_root("machine"))
+
+
+def machine_backups() -> dict[str, Any]:
+    """The machine's data-root backups, which an upgrade makes: their root, bytes and kept
+    generations, newest first; each new one keeps the newest MACHINE_KEPT."""
+    root = default_backup_root("machine")
+    return {
+        "backup_root": str(root),
+        "bytes": root_bytes(root),
+        "kept": MACHINE_KEPT,
+        "generations": [
+            {
+                "generation": path.name,
+                "created_at": datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+            }
+            for path in machine_generations(root)
+        ],
+    }
 
 
 def collect_removed_backups(*, now_us: int | None = None) -> list[str]:
@@ -1074,26 +1204,39 @@ def take_automatic_backup(
     *,
     clock: Callable[[], datetime],
     gate: WorkspaceMutationGate,
+    tasks_waiting: Callable[[], bool],
     stop: Callable[[], bool],
 ) -> None:
     """Take a waiting automatic backup in the Host's idle time, at below-normal priority, after
     the collection of removed workspaces' backups (`collect_removed_backups`).
 
-    It holds the workspace's write gate, and leaves the backup waiting whenever ``stop`` says a
-    Task waits or the Host closes (checked between tables and folders) or the gate stays busy.
+    It checks for Tasks before idle work and again under the writer gate. New Task admissions
+    need the same gate, so the copy checkpoints can yield to its waiters or to Host shutdown.
 
     Args:
         workspace: The workspace directory.
         clock: The time the generation and its outcome are stamped with.
         gate: The workspace's mutation gate.
-        stop: Whether to leave the backup waiting now.
+        tasks_waiting: Whether a Task already holds or awaits its running place.
+        stop: Whether the Host is stopping.
     """
-    if stop():
+
+    def should_stop() -> bool:
+        return gate.has_waiters() or stop()
+
+    if should_stop() or tasks_waiting():
         return
-    with below_normal_thread():
+    with below_normal_thread(), gate_subject("WORKSPACE_BACKUP"):
         collect_removed_backups()
         if (last_automatic_attempt(workspace) or {}).get("status") == "PENDING":
-            _take(workspace, clock=clock, gate=gate, stop=stop, wait_seconds=1.0)
+            _take(
+                workspace,
+                clock=clock,
+                gate=gate,
+                stop=should_stop,
+                wait_seconds=1.0,
+                tasks_waiting=tasks_waiting,
+            )
 
 
 def settle_automatic_backup(
@@ -1133,6 +1276,7 @@ def _take(
     gate: WorkspaceMutationGate,
     stop: Callable[[], bool],
     wait_seconds: float,
+    tasks_waiting: Callable[[], bool] | None = None,
 ) -> str | None:
     try:
         with (
@@ -1140,6 +1284,8 @@ def _take(
             WorkspaceDatabase(workspace).retain(read_only=False),
             span("copy", "held_state_backup"),
         ):
+            if tasks_waiting is not None and tasks_waiting():
+                return None
             WorkspaceBackups(
                 workspace,
                 workspace_id=read_research_workspace_manifest(workspace).workspace_id,
@@ -1212,6 +1358,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
             }
             for value in readable_generations
         ],
+        "machine_backups": machine_backups(),
     }
     if refusals:
         body["refusals"] = [
@@ -1231,6 +1378,8 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
                     "backups": {"operation": "WORKSPACE_BACKUPS"},
                 },
             }
+            if row["failure_code"] == "workspace_backup.generation_unreadable"
+            else {**row, **refusal_words(row["failure_code"])}
             for row in refusals
         ]
     return body
@@ -1252,6 +1401,7 @@ __all__ = [
     "collect_removed_backups",
     "default_backup_root",
     "defer_automatic_backup",
+    "keep_machine_backups",
     "last_automatic_attempt",
     "record_backup_failure",
     "root_bytes",

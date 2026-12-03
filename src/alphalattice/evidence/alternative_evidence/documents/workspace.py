@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from alphalattice.capabilities.domain_contracts.domain.serialization import sha256_hex
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
 from alphalattice.control.workspace_runtime.core import Workspace
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.foundation.data_layer import history
+from alphalattice.kernel.identity import blake3_digest, blake3_hex
 
 from ..contracts import AlternativeEvidenceReadingDepth, seal_contract
 from ..sources.contracts import (
@@ -69,31 +69,52 @@ class AlternativeEvidenceDocumentPublisher:
         and canonical text are different assets -- a normalization is not
         reversible -- so both are kept, each once.
         """
+        return self.publish_source_objects((document,), admit=admit, world_root=world_root)[0]
+
+    def publish_source_objects(
+        self,
+        documents: Sequence[AcquiredEvidenceDocument],
+        *,
+        admit: Callable[[int], None] | None = None,
+        world_root: Path | None = None,
+    ) -> tuple[AcquiredEvidenceDocumentReference, ...]:
+        """Keep each document's original bytes as `publish_source_object` does, under one
+        acquisition of the workspace's writer lock: each acquisition writes and syncs the lock's
+        owner record, 50 ms on pc1's disk."""
+        with self.workspace.lock():
+            return tuple(self._place(document, admit, world_root) for document in documents)
+
+    def _place(
+        self,
+        document: AcquiredEvidenceDocument,
+        admit: Callable[[int], None] | None,
+        world_root: Path | None,
+    ) -> AcquiredEvidenceDocumentReference:
+        """Place one document's bytes at its content address; the caller holds the lock."""
         reference = self.source_reference_of(document)
         relative = reference.content_object_path
-        with self.workspace.lock():
-            target = make_confined_parents(self.workspace.root, relative)
-            target = resolve_confined(self.workspace.root, relative)
-            if target.exists():
-                try:
-                    if not target.is_file():
-                        raise ValueError("not a file")
-                    world_reads.workspace_body(target, reference, root=world_root)
-                except ValueError as error:
-                    raise ValueError("alternative_evidence.source_object_integrity") from error
-            else:
-                if admit is not None:
-                    admit(len(document.content))
-                staged = target.with_name(f".{target.name}.{os.getpid()}.staging")
-                staged.unlink(missing_ok=True)
-                stored = (
-                    document.content
-                    if world_root is None
-                    else world.keep_original(world_root, document.content)
-                )
-                write_new(staged, stored)
-                os.replace(staged, target)
-                fsync_directory(target.parent)
+        target = make_confined_parents(self.workspace.root, relative)
+        target = resolve_confined(self.workspace.root, relative)
+        if target.exists():
+            try:
+                if not target.is_file():
+                    raise ValueError("not a file")
+                world_reads.workspace_body(target, reference, root=world_root)
+            except ValueError as error:
+                raise ValueError("alternative_evidence.source_object_integrity") from error
+        else:
+            if admit is not None:
+                admit(len(document.content))
+            staged = target.with_name(f".{target.name}.{os.getpid()}.staging")
+            staged.unlink(missing_ok=True)
+            stored = (
+                document.content
+                if world_root is None
+                else world.keep_original(world_root, document.content)
+            )
+            write_new(staged, stored)
+            os.replace(staged, target)
+            fsync_directory(target.parent)
         return reference
 
     def source_reference_of(
@@ -105,7 +126,7 @@ class AlternativeEvidenceDocumentPublisher:
         without keeping anything: the content address is the bytes' own.
         """
         return AcquiredEvidenceDocumentReference.of(
-            document, content_sha256=sha256_hex(document.content)
+            document, content_digest=blake3_digest(document.content)
         )
 
     def holds_source_object(
@@ -135,16 +156,30 @@ class AlternativeEvidenceDocumentPublisher:
         if knew is False:
             raise ValueError("alternative_evidence.source_object_missing")
 
+    def source_versions(
+        self, references: Sequence[AcquiredEvidenceDocumentReference], *, as_of: datetime | None
+    ) -> tuple[world_reads.Versions, ...] | None:
+        """The references' candidate world versions at `as_of`, read in one statement, for
+        `resolve_source_object` to take each from; None when world does not serve the reads."""
+        port = None if as_of is None else world_reads.serving()
+        return (
+            None if port is None or as_of is None else world_reads.versions(port, references, as_of)
+        )
+
     def resolve_source_object(
-        self, reference: AcquiredEvidenceDocumentReference, *, as_of: datetime | None
+        self,
+        reference: AcquiredEvidenceDocumentReference,
+        *,
+        as_of: datetime | None,
+        versions: world_reads.Versions | None = None,
     ) -> AcquiredEvidenceDocument:
         """The document with its retained bytes, or a refusal that names what is wrong: read through
         world's `evidence_doc_asof` at `as_of` when world serves the evidence reads, a body world
         did not know then refused as missing; else from this workspace's store, as `as_of` None
-        always reads, for a store being imported."""
+        always reads, for a store being imported. `versions` is its `source_versions` entry."""
         port = None if as_of is None else world_reads.serving()
         if port is not None and as_of is not None:
-            served = world_reads.body(port, reference, as_of)
+            served = world_reads.body(port, reference, as_of, versions)
             if served.held:
                 if served.content is None:
                     raise ValueError("alternative_evidence.source_object_missing")
@@ -290,11 +325,11 @@ class AlternativeEvidenceDocumentPublisher:
 
 def _workspace_document_id(document: AlternativeEvidenceCanonicalDocument) -> str:
     entity = document.entity_id.casefold().replace("_", "-")
-    return f"ae.{entity}.{document.document_hash[:24]}"
+    return f"ae.{entity}.{blake3_hex(document.document_hash)[:24]}"
 
 
 def _stable_uuid(identity: str) -> UUID:
-    return UUID(bytes=bytes.fromhex(identity[:32]), version=4)
+    return UUID(bytes=bytes.fromhex(blake3_hex(identity)[:32]), version=4)
 
 
 __all__ = ["AlternativeEvidenceDocumentPublisher"]

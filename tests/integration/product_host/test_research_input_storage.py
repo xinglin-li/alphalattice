@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,9 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     publish_research_workspace_manifest,
+    read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.maintenance.data_update import installed_data_update_binding
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     FactorInputBundle,
     _copy_input,
@@ -35,6 +38,8 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 from alphalattice.control.product_host.storage.input_references import ResearchInputStorage
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest
 
 if sys.platform == "win32":
@@ -111,11 +116,11 @@ def test_an_automatic_cap_admits_a_first_preparation_the_disk_holds(
 
 def _counting_reads(monkeypatch: pytest.MonkeyPatch, inject=None) -> list[int]:
     """Count every whole-object read of `file_digests`; `inject` runs once, at the
-    first read -- after every path is open and grouped, before any byte is read."""
+    first read -- after every path has been identified and grouped."""
 
     import alphalattice.control.product_host.research_authoring.factor_inputs as inputs
 
-    original = inputs.file_sha256
+    original = inputs.verified_file_digest
     reads = [0]
     # The objects are digested on a pool: the first read's inject holds the
     # others until it has run, or a second read also sees a count of zero.
@@ -128,7 +133,7 @@ def _counting_reads(monkeypatch: pytest.MonkeyPatch, inject=None) -> list[int]:
             reads[0] += 1
         return original(path, **keywords)
 
-    monkeypatch.setattr(inputs, "file_sha256", counted)
+    monkeypatch.setattr(inputs, "verified_file_digest", counted)
     return reads
 
 
@@ -143,13 +148,19 @@ def _try_replace(source: Path, target: Path) -> bool:
     return True
 
 
+@pytest.mark.parametrize("check", ["deduplicated-links", "changed-representative"])
 def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
+) -> None:
+    if check == "changed-representative":
+        _check_file_digests_after_worker_closes(tmp_path, monkeypatch)
+        return
+
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
         file_digest,
         file_digests,
     )
+    from alphalattice.kernel.identity import FileDigestTrust
 
     shared = b"shared-object-bytes-" * 100
     a, b, c = tmp_path / "A", tmp_path / "B", tmp_path / "C"
@@ -165,6 +176,85 @@ def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     assert reads[0] == 4
     assert digests[a] == digests[b] == file_digest(a) and digests[c] == file_digest(c)
     assert digests[c] != digests[a]
+
+    other_paths = tuple(tmp_path / str(index) for index in range(32))
+    for index, path in enumerate(other_paths):
+        path.write_bytes(f"panel chunk {index}".encode())
+    paths = (a, *other_paths, b, c)
+    tracked = set(paths)
+    original_open = Path.open
+    original_stamp = FileDigestTrust.stamp
+    path_stamps: list[Path] = []
+    lock = threading.Lock()
+    active = peak = 0
+
+    @contextmanager
+    def watched(path, *args, **kwargs):
+        nonlocal active, peak
+        with original_open(path, *args, **kwargs) as handle:
+            with lock:
+                active += 1
+                peak = max(active, peak)
+            try:
+                yield handle
+            finally:
+                with lock:
+                    active -= 1
+
+    def open_file(path, *args, **kwargs):
+        return (watched if path in tracked else original_open)(path, *args, **kwargs)
+
+    def stamp(path, *, handle=None):
+        if handle is None:
+            path_stamps.append(path)
+        return original_stamp(path, handle=handle)
+
+    before = reads[0]
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_file)
+        patch.setattr(FileDigestTrust, "stamp", staticmethod(stamp))
+        larger = file_digests(paths)
+    assert larger[a] == larger[b] == digests[a] and larger[c] == digests[c]
+    assert reads[0] - before == 2 + len(other_paths)
+    assert 0 < peak <= 4 and active == 0
+    assert path_stamps == (list(paths) if os.name == "nt" else [])
+
+
+def _check_file_digests_after_worker_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A representative is changed under the same mtime before the batch publishes."""
+    from alphalattice.control.product_host.research_authoring.factor_inputs import file_digests
+    from alphalattice.kernel.identity import FileDigestTrust
+    from alphalattice.protocols.research_authoring.contracts import AuthoringError
+
+    target, other = tmp_path / "panel", tmp_path / "outcomes"
+    target.write_bytes(b"before")
+    other.write_bytes(b"outcomes")
+    original_open = Path.open
+    stat = target.stat()
+    before = FileDigestTrust.stamp(target)
+    changed = []
+
+    @contextmanager
+    def rewrite_after_read():
+        with original_open(target, "rb") as handle:
+            yield handle
+        changed.append(True)
+        target.write_bytes(b"after!")
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    def open_file(path, *args, **kwargs):
+        if path == target and args == ("rb",) and not changed:
+            return rewrite_after_read()
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_file)
+        with pytest.raises(AuthoringError, match="input_file_replaced_during_verification"):
+            file_digests([target, other])
+    after = FileDigestTrust.stamp(target)
+    assert changed == [True] and before[:4] == after[:4] and before[4] != after[4]
 
 
 def test_an_alias_replaced_after_grouping_never_answers_another_objects_digest(
@@ -268,40 +358,45 @@ def test_bundle_pool_alias_is_verified_as_one_object_and_still_refuses_tamper(
     )
     from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
-    # Old file-bound identities remain readable; new bindings name the catalog artifact and digest.
-    digest = "c" * 64
+    # Current file-bound and catalog-bound inputs name the same outcome through different owners.
+    digest = fixture_digest("c")
     artifact, other_artifact = uuid7(), uuid7()
-    chunk = f"artifacts/data-operations/execution-outcomes/development/chunks/{digest}.parquet"
+    chunk = (
+        "artifacts/data-operations/execution-outcomes/development/chunks/"
+        f"{blake3_filename(digest)}.parquet"
+    )
     common = {
-        "panel_snapshot_hash": "a" * 64,
-        "outcome_snapshot_hash": "b" * 64,
+        "panel_snapshot_hash": fixture_digest("a"),
+        "outcome_snapshot_hash": fixture_digest("b"),
         "sessions": (date(2024, 1, 2),),
     }
-    old = FactorInputBundle.create(**common, files=((chunk, "d" * 64), ("panel", "e" * 64)))
+    old = FactorInputBundle.create(
+        **common, files=((chunk, fixture_digest("d")), ("panel", fixture_digest("e")))
+    )
     new = FactorInputBundle.create(
         **common,
-        files=(("panel", "e" * 64),),
+        files=(("panel", fixture_digest("e")),),
         binding_version=2,
         outcomes=((artifact, digest),),
     )
     changed = FactorInputBundle.create(
         **common,
-        files=(("panel", "e" * 64),),
+        files=(("panel", fixture_digest("e")),),
         binding_version=2,
-        outcomes=((other_artifact, "f" * 64),),
+        outcomes=((other_artifact, fixture_digest("f")),),
     )
     different_artifact = FactorInputBundle.create(
         **common,
-        files=(("panel", "e" * 64),),
+        files=(("panel", fixture_digest("e")),),
         binding_version=2,
         outcomes=((other_artifact, digest),),
     )
     with pytest.raises(ValueError, match="input_manifest_invalid"):
         FactorInputBundle.create(
             **common,
-            files=(("panel", "e" * 64),),
+            files=(("panel", fixture_digest("e")),),
             binding_version=2,
-            outcomes=(("sha256:" + digest, digest),),
+            outcomes=((digest, digest),),
         )
     import pyarrow as pa
 
@@ -313,19 +408,43 @@ def test_bundle_pool_alias_is_verified_as_one_object_and_still_refuses_tamper(
     assert compatible_factor_inputs(old, new, read_legacy=read_old, read_catalog=read_new)
     assert not compatible_factor_inputs(old, changed, read_legacy=read_old, read_catalog=read_new)
     assert not compatible_factor_inputs(new, different_artifact)
+
+    def at_snapshot(
+        snapshot: int, index_hash: str = digest, content: str = "blake3:" + "c" * 64
+    ) -> FactorInputBundle:
+        return FactorInputBundle.create(
+            **common,
+            files=tuple(sorted((*new.files, ("market-data.duckdb", index_hash)))),
+            binding_version=3,
+            outcomes=new.outcomes,
+            market_selection_id=artifact,
+            market_catalog_snapshot=snapshot,
+            market_index_hash=content,
+        )
+
+    selected = at_snapshot(7)
+    assert "market_selection_id" not in new.model_dump()
+    assert FactorInputBundle.model_validate_json(selected.model_dump_json()) == selected
+    assert selected.binding_hash == at_snapshot(7, fixture_digest("a")).binding_hash
+    assert compatible_factor_inputs(selected, at_snapshot(7, fixture_digest("a")))
+    # The sealed index's rows bind it (its Feature values among them); its file's padding does not.
+    assert selected.binding_hash != at_snapshot(7, content="blake3:" + "d" * 64).binding_hash
+    assert not compatible_factor_inputs(selected, at_snapshot(7, content="blake3:" + "d" * 64))
+    assert selected.binding_hash != at_snapshot(8).binding_hash
+    assert not compatible_factor_inputs(selected, at_snapshot(8))
+    assert not compatible_factor_inputs(selected, new)
     assert not compatible_factor_inputs(
         old, new, read_legacy=read_old, read_catalog=lambda _: rows.slice(0, 1)
     )
-
     # A binding this data root does not keep is refused by name, never read from elsewhere.
     with pytest.raises(DataError) as missing:
-        read_factor_bundle(tmp_path, "a" * 64, verify=False)
+        read_factor_bundle(tmp_path, fixture_digest("a"), verify=False)
     assert missing.value.failure.code == "data_layer.input_missing"
 
     (bundle,) = _inputs(tmp_path, count=1)
     source = factor_input_paths(tmp_path, bundle.binding_hash)[0]
     alias = source / "market-data.duckdb"
-    pool = source.parent.parent / "databases" / bundle.database_snapshot_hash
+    pool = source.parent.parent / "databases" / blake3_filename(bundle.database_snapshot_hash)
     pool = pool / "market-data.duckdb"
     assert os.stat(alias).st_ino == os.stat(pool).st_ino
     reads = _counting_reads(monkeypatch)
@@ -400,6 +519,8 @@ def _inputs(root: Path, *, count: int = 3):
     source = root / "staging"
     source.mkdir()
     panel = {"active_listing_count": 120}
+    panel_hash = fixture_digest("captured input panel")
+    panel_name = blake3_filename(panel_hash)
     for index in range(count):
         database = source / "market-data.duckdb"
         database.write_bytes(f"database-{index}".encode())
@@ -408,19 +529,19 @@ def _inputs(root: Path, *, count: int = 3):
         panel_file = source / "panel.json"
         panel_file.write_text(json.dumps(panel), encoding="utf-8")
         files = (
-            ("artifacts/feature-panel/manifests/" + "a" * 64 + ".json", file_digest(panel_file)),
+            (f"artifacts/feature-panel/manifests/{panel_name}.json", file_digest(panel_file)),
             ("data.parquet", file_digest(parquet)),
             ("market-data.duckdb", file_digest(database)),
         )
         bundle = FactorInputBundle.create(
-            panel_snapshot_hash="a" * 64,
-            outcome_snapshot_hash="b" * 64,
+            panel_snapshot_hash=panel_hash,
+            outcome_snapshot_hash=fixture_digest("captured input outcomes"),
             sessions=(date(2024, 1, 2),),
             files=files,
             database_snapshot_hash=file_digest(database),
         )
         bound = root.parent / f"{root.name}-bind"  # laid out as a copy, outside the workspace
-        staged = bound / "research-inputs" / bundle.binding_hash
+        staged = bound / "research-inputs" / blake3_filename(bundle.binding_hash)
         for name, _digest in files:
             original = (
                 database
@@ -431,8 +552,9 @@ def _inputs(root: Path, *, count: int = 3):
             )
             _copy_input(root, original, staged / "source" / name)
         (staged / "manifest.json").write_text(bundle.model_dump_json(), encoding="utf-8")
-        (kept,) = [files for h, files in legacy_bindings(bound) if h == bundle.binding_hash]
-        history.keep_research_input(bundle.binding_hash, kept)
+        history.keep_research_input(
+            bundle.binding_hash, dict(legacy_bindings(bound))[bundle.binding_hash]
+        )
         updated = manifest.with_bindings(
             experiment_inputs=(
                 ResearchWorkspaceExperimentInput(
@@ -450,7 +572,7 @@ def _inputs(root: Path, *, count: int = 3):
         receipt = canonical_hash(values)
         records = root / "research-inputs/publications"
         records.mkdir(parents=True, exist_ok=True)
-        (records / f"{receipt}.json").write_text(
+        (records / f"{blake3_filename(receipt)}.json").write_text(
             json.dumps({**values, "receipt_hash": receipt}), encoding="utf-8"
         )
         manifest = updated
@@ -461,6 +583,8 @@ def _inputs(root: Path, *, count: int = 3):
 
 def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypatch):
     """Tiny byte fixtures prove control/retention, not numerical materialization."""
+    from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
+    from alphalattice.control.product_host.composition.plain_refusals import explain
     from alphalattice.control.product_host.data_preparation import input_capture
     from alphalattice.control.product_host.research_authoring.input_revisions import (
         ResearchInputRevision,
@@ -470,29 +594,66 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
     from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 
     a, b, c, default = _inputs(tmp_path, count=4)
+    archived_binding = installed_data_update_binding()
+    active_binding = WorkspaceDataUpdateBinding.seal(
+        profile_file_hash=archived_binding.profile_file_hash,
+        data_policy_hash=archived_binding.data_policy_hash,
+        feature_catalog_hash=fixture_digest("newly installed Feature catalog"),
+    )
+    manifest = read_research_workspace_manifest(tmp_path)
+    publish_research_workspace_manifest(
+        tmp_path, manifest.with_bindings(data_update=active_binding)
+    )
     manifest_bytes = (tmp_path / "research-workspace.json").read_bytes()
     source = ResearchInputSource(
-        binding_hash="1" * 64,
-        manifest_revision="2" * 64,
-        data_revision_hash="3" * 64,
-        panel_snapshot_hash="a" * 64,
+        binding_hash=fixture_digest("captured input binding"),
+        manifest_revision=fixture_digest("captured universe revision"),
+        data_revision_hash=fixture_digest("captured data revision"),
+        panel_snapshot_hash=fixture_digest("captured input panel"),
         panel_through=date(2024, 1, 2),
-        outcome_watermark_hash="4" * 64,
-        outcome_recipe_hash="5" * 64,
-        outcome_policy_hash="6" * 64,
-        materializer_hash="7" * 64,
+        outcome_watermark_hash=fixture_digest("outcome watermark"),
+        outcome_recipe_hash=fixture_digest("outcome recipe"),
+        outcome_policy_hash=fixture_digest("outcome policy"),
+        materializer_hash=fixture_digest("input materializer"),
     )
     calls = []
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         app = input_capture.ResearchInputCaptureApplication(
             session, clock=lambda: datetime.now(UTC)
         )
+        active = source.model_copy(update={"binding_hash": active_binding.content_hash})
+
+        def describe(root, binding):
+            assert root == tmp_path and binding == active_binding
+            return active
+
+        def describe_archive(workspace, bundle):
+            assert workspace == tmp_path and bundle == default
+            return source
+
+        monkeypatch.setattr(input_capture, "describe_archived_input_source", describe_archive)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(input_capture, "describe_input_source", describe)
+            assert app.plan("factor")["status"] == "CONFIRMATION_REQUIRED"
+            assert app.last_plan.source == active
+        live_db = tmp_path / "market-data.duckdb"
+        live_db.touch()  # The real mismatch check runs before the database is opened.
+        with pytest.raises(
+            ValueError, match=r"^workspace_data_update\.installed_binding_mismatch$"
+        ):
+            app.plan("factor")
+        live_db.unlink()
+        assert explain("workspace_data_update.installed_binding_mismatch")["next_requests"] == {
+            "show": {"operation": "DATA_UPDATE_READBACK"}
+        }
         current = source
-        monkeypatch.setattr(app, "_source", lambda root=None: source if root else current)
+        monkeypatch.setattr(app, "_source", lambda: current)
         assert app.plan("factor")["status"] == "REUSED_EXACT"
         for index, bundle in enumerate((a, b, c), start=1):
             # Same through-date; corrected source journals must still rotate capture identity.
-            current = source.model_copy(update={"data_revision_hash": str(index + 4) * 64})
+            current = source.model_copy(
+                update={"data_revision_hash": fixture_digest(("changed data revision", index))}
+            )
             preview = app.plan("factor")
             assert preview["summary"]["database_snapshot_bytes"] == 0
             plan = app.last_plan
@@ -568,7 +729,11 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
         assert (tmp_path / "research-workspace.json").read_bytes() == manifest_bytes
         records = app.revisions.lineage("factor")
         assert len(records) == 3
-        saved = tmp_path / "research-inputs/publications" / f"{records[0].receipt_hash}.json"
+        saved = (
+            tmp_path
+            / "research-inputs/publications"
+            / f"{blake3_filename(records[0].receipt_hash)}.json"
+        )
         body = saved.read_bytes()
         saved.unlink()
         try:
@@ -580,7 +745,7 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
         forged = ResearchInputRevision.create(
             **{**records[0].model_dump(exclude={"receipt_hash"}), "source": current}
         )
-        path = saved.parent / f"{forged.receipt_hash}.json"
+        path = saved.parent / f"{blake3_filename(forged.receipt_hash)}.json"
         path.write_text(forged.model_dump_json(), encoding="utf-8")
         try:
             with pytest.raises(ValueError, match="publication_task_mismatch"):
@@ -594,10 +759,10 @@ def test_revision_lineage_reuse_staleness_and_retention(tmp_path: Path, monkeypa
                 "binding_hash": default.binding_hash,
             }
         )
-        original_record = saved.parent / f"{records[-1].receipt_hash}.json"
+        original_record = saved.parent / f"{blake3_filename(records[-1].receipt_hash)}.json"
         original_bytes = original_record.read_bytes()
         original_record.unlink()
-        replacement = saved.parent / f"{substituted.receipt_hash}.json"
+        replacement = saved.parent / f"{blake3_filename(substituted.receipt_hash)}.json"
         replacement.write_text(substituted.model_dump_json(), encoding="utf-8")
         try:
             with pytest.raises(ValueError, match="publication_evidence_mismatch"):
@@ -633,15 +798,15 @@ def test_a_bundle_damaged_before_its_publication_leaves_no_receipt(tmp_path: Pat
     assert "verify" not in inspect.signature(ResearchInputRevisions.publish).parameters
     bundle, *_rest = _inputs(tmp_path, count=2)
     source = ResearchInputSource(
-        binding_hash="1" * 64,
-        manifest_revision="2" * 64,
-        data_revision_hash="3" * 64,
-        panel_snapshot_hash="a" * 64,
+        binding_hash=fixture_digest("captured input binding"),
+        manifest_revision=fixture_digest("captured universe revision"),
+        data_revision_hash=fixture_digest("captured data revision"),
+        panel_snapshot_hash=fixture_digest("captured input panel"),
         panel_through=date(2024, 1, 2),
-        outcome_watermark_hash="4" * 64,
-        outcome_recipe_hash="5" * 64,
-        outcome_policy_hash="6" * 64,
-        materializer_hash="7" * 64,
+        outcome_watermark_hash=fixture_digest("outcome watermark"),
+        outcome_recipe_hash=fixture_digest("outcome recipe"),
+        outcome_policy_hash=fixture_digest("outcome policy"),
+        materializer_hash=fixture_digest("input materializer"),
     )
     sealed = factor_input_paths(tmp_path, bundle.binding_hash)[0] / "market-data.duckdb"
     good = sealed.read_bytes()
@@ -651,8 +816,11 @@ def test_a_bundle_damaged_before_its_publication_leaves_no_receipt(tmp_path: Pat
         app = input_capture.ResearchInputCaptureApplication(
             session, clock=lambda: datetime.now(UTC)
         )
-        current = source.model_copy(update={"data_revision_hash": "5" * 64})
-        monkeypatch.setattr(app, "_source", lambda root=None: source if root else current)
+        current = source.model_copy(
+            update={"data_revision_hash": fixture_digest("changed data revision")}
+        )
+        monkeypatch.setattr(app, "_source", lambda: current)
+        monkeypatch.setattr(input_capture, "describe_archived_input_source", lambda *_: source)
         preview = app.plan("factor")
         assert preview["status"] == "CONFIRMATION_REQUIRED"
         assert preview["summary"]["database_snapshot_bytes"] == 0
@@ -719,10 +887,10 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
         with pytest.raises(ValueError, match=r"storage.input_pin_retired"):
             storage.pin(a.binding_hash, pinned=True, caller="HUMAN")
         with pytest.raises(ValueError, match=r"storage.input_pin_unavailable"):
-            storage.pin("9" * 64, pinned=True, caller="HUMAN")
+            storage.pin(fixture_digest("unknown input"), pinned=True, caller="HUMAN")
         plan = storage.plan()
         assert plan["bindings"] == []
-        assert list(plan["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(plan["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
         with pytest.raises(ValueError, match="human_confirmation"):
             storage.confirm(plan["plan_hash"], caller="INSTALLED_AGENT")
         # A self-consistent forged plan still cannot include a protected chunk.
@@ -772,12 +940,13 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
         # The started cleanup resumes even after its references changed, as when a release
         # retires a reference field the plan was journalled with; its targets stay checked.
         assert plan["references_hash"] != canonical_hash({"retired": plan["references_hash"]})
+        (tmp_path / chunk("d")).unlink()  # another approved target disappeared before the retry
         resumed = storage.owner.apply_input_plan(
             plan["plan_hash"],
             references_hash=canonical_hash({"retired": plan["references_hash"]}),
             eligible_targets=plan["targets"],
         )
-        assert resumed > 0
+        assert resumed == 2
         assert storage.confirm(plan["plan_hash"], caller="HUMAN")["deleted_paths"] == 0
         for bundle in (a, b):  # the inputs are untouched by any cleanup
             assert read_factor_bundle(tmp_path, bundle.binding_hash) == bundle
@@ -812,7 +981,7 @@ def test_storage_readback_breaks_managed_bytes_down_by_root(
     assert roots["AUTHORITY"] == {"physical_bytes": 1024, "logical_bytes": 1024, "files": 1}
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         _check_storage_status_categories(tmp_path / "footprint", ResearchInputStorage(session))
-    _check_task_scratch(tmp_path / "scratch-workspace")
+    _check_task_scratch(tmp_path / "scratch-workspace", monkeypatch)
     _check_reclaim_command(tmp_path, monkeypatch)
 
 
@@ -823,16 +992,27 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
         PortfolioResearchRequestDocument as Request,
     )
 
-    for name, payload in (("blobs/body", b"body"), ("staging/temporary", b"scratch")):
+    for name, payload in (
+        ("blobs/body", b"body"),
+        ("staging/temporary", b"scratch"),
+        ("runtime/file-trust.jsonl", b"trust"),
+        ("runtime/verified-files.jsonl", b"proof"),
+    ):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
     expected: dict[str, int] = {}
     for path, (allocated, _length, _identity) in files(root):
-        owner = owner_for("data-root", path.relative_to(root).as_posix())
-        assert owner is not None
+        relative = path.relative_to(root).as_posix()
+        owner = owner_for("data-root", relative)
+        assert owner is not None, relative
         expected[owner[1]] = expected.get(owner[1], 0) + allocated
-    assert len(expected) == 2
+    assert set(expected) == {"stores", "scratch", "caches"}
+    assert owner_for("data-root", "runtime/verified-files.jsonl") == (
+        "workspace_runtime.verified_facts",
+        "caches",
+    )
+    assert owner_for("data-root", "runtime/unknown.jsonl") is None
     measured = []
 
     def storage_status():
@@ -868,7 +1048,10 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
     assert answer["storage"]["reclaimable_bytes"] == storage.plan()["reclaimable_bytes"]
 
 
-def _check_task_scratch(workspace: Path) -> None:
+def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import ExitStack
+    from contextvars import Context
+
     import psutil
 
     from alphalattice.control.task_control.scratch import (
@@ -884,26 +1067,28 @@ def _check_task_scratch(workspace: Path) -> None:
     outside.mkdir(parents=True)
     (outside / "retained").write_text("keep", encoding="utf-8")
 
-    def scratch(epoch: str | None, pid: int) -> Path:
+    def scratch(epoch: str | None, pid: int, **fields: object) -> Path:
         path = root / str(uuid7())
         path.mkdir(parents=True)
         (path / "payload").write_bytes(b"tmp")
         if epoch is not None:
             identity = path.stat()
-            (path / "owner.json").write_text(
-                json.dumps(
-                    dict(
-                        task_id=path.name,
-                        host_epoch=epoch,
-                        pid=pid,
-                        created=live.create_time(),
-                        device=identity.st_dev,
-                        inode=identity.st_ino,
-                    )
-                ),
-                encoding="utf-8",
+            record = dict(
+                task_id=path.name,
+                host_epoch=epoch,
+                pid=pid,
+                created=live.create_time(),
+                device=identity.st_dev,
+                inode=identity.st_ino,
             )
+            (path / "owner.json").write_text(json.dumps(record | fields), encoding="utf-8")
         return path
+
+    def redirect(link: Path) -> None:
+        if sys.platform == "win32":
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside, target_is_directory=True)
 
     dead_pid = 2**31 - 1
     paths = {
@@ -915,11 +1100,7 @@ def _check_task_scratch(workspace: Path) -> None:
             ("outside-link", previous, live.pid),
         )
     }
-    link = paths["outside-link"] / "alias"
-    if sys.platform == "win32":
-        _winapi.CreateJunction(str(outside), str(link))
-    else:
-        link.symlink_to(outside, target_is_directory=True)
+    redirect(paths["outside-link"] / "alias")
     with WorkspaceApplicationSession.acquire(workspace) as session:
         for case in ("killed", "previous", "outside-link"):
             assert not paths[case].exists(), case
@@ -927,6 +1108,14 @@ def _check_task_scratch(workspace: Path) -> None:
         assert (outside / "retained").read_text(encoding="utf-8") == "keep"
         assert str(paths["unproved"].name) in session.scratch_cleanup["unproved"]
         current = session.scratch_epoch
+
+        def refuse(target: Path, task_id: UUID, reason: str) -> None:
+            with (
+                pytest.raises(ValueError, match=rf"^task_scratch\.{reason}: "),
+                own_task_scratch(target, task_id, current),
+            ):
+                pass
+
         missing_process = scratch(current, dead_pid)
         with own_task_scratch(workspace, uuid7(), current):
             running = task_scratch_directory()
@@ -935,6 +1124,66 @@ def _check_task_scratch(workspace: Path) -> None:
             assert read["removed"] == [missing_process.name]
             assert not missing_process.exists()
             assert running.is_dir()
+
+        task = uuid7()
+        rerun = root / str(task)
+        payloads = (rerun / "first", rerun / "second")
+        busy = []
+        unlink = Path.unlink
+
+        def fail_payload_unlink(path: Path, missing_ok: bool = False) -> None:
+            if path in payloads and not busy:
+                busy.append(path)
+                raise PermissionError("simulated busy scratch on scope exit")
+            unlink(path, missing_ok=missing_ok)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "unlink", fail_payload_unlink)
+            with own_task_scratch(workspace, task, current):
+                for payload in payloads:
+                    payload.write_bytes(b"leftover")
+        assert len(busy) == 1
+        (payload,) = busy
+        assert all(not member.exists() for member in payloads if member != payload)
+        assert payload.read_bytes() == b"leftover"
+        with ExitStack() as reopened:
+            try:
+                reopened.enter_context(own_task_scratch(workspace, task, current))
+            except FileExistsError as error:
+                pytest.fail(f"same-Host scratch rerun refused its ended scope: {error}")
+            assert task_scratch_directory() == rerun
+            assert not payload.exists()
+            payload.write_bytes(b"active")
+
+            Context().run(refuse, workspace, task, "scope_open")
+            assert payload.read_bytes() == b"active"
+        assert not rerun.exists()
+
+        parent = psutil.Process(os.getppid())
+        malformed = scratch(current, live.pid)
+        (malformed / "owner.json").write_bytes(b"{")
+        for folder, reason in (
+            (scratch(current, parent.pid, created=parent.create_time()), "owner_mismatch"),
+            (scratch(previous, live.pid), "owner_mismatch"),
+            (scratch(current, live.pid, task_id=str(uuid7())), "owner_unproved"),
+            (scratch(current, live.pid, inode=-1), "owner_unproved"),
+            (scratch(None, live.pid), "owner_unproved"),
+            (malformed, "owner_unproved"),
+        ):
+            refuse(workspace, UUID(folder.name), reason)
+            assert (folder / "payload").read_bytes() == b"tmp"
+
+        linked = uuid7()
+        redirect(root / str(linked))
+        refuse(workspace, linked, "owner_unproved")
+        alias_workspace = workspace / "alias-workspace"
+        alias_workspace.mkdir()
+        redirect(alias_workspace / "staging")
+        refuse(alias_workspace, linked, "path_redirected")
+        assert (root / str(linked)).exists()
+        assert (alias_workspace / "staging").exists()
+        assert list(outside.iterdir()) == [outside / "retained"]
+        assert (outside / "retained").read_text(encoding="utf-8") == "keep"
 
 
 def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -974,8 +1223,8 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
     )
     pinned.parent.mkdir(parents=True)
     pinned.write_bytes(b"pinned")
-    pin = "f" * 64
-    file = SimpleNamespace(path=pinned, sha256=file_digest(pinned), bytes=pinned.stat().st_size)
+    pin = fixture_digest("storage-reclaim-pin")
+    file = SimpleNamespace(path=pinned, digest=file_digest(pinned), bytes=pinned.stat().st_size)
 
     def retention(_self, referenced_heads=(), *, active_scope_hashes=None):
         held = pin in referenced_heads
@@ -1046,7 +1295,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
         connection = SimpleNamespace(request=request)
         monkeypatch.setattr(sys, "stdin", io.StringIO())
         preview = client.reclaim_storage(connection, None)
-        assert list(preview["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(preview["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
         hash_only = ["--confirm", preview["plan_hash"]]
         with pytest.raises(SystemExit):
             cli._client_fields(parser, parser.parse_args(["storage", "reclaim", *hash_only]))
@@ -1056,7 +1305,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch.setattr(sys, "stdin", Terminal("no\n"))
         for case, flags, count in (
             ("declined", (), 0),
-            ("pinned", approval, 3),
+            ("pinned", approval, 4),
             ("repeated", (), 0),
         ):
             args = parser.parse_args(["storage", "reclaim", *flags])
@@ -1075,7 +1324,9 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 assert [(row["question"], row["words"]) for row in approvals] == [(question, words)]
 
 
-def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("link_available", [True, False], ids=["link-first", "copy-fallback"])
+def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatch, link_available):
+    """Control: shared Parquet needs copy admission only when a hard link is unavailable."""
     import alphalattice.control.product_host.research_authoring.factor_inputs as inputs
     from alphalattice.control.product_host.storage.inventory import StorageInventoryError
 
@@ -1090,12 +1341,17 @@ def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatc
     def full(*_args, **_kwargs):
         raise StorageInventoryError("storage.disk_space_insufficient", "no recovery headroom")
 
-    monkeypatch.setattr(inputs.os, "link", no_link)
     monkeypatch.setattr(inputs, "require_storage_capacity", full)
     monkeypatch.setattr(inputs.shutil, "copy2", lambda *args: copied.append(args))
-    with pytest.raises(StorageInventoryError):
+    if link_available:
         _copy_input(tmp_path, source, target)
-    assert copied == [] and not target.exists()
+        assert target.samefile(source)
+    else:
+        monkeypatch.setattr(inputs.os, "link", no_link)
+        with pytest.raises(StorageInventoryError):
+            _copy_input(tmp_path, source, target)
+        assert not target.exists()
+    assert copied == []
 
 
 def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1110,22 +1366,29 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
     panel_root = root / "artifacts/feature-panel"
     (panel_root / "manifests").mkdir(parents=True)
     (panel_root / "chunks").mkdir()
+    digests = {name: "blake3:" + name * 64 for name in "abcde"}
+    filenames = {name: blake3_filename(digest) for name, digest in digests.items()}
     for name in "abcd":
-        (panel_root / "manifests" / f"{name * 64}.json").write_text("{}")
-        (panel_root / "chunks" / f"{name * 64}.parquet").write_bytes(name.encode())
-    (panel_root / "chunks" / f"{'e' * 64}.parquet").write_bytes(b"e")
+        (panel_root / "manifests" / f"{filenames[name]}.json").write_text("{}")
+    for name, filename in filenames.items():
+        (panel_root / "chunks" / f"{filename}.parquet").write_bytes(name.encode())
     monkeypatch.setattr(
         PanelStateRepository,
         "feature_panel_snapshot_for_active",
-        lambda *_: {"snapshot_hash": "c" * 64},
+        lambda *_: {"snapshot_hash": digests["c"]},
+    )
+    monkeypatch.setattr(
+        PanelStateRepository,
+        "feature_panel_snapshot_lifecycles",
+        lambda *_: ({"snapshot_hash": digests["c"], "lifecycle": "ACTIVE"},),
     )
     monkeypatch.setattr(
         DuckDbWorkspaceMaintenanceRegistry,
         "read_data_update_receipt",
         lambda *_: SimpleNamespace(
-            before=SimpleNamespace(panel_hash="b" * 64),
-            after=SimpleNamespace(panel_hash="c" * 64),
-            content_hash="e" * 64,
+            before=SimpleNamespace(panel_hash=digests["b"]),
+            after=SimpleNamespace(panel_hash=digests["c"]),
+            content_hash=digests["e"],
         ),
     )
     monkeypatch.setattr(
@@ -1133,26 +1396,80 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
         "load_feature_panel_manifest",
         lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
     )
-    return lambda name: f"artifacts/feature-panel/chunks/{name * 64}.parquet"
+    return lambda name: f"artifacts/feature-panel/chunks/{filenames[name]}.parquet"
 
 
 @pytest.mark.proves("product_host.panel_cleanup_keeps_current_and_previous_generations")
 def test_source_snapshot_roots_keep_current_previous_and_release_the_rest(tmp_path, monkeypatch):
-    """The current generation and the one before the last data update are kept, every other
-    chunk released; a busy workspace releases none, and without a data update's receipt every
-    generation is kept and only a chunk no generation published is released."""
+    """Keep a predecessor with a holder at settlement, and release it once the holder is gone."""
     from alphalattice.control.data_platform.maintenance.registry import (
         DuckDbWorkspaceMaintenanceRegistry,
     )
-    from alphalattice.control.product_host.storage.retention import file_content_hash
+    from alphalattice.control.product_host.storage.retention import (
+        file_content_hash,
+        pending_input_cleanups,
+    )
+    from alphalattice.foundation.feature_engine.panels.retention_residue import (
+        PanelRetentionResidueOwner,
+    )
+    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 
     chunk = _panel_generations(tmp_path, monkeypatch)
+    projected = []
+    monkeypatch.setattr(
+        PanelRetentionResidueOwner,
+        "reconcile_physical_availability",
+        lambda _: projected.append("panel availability"),
+    )
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         storage = ResearchInputStorage(session)
         view = storage._source_references(busy=False)
-        assert list(view["targets"]) == [chunk("a"), chunk("d"), chunk("e")]
+        assert list(view["targets"]) == [chunk("a"), chunk("b"), chunk("d"), chunk("e")]
+        assert (tmp_path / chunk("b")).is_file()
         assert view["targets"][chunk("e")] == file_content_hash(tmp_path / chunk("e"))
         assert storage._source_references(busy=True)["targets"] == {}
+        candidate = view["data_receipt"]
+        with session.mutation_gate.hold(), monkeypatch.context() as missing:
+            missing.setattr(
+                DuckDbWorkspaceMaintenanceRegistry, "read_data_update_receipt", lambda *_: None
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        with session.mutation_gate.hold(), monkeypatch.context() as late:
+            late.setattr(
+                PanelStateRepository,
+                "feature_panel_snapshot_lifecycles",
+                lambda *_: ({"snapshot_hash": "blake3:" + "b" * 64, "lifecycle": "ACTIVE"},),
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert (tmp_path / chunk("b")).is_file()
+
+        def projection_interrupted(_):
+            raise OSError("simulated availability interruption")
+
+        with session.mutation_gate.hold(), monkeypatch.context() as interrupted:
+            interrupted.setattr(
+                PanelRetentionResidueOwner,
+                "reconcile_physical_availability",
+                projection_interrupted,
+            )
+            with pytest.raises(OSError, match="availability interruption"):
+                storage.settle_panel_retirement(candidate)
+        assert not (tmp_path / chunk("b")).exists()
+        assert all((tmp_path / chunk(name)).is_file() for name in "acde")
+        assert len(pending_input_cleanups(tmp_path)) == 1
+        with session.mutation_gate.hold():
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert pending_input_cleanups(tmp_path) == ()
+        assert projected == ["panel availability"]
+        scanned = []
+        with session.mutation_gate.hold(), monkeypatch.context() as repeated:
+            repeated.setattr(
+                PanelStateRepository,
+                "feature_panel_snapshot_lifecycles",
+                lambda *_: scanned.append("panel roots") or (),
+            )
+            assert storage.settle_panel_retirement(candidate) == 0
+        assert scanned == []
         monkeypatch.setattr(
             DuckDbWorkspaceMaintenanceRegistry, "read_data_update_receipt", lambda *_: None
         )
@@ -1206,8 +1523,8 @@ def test_the_plan_links_a_retained_retrieval_model_copy_to_the_store(
     )
     child = EvidenceReviewArtifactBinding(
         relative_path="evidence-cro-authority/registry.json",
-        file_sha256="a" * 64,
-        content_hash="b" * 64,
+        file_digest=fixture_digest("registry bytes"),
+        content_hash=fixture_digest("registry content"),
     )
     authority = EvidenceReviewWorkspaceManifest.create(
         authority_id="stand-in",
@@ -1215,7 +1532,7 @@ def test_the_plan_links_a_retained_retrieval_model_copy_to_the_store(
         listing_authority=child,
         recorded_documents=child,
         semantic_model_relative_path="evidence-cro-authority/semantic-model",
-        semantic_capability_hash="c" * 64,
+        semantic_capability_hash=fixture_digest("semantic capability"),
     )
     payload = authority.model_dump_json().encode("utf-8")
     (workspace / "evidence-cro-authority" / "authority.json").write_bytes(payload)
@@ -1224,7 +1541,7 @@ def test_the_plan_links_a_retained_retrieval_model_copy_to_the_store(
         read_research_workspace_manifest(workspace).with_bindings(
             evidence_review=ResearchWorkspaceEvidenceReview(
                 relative_path="evidence-cro-authority/authority.json",
-                file_sha256=hashlib.sha256(payload).hexdigest(),
+                file_digest=blake3_digest(payload),
             )
         ),
     )

@@ -1,6 +1,7 @@
 """SQLite online snapshots and the real DuckLake/Host readers at restore."""
 
 import json
+import os
 import shutil
 import sqlite3
 import struct
@@ -11,7 +12,6 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -23,6 +23,7 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import recipe_key
 from alphalattice.foundation.data_layer.store import SETTLE_FILES, StorePort, as_columns, stage
+from alphalattice.kernel.identity import blake3_filename
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/backup.py"
 
@@ -154,12 +155,21 @@ def sample(tmp_path_factory):
 
 
 @pytest.mark.proves("data_layer.machine_backup_restores_all_retained_results")
-def test_a_machine_backup_restores_every_retained_result_all_equal(sample, tmp_path):
+@pytest.mark.parametrize("case", ["restore-results", "stream-new-and-pooled-arrays"])
+def test_a_machine_backup_restores_every_retained_result_all_equal(
+    sample, tmp_path, monkeypatch, case
+):
     """Integration: real SQLite/vec and DuckLake readback cannot be proved by an in-memory unit."""
+    if case == "stream-new-and-pooled-arrays":
+        _check_machine_backup_streams_array_proof(tmp_path, monkeypatch)
+        return
     generation, repository, expected, catalog, first = sample
     restored = backup.restore_data_root(generation, tmp_path / "unused/../restored")
     assert {p.name for p in (generation / "machine").glob("catalog.sqlite*")} == {"catalog.sqlite"}
     assert {p.name for p in (restored / "machine").glob("catalog.sqlite*")} == {"catalog.sqlite"}
+    restored_files = backup.catalog_table_files(restored / "machine/catalog.sqlite")
+    assert {"world.raw_bar"} <= {table for tables in restored_files.values() for table in tables}
+    assert all((restored / handle).is_file() for handle in restored_files)
     assert {name: _sqlite_rows(restored / "machine" / name) for name in expected} == expected
     with HostLog.open(restored) as log:
         port = StorePort.open(restored, log)
@@ -192,7 +202,7 @@ def test_a_machine_backup_restores_every_retained_result_all_equal(sample, tmp_p
     ) == digest(b"retained result")
     assert next(
         entry["digest"] for entry in manifest["files"] if entry["path"] == "blobs/later"
-    ).startswith("blake3:v1:")
+    ).startswith("blake3:")
     first_head = json.loads((first / "manifest.json").read_text(encoding="utf-8"))["head"]
     assert manifest["head"]["seq"] > first_head["seq"]
     paths = [p.relative_to(repository).as_posix() for p in repository.rglob("*") if p.is_file()]
@@ -218,6 +228,43 @@ def _cleaned(root):
     return _left(root)
 
 
+def _check_machine_backup_streams_array_proof(tmp_path, monkeypatch):
+    root, repository = tmp_path / "machine-root", tmp_path / "backups"
+    create_data_root(root)
+    random = np.random.default_rng(7)
+    values = random.integers(0, 2**32, size=(2, 180_000), dtype=np.uint32)
+    lane = {"first": values[0], "second": values[1]}
+    described = arrays.describe(lane)
+    handle = f"blobs/{described.artifact_id}"
+    packed = b"legacy-packed:" + values[0].tobytes()
+    whole_reads = []
+    read_table = pq.ParquetFile.read
+
+    def record_whole_read(reader, *args, **kwargs):
+        whole_reads.append(reader.metadata.num_rows)
+        return read_table(reader, *args, **kwargs)
+
+    with HostLog.open(root) as log:
+        assert arrays.keep(root, log, lane, workspace=None) == described.content_digest
+        assert (root / handle).stat().st_size > 1024 * 1024
+        log.record(
+            "workspace.created", ("workspace", "legacy"), {"name": "legacy", "folder": str(root)}
+        )
+        packed_digest = arrays.keep_packed(root, log, packed, workspace="legacy")
+        with monkeypatch.context() as bounded:
+            bounded.setattr(pq.ParquetFile, "read", record_whole_read)
+            first = backup.backup_data_root(root, repository)
+            second = backup.backup_data_root(root, repository)
+            assert arrays.carry(log.read, root, "legacy", tmp_path / "copy") == 1
+        assert whole_reads == [], "the backup decoded a whole Parquet table"
+        carried = tmp_path / "copy" / arrays.CARRIED / f"{blake3_filename(packed_digest)}.bin"
+        assert carried.read_bytes() == packed
+        one = json.loads((first / "manifest.json").read_bytes())
+        two = json.loads((second / "manifest.json").read_bytes())
+        assert one["files"] == two["files"]
+        assert handle in one["copied_files"] and handle not in two["copied_files"]
+
+
 def _as_restored_earlier(original, root):
     """Give the restored `root` what an earlier restore left where DuckLake records a scheduled
     deletion by its absolute path (Windows; macOS records it relative): the original folder's
@@ -241,11 +288,18 @@ def _as_restored_earlier(original, root):
 RELOCATIONS = {"in place": "cleans", "copied, original present": "refused", "moved": "refused"}
 RELOCATIONS |= {"restored, original present": "cleans", "restored, original gone": "cleans"}
 RELOCATIONS |= {"restored by an earlier release": "drops"}
-CASES = [*RELOCATIONS, "a backup that fails midway"]
+BUSY = "a repository another Host writes"
+ALIASES = {
+    "a pool aliased elsewhere": "files/blobs",
+    "generations aliased elsewhere": "generations",
+}
+ALIASES |= {"a lock aliased elsewhere": "repository.lock"}
+CASES = [*RELOCATIONS, "a backup that fails midway", *ALIASES]
+CASES += [pytest.param(BUSY, marks=pytest.mark.proves("data_layer.machine_backup_one_writer"))]
 
 
 @pytest.mark.proves("data_layer.machine_backup_restores_all_retained_results")
-@pytest.mark.parametrize("case", CASES, ids=CASES)
+@pytest.mark.parametrize("case", CASES, ids=[*CASES[:-1], BUSY])
 def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, case):
     """Integration: DuckLake records a file it schedules for deletion by its absolute path; only
     a real catalog, its copy, move and restore, and the Host's own maintenance show that a root in
@@ -271,6 +325,50 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
         assert refused.value.failure.code == "data_layer.backup_path_aliased"
         assert not list((tmp_path / "backups/generations").iterdir())
         return
+    if case == BUSY or case in ALIASES:  # its pruning, past every generation
+        repository, outside = tmp_path / "backups", tmp_path / "elsewhere"
+        held = backup.backup_data_root(original, repository)
+        if case == BUSY:  # every Host may share one repository: one writes or prunes at a time
+            assert hasattr(backup, "REPOSITORY_LOCK")  # its one writer
+            with backup.WorkspaceLock(repository / backup.REPOSITORY_LOCK):
+                with pytest.raises(DataError) as refused:
+                    backup.backup_data_root(original, repository)
+                assert refused.value.failure.code == "data_layer.backup_repository_busy"
+                backup.keep_generations(repository, kept=0)
+            assert backup.machine_generations(repository) == [held]
+            return
+        outside.mkdir()
+        (outside / "outside.bin").write_bytes(b"not the repository's")
+        alias = repository / ALIASES[case]
+        if alias.is_dir():
+            alias.rename(tmp_path / "set-aside")
+        else:
+            alias.unlink()
+        if os.name == "nt":  # a junction needs no privilege, as a symlink would
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(alias))
+        else:
+            alias.symlink_to(outside, target_is_directory=True)
+        pool = sorted((repository / "files").rglob("*"))
+        try:  # every path the prune opens, lists or removes is admitted before any change
+            backup.keep_generations(repository, kept=0)
+        except (DataError, OSError) as error:
+            refused = getattr(getattr(error, "failure", None), "code", type(error).__name__)
+        else:
+            refused = None
+        assert refused == "data_layer.backup_path_aliased"
+        assert sorted((repository / "files").rglob("*")) == pool
+        assert [path.name for path in outside.iterdir()] == ["outside.bin"]  # never the pool's
+        if case == "a lock aliased elsewhere":  # nor does the writer open it
+            with pytest.raises(DataError) as refused_backup:
+                backup.backup_data_root(original, repository)
+            assert refused_backup.value.failure.code == "data_layer.backup_path_aliased"
+        elif case == "generations aliased elsewhere":  # the real generations, set aside, keep it
+            assert [path.name for path in (tmp_path / "set-aside").iterdir()] == [held.name]
+        else:
+            assert backup.machine_generations(repository) == [held]
+        return
     root = original
     if case.startswith("restored"):
         root = backup.restore_data_root(backup.backup_data_root(original, first), tmp_path / "r")
@@ -286,8 +384,12 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
     generation = backup.backup_data_root(root, tmp_path / "backups")
     assert original not in others or _left(original)  # each folder holds its file before cleanup
     if RELOCATIONS[case] == "refused":
-        with HostLog.open(root) as log, pytest.raises(duckdb.Error, match="data path"):
+        with (
+            HostLog.open(root) as log,
+            pytest.raises(DataError, match="restore a machine backup") as refused,
+        ):
             StorePort.open(root, log)
+        assert refused.value.failure.code == "data_layer.root_moved"
     else:
         assert _left(root)
         assert bool(_cleaned(root)) == (RELOCATIONS[case] == "drops")
@@ -458,6 +560,58 @@ def test_a_write_burst_finishes_between_log_and_catalog_backup_and_restore_repai
                 finished.set()
 
         monkeypatch.setattr(sqlite3, "connect", partial(sqlite3.connect, factory=ObservedBackup))
+        synced = []
+        fsync, rename = os.fsync, os.rename
+        generations = tmp_path / "backups" / "generations"
+        pool = generations.parent / "files"
+        refuse_pool_sync = os.name != "nt"
+
+        def record_sync(descriptor):
+            nonlocal refuse_pool_sync
+            held = os.fstat(descriptor)
+            if refuse_pool_sync and pool.is_dir() and os.path.samestat(pool.stat(), held):
+                refuse_pool_sync = False
+                raise PermissionError("pool directory sync refused")
+            fsync(descriptor)
+            synced.append(held)
+
+        def publish_generation(source, target):
+            source = Path(source)
+            if source.parent == generations:
+                manifest = (source / "manifest.json").stat()
+                assert any(os.path.samestat(manifest, found) for found in synced)
+                entries = json.loads((source / "manifest.json").read_bytes())["files"]
+                assert all(
+                    any(os.path.samestat((pool / entry["path"]).stat(), found) for found in synced)
+                    for entry in entries
+                )
+                if os.name != "nt":
+                    assert any(os.path.samestat(source.stat(), found) for found in synced)
+                    folders = {
+                        folder
+                        for entry in entries
+                        for folder in (pool / entry["path"]).parents
+                        if folder.is_relative_to(generations.parent)
+                    }
+                    assert any(folder.parent.parent == pool / "data" for folder in folders)
+                    for folder in sorted(folders, key=lambda path: (-len(path.parts), path)):
+                        held = folder.stat()
+                        assert any(os.path.samestat(held, found) for found in synced), (
+                            f"unsynced backup pool directory: {folder}"
+                        )
+                    for database in backup.DATABASES:
+                        saved = (source / "machine" / database).stat()
+                        assert any(os.path.samestat(saved, found) for found in synced)
+            rename(source, target)
+
+        monkeypatch.setattr(os, "fsync", record_sync)
+        monkeypatch.setattr(os, "rename", publish_generation)
+        if refuse_pool_sync:
+            with pytest.raises(DataError, match="pool directory sync refused") as refused:
+                backup.backup_data_root(root, generations.parent)
+            assert refused.value.failure.code == "data_layer.backup_unreadable"
+            assert not pool.exists(), "unsynced pool entries survived the refused backup"
+            assert not list(generations.iterdir())
         thread = threading.Thread(target=writer)
         thread.start()
         try:

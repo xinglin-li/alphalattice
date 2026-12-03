@@ -21,6 +21,8 @@ The lead runs the Skill's shortest paths "Orient" and "A data issue" and gives y
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
+Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice data-update show`: The latest data update: fetched, deferred or refused, why.
@@ -28,16 +30,15 @@ Reads (ANALYZE, REVIEW):
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
 EXECUTE (only as authorized):
 - `alphalattice issue list --output "<out>/issues.json"`: Saves the cases for a preview.
-- `alphalattice request --from "<out>/issues.json" --action <preview_request> --output "<out>/preview.json"`: Previews one offered option; applies nothing.
+- `alphalattice issue preview <id> --option <id> --output "<out>/preview.json"`: Previews one offered option; applies nothing.
+  --option (required): The option chosen for the data issue, one of those it offered.
 - `alphalattice data-update plan --output "<out>/update-plan.json"`: Plans a data update without fetching; an unfinished update returns its own plan.
 - `alphalattice data-update run --from "<out>/update-plan.json" --wait`: Runs the saved plan as the network allows, or resumes the same update.
-- `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
-  --task: The Task to wait for.
 Graph (operation names; use the complete commands above; references carry over):
 - **workspace show** → **data-update show** | **issue list**
-- **issue list** (issues.json) → **request** preview (the case's request name) → the lead, who confirms it under the delegation or on the person's yes
+- **issue list** (case token and option ID) → **issue preview** → the lead, who confirms it under the delegation or on the person's yes
 - **data-update plan** (update-plan.json) → **data-update run** (update-plan.json) → **data-update show**
-- any answer: exit 2 → its `next_requests`; exit 3 → **activity wait** or **task show**
+- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
 
 # Method
 - Separate nominal membership, calculation eligibility and held-position obligations; a
@@ -62,8 +63,8 @@ Graph (operation names; use the complete commands above; references carry over):
 - Cite the actual Task, receipt and result references with the owner's standing; an exit 0, a saved file or a wait event proves nothing succeeded.
 - The reads you run are the owners' projections; a prepared bundle is the whole of what you read when you are given one.
 ## Answer file
-- Given a prepared bundle and a nominated answer path: read README.md and the listed files whole and keep the bundle unchanged. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
+- Given a prepared bundle and a nominated answer path, keep the bundle unchanged. Read README.md in one call. If the assignment gives `read_through`, start at line 1 and stop at that inclusive line. Then read each remaining range listed there once. Write nonempty `text` (at most 4,000 characters), `references` copied exactly from its "Exact references allowed in the answer" list (at most 64) and optional `read` naming the files read whole; name the evidence the bundle lacks.
 - As your last action, write only that file (ApplyPatch in Codex, Write in Claude), ANALYZE and REVIEW's one write, and return one line: written. The lead submits it; a correction changes only the named items, never judgment.
 
 # Local method
-Before you start, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_data.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_data`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds."""
+For a prepared bundle, read `.alphalattice/user/cards/alphalattice_data.md` once if it exists in your project folder. The person's method refines your work within this shipped card's permissions. For other assignments, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_data.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_data`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds."""

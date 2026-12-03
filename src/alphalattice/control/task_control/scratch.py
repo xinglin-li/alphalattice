@@ -8,11 +8,33 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from uuid import UUID
 
 _CURRENT: ContextVar[Path | None] = ContextVar("task_scratch", default=None)
 _OWNER = "owner.json"
+_SCOPE_LOCK = Lock()
+
+
+@dataclass
+class _ScratchScope:
+    active: bool = True
+    settlements: list[Callable[[], bool]] = field(default_factory=list)
+
+    def settled(self) -> bool:
+        return all(settled() for settled in self.settlements)
+
+
+_OPEN_SCOPES: dict[Path, _ScratchScope] = {}
+
+
+def retain_task_scratch_until(settled: Callable[[], bool]) -> None:
+    """Give the Task owner a remaining user's completion proof after an unconfirmed close."""
+    if (folder := _CURRENT.get()) is not None:
+        with _SCOPE_LOCK:
+            _OPEN_SCOPES[folder].settlements.append(settled)
 
 
 def task_scratch_directory() -> Path | None:
@@ -40,7 +62,7 @@ def _root(workspace: Path) -> Path:
 
 def _require_real(path: Path) -> None:
     if path.is_symlink() or path.is_junction() or path.resolve(strict=True) != path:
-        raise ValueError("Task scratch path is redirected.")
+        raise ValueError(f"task_scratch.path_redirected: {path}")
 
 
 def _remove_member(path: Path, root: Path) -> None:
@@ -54,8 +76,7 @@ def _remove_member(path: Path, root: Path) -> None:
     else:
         _require_real(path)
         if path.is_dir():
-            for child in path.iterdir():
-                _remove_member(child, root)
+            _remove_members(path.iterdir(), root)
             path.rmdir()
         else:
             path.unlink()
@@ -63,12 +84,53 @@ def _remove_member(path: Path, root: Path) -> None:
 
 def _remove_owned(path: Path) -> None:
     _require_real(path)
-    for child in path.iterdir():
-        if child.name != _OWNER:
-            _remove_member(child, path)
+    _remove_members((child for child in path.iterdir() if child.name != _OWNER), path)
     # Retain proof if any payload member could not be removed.
     _remove_member(path / _OWNER, path)
     path.rmdir()
+
+
+def _remove_members(paths: Iterator[Path], root: Path) -> None:
+    failure: OSError | ValueError | None = None
+    for child in paths:
+        try:
+            _remove_member(child, root)
+        except (OSError, ValueError) as error:
+            if failure is None:
+                failure = error
+            else:
+                failure.add_note(f"Removing Task scratch member {child}: {error}")
+    if failure is not None:
+        raise failure
+
+
+@contextmanager
+def _open_scope(folder: Path) -> Iterator[_ScratchScope]:
+    with _SCOPE_LOCK:
+        if (previous := _OPEN_SCOPES.get(folder)) is not None:
+            if previous.active:
+                raise ValueError(f"task_scratch.scope_open: {folder}")
+            if not previous.settled():
+                raise ValueError(f"task_scratch.users_unsettled: {folder}")
+        scope = _OPEN_SCOPES[folder] = _ScratchScope()
+    try:
+        yield scope
+    finally:
+        with _SCOPE_LOCK:
+            if scope.settled():
+                _OPEN_SCOPES.pop(folder)
+            else:
+                scope.active = False
+
+
+def _reclaim_for_rerun(folder: Path, lease: tuple[str, int, float]) -> None:
+    try:
+        recorded = _proved_lease(folder)
+    except (OSError, ValueError, OverflowError) as error:
+        raise ValueError(f"task_scratch.owner_unproved: {folder}") from error
+    if recorded != lease:
+        raise ValueError(f"task_scratch.owner_mismatch: {folder}")
+    _remove_owned(folder)
 
 
 @contextmanager
@@ -82,32 +144,38 @@ def own_task_scratch(workspace: Path, task_id: UUID, epoch: str) -> Iterator[Non
     root.mkdir(exist_ok=True)
     _require_real(root)
     folder = root / str(task_id)
-    folder.mkdir()
-    _require_real(folder)
-    info = folder.stat()
-    process = psutil.Process()
-    with (folder / _OWNER).open("x", encoding="utf-8") as stream:
-        json.dump(
-            {
-                "task_id": folder.name,
-                "host_epoch": epoch,
-                "pid": process.pid,
-                "created": process.create_time(),
-                "device": info.st_dev,
-                "inode": info.st_ino,
-            },
-            stream,
-        )
-        stream.flush()
-        os.fsync(stream.fileno())
-    held = _CURRENT.set(folder)
-    try:
-        yield
-    finally:
-        _CURRENT.reset(held)
-        with suppress(OSError, ValueError, OverflowError):
-            if _proved_lease(folder)[0] == epoch:
-                _remove_owned(folder)
+    with _open_scope(folder) as scope:
+        process = psutil.Process()
+        created = process.create_time()
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            _reclaim_for_rerun(folder, (epoch, process.pid, created))
+            folder.mkdir()
+        _require_real(folder)
+        info = folder.stat()
+        with (folder / _OWNER).open("x", encoding="utf-8") as stream:
+            json.dump(
+                {
+                    "task_id": folder.name,
+                    "host_epoch": epoch,
+                    "pid": process.pid,
+                    "created": created,
+                    "device": info.st_dev,
+                    "inode": info.st_ino,
+                },
+                stream,
+            )
+            stream.flush()
+            os.fsync(stream.fileno())
+        held = _CURRENT.set(folder)
+        try:
+            yield
+        finally:
+            _CURRENT.reset(held)
+            with suppress(OSError, ValueError, OverflowError):
+                if scope.settled() and _proved_lease(folder)[0] == epoch:
+                    _remove_owned(folder)
 
 
 def _proved_lease(path: Path) -> tuple[str, int, float]:
@@ -169,10 +237,11 @@ def reclaim_task_scratch(workspace: Path, epoch: str) -> dict[str, object]:
         return result
     for path in paths:
         try:
-            holder, pid, created = _proved_lease(path)
-            if holder != epoch or _ended(pid, created):
-                _remove_owned(path)
-                removed.append(path.name)
+            with _open_scope(path):
+                holder, pid, created = _proved_lease(path)
+                if holder != epoch or _ended(pid, created):
+                    _remove_owned(path)
+                    removed.append(path.name)
         except (OSError, ValueError, OverflowError):
             unproved[path.name] = "task_scratch.owner_or_removal_unproved"
     return result

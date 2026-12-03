@@ -20,19 +20,22 @@ import subprocess
 import sys
 import textwrap
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import cast
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.spans import collect
+from alphalattice.control.workspace_runtime import database as database_module
 from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.control.workspace_runtime.database import (
     LiveConnections,
@@ -49,10 +52,20 @@ from alphalattice.control.workspace_runtime.database import (
     table_columns,
 )
 from alphalattice.control.workspace_runtime.reader_threads import apply_reader_threads
-from alphalattice.control.workspace_runtime.verified_facts import file_sha256
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer import history_runtime
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.kernel import storage
+from alphalattice.kernel.execution.cancel import cancel_execution, execution_cancellation
+from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    ResourceLeftOpen,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 
 
 def _prepared(tmp_path: Path) -> WorkspaceDatabase:
@@ -78,6 +91,18 @@ def _until(predicate: Callable[[], bool], *, seconds: float = 10.0) -> None:
     while not predicate():
         assert monotonic() < deadline, "the expected state was not reached"
         threading.Event().wait(0.005)
+
+
+def _commit_after_another(database: WorkspaceDatabase) -> None:
+    """Another writer commits the same key first, so this unit's COMMIT fails and DuckDB ends
+    its transaction."""
+    with database.transaction() as mine:
+        other = mine.cursor()
+        other.execute("BEGIN TRANSACTION")
+        other.execute("INSERT INTO unit VALUES (7, 'other')")
+        mine.execute("INSERT INTO unit VALUES (7, 'mine')")
+        other.execute("COMMIT")
+        other.close()
 
 
 def test_retained_unit_keeps_independent_transactions_and_rolls_back_failures(
@@ -107,6 +132,31 @@ def test_retained_unit_keeps_independent_transactions_and_rolls_back_failures(
     assert not retained_workspace_database(database.path)
     assert live_workspace_connections(database.path) is None
     assert _rows(database) == [(1, "seed"), (2, "first")]
+
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        with database.connect(read_only=True) as connection:
+            relation = connection.sql("SELECT id FROM unit ORDER BY id")
+            assert relation.limit(1).fetchall() == [(1,)]
+            cursor = connection.cursor()
+            assert cursor.sql("SELECT count(*) FROM unit").fetchall() == [(2,)]
+        with pytest.raises(ResourceLeftOpen, match=r"cursor at .*test_database_retention\.py:"):
+            finish_task_resources()
+    with pytest.raises(ResourceLeftOpen, match=r"relation at .*test_database_retention\.py:"):
+        relation.fetchall()
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        leaked = database.connect(read_only=True)
+        assert leaked.execute("SELECT count(*) FROM unit").fetchone() == (2,)
+        with pytest.raises(
+            ResourceLeftOpen, match=rf"connection at .*database\.py:\d+, task {lease.holder}"
+        ):
+            finish_task_resources()
+    assert _rows(database) == [(1, "seed"), (2, "first")]
+    # A failed COMMIT raises its own cause: the ended transaction is sent no ROLLBACK.
+    with pytest.raises(duckdb.TransactionException, match="Failed to commit") as ended:
+        _commit_after_another(database)
+    assert not getattr(ended.value, "__notes__", None)
+    assert _rows(database) == [(1, "seed"), (2, "first"), (7, "other")]
 
 
 @pytest.mark.proves("workspace_runtime.installed_extensions_only")
@@ -531,8 +581,26 @@ def test_same_thread_cannot_wait_for_its_own_read_only_connection(tmp_path: Path
     assert _rows(database) == [(1, "seed"), (2, "after closing")]
 
 
-def test_guard_holds_through_keyword_and_statement_doors(tmp_path: Path) -> None:
-    """The read-only guard classifies every exposed SQL keyword and statement entry."""
+_CANCELLED_READS = (
+    ("to_arrow_table", "SELECT sum(hash(i)) AS total FROM range(400000000) t(i)", duckdb.Error),
+    # Streamed batch by batch; DuckDB's reader raises its interrupt as Arrow's OSError.
+    ("to_arrow_reader", "SELECT i FROM range(4000000000) t(i)", OSError),
+)
+
+
+def _read_through(relation: object, read: str) -> None:
+    result = getattr(relation, read)()
+    for _batch in result if read == "to_arrow_reader" else ():
+        pass
+
+
+@pytest.mark.proves("workspace_runtime.the_guard_holds_through_every_door")
+def test_guard_holds_through_keyword_and_statement_doors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: the guard classifies every SQL keyword and statement door, a cancel stops a
+    relation's read and a streamed reader's batches, and the handle re-arms only once the read's
+    registration for that cancel has ended."""
 
     database = _prepared(tmp_path)
     with database.retain(read_only=False):
@@ -570,6 +638,35 @@ def test_guard_holds_through_keyword_and_statement_doors(tmp_path: Path) -> None
             assert reader.execute(query="SELECT count(*) FROM unit").fetchone() == (1,)
             assert reader.sql(query="SELECT count(*) FROM unit").fetchall() == [(1,)]
             assert reader.from_query("SELECT count(*) FROM unit").fetchall() == [(1,)]
+            # The handle's registrations for a cancel, and its re-arm (which ends the aborted
+            # transaction through suppress), in the order they happen.
+            events: list[str] = []
+            registered, ending = database_module.interruptible, database_module.suppress
+
+            @contextmanager
+            def watched(interrupt: Callable[[], object]) -> Iterator[None]:
+                with registered(interrupt):
+                    events.append("registered")
+                    try:
+                        yield
+                    finally:
+                        events.append("unregistered")
+
+            def re_arm(*errors: type[BaseException]) -> AbstractContextManager[None]:
+                events.append("re-armed")
+                return ending(*errors)
+
+            monkeypatch.setattr(database_module, "interruptible", watched)
+            monkeypatch.setattr(database_module, "suppress", re_arm)
+            for read, query, stopped in _CANCELLED_READS:
+                execution, relation = uuid4(), reader.sql(query)
+                events.clear()
+                with execution_cancellation(execution):
+                    threading.Timer(0.2, cancel_execution, (execution,)).start()
+                    with pytest.raises(stopped, match=r"(?i)interrupt"):
+                        _read_through(relation, read)
+                assert events[-2:] == ["unregistered", "re-armed"], (read, events)
+                assert reader.sql("SELECT count(*) FROM unit").fetchall() == [(1,)], read
         finally:
             reader.close()
     # Persisted state, read back on a fresh instance after every connection
@@ -598,7 +695,8 @@ def _kept_for_the_session(
     cursors of its one instance, a second data root has its own, a reader sees the writer's rows,
     a schema change refreshes the kept schema, a pool's readers each hold a handle of their own,
     a unit's hold ending keeps the instance, a narrower CPU grant reaches the kept instance, a
-    pinned reader and a writer's open transaction each read their own catalog, a declared write
+    pinned reader and a writer's open transaction each read their own catalog, a writer's
+    transaction takes the kept catalog until its schema statement, a declared write
     finds the instance it needs, a call in another process lets go of only the file it opens, a
     digest of a written file and a replacement each let go of what would refuse them, and the
     session's end lets every file go."""
@@ -619,6 +717,13 @@ def _kept_for_the_session(
             with database.hold():
                 seen = [_rows(database)]
             seen.append(_rows(database))
+        elif case == "session-a-held-unit-folds-at-its-end":
+            log = Path(f"{database.path}.wal")
+            with database.hold():  # a unit's writes stay in the durable log until its end
+                with database.transaction() as connection:
+                    connection.execute("INSERT INTO unit VALUES (2, 'written')")
+                logged = log.stat().st_size > 0
+            seen = (logged, not log.exists() or not log.stat().st_size, _rows(database))
         elif case == "session-a-narrower-grant-on-a-kept-instance":
             seen = _session_grant(database)
         elif case == "session-a-declared-write-on-a-read-only-file":
@@ -640,7 +745,7 @@ def _kept_for_the_session(
             with database.transaction() as connection:
                 connection.execute("INSERT INTO unit VALUES (2, 'written')")
             with database.retain(read_only=True):  # the score inputs' read with its byte proof
-                seen = (len(file_sha256(database.path)), _rows(database))
+                seen = (is_blake3(verified_file_digest(database.path)), _rows(database))
         elif case == "session-a-read-unit-of-other-files-between-writes":
             seen = []
             for note in ("written", "again"):
@@ -653,7 +758,7 @@ def _kept_for_the_session(
             with database.transaction() as connection:
                 connection.execute("INSERT INTO unit VALUES (2, 'written')")
             # the strategy score inputs' digest of the market store, through the trust record
-            seen = (len(file_sha256(database.path)), _rows(database))
+            seen = (is_blake3(verified_file_digest(database.path)), _rows(database))
         elif case == "session-a-replaced-file":
             seen = _session_replaced(database)
         elif case == "session-a-replacement-meets-live-connections":
@@ -714,7 +819,8 @@ def _session_catalogs(
     """A table created while another handle reads: a reader pinned before it, or the writer in
     its open transaction, reads its own catalog; a reader of the latest catalog reads the other.
     The writer begins by its own BEGIN, by `begin()`, or with the change in one call in any of
-    its spellings, and commits, or rolls back (its table is never published)."""
+    its spellings, and commits, or rolls back (its table is never published). Begun apart from its
+    change, the writer's transaction first reads the kept columns, with no engine catalog read."""
     writer = database.connect(read_only=False)
     reader = database.connect(read_only=True)
     try:
@@ -728,14 +834,20 @@ def _session_catalogs(
                 finally:
                     current.close()
                 return before, latest, table_columns(reader, "late")
+        kept: object = None
         if begun in IN_ONE_CALL:
             writer.execute(IN_ONE_CALL[begun])
         else:
+            columns = table_columns(writer, "unit")
             writer.begin() if begun == "-after-begin" else writer.execute("BEGIN TRANSACTION")
+            with collect() as ledger:
+                same = table_columns(writer, "unit") == columns
+            engine = [r["count"] for r in ledger.rows() if r["detail"] == "workspace_catalog"]
+            kept = same, sum(engine)
             writer.execute("CREATE TABLE late (x INTEGER)")
         own, other = table_columns(writer, "late"), table_columns(reader, "late")
         writer.execute("ROLLBACK" if begun == "-rolled-back" else "COMMIT")
-        return own, other, table_columns(reader, "late")
+        return own, other, table_columns(reader, "late"), kept
     finally:
         reader.close()
         writer.close()
@@ -848,7 +960,7 @@ SESSION_CASES = {
     # file read-only (`_WRITABLE_SHARES_READS`) and proves its bytes under its own connection.
     "session-a-read-unit-proves-a-written-file": (
         {"first": WRITE_THEN_READ, "second": 0},
-        (64, [(1, "seed"), (2, "written")]),
+        (True, [(1, "seed"), (2, "written")]),
     ),
     # a read unit whose proofs read other files attaches to the writer's instance: the writer after
     # it opens nothing, on every platform
@@ -863,21 +975,32 @@ SESSION_CASES = {
     ),
     "session-a-thread-pools-readers": ({"first": 1, "second": 0}, (4, 4, True)),
     "session-a-unit-hold-ends": ({"first": 1, "second": 0}, [[(1, "seed")]] * 2),
+    "session-a-held-unit-folds-at-its-end": (
+        {"first": 1, "second": 0},
+        (True, True, [(1, "seed"), (2, "written")]),
+    ),
     "session-a-narrower-grant-on-a-kept-instance": ({"first": 1, "second": 0}, 1),
     "session-a-pinned-reader-keeps-its-catalog": (
         {"first": 1, "second": 0},
         ((), (("x", "INTEGER"),), ()),
     ),
+    # begun apart from its change, the writer's transaction reads the kept columns (True, 0 engine
+    # catalog reads) until its schema statement
     **{
         f"session-a-writers-own-catalog{begun}": (
             {"first": 1, "second": 0},
-            ((("x", "INTEGER"),), (), (("x", "INTEGER"),)),
+            (
+                (("x", "INTEGER"),),
+                (),
+                (("x", "INTEGER"),),
+                None if begun in IN_ONE_CALL else (True, 0),
+            ),
         )
         for begun in ("", "-after-begin", *IN_ONE_CALL)
     },
     "session-a-writers-own-catalog-rolled-back": (
         {"first": 1, "second": 0},
-        ((("x", "INTEGER"),), (), ()),
+        ((("x", "INTEGER"),), (), (), (True, 0)),
     ),
     # the session declares it writes the file: the read's instance serves the write, except on
     # Windows, where a writable instance denies every other handle and the writer reopens it
@@ -894,7 +1017,7 @@ SESSION_CASES = {
     # Windows refuses another handle's read of a file a writable instance holds: let go there
     "session-a-digest-of-a-written-file": (
         {"first": 2 if os.name == "nt" else 1, "second": 0},
-        (64, [(1, "seed"), (2, "written")]),
+        (True, [(1, "seed"), (2, "written")]),
     ),
     "session-a-replaced-file": ({"first": 2, "second": 0}, [(9, "replaced")]),
     "session-a-replacement-meets-live-connections": (
@@ -930,6 +1053,7 @@ DECLARED = frozenset(
         "session-a-schema-change-by-the-writer",
         "session-a-thread-pools-readers",
         "session-a-unit-hold-ends",
+        "session-a-held-unit-folds-at-its-end",
         "session-a-narrower-grant-on-a-kept-instance",
         "session-a-pinned-reader-keeps-its-catalog",
         "session-a-writers-own-catalog",
@@ -954,6 +1078,11 @@ DECLARED = frozenset(
         ),
         "host-ended-with-its-workers-running",
         "a-worker-still-writing-its-record",
+        # each place a held unit's write checkpointed at once, before the unit's one fold
+        "killed-after-a-transaction-closes",
+        "killed-after-a-retained-unit-ends",
+        "killed-after-a-direct-open-closes",
+        "killed-after-an-explicit-checkpoint",
     ],
 )
 def test_a_held_file_is_released_where_another_reader_needs_it(
@@ -969,6 +1098,9 @@ def test_a_held_file_is_released_where_another_reader_needs_it(
         _host_start_meets_a_record_being_written(tmp_path)
         return
     database = _prepared(tmp_path)
+    if scenario.startswith("killed-after-"):
+        _killed_inside_a_held_unit(database, scenario.removeprefix("killed-after-"))
+        return
     if scenario == "device-path":
         _device_path_refused(database, monkeypatch)
     elif scenario.startswith("session-"):
@@ -1030,6 +1162,71 @@ def _device_path_refused(database: WorkspaceDatabase, monkeypatch: pytest.Monkey
     with pytest.raises(RuntimeError, match=r"workspace_database\.device_path_unsupported"):
         open_workspace_database(device, read_only=False)
     assert list(relative.iterdir()) == []
+
+
+_KILLED_IN_A_HELD_UNIT = textwrap.dedent(
+    f"""
+    import sys, threading
+    sys.path.insert(0, {str(Path("src").resolve())!r})
+    from pathlib import Path
+    from alphalattice.control.workspace_runtime.database import (
+        WorkspaceDatabase, checkpoint_workspace_database, keep_workspace_databases,
+        open_workspace_database,
+    )
+    database, ready, boundary = WorkspaceDatabase(Path(sys.argv[1])), Path(sys.argv[2]), sys.argv[3]
+    keep_workspace_databases(writes=(database.path,))
+    statement = f"INSERT INTO unit VALUES (2, '{{boundary}}')"
+    with database.hold():  # the one write, at a boundary that checkpointed at once before
+        if boundary == "a-transaction-closes":
+            with database.transaction() as connection:
+                connection.execute(statement)
+        elif boundary == "a-retained-unit-ends":
+            with database.retain(read_only=False), database.transaction() as connection:
+                connection.execute(statement)
+        else:
+            connection = open_workspace_database(database.path, read_only=False)
+            connection.execute(statement)
+            if boundary == "an-explicit-checkpoint":  # killed with the connection still open
+                assert checkpoint_workspace_database(connection) is False
+            else:
+                connection.close()
+        ready.write_text(str(Path(f"{{database.path}}.wal").stat().st_size))
+        threading.Event().wait()  # killed inside the unit
+    """
+)
+
+
+def _killed_inside_a_held_unit(database: WorkspaceDatabase, boundary: str) -> None:
+    """A Host killed inside a held unit right after a write at `boundary` leaves that committed
+    write in the engine's durable log, and the next open recovers it."""
+    import psutil
+
+    ready = database.workspace / "ready"
+    host = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _KILLED_IN_A_HELD_UNIT,
+            str(database.workspace),
+            str(ready),
+            boundary,
+        ],
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    tree: list[psutil.Process] = []
+    try:
+        _until(lambda: ready.is_file() and bool(ready.read_text()), seconds=60.0)
+        # each child behind its launcher where the interpreter has one (a Windows venv's)
+        tree = psutil.Process(host.pid).children(recursive=True)
+        logged = int(ready.read_text())
+    finally:
+        for process in (*tree, host):
+            with suppress(psutil.Error, OSError):
+                process.kill()
+        host.wait(timeout=30)
+        psutil.wait_procs(tree, timeout=30)
+    assert (logged > 0, _rows(database)) == (True, [(1, "seed"), (2, boundary)])
 
 
 _ENDED_HOST = textwrap.dedent(
@@ -1333,7 +1530,7 @@ def test_an_instance_of_this_process_still_letting_go_is_waited_for(
         assert reader.execute("SELECT count(*) FROM unit").fetchone()[0] == 2
     finally:
         reader.close()
-    assert attempts[0] == "ro" and attempts[-1] == "ro" and len(attempts) >= 2
+    assert attempts == ["ro"]
     assert not broker._CLOSING
     monkeypatch.undo()
     # Refused by name, at once, with no wait consumed: a lock named with another pid is
@@ -1481,7 +1678,9 @@ def test_a_closing_instance_is_untracked_first_and_openers_wait_for_the_close(
         target=lambda: opened.append(database.connect(read_only=True)), daemon=True
     )
     opener.start()
-    _until(lambda: len(attempts) >= 3)
+    with pytest.raises(RuntimeError, match="access_mode_held_by_another_thread"):
+        open_workspace_database(database.path, read_only=True, wait_seconds=0.0)
+    assert attempts == [], "no second owner may open the closing engine"
     assert opened == [] and opener.is_alive()
     owner._closed(resolved)
     opener.join(timeout=10.0)
@@ -1526,19 +1725,12 @@ def test_the_handle_leaves_the_books_and_the_file_is_marked_closing_in_one_step(
         def __getattr__(self, name: str) -> object:
             return getattr(self._raw, name)
 
-    locked = duckdb.IOException(
-        f'IO Error: Cannot open file "{database.path}": The process cannot access the file '
-        "because it is being used by another process."
-    )
-    attempts: list[int] = []
+    openings: list[Path] = []
 
     def fresh(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
-        if not read_only:
-            return _Blocking(real_fresh(path, read_only=read_only))
-        attempts.append(1)
-        if owner._CLOSING.get(path):
-            raise locked
-        return real_fresh(path, read_only=read_only)
+        raw = real_fresh(path, read_only=read_only)
+        openings.append(path)
+        return _Blocking(raw) if len(openings) == 1 else raw
 
     monkeypatch.setattr(owner, "_fresh_connection", fresh)
     last = database.connect(read_only=False)
@@ -1551,12 +1743,14 @@ def test_the_handle_leaves_the_books_and_the_file_is_marked_closing_in_one_step(
     opened: list[duckdb.DuckDBPyConnection] = []
     opener = threading.Thread(
         target=lambda: opened.append(
-            open_workspace_database(database.path, read_only=True, wait_seconds=5.0)
+            open_workspace_database(database.path, read_only=False, wait_seconds=5.0)
         ),
         daemon=True,
     )
     opener.start()
-    _until(lambda: len(attempts) >= 2)
+    with pytest.raises(RuntimeError, match="access_mode_held_by_another_thread"):
+        open_workspace_database(database.path, read_only=False, wait_seconds=0.0)
+    assert openings == [resolved], "no second owner may open the closing engine"
     assert opened == [] and opener.is_alive(), "the opener waits on the close in flight"
     release_close.set()
     closer.join(timeout=10)
@@ -1633,7 +1827,9 @@ def test_two_handles_closing_at_once_keep_the_file_marked_until_the_last_close_r
 
     opener = threading.Thread(target=open_reader, daemon=True)
     opener.start()
-    _until(lambda: len(attempts) >= 2)
+    with pytest.raises(RuntimeError, match="access_mode_held_by_another_thread"):
+        open_workspace_database(database.path, read_only=True, wait_seconds=0.0)
+    assert attempts == [], "no second owner may open the closing engine"
     assert opened == [] and failures == [] and opener.is_alive(), (
         "the opener waits on the close still in flight instead of refusing an unknown holder"
     )

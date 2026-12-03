@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from .port import DoorRefusal
@@ -17,8 +17,17 @@ if TYPE_CHECKING:
     from sqlite3 import Connection
 
 DECISIONS_DATABASE: Final = Path("runtime/decisions.sqlite3")
+_PLUGIN_LAPSE: Final = (
+    "UPDATE decision SET answer = CASE WHEN answer = 'CONFIRMED' THEN 'LAPSED' "
+    "ELSE answer END, consumed = 1, external_key = NULL "
+    "WHERE kind = 'plugin_activation' AND operation = ? "
+)
 
-type DecisionKind = Literal["question", "confirmation", "paid_run", "activation"]
+_PLUGIN_ANSWERS: Final = {"approve": "CONFIRMED", "decline": "DECLINED"}
+
+type DecisionKind = Literal[
+    "question", "confirmation", "paid_run", "activation", "plugin_activation"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,10 +37,11 @@ class Decision:
     id: UUID
     kind: DecisionKind
     operation: str
+    words: str | None = None
 
 
 class Decisions:
-    """A Host-owned decisions file. Unattended callers never enter its writer."""
+    """The Host-owned workspace store for person decisions and their current validity."""
 
     def __init__(self, path: Path, mint: Callable[[], UUID]) -> None:
         """Bind the workspace decision file and the Host allocator for decision IDs."""
@@ -80,8 +90,8 @@ class Decisions:
                 "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
                 "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
                 "ELSE decision.operation END, "
-                "request = CASE WHEN decision.consumed = 1 THEN excluded.request "
-                "ELSE decision.request END, "
+                "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
+                "THEN excluded.request ELSE decision.request END, "
                 "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
                 "consumed = 0 RETURNING id, operation",
                 (
@@ -99,14 +109,142 @@ class Decisions:
         """Store one answer under the person authority the Host has already checked."""
         if not by_person:
             raise DoorRefusal("door.person_required", decision.operation)
+        if decision.kind == "plugin_activation":
+            recorded = _PLUGIN_ANSWERS.get(answer)
+            if recorded is None:
+                raise DoorRefusal("door.decision_answer_invalid", decision.operation)
+            answer = recorded
+        key = (str(decision.id), decision.kind, decision.operation)
         with self._writing(decision.operation) as connection:
+            request_with_words = None
+            if decision.kind == "plugin_activation":
+                legacy = connection.execute(
+                    "SELECT request FROM decision WHERE id = ? AND kind = ? AND operation = ? "
+                    "AND answer IS NULL AND consumed = 0 "
+                    "AND json_type(request, '$.words') IS NOT 'text'",
+                    key,
+                ).fetchone()
+                if legacy is not None:
+                    request = json.loads(legacy[0])
+                    request["words"] = _plugin_request_words(decision.operation, request)
+                    request_with_words = json.dumps(request, sort_keys=True)
             changed = connection.execute(
-                "UPDATE decision SET answer = ? WHERE id = ? AND kind = ? "
-                "AND operation = ? AND answer IS NULL",
-                (answer, str(decision.id), decision.kind, decision.operation),
+                "UPDATE decision SET answer = ?, request = coalesce(?, request) "
+                "WHERE id = ? AND kind = ? AND operation = ? AND answer IS NULL AND consumed = 0",
+                (answer, request_with_words, *key),
             )
             if changed.rowcount != 1:
                 raise DoorRefusal("door.decision_not_pending", decision.operation)
+
+    def plugin_confirmation(
+        self, name: str, fingerprint: str, effects: tuple[str, ...], *, attended: bool
+    ) -> tuple[bool, Decision | None]:
+        """Lapse older fingerprints and read or ask for this exact workspace confirmation.
+
+        An approval holds only for the effects it was asked for: one that does not cover
+        `effects` is asked again, for both, when attended.
+        """
+        if not (effects and attended) and not self._has_database(name):
+            return not effects, None
+
+        key = _plugin_key(name, fingerprint)
+        with self._writing(name) as connection:
+            # Keep lapsed decisions by id; a previously seen fingerprint needs a fresh answer.
+            connection.execute(
+                _PLUGIN_LAPSE + "AND external_key <> ?",
+                (name, key),
+            )
+            if not effects:
+                return True, None
+            row = connection.execute(
+                "SELECT id, answer, request FROM decision WHERE external_key = ?", (key,)
+            ).fetchone()
+            request = json.loads(row[2]) if row is not None else None
+            asked = tuple(request["effects"]) if request is not None else ()
+            covered = set(effects) <= set(asked)
+            if row is not None and covered and row[1] is not None:
+                return row[1] == "CONFIRMED", None
+            if not attended:
+                return False, None
+            if row is not None and covered:
+                assert request is not None
+                words = request.get("words")
+                if words is None:
+                    words = _plugin_question_words(name, fingerprint, asked)
+                    request["words"] = words
+                    connection.execute(
+                        "UPDATE decision SET request = ? WHERE id = ?",
+                        (json.dumps(request, sort_keys=True), row[0]),
+                    )
+                return False, Decision(UUID(row[0]), "plugin_activation", name, words)
+            if row is not None:  # a narrower question or approval: asked again, for both
+                connection.execute(_PLUGIN_LAPSE + "AND external_key = ?", (name, key))
+                effects = tuple(dict.fromkeys((*asked, *effects)))
+            words = _plugin_question_words(name, fingerprint, effects)
+            question = Decision(self._mint(), "plugin_activation", name, words)
+            request = {
+                "plugin_name": name,
+                "fingerprint": fingerprint,
+                "effects": effects,
+                "words": words,
+            }
+            connection.execute(
+                "INSERT INTO decision (id, kind, operation, request, external_key) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (str(question.id), question.kind, name, json.dumps(request, sort_keys=True), key),
+            )
+            return False, question
+
+    def pending_plugin_activations(self, decision_id: UUID | None = None) -> tuple[Decision, ...]:
+        """Read the live activation questions, optionally at one issued decision ID."""
+        from sqlite3 import Error, connect  # lazy: only an activation decision read
+
+        operation = "DECISION_ANSWER" if decision_id is not None else "PENDING_DECISIONS"
+        if not self._has_database(operation):
+            return ()
+        sql = (
+            "SELECT json_group_array(json_array(id, operation, json(request))) FROM ("
+            "SELECT id, operation, request FROM decision WHERE kind = 'plugin_activation' "
+            "AND answer IS NULL AND consumed = 0"
+        )
+        selection: tuple[str, ...] = ()
+        if decision_id is not None:
+            sql += " AND id = ?"
+            selection = (str(decision_id),)
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                (records,) = connection.execute(sql + " ORDER BY id)", selection).fetchone()
+                return tuple(
+                    Decision(
+                        UUID(identifier),
+                        "plugin_activation",
+                        name,
+                        _plugin_request_words(name, entry),
+                    )
+                    for identifier, name, entry in json.loads(records)
+                )
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+
+    def lapse_plugin_confirmation(self, name: str, fingerprint: str) -> None:
+        """Retire the exact pinned decision when activation refuses a changed closure."""
+        if self._has_database(name):
+            with self._writing(name) as connection:
+                connection.execute(
+                    _PLUGIN_LAPSE + "AND external_key = ?", (name, _plugin_key(name, fingerprint))
+                )
+
+    def _has_database(self, operation: str) -> bool:
+        """Distinguish an absent workspace store from one whose state cannot be read."""
+        try:
+            self.path.stat()
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return True
 
     def take(self, decision: Decision) -> str | None:
         """Read a saved answer once. Approval cannot authorize a second run."""
@@ -189,18 +327,64 @@ class Decisions:
                 (str(self._mint()), kind, operation, json.dumps({"decision_hash": binding})),
             )
 
-    def settle_question(self, key: str, operation: str, answer: str) -> None:
+    def pending_question(self, key: str, operation: str) -> dict[str, Any] | None:
+        """Read the unanswered offer under the existing goal and session key."""
+        from sqlite3 import Error, connect  # lazy: a pending question read
+
+        if not self._has_database(operation):
+            return None
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                row = connection.execute(
+                    "SELECT request FROM decision WHERE kind = 'question' AND external_key = ? "
+                    "AND answer IS NULL AND consumed = 0",
+                    (key,),
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        request: dict[str, Any] | None = None if row is None else json.loads(row[0])
+        return request
+
+    def settle_question(
+        self, key: str, operation: str, answer: str, *, asked: str | None = None
+    ) -> None:
         """Complete the question a checked confirmation answered in its own session."""
         if not self.path.is_file():
             return
         with self._writing(operation) as connection:
             connection.execute(
                 "UPDATE decision SET answer = ?, consumed = 1 "
-                "WHERE kind = 'question' AND external_key = ? AND answer IS NULL",
-                (answer, key),
+                "WHERE kind = 'question' AND external_key = ? AND answer IS NULL "
+                "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
+                "json_extract(request, '$.words_zh')))",
+                (answer, key, asked, asked),
             )
 
 
 def question_key(code: str, goal: str, session: str) -> str:
     """One pending catalog question for a particular goal and session."""
     return json.dumps(("question", code, goal, session), separators=(",", ":"))
+
+
+def _plugin_request_words(name: str, request: Mapping[str, Any]) -> str:
+    words = request.get("words")
+    if isinstance(words, str):
+        return words
+    return _plugin_question_words(name, request["fingerprint"], tuple(request["effects"]))
+
+
+def _plugin_question_words(name: str, fingerprint: str, effects: tuple[str, ...]) -> str:
+    descriptions = {
+        "result": "record results",
+        "network": "access the network",
+        "data_layer": "change workspace data",
+    }
+    described = ", ".join(descriptions[effect] for effect in effects)
+    return f"Allow plugin {name} (fingerprint {fingerprint}) to {described}?"
+
+
+def _plugin_key(name: str, fingerprint: str) -> str:
+    """Identify the current decision for one plugin fingerprint within this workspace."""
+    return json.dumps(("plugin_activation", name, fingerprint))

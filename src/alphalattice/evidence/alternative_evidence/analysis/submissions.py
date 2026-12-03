@@ -18,7 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution import (
     ActorKind,
     ActorSubmissionBinding,
@@ -81,10 +83,10 @@ class AlternativeEvidenceHostPolicyBinding(BaseModel):  # type: ignore[misc]
     kind: Literal["AlternativeEvidenceHostPolicyBinding"] = "AlternativeEvidenceHostPolicyBinding"
     owner_id: str = Field(min_length=1, max_length=128)
     policy_version: str = Field(min_length=1, max_length=32)
-    contract_schema_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    validation_source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    semantics_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    binding_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    contract_schema_hash: str = Field(pattern=BLAKE3_PATTERN)
+    validation_source_hash: str = Field(pattern=BLAKE3_PATTERN)
+    semantics_hash: str = Field(pattern=BLAKE3_PATTERN)
+    binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_binding(self) -> Self:
@@ -108,7 +110,9 @@ def _host_policy(
         "kind": "AlternativeEvidenceHostPolicyBinding",
         "owner_id": owner_id,
         "policy_version": ALTERNATIVE_POLICY_VERSION,
-        "contract_schema_hash": str(canonical_hash(contract_schemas)),
+        "contract_schema_hash": seal_payload_digest(
+            "contract_schema_hash", contract_schemas, digest=canonical_hash
+        ),
         "validation_source_hash": source_rule_closure_hash(
             root=playpen_root.resolve(),
             tracked_paths=tracked_paths,

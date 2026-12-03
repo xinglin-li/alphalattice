@@ -51,6 +51,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioSupportCoverage,
     ScoreSourceMode,
 )
+from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution.bundles import AgentRole
 
 from .portfolio_request_fields import FIELD_OWNER, request_fields
@@ -124,6 +125,7 @@ _RECOVERY_CONTEXT_OPERATIONS = frozenset(
 
 PERSON_ONLY: Final[frozenset[str]] = frozenset(
     {
+        "DECISION_ANSWER",
         "NETWORK_ACCESS_SET",
         "EVIDENCE_CONSENT_SET",
         "EVIDENCE_INSTALL",
@@ -207,6 +209,7 @@ class PortfolioResearchOperationRequest:
     experience_budget: int | None = None
     experience_query: str | None = None
     experience_limit: int | None = None
+    experience_statement: str | None = None
     review_subject: str | None = None
     review_verdict: str | None = None
     review_note: dict[str, Any] | None = None
@@ -353,6 +356,8 @@ class PortfolioResearchOperationRequest:
     formation_session: str | None = None
     automation_enabled: bool | None = None
     network_enabled: bool | None = None
+    decision_id: UUID | None = None
+    decision_answer: Literal["approve", "decline"] | None = None
     evidence_documents_per_issuer: int | None = None
     evidence_total_documents: int | None = None
     evidence_total_bytes: int | None = None
@@ -361,6 +366,7 @@ class PortfolioResearchOperationRequest:
     committee_daily_enabled: bool | None = None
     analyst_reads_mode: Literal["SUBAGENTS", "IN_SESSION"] | None = None
     analyst_reads_bundles: int | None = None
+    analyst_reads_bytes: int | None = None
     automation_package_ids: tuple[str, ...] | None = None
     upgrade_set_hash: str | None = None
     """The installed identity set an upgrade overview showed, when acknowledging it."""
@@ -397,9 +403,20 @@ class PortfolioResearchOperationRequest:
     committee_key: str | None = None
     committee_message: CommitteeMessage | None = None
     committee_seen: int | None = None
+    goal_seen: str | None = None
+    capability: str | None = None
+    params: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
+        if self.operation == "DECISION_ANSWER":
+            if self.decision_id is not None and not isinstance(self.decision_id, UUID):
+                raise LocalApplicationError("door.decision_id_invalid")
+            if self.decision_answer is not None and self.decision_answer not in (
+                "approve",
+                "decline",
+            ):
+                raise LocalApplicationError("door.decision_answer_invalid")
         if (self.recovery_task_id is None) != (self.recovery_task_hash is None):
             raise LocalApplicationError("portfolio_research.recovery_context_pair_required")
         if self.recovery_task_id is not None and not isinstance(self.recovery_task_id, UUID):
@@ -473,11 +490,7 @@ class PortfolioResearchOperationRequest:
             self.feature_trial_id,
             self.recovery_task_hash,
         ):
-            if value is not None and (
-                not isinstance(value, str)
-                or len(value) != 64
-                or any(c not in "0123456789abcdef" for c in value)
-            ):
+            if value is not None and not is_blake3(value):
                 raise LocalApplicationError("workspace.operation_hash_invalid")
         if self.input_pinned is not None and type(self.input_pinned) is not bool:
             raise LocalApplicationError("workspace.input_pin_flag_invalid")
@@ -581,6 +594,11 @@ class PortfolioResearchOperationRequest:
             )
         ):
             raise LocalApplicationError("experience.recall_query_invalid")
+        if self.experience_statement is not None and (
+            type(self.experience_statement) is not str
+            or not 1 <= len(self.experience_statement) <= 8192
+        ):
+            raise LocalApplicationError("experience.sql_invalid")
         if self.review_read_at is not None:
             try:
                 parsed = datetime.fromisoformat(str(self.review_read_at))
@@ -841,7 +859,7 @@ class PortfolioLedgerPort(Protocol):
         """Open the execution ledger by hash."""
         ...
 
-    def load_lane(self, *, category: str, content_hash: str) -> bytes:
+    def load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Read one categorized content-addressed lane."""
         ...
 

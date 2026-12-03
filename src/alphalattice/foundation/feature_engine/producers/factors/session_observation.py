@@ -356,28 +356,18 @@ def _ordered(source: pd.DataFrame) -> pd.DataFrame:
 def _restore(source: pd.DataFrame, ordered: pd.DataFrame, values: pd.Series) -> pd.Series:
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
-    frame = ordered.assign(_value=pd.to_numeric(values, errors="coerce").to_numpy(dtype=float))
-    return pd.Series(
-        frame.sort_values("_source_position", kind="mergesort")["_value"].to_numpy(float),
-        index=source.index,
-    )
+    restored = np.empty(len(source), dtype=np.float64)
+    positions = ordered["_source_position"].to_numpy(dtype=np.intp, copy=False)
+    restored[positions] = pd.to_numeric(values, errors="coerce").to_numpy(dtype=np.float64)
+    return pd.Series(restored, index=source.index)
 
 
-def _prices(ordered: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
+def _price(ordered: pd.DataFrame, name: str) -> pd.Series:
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
-    def numeric(name: str) -> pd.Series:
-        if name not in ordered:
-            return pd.Series(np.nan, index=ordered.index, dtype=float)
-        return pd.to_numeric(ordered[name], errors="coerce").astype(float)
-
-    groups = ordered["listing_id"]
-    close = numeric("close_split_adjusted")
-    prior_close = close.groupby(groups, sort=False).shift(1)
-    open_ = numeric("open_split_adjusted")
-    high = numeric("high_split_adjusted")
-    low = numeric("low_split_adjusted")
-    return close, prior_close, open_, high, low
+    if name not in ordered:
+        return pd.Series(np.nan, index=ordered.index, dtype=float)
+    return pd.to_numeric(ordered[name], errors="coerce").astype(float)
 
 
 def _safe_log_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
@@ -387,36 +377,47 @@ def _safe_log_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     return np.log((numerator / denominator).where(valid))
 
 
-def _components(source: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, pd.Series]]:
-    ordered = _ordered(source)
-    close, prior, open_, high, low = _prices(ordered)
-    high_extension = _safe_log_ratio(high, prior)
-    low_extension = _safe_log_ratio(low, prior)
-    gap = _safe_log_ratio(open_, prior)
-    intraday = _safe_log_ratio(close, open_)
+def _component_value(ordered: pd.DataFrame, factor_id: str) -> pd.Series:
+    """Evaluate one registered component and only the price ratios it reads."""
+    close = _price(ordered, "close_split_adjusted")
+    if factor_id in {"intraday", "intraday_amplitude"}:
+        intraday = _safe_log_ratio(close, _price(ordered, "open_split_adjusted"))
+        return intraday if factor_id == "intraday" else intraday.abs()
+
+    prior = close.groupby(ordered["listing_id"], sort=False).shift(1)
+    if factor_id == "close_to_close":
+        return _safe_log_ratio(close, prior)
+    if factor_id in {"gap", "gap_amplitude"}:
+        gap = _safe_log_ratio(_price(ordered, "open_split_adjusted"), prior)
+        return gap if factor_id == "gap" else gap.abs()
+    if factor_id == "low_extension":
+        return _safe_log_ratio(_price(ordered, "low_split_adjusted"), prior)
+    high_extension = _safe_log_ratio(_price(ordered, "high_split_adjusted"), prior)
+    if factor_id == "high_extension":
+        return high_extension
+    low_extension = _safe_log_ratio(_price(ordered, "low_split_adjusted"), prior)
+    if factor_id == "previous_close_excursion_intraday_cross":
+        intraday = _safe_log_ratio(close, _price(ordered, "open_split_adjusted"))
+        return high_extension * (high_extension + intraday) + low_extension * (
+            low_extension + intraday
+        )
     span = high_extension.abs() + low_extension.abs()
-    return ordered, {
-        "gap": gap,
-        "intraday": intraday,
-        "close_to_close": _safe_log_ratio(close, prior),
-        "high_extension": high_extension,
-        "low_extension": low_extension,
-        "session_span": span,
-        "previous_close_excursion_scaled_span_square": span**2 / (4.0 * math.log(2.0)),
-        "previous_close_excursion_intraday_cross": high_extension * (high_extension + intraday)
-        + low_extension * (low_extension + intraday),
-        "previous_close_excursion_intraday_adjusted_square": span**2 / 2.0
-        - (2.0 * math.log(2.0) - 1.0) * intraday**2,
-        "gap_amplitude": gap.abs(),
-        "intraday_amplitude": intraday.abs(),
-        "range_position": low_extension.abs() / span.where(span > 0.0),
-    }
+    if factor_id == "session_span":
+        return span
+    if factor_id == "previous_close_excursion_scaled_span_square":
+        return span**2 / (4.0 * math.log(2.0))
+    if factor_id == "previous_close_excursion_intraday_adjusted_square":
+        intraday = _safe_log_ratio(close, _price(ordered, "open_split_adjusted"))
+        return span**2 / 2.0 - (2.0 * math.log(2.0) - 1.0) * intraday**2
+    if factor_id == "range_position":
+        return low_extension.abs() / span.where(span > 0.0)
+    raise KeyError(factor_id)
 
 
 def _component(factor_id: str) -> Callable[[pd.DataFrame, FactorSpec], pd.Series]:
     def compute(source: pd.DataFrame, _specification: FactorSpec) -> pd.Series:
-        ordered, values = _components(source)
-        return _restore(source, ordered, values[factor_id])
+        ordered = _ordered(source)
+        return _restore(source, ordered, _component_value(ordered, factor_id))
 
     return compute
 
