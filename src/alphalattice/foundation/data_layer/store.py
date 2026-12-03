@@ -183,13 +183,11 @@ DERIVED_REWRITE: Final = 0.5
 """The share of a derived file's rows that must be dead before maintenance rewrites it: a
 collected partition is the derived schema's normal churn, so its dead bytes never outgrow the live
 ones. World and results keep DuckLake's own 0.95, since their rows are rarely deleted."""
-MERGE_BELOW: Final = 8_388_608  # 8 MiB
+FREQUENT_MERGE_BELOW: Final = 131_072  # 128 KiB, room for a Daily's small Parquet append
+MERGE_BELOW: Final = 4_194_304  # 4 MiB, below the retained large world files
+LARGE_MERGE_MIN_FILES: Final = 8  # promote the larger tier once a batch of eight has accrued
 REWRITE_BYTES_PER_PASS: Final = 33_554_432  # 32 MiB
-"""Compressed input and delete-file bytes one idle pass admits for DuckLake rewriting."""
-"""The size from which maintenance leaves a data file unmerged (merge_adjacent_files'
-max_file_size). A merge decodes every file of its group, about ten times its Parquet bytes held
-at the instance's width, while a file this size already has the few megabytes DuckLake asks of
-one; the small files that flushes and appends write still merge."""
+"""Compressed input and delete-file bytes one idle pass admits for delete-threshold rewrites."""
 LEGACY_VALID: Final = {
     "listing": ("last_session", "first_session"),
     "provider_symbol": ("valid_to", "valid_from"),
@@ -1285,7 +1283,7 @@ class StorePort:
     def maintain(self, now: datetime | None = None) -> dict[str, int | list[dict[str, str | int]]]:
         """Keep the catalog compact and its bytes bounded, in one writer hold: flush inlined
         rows, rewrite files past their delete threshold (DERIVED_REWRITE in the derived schema),
-        merge adjacent files below MERGE_BELOW, expire the snapshots older than KEEP_SNAPSHOTS,
+        merge adjacent files by size tier, expire the snapshots older than KEEP_SNAPSHOTS,
         and delete the files no kept snapshot names once they have waited SETTLE_FILES. Expiry
         never reaches the oldest snapshot whose owed event the log lacks, which the next start's
         repair reads; when the log cannot be read, nothing expires. A retained backup holds its
@@ -1394,7 +1392,7 @@ class StorePort:
             # and encoding need room for several times that amount in the working set.
             run("SET ducklake_target_file_size = ?", (f"{MEMORY_LIMIT_BYTES // 8}B",)).complete()
             remaining = REWRITE_BYTES_PER_PASS
-            for table_id, schema, table, files, _, inlined, _ in tables:
+            for table_id, schema, table, _, _, inlined, _ in tables:
                 # A rewrite runs per table. Charge every live file with pending deletes
                 # before the engine applies its own delete threshold, and before flushing.
                 if 0 < (rewrite_bytes := costs.get(table_id, 0)) <= remaining:
@@ -1408,18 +1406,69 @@ class StorePort:
                         "'lake', schema_name => ?, table_name => ?)",
                         (schema, table),
                     ).complete()
-                if files > 1 or inlined:
-                    run(
-                        "CALL ducklake_merge_adjacent_files("
-                        "'lake', ?, schema => ?, max_file_size => ?)",
-                        (table, schema, MERGE_BELOW),
-                    ).complete()
+            self._merge_file_tiers(tables)
         finally:
             if previous_target is None:
                 run("RESET ducklake_target_file_size").complete()
             else:
                 run("SET ducklake_target_file_size = ?", (previous_target,)).complete()
         return oversized
+
+    def _merge_file_tiers(
+        self,
+        tables: list[tuple[int, str, str, int, int, bool, int | None]],
+    ) -> None:
+        run = self.lake.execute
+        by_table: dict[int, list[tuple[int, bool]]] = {}
+        # A flush and a merge both keep row snapshots in partial files. The two
+        # file-ID watermarks around a standalone flush identify its new files,
+        # even though their begin_snapshot is the first row's original snapshot.
+        candidates = run(
+            "SELECT f.table_id, f.file_size_bytes, f.partial_max IS NOT NULL"
+            " AND f.file_size_bytes < ? AND NOT EXISTS ("
+            f" SELECT 1 FROM {CHANGES} c"
+            f" JOIN {METADATA}.ducklake_snapshot committed USING (snapshot_id)"
+            f" JOIN {METADATA}.ducklake_snapshot previous"
+            " ON previous.snapshot_id = committed.snapshot_id - 1"
+            " WHERE c.changes_made IN ('inline_flush:' || f.table_id,"
+            " 'flushed_inlined:' || f.table_id)"
+            " AND f.data_file_id >= previous.next_file_id"
+            " AND f.data_file_id < committed.next_file_id) AS protected"
+            f" FROM {METADATA}.ducklake_data_file f WHERE f.end_snapshot IS NULL"
+            " AND f.file_size_bytes < ? AND NOT EXISTS ("
+            f" SELECT 1 FROM {METADATA}.ducklake_delete_file d"
+            " WHERE d.data_file_id = f.data_file_id AND d.end_snapshot IS NULL)",
+            (FREQUENT_MERGE_BELOW, MERGE_BELOW),
+        ).fetchnumpy()
+        for table_id, size, protected in zip(
+            candidates["table_id"],
+            candidates["file_size_bytes"],
+            candidates["protected"],
+            strict=True,
+        ):
+            by_table.setdefault(int(table_id), []).append((int(size), bool(protected)))
+        for table_id, schema, table, *_ in tables:
+            files = by_table.get(table_id)
+            if not files or len(files) < 2:
+                continue
+            # The ceiling is exclusive. Keep prior outputs and partial files
+            # whose allocation snapshot has expired out of the frequent tier.
+            boundary = min(
+                FREQUENT_MERGE_BELOW,
+                min((size for size, protected in files if protected), default=MERGE_BELOW),
+            )
+            small = sum(size < boundary for size, _ in files)
+            if len(files) - small >= LARGE_MERGE_MIN_FILES:
+                lower, upper = boundary, MERGE_BELOW
+            elif small >= 2:
+                lower, upper = 0, boundary
+            else:
+                continue
+            run(
+                "CALL ducklake_merge_adjacent_files('lake', ?, schema => ?,"
+                " min_file_size => ?, max_file_size => ?)",
+                (table, schema, lower, upper),
+            ).complete()
 
     def close(self) -> None:
         """Close the Host's DuckDB session once no call holds it; the log is the caller's. A call

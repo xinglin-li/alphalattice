@@ -1702,7 +1702,12 @@ def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
     [(previous,)] = run("SELECT current_setting('memory_limit')").fetchall()
     port.maintain()
     [(restored,)] = run("SELECT current_setting('memory_limit')").fetchall()
-    assert calls == [(("maintenance_probe", "derived", storeport.MERGE_BELOW), "64.0 MiB")]
+    assert calls == [
+        (
+            ("maintenance_probe", "derived", storeport.FREQUENT_MERGE_BELOW, storeport.MERGE_BELOW),
+            "64.0 MiB",
+        )
+    ]
     assert restored == previous
     assert run(contents).fetchall() == [before]
     [(after_files,)] = run(files).fetchall()
@@ -1712,7 +1717,16 @@ def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
 @pytest.mark.proves("data_layer.maintenance_bounds_the_catalog")
 @pytest.mark.parametrize(
     "case",
-    ["owed", "inlined", "parquet", "settled", "over-budget", "rewrite-budget", "oversized-rewrite"],
+    [
+        "owed",
+        "inlined",
+        "parquet",
+        "settled",
+        "tiers",
+        "over-budget",
+        "rewrite-budget",
+        "oversized-rewrite",
+    ],
 )
 def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch, caplog):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
@@ -1721,6 +1735,8 @@ def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkey
             _check_maintenance_keeps_owed_snapshots(root, log, port)
         elif case == "settled":
             _check_a_settled_file_is_left_unmerged(log, port, monkeypatch)
+        elif case == "tiers":
+            _check_maintenance_merge_tiers(port, monkeypatch)
         elif case == "over-budget":
             _check_maintenance_table_larger_than_budget(root, port, monkeypatch)
         elif case in {"rewrite-budget", "oversized-rewrite"}:
@@ -1829,6 +1845,82 @@ def _check_a_settled_file_is_left_unmerged(log, port, monkeypatch):
     assert len(small) == 2 and all(size < settled[1] for _, size in small)
     assert kept == settled and merged[0] not in {file for file, _ in small}
     assert after == before
+
+
+def _check_maintenance_merge_tiers(port, monkeypatch):
+    """Merge fresh flushes and promote a mixed size band at its file-count bound."""
+    run = port.lake.execute
+    small = "world.inline_tiers_probe"
+    large = "derived.large_tiers_probe"
+    for table in (small, large):
+        run(f"CREATE TABLE lake.{table} (payload VARCHAR)").complete()
+
+    def append(table, first, size):
+        run(
+            f"INSERT INTO lake.{table} SELECT sha256((i + ?)::VARCHAR) FROM range(?) r(i)",
+            (first, size),
+        ).complete()
+
+    def files(table):
+        return run(
+            "SELECT f.data_file_id, f.file_size_bytes, f.partial_max IS NOT NULL FROM"
+            " __ducklake_metadata_lake.main.ducklake_data_file f JOIN"
+            " __ducklake_metadata_lake.main.ducklake_table t USING (table_id)"
+            " WHERE t.table_name = ? AND f.end_snapshot IS NULL ORDER BY f.data_file_id",
+            (table.split(".")[1],),
+        ).fetchall()
+
+    flush = (
+        "CALL ducklake_flush_inlined_data("
+        "'lake', schema_name => 'world', table_name => 'inline_tiers_probe')"
+    )
+    for first in (0, 600):
+        append(small, first, 600)
+        run(flush).complete()
+    run(
+        "CALL ducklake_merge_adjacent_files('lake', 'inline_tiers_probe', schema => 'world')"
+    ).complete()
+    [protected] = files(small)
+    assert protected[2] and protected[1] < storeport.FREQUENT_MERGE_BELOW
+    append(small, 1200, 300)
+    run(flush).complete()
+    [_, flushed] = files(small)
+    assert flushed[2] and flushed[1] < protected[1]
+    append(small, 1500, 300)  # The second file is flushed by maintenance itself.
+    assert files(small) == [protected, flushed]
+
+    def content(table):
+        return run(f"SELECT count(*), sum(hash(payload)) FROM lake.{table}").fetchone()
+
+    inline_rows = content(small)
+    port.maintain()
+    frequent = files(small)
+    assert content(small) == inline_rows
+
+    count = storeport.LARGE_MERGE_MIN_FILES
+    sizes = [9000, 9000, *([5000] * (count - 2))]
+    for i, size in enumerate(sizes[:-1]):
+        append(large, i * 9000, size)
+    below_bound = files(large)
+    port.maintain()
+    assert files(large) == below_bound
+    append(large, (count - 1) * 9000, sizes[-1])
+    before = files(large)
+    assert len(before) == count and before[0][1] > before[-1][1]
+    assert all(
+        storeport.FREQUENT_MERGE_BELOW <= size < storeport.MERGE_BELOW for _, size, _ in before
+    )
+    monkeypatch.setattr(storeport, "REWRITE_BYTES_PER_PASS", 0)
+    large_rows = content(large)
+    port.maintain()
+    promoted = files(large)
+    assert content(large) == large_rows
+    assert {
+        "fresh flushes folded": len(frequent) == 2
+        and frequent[0] == protected
+        and flushed not in frequent,
+        "larger tier folded at its count bound": len(promoted) == 1 and promoted[0] not in before,
+    } == {"fresh flushes folded": True, "larger tier folded at its count bound": True}
 
 
 def _check_idle_maintenance_preserves_world_rows(root, log, port, listings, monkeypatch):
