@@ -57,6 +57,20 @@ from tests.workspace_task_runner.task_control_support import (
 NOW = datetime(2026, 10, 9, 15, tzinfo=UTC)
 
 
+HOST_PROCESSORS = 8
+"""The processors these holders assume, pinned through the owner's reader rather than read from the
+machine: a Task's grant keeps one processor for foreground work, so on a four-processor runner a
+budget of four holds three cores, and two Tasks beside each other one each."""
+
+
+@pytest.fixture(autouse=True)
+def _host_processors(monkeypatch: pytest.MonkeyPatch) -> None:
+    capacity = execution.runtime_machine_capacity().model_copy(
+        update={"allowed_logical_processor_ids": tuple(range(HOST_PROCESSORS))}
+    )
+    monkeypatch.setattr(execution, "runtime_machine_capacity", lambda: capacity)
+
+
 def _places(runtime: Path, running: str) -> None:
     for field, value in (("tasks_waiting", "8"), ("tasks_running", running)):
         write_queue_setting(runtime, value, chosen_by="HUMAN", chosen_at=NOW, field=field)
