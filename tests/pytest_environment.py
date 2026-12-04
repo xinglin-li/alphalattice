@@ -576,16 +576,24 @@ def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
             history.close_history()
 
 
-def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Path:
+def with_its_outcomes(
+    copy: Path, source: Path, root: Path | None = None, *, origin: Path | None = None
+) -> Path:
     """`copy`, a copy of a workspace served on the data root `source`, its execution outcomes
     and catalog-held Risk and Portfolio results carried into `root`, the copy's own served root
     unless named, and the world rows its market selections name
     (`_with_its_market_selections`). A Host on a fresh root needs those catalog rows to read or back
     up the copied workspace. The recorded review shares that root, so its nested Evidence
     locators need their exact original bodies there too. Rebind the copy's own manifest to the
-    root that carries these outcomes. An in-process Host names its data root explicitly."""
+    root that carries these outcomes. An in-process Host names its data root explicitly. The
+    catalog results the workspace `origin` (the copy itself unless named) keeps on `source`, its
+    Data Operations surface chunks among them, cross through their owner (`carry_results`), and the
+    copy's history opens with the checks its Host admits them by, so none waits in the copy."""
     from alphalattice.capabilities.domain_contracts.project_layout import (
         recorded_data_root,  # lazy: only a copied workspace reads its manifest
+    )
+    from alphalattice.control.product_host.composition.application_session import (
+        carried_result_checks,  # lazy: the checks a copy's Host admits its carried results by
     )
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
@@ -621,8 +629,12 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
         for store, chunk, axis, file in covariance_chunks(copy)
         if not file.is_file()
     }
+    carried = 0
+    if Path(os.path.realpath(target)) != Path(os.path.realpath(source)):
+        with owning(source, target):
+            carried = history.carry_results(copy if origin is None else origin, copy, root=source)
     evidence = copy / "recorded-review/evidence"
-    if not held and not results and not risk and not evidence.is_dir():
+    if not held and not results and not risk and not carried and not evidence.is_dir():
         return copy
     with owning(source, target):
         _carry_recorded_review(copy, source, target)
@@ -640,10 +652,12 @@ def with_its_outcomes(copy: Path, source: Path, root: Path | None = None) -> Pat
                 if kind != "portfolio_benchmark"
                 or history.portfolio_result_held(kind, digest, workspace)
             ]
-        if not bodies and not rows and not risk:
+        if not bodies and not rows and not risk and not carried:
             return copy
         with history.own_root(target):
-            history.open_history(workspace, copy.name, copy.resolve())
+            history.open_history(
+                workspace, copy.name, copy.resolve(), carried_checks=carried_result_checks()
+            )
             for digest, body in bodies:
                 history.write_execution_outcome(digest, body)
             for kind, digest, table, (profile, values) in rows:

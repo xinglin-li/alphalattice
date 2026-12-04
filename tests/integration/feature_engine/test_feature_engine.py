@@ -1377,7 +1377,9 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
             return getattr(pq, name)
 
         def read_table(self, path: object, **kwargs: object) -> object:
-            whole_reads.extend([path] if kwargs.get("columns") is None else [])
+            # A year's content: its sessions and values, not the listing axis alone.
+            columns = kwargs.get("columns")
+            whole_reads.extend([path] if columns is None or "session_date" in columns else [])
             return pq.read_table(path, **kwargs)
 
     monkeypatch.setattr(logical_identity, "pq", CountedParquet())
