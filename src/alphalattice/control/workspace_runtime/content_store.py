@@ -88,6 +88,7 @@ from alphalattice.kernel.resources import worker_width
 
 _WINDOWS_REPLACE_ATTEMPTS = 6
 _VERIFIED_MODEL_CACHE_LIMIT = 128
+_CODECS = frozenset({"SNAPPY", "ZSTD", "GZIP", "LZ4", "BROTLI"})  # a held body's codecs
 _VERIFIED_MODEL_KEY = tuple[object, ...]
 _VERIFIED_MODEL_SCOPE: ContextVar[dict[_VERIFIED_MODEL_KEY, BaseModel] | None] = ContextVar(
     "content_store_verified_models", default=None
@@ -1332,8 +1333,19 @@ class ContentAddressedStore:
         with span("serialize", "columns"):
             table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
             table = table.replace_schema_metadata({"shape": json.dumps(list(shapes.pop()))})
+            # Encoded as the held body is, its codec read from its footer alone (an earlier body
+            # Snappy; none held, unreadable or new: uncompressed, as the array door writes), so
+            # equal columns are equal bytes and the held body is linked.
+            codec = "none"
+            if held is not None and held.is_file():
+                try:
+                    footer = pq.ParquetFile(held).metadata
+                    written = str(footer.row_group(0).column(0).compression)
+                    codec = written.lower() if written in _CODECS else codec
+                except (OSError, ValueError, IndexError, pa.ArrowException):
+                    codec = "none"
             sink = pa.BufferOutputStream()
-            pq.write_table(table, sink, use_dictionary=False)
+            pq.write_table(table, sink, use_dictionary=False, compression=codec)
         payload = sink.getvalue().to_pybytes()
         self._place(target, payload, held)
         if kind is not None:

@@ -1525,7 +1525,7 @@
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._publish_development_chunk::lake-file": {
-      "count": 2,
+      "count": 1,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._resolve_development_chunk::lake-file": {
@@ -1554,10 +1554,6 @@
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_total_return_target_surface::lake-file": {
       "count": 3,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_campaign_prediction_surface::lake-file": {
-      "count": 1,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_panel_score_authority_group::file-verification": {
@@ -1589,10 +1585,6 @@
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },
     "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::_resolve_selected_folds::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.publish_current_candidate_score_chunk::lake-file": {
       "count": 1,
       "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },

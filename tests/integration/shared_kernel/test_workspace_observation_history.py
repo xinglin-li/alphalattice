@@ -47,6 +47,24 @@ def _publish(
     )
 
 
+def _counted(monkeypatch):
+    """Parquet encodes and decodes, counted until `monkeypatch.undo()`."""
+    counts = {"encode": 0, "decode": 0}
+    write, read = pq.write_table, pq.ParquetFile.read
+
+    def encode(*args, **kwargs):
+        counts["encode"] += 1
+        return write(*args, **kwargs)
+
+    def decode(self, *args, **kwargs):
+        counts["decode"] += 1
+        return read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pq, "write_table", encode)
+    monkeypatch.setattr(pq.ParquetFile, "read", decode)
+    return counts
+
+
 def _files(store):
     return {path: path.read_bytes() for path in store.root.rglob("*") if path.is_file()}
 
@@ -63,7 +81,9 @@ def _part_path(head, part):
     return history.alpha_part_body_path(part.content_hash, _part_layout(head, part))
 
 
-def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_columns(tmp_path):
+def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_columns(
+    tmp_path, monkeypatch
+):
     store = AlphaCurrentArtifactStore(tmp_path / "artifacts")
     assert store.load_workspace_observation_history(canonical_hash("slot")) is None
     bits = np.array(
@@ -72,6 +92,15 @@ def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_col
     expected_bits = bits.tobytes()
     columns = {"open": bits.view(np.float64), "formula::value": _columns(2)["open"]}
     head = _publish(store, columns, stable=1)
+    # A slot of equal columns links each part the store holds, encoding and reading none.
+    counts = _counted(monkeypatch)
+    assert _publish(store, columns, stable=1, scope="equal").parts == head.parts
+    assert counts == {"encode": 0, "decode": 0}
+    monkeypatch.undo()
+    for part in head.parts:  # each body written once, uncompressed
+        body = history.read_alpha_part(part.content_hash, _part_layout(head, part))
+        chunk = pq.ParquetFile(pa.BufferReader(body)).metadata.row_group(0).column(0)
+        assert chunk.compression == "UNCOMPRESSED"
     reopened = AlphaCurrentArtifactStore(tmp_path / "artifacts")
     loaded_head, loaded = reopened.load_workspace_observation_history(canonical_hash("slot"))
     assert loaded_head == head
@@ -86,7 +115,12 @@ def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_col
         loaded["open"].setflags(write=True)
 
     # A fresh read across slots shares only the value backing, never the slot heads.
+    counts = _counted(monkeypatch)
     other = _publish(reopened, columns, stable=1, scope="other")
+    # Only the changed part is encoded, its body and the packed body, and read back once.
+    assert counts == {"encode": 2, "decode": 1}
+    assert other.parts[1] == head.parts[1]
+    monkeypatch.undo()
     backing = {}
     _, first = reopened.load_workspace_observation_history(canonical_hash("slot"), backing=backing)
     changed, other_values = reopened.load_workspace_observation_history(

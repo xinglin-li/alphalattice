@@ -1326,7 +1326,6 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry",
-        "alpha_research.publication.artifacts:AlphaCurrentArtifactStore",
         "workspace_runtime.content_store:npz_bytes"
       ],
       "readers": [
@@ -1368,6 +1367,7 @@
       "writers": [
         "alpha_research.experiments.development_artifacts:AlphaDevelopmentArtifactStore",
         "data_layer.history_alpha_arrays:_collect_alpha_part",
+        "data_layer.history_alpha_arrays:parquet_body",
         "product_host.research_authoring.factor_handoff:execute_alpha_in_child"
       ],
       "readers": [
@@ -3083,7 +3083,6 @@
         "causal_outcomes.execution.PreparedLocalQASnapshotRows"
       ],
       "writers": [
-        "alpha_research.publication.artifacts:AlphaCurrentArtifactStore",
         "alpha_research.publication.workspace_history:_WorkspaceObservationHistoryStore"
       ],
       "readers": [
@@ -3917,6 +3916,7 @@
         "data_layer.backup:_snapshot",
         "data_layer.experiences:_keep",
         "data_layer.arrays:_place",
+        "data_layer.arrays:_write_staged",
         "data_layer.arrays:Described",
         "data_layer.inputs:_keep",
         "data_layer.inputs:keep_binding",

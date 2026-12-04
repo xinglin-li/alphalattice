@@ -1042,9 +1042,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             b"alphalattice.content_hash": content_hash.encode(),
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
-        output = pa.BufferOutputStream()
-        pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
-        history.keep_alpha_part(content_hash, "current/" + category, output.getvalue().to_pybytes())
+        history.keep_alpha_part(
+            content_hash,
+            "current/" + category,
+            history.parquet_body(table.replace_schema_metadata(metadata)),
+        )
         self.resolve_current_candidate_score_chunk(reference)
         return reference
 

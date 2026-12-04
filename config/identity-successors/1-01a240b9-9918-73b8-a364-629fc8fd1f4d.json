@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:4cb499fe337c3eb8841eaa2acfe5b6b197740bcc3a33d01a73d7f670ca0f28a1",
+   "successor": "blake3:b4b66086002c4ae052d6defb4b9e99d771f82b4604c8302b21d571d0bf4f97c3",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3a0d256c34cc5c7b93a94ddc35c67d0fffd18189c6008faba691924d5b513255",
+   "successor": "blake3:03628e1df53eeb1a8c518f3fcdd0fd653323cc839975af988cc7015cd84d3d16",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:0b85025213e945ed5b9c1dacf624cf501a129244cb7ec99fdd8edc4de9b58770",
+   "successor": "blake3:9aec2bc773faf39e75176a9b57212025522fad6760e6657e1b3f4848f91902fe",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:39e00d486d0bd3af6af7b6a09930a4285b6707f929f92fdda74640595d547920",
+   "successor": "blake3:a1be7c04d4ad31da59e5460c111cc0f07b6fc6f61c68bbddab9df8c615500471",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:b82e9554987d75d7e1f0a9f6b01033cbf67d62a0cc25c0b36ece4da6bd76d22d",
+   "successor": "blake3:a44383f6169a14dfe2a41f5fad7b0ce32c539b19070fa6b0b57e3f9c40f59d1b",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:58d386e79da86a2355c16523b4846d3886bfbcf00280fed2ecceab51eb91c16c",
+   "successor": "blake3:b37ef6e9138ca7fb321c062b2502d017932f9894710dd2ad78467cdd5a8df488",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:3ff40ea5c763e5d9afe312a18d8736ad04fcca54b3eb9cfa7b5a9e766b21110e",
+   "successor": "blake3:a00143fd158543188f52e5a0e37ce383af9d7fe47dc4150687feaa2eb3647d67",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ddc7a4a14799825b6a40c14509e1450c43803c0cbaeae1a76f5d36a7c694a18c",
+   "successor": "blake3:c82f63ed5cf5d8231f5a48f0a54adc15f5594883855db861f6c282237acd0601",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:d124a6f5be6da85c04516b23a30ed85941e7c391bd741bb053f55da98854f1eb",
+   "successor": "blake3:87db70ac0a3d3579f9ec0b42b496c66167b55e232a397d6d227d515b66e3c3d4",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:d124a6f5be6da85c04516b23a30ed85941e7c391bd741bb053f55da98854f1eb",
+   "successor": "blake3:87db70ac0a3d3579f9ec0b42b496c66167b55e232a397d6d227d515b66e3c3d4",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:1b2388c535174607aa402cb53318201fc98032db475b902329f45d431637de99",
+   "successor": "blake3:caa4676c78cd735db4e7adb6a15721252feeee6b727e12235b0a8bcc25c060d2",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:e1c91eefc721bd74250dbbc20210f4d5a823113e040057907e04b7ebc3a25012",
+   "successor": "blake3:301f1cc684d1f54fd4d7e1019e8453a5134efc9dd1aae1ed4f118cfdd67c9010",
+   "change": "Daily updates link history parts already kept instead of encoding them",
+   "reason": "Source-only implementation successors, re-recorded against develop: one Alpha part owner links a held body or encodes it once, and a restore that matches neither recorded size is refused by name; the development replay is ALL EQUAL over 47,373 records in 11 listing families, and the refusal is a path no replay reaches. (carried across composition on 7825d84a7d6b9894dda1f989ef347abec44be54c)"
+  }
+ ]
+}

@@ -505,11 +505,13 @@ class _WorkspaceObservationHistoryStore:
         current: tuple[WorkspaceObservationHistoryHead, _Columns] | None,
         formation_sessions: tuple[date, ...],
         ordered_listing_ids: tuple[str, ...],
+        linked: set[tuple[int, int]],
     ) -> list[WorkspaceObservationHistoryPart]:
         """The head's parts after the reused ones.
 
         The stable sessions in fixed parts, each kept while the current head holds it as it is,
-        then the open sessions.
+        then the open sessions. A part whose content and layout the part store already holds is
+        linked with its body never encoded, its sessions added to `linked`.
         """
         start = parts[-1].stop if parts else 0
         # Stable sessions in fixed parts: a part whose sessions and values the current head holds
@@ -537,8 +539,17 @@ class _WorkspaceObservationHistoryStore:
                 described = arrays.describe(columns)
                 content_hash = described.content_digest
                 category = _part_category(tuple(held), (stop - start, len(ordered_listing_ids)))
-                payload = described.body()
-                history.keep_alpha_part(content_hash, category, payload, capacity=content.capacity)
+                encoded: list[bool] = []
+
+                def body(
+                    described: arrays.Described = described, encoded: list[bool] = encoded
+                ) -> memoryview:
+                    encoded.append(True)
+                    return described.body()
+
+                history.keep_alpha_part(content_hash, category, body, capacity=content.capacity)
+                if not encoded:
+                    linked.add((start, stop))
             except (ContentAddressedStoreError, DataError) as error:
                 raise self.error(_INVALID) from error
             parts.append(
@@ -629,6 +640,7 @@ class _WorkspaceObservationHistoryStore:
         content = ContentAddressedStore(
             self.root, uri_prefix="artifact://alpha-research", capacity=capacity
         )
+        linked: set[tuple[int, int]] = set()
         parts = self._parts(
             content,
             held,
@@ -637,6 +649,7 @@ class _WorkspaceObservationHistoryStore:
             current,
             formation_sessions,
             ordered_listing_ids,
+            linked,
         )
         head = WorkspaceObservationHistoryHead.sealed(
             {
@@ -653,10 +666,12 @@ class _WorkspaceObservationHistoryStore:
             },
             proofs,
         )
-        # The reused parts were verified when this call read them; the new ones are read back.
+        # The reused parts were verified when this call read them; the new ones are read back,
+        # each once, but for a part linked to a body the store already held, proved where read.
         verified: dict[str, _PartColumns] = {}
         for part in head.parts[len(reusable) :]:
-            self._part(head, part, verified)
+            if (part.start, part.stop) not in linked:
+                self._part(head, part, verified)
         try:
             content.publish_model(category=_HEADS, value=head, identity_field="head_hash")
         except ContentAddressedStoreError as error:

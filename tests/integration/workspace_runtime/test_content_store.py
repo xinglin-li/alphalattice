@@ -435,7 +435,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
 
     table = pq.read_table(path).set_column(0, "value", pa.array([7.0, 8.0, 9.0]))
     sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, use_dictionary=False)
+    pq.write_table(table, sink, use_dictionary=False, compression="none")  # as the writer encodes
     replacement = sink.getvalue().to_pybytes()
     assert len(replacement) == len(written)
     original_read = pq.read_table

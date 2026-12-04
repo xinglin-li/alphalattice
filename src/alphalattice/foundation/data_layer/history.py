@@ -10,6 +10,7 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
     collect_alpha_parts,
     keep_alpha_part,
     keep_collected_alpha_parts,
+    parquet_body,
     read_alpha_part,
 )
 from alphalattice.foundation.data_layer.history_alpha_arrays import (
@@ -228,6 +229,7 @@ __all__ = [
     "open_history",
     "opened_log",
     "own_root",
+    "parquet_body",
     "portfolio_result_held",
     "read_alpha_development_chunks",
     "read_alpha_part",

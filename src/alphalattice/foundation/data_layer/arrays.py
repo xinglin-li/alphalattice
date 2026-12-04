@@ -160,6 +160,9 @@ def keep_packed(
     return _keep(root, log, describe_packed(payload), workspace, durable, capacity)
 
 
+EARLIER_CODEC = "snappy"  # the codec array bodies were written with before they were uncompressed
+
+
 @dataclass(frozen=True, slots=True)
 class Described:
     """An array as the door names and writes it, before anything is written."""
@@ -177,24 +180,26 @@ class Described:
             self._encode(sink)
             return int(sink.tell())
 
-    def size(self) -> int:
-        """The Parquet body's size, encoded into a stream that counts it and keeps nothing."""
-        sink = pa.MockOutputStream()
-        self._encode(sink)
-        return int(sink.size())
-
-    def body(self) -> memoryview:
+    def body(self, compression: str = "none") -> memoryview:
         """The Parquet body in memory, for a caller that keeps it as another array's bytes."""
         sink = pa.BufferOutputStream()
-        self._encode(sink)
+        self._encode(sink, compression)
         return memoryview(sink.getvalue()).cast("B").toreadonly()
 
-    def _encode(self, sink: Any) -> None:
-        """Plain-encoded, never a dictionary. A packed body carries no column statistics: its one
-        value's min and max would copy it twice, a reader proves it by its BLAKE3 instead, and
-        Parquet drops them past 4 KiB."""
+    def _encode(self, sink: Any, compression: str = "none") -> None:
+        """Plain-encoded and uncompressed, never a dictionary: snappy saved about a tenth of a
+        float history body at about eleven times the encode, and a packed body is most often
+        another encoded body. A packed body carries no column statistics: its one value's min
+        and max would copy it twice, a reader proves it by its BLAKE3 instead, and Parquet drops
+        them past 4 KiB. A body written compressed earlier reads as before."""
         statistics = self.profile["kind"] != PACKED
-        pq.write_table(self.table(), sink, use_dictionary=False, write_statistics=statistics)
+        pq.write_table(
+            self.table(),
+            sink,
+            use_dictionary=False,
+            compression=compression,
+            write_statistics=statistics,
+        )
 
 
 def describe(columns: Mapping[str, npt.NDArray[Any]]) -> Described:
@@ -563,7 +568,10 @@ def _restore(
             if target.is_file():
                 _verify_saved_body(known, array.content_digest, target)
             else:
-                staged, _ = _write_staged(target, array, capacity)
+                recorded = log.read(
+                    "SELECT size_bytes FROM artifact WHERE artifact_id = ?", (artifact,)
+                )
+                staged, _ = _write_staged(target, array, capacity, recorded[0][0])
                 _unplaced[target] = staged
 
                 def publish(done: bool) -> None:
@@ -614,16 +622,38 @@ def _staged(target: Path) -> Path:
 
 
 def _write_staged(
-    target: Path, array: Described, capacity: Callable[[int], None] | None
+    target: Path,
+    array: Described,
+    capacity: Callable[[int], None] | None,
+    recorded: int | None = None,
 ) -> tuple[Path, int]:
-    """Write and sync a body beside its place. `capacity` admits its exact size before a
-    byte is written, so a refusal stages nothing and charges no disk; a write that fails leaves
-    nothing staged."""
-    if capacity is not None:
-        capacity(array.size())
+    """Write and sync a body beside its place, encoded once. `capacity` admits its exact size
+    before a byte is written, so a refusal stages nothing and charges no disk: the body is then
+    encoded in memory, admitted, and written as it is. A restored body (`recorded`, its catalog
+    size) is written in the codec that reproduces that size, an earlier body's Snappy included,
+    so the catalog keeps naming the file it holds; one neither reproduces is refused by name
+    before anything is staged, and the array stays absent for its owner to rebuild. A write that
+    fails leaves nothing staged."""
+    body = None
+    if capacity is not None or recorded is not None:
+        body = array.body()
+        if recorded is not None and len(body) != recorded:
+            body = array.body(EARLIER_CODEC)
+            if len(body) != recorded:
+                raise DataError(
+                    f"{array.artifact_id} was kept as {recorded} bytes in an earlier format this "
+                    "version cannot write again; it stays absent until its owner rebuilds it",
+                    code="data_layer.array_restore_mismatch",
+                )
+        if capacity is not None:
+            capacity(len(body))
     staged = _staged(target)
     try:
-        size = array.write(staged)
+        if body is None:
+            size = array.write(staged)
+        else:
+            staged.write_bytes(body)
+            size = len(body)
         sync_body(staged)
     except BaseException:
         staged.unlink(missing_ok=True)
