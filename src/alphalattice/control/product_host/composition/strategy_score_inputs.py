@@ -25,16 +25,14 @@ from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.capabilities.quant.sector_history import sector_ids, sector_subset
 from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
-from alphalattice.control.data_platform.maintenance.contracts import (
-    WorkspaceInputStatus,
-)
 from alphalattice.control.product_host.composition.research_workspace import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
+    InputStatus,
     installed_data_update_binding,
-    read_workspace_inputs,
+    read_input_status,
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.causal_outcomes.execution.compile import (
@@ -74,6 +72,7 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
+from alphalattice.foundation.market_data_ops.sources.membership import MembershipSchedule
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
@@ -119,7 +118,7 @@ if TYPE_CHECKING:
     from alphalattice.capabilities.quant.sector_history import SectorHistory
     from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusion
     from alphalattice.foundation.feature_engine.storage.contracts import SectorReferenceState
-    from alphalattice.foundation.market_data_ops.sources.membership import MembershipSchedule
+    from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 
 
 TRAINING_TARGET_METHOD_ID: Final = "EXACT_FROZEN_G0_H1_WHOLE_UNIVERSE_TARGET"
@@ -140,6 +139,8 @@ class _FormationWorld(NamedTuple):
     sector_history: SectorHistory | None
     served: int | None
     """`_world_snapshot` before the reads: any write to world after it moves it."""
+    manifest: UniverseManifest
+    """The active manifest it was read under."""
 
 
 def _world_snapshot(market: MarketDataRepository) -> int | None:
@@ -419,6 +420,7 @@ def prepare_workspace_component_inputs(
     training_factor_ids: tuple[str, ...] = (),
     history: tuple[WorkspaceObservationHistoryHead, Mapping[str, FloatArray]] | None = None,
     prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] | None = None,
+    inputs: InputStatus | None = None,
 ) -> PreparedWorkspaceComponentInputs:
     """Verify and hold one maximum-cutoff history for projections in one Task.
 
@@ -439,6 +441,8 @@ def prepare_workspace_component_inputs(
             independently proved here before any of its values are used.
         prepared_backings: Captures from this step, while their verified retained arrays
             and the workspace mutation boundary are held.
+        inputs: The input status the calling stage carries; the capture rechecks it, never
+            reading the status whole again. Without one it reads the status once.
 
     Returns:
         Independently held immutable raw and Feature history.
@@ -476,6 +480,7 @@ def prepare_workspace_component_inputs(
         training_factor_ids=training_factor_ids,
         capture=True,
         history=history,
+        inputs=inputs,
     )
     assert prepared is not None
     with MarketDataRepository(workspace).database.read_transaction() as connection:
@@ -504,23 +509,13 @@ def workspace_score_source_identity(workspace: Path) -> str:
     Returns:
         Deterministic identity of installed score inputs.
     """
-    status = read_workspace_inputs(workspace, installed_data_update_binding(workspace))
-    return score_source_identity(status)
+    return workspace_input_status(workspace).source_identity
 
 
-def score_source_identity(status: WorkspaceInputStatus) -> str:
-    """Identity of a verified input-status value, including captured Task readback."""
-    if status.readiness_status != "RESEARCH_READY":
-        raise ValueError("strategy_score.workspace_inputs_not_ready")
-    return str(
-        canonical_hash(
-            {
-                "manifest": status.manifest_revision,
-                "data": status.data_revision_hash,
-                "panel": status.panel_hash,
-            }
-        )
-    )
+def workspace_input_status(workspace: Path) -> InputStatus:
+    """The workspace's installed input status, read whole once: the handle a stage or request
+    carries, whose `recheck` reads only its recorded revisions."""
+    return read_input_status(workspace, installed_data_update_binding(workspace))
 
 
 def build_workspace_score_inputs(
@@ -1034,6 +1029,63 @@ def _formation_world(
         exclusions,
         feature.sector_history(manifest, listing_ids=listings),
         served,
+        manifest,
+    )
+
+
+def _schedule_through(schedule: MembershipSchedule, session: date) -> MembershipSchedule:
+    """The schedule over its sessions through `session`, one of them: equal to resolving the same
+    journal over those sessions, since each session's membership is read at its own close and the
+    admitted roster is the journal's whole."""
+    return MembershipSchedule(
+        tuple(day for day in schedule.sessions if day <= session),
+        tuple(
+            replace(epoch, last_session=min(epoch.last_session, session))
+            for epoch in schedule.epochs
+            if epoch.first_session <= session
+        ),
+        tuple(
+            replace(basis, last_session=min(basis.last_session, session))
+            for basis in schedule.basis_ranges
+            if basis.first_session <= session
+        ),
+        schedule.bootstrap,
+        schedule.journal_sequence,
+        schedule.admitted_listing_ids,
+    )
+
+
+def _projected_world(
+    world: _FormationWorld,
+    market: MarketDataRepository,
+    feature: FeatureStateRepository,
+    *,
+    formation: date,
+) -> _FormationWorld:
+    """The world at an earlier formation, projected from a later one read under the same world
+    snapshot and clock: its calendar, sessions and membership are the later one's through the
+    formation, as each session's are its own. The Panel exclusions and the Sector history are
+    read at the formation, as a fresh read reads them: an undated exclusion starts at the last
+    session, and the history covers the formation's own listings."""
+    schedule = _schedule_through(world.schedule, formation)
+    listings = tuple(sorted(set(schedule.union) | set(schedule.admitted_listing_ids)))
+    sessions = tuple(day for day in world.sessions if day <= formation)
+    exclusions = PanelStateRepository(market.database, market_data=market).panel_source_exclusions(
+        market_profile_id=world.manifest.profile.market_profile_id,
+        sessions=sessions,
+        listing_ids=listings,
+    )
+    return _FormationWorld(
+        world.sector,
+        {day: row for day, row in world.clocks.items() if day <= formation},
+        tuple(day for day in world.axis if day <= formation),
+        sessions,
+        schedule,
+        listings,
+        exclusions,
+        feature.sector_history(world.manifest, listing_ids=listings),
+        world.served,
+        world.manifest,
     )
 
 
@@ -1049,6 +1101,7 @@ def _read_workspace_component_inputs(
     borrow_prepared: bool = False,
     capture: bool = False,
     history: tuple[WorkspaceObservationHistoryHead, Mapping[str, FloatArray]] | None = None,
+    inputs: InputStatus | None = None,
 ) -> tuple[
     FrozenPriceVolumeInputs | None,
     PanelFeatureSourceArrays | None,
@@ -1058,7 +1111,9 @@ def _read_workspace_component_inputs(
 
     market = MarketDataRepository(workspace)
     if prepared is None:
-        if workspace_score_source_identity(workspace) != expected_source_hash:
+        # The source before the reads, and after them by its recorded revisions.
+        inputs = workspace_input_status(workspace) if inputs is None else inputs.recheck()
+        if inputs.source_identity != expected_source_hash:
             raise ValueError("strategy_score.source_revision_changed")
         proof = _market_source_proof(market) if capture else None
     else:
@@ -1082,14 +1137,18 @@ def _read_workspace_component_inputs(
     # The repository reads the catalog the workspace's data update binds: its activations too.
     catalog = workspace_feature_catalog(workspace)
     feature = FeatureStateRepository(market.database, market_data=market, installed_catalog=catalog)
+    # A formation the capture holds reads its world from the capture's, read once at its
+    # latest formation, while world has not moved since; any other reads its own.
     world = (
-        prepared.world
-        if prepared is not None
-        and formation == prepared.through
-        and prepared.world.served == _world_snapshot(market)
-        else _formation_world(market, feature, formation=formation, observed_at=observed_at)
+        _formation_world(market, feature, formation=formation, observed_at=observed_at)
+        if prepared is None
+        or formation not in prepared.world.sessions
+        or prepared.world.served != _world_snapshot(market)
+        else prepared.world
+        if formation == prepared.through
+        else _projected_world(prepared.world, market, feature, formation=formation)
     )
-    sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _ = world
+    sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _, _ = world
     shape = (len(sessions), len(listings))
     positions = {value: index for index, value in enumerate(sessions)}
     if prepared is None:
@@ -1333,6 +1392,7 @@ def _read_workspace_component_inputs(
                 expected_source_hash=expected_source_hash,
                 ordered_feature_ids=ordered_feature_ids,
                 training_factor_ids=training_factor_ids,
+                inputs=inputs,
             )
             if _market_source_proof(market) != proof:
                 raise ValueError("strategy_score.source_revision_changed")
@@ -1552,7 +1612,11 @@ def _read_workspace_component_inputs(
         ),
     )
     del observed, states, interactions
-    if prepared is None and workspace_score_source_identity(workspace) != expected_source_hash:
+    if (
+        prepared is None
+        and inputs is not None
+        and inputs.recheck().source_identity != expected_source_hash
+    ):
         raise ValueError("strategy_score.source_revision_changed")
     source = FrozenPriceVolumeInputs(
         formation_sessions=sessions,

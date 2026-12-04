@@ -9,6 +9,7 @@ the existing advancement store until the Portfolio branch is ready to expose.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -66,7 +67,7 @@ from alphalattice.control.product_host.composition.strategy_calibration import (
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     PreparedWorkspaceComponentInputs,
-    score_source_identity,
+    workspace_input_status,
     workspace_score_source_identity,
 )
 from alphalattice.control.product_host.composition.strategy_scoring import (
@@ -88,8 +89,10 @@ from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
+    InputStatus,
     WorkspaceDataUpdateApplication,
     read_workspace_inputs,
+    score_source_identity,
 )
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.task_control.carried import carried_by
@@ -206,6 +209,11 @@ def latest_per_recipe(
             for score in scores
         )
     )
+
+
+_REQUEST_SOURCE: ContextVar[list[InputStatus] | None] = ContextVar("request_source", default=None)
+"""Within one plan request, the workspace's input status as its first read found it: the plan
+compares its source with every prior plan it weighs, and reads the input status whole once."""
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
@@ -597,8 +605,25 @@ class DecisionAdvancementApplication:
                 (`workspace_maintenance.membership_owner_unproved`).
         """
         restored = self.data.restored(self._cycle_owner)
-        with verified_array_read_scope():
-            return {**self._plan(package_id, target), **restored}
+        source = _REQUEST_SOURCE.set([])
+        try:
+            with verified_array_read_scope():
+                return {**self._plan(package_id, target), **restored}
+        finally:
+            _REQUEST_SOURCE.reset(source)
+
+    def _source_now(self, *, recheck: bool = False) -> str:
+        """The workspace's score source: read whole once per plan request and carried in it,
+        rechecked by its revisions where a decision rests on it now (`recheck`), or read whole
+        for a caller outside a plan request."""
+        held = _REQUEST_SOURCE.get()
+        if held is None:
+            return workspace_input_status(self.session.workspace).source_identity
+        if not held:
+            held.append(workspace_input_status(self.session.workspace))
+        elif recheck:
+            held[0] = held[0].recheck()
+        return held[0].source_identity
 
     def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
         checkpoint = self.updates._checkpoint(package_id)
@@ -631,9 +656,7 @@ class DecisionAdvancementApplication:
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
-                if sealed is not None and sealed.source_hash != workspace_score_source_identity(
-                    self.session.workspace
-                ):
+                if sealed is not None and sealed.source_hash != self._source_now():
                     continue
                 if self.reusable(prior):
                     return self._plan_body(prior, True)
@@ -664,8 +687,7 @@ class DecisionAdvancementApplication:
             if first <= p.formation_session <= min(target, checkpoint.epoch_end)
         )
         source_changed = previous is not None and (
-            self.updates._load_plan(previous.plan_hash).source_hash
-            != workspace_score_source_identity(self.session.workspace)
+            self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
         )
         if not decisions and source_changed:
             source_changed = (
@@ -734,7 +756,7 @@ class DecisionAdvancementApplication:
                 for d in needed
             ):
                 raise ValueError("research_update.model_epoch_unavailable")
-            current_source = workspace_score_source_identity(self.session.workspace)
+            current_source = self._source_now()
             for day in sorted(needed):
                 if day not in existing:
                     requests.append((index, day))
@@ -1279,7 +1301,9 @@ class DecisionAdvancementApplication:
         source = self._need(plan, STAGES[1]).source_hash
         if stage == STAGES[2]:
             self._fresh(plan)
-            if workspace_score_source_identity(self.session.workspace) != source:
+            # The stage's one whole read: every later check rechecks its recorded revisions.
+            carried = workspace_input_status(self.session.workspace)
+            if carried.source_identity != source:
                 raise ValueError("research_update.source_changed_before_seal")
             checkpoint = self.updates._checkpoint(plan.package_id)
             market = MarketDataRepository(self.session.workspace)
@@ -1390,6 +1414,7 @@ class DecisionAdvancementApplication:
                                     observed_at=observed_at,
                                     decoded_backings=decoded_backings,
                                     prepared_backings=prepared_backings,
+                                    inputs=carried,
                                 )
                             prepared_inputs[index] = component_capture
                             if component_capture is not None and not component_capture.rebases:
@@ -1411,7 +1436,8 @@ class DecisionAdvancementApplication:
                             del prepared_inputs[index]
                         evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
                         # The whole source, the Panel's files with it, before the receipt publishes.
-                        if workspace_score_source_identity(self.session.workspace) != source:
+                        carried = carried.recheck()
+                        if carried.source_identity != source:
                             raise ValueError("research_update.source_changed_during_seal")
                         checked = True
                         held = self._commit(plan, key, evidence, source)
@@ -1431,7 +1457,7 @@ class DecisionAdvancementApplication:
                 prepared_backings.clear()
                 prepared_inputs.clear()
             self._record_kept(task, plan, sealed, without_rebases)
-            if not checked and workspace_score_source_identity(self.session.workspace) != source:
+            if not checked and carried.recheck().source_identity != source:
                 raise ValueError("research_update.source_changed_during_seal")
             return self._commit(plan, stage, tuple(products), source)
         captured = self._need(plan, STAGES[2])
@@ -2235,13 +2261,12 @@ class DecisionAdvancementApplication:
                 self._verify_task_evidence(task, plan)
                 for stage in STAGES:
                     self._verify_products(plan, stage)
-                if (
-                    workspace_score_source_identity(self.session.workspace)
-                    != self._need(plan, STAGES[2]).source_hash
-                ):
-                    raise ValueError("research_update.source_changed_requires_new_plan")
-                return cast(UUID, task.task_id)
-        return None
+                break
+        else:
+            return None
+        if self._source_now(recheck=True) != self._need(plan, STAGES[2]).source_hash:
+            raise ValueError("research_update.source_changed_requires_new_plan")
+        return cast(UUID, task.task_id)
 
     def publication_task(self, publication_hash: str) -> UUID | None:
         """Find one succeeded advancement task that produced an exact publication.

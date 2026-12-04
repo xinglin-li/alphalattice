@@ -38,17 +38,14 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
     build_workspace_score_inputs,
     prepare_workspace_component_inputs,
     read_workspace_component_inputs,
+    workspace_input_status,
     workspace_observation_history_columns,
-    workspace_score_source_identity,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA,
     STRATEGY_SCORE_TASK_KIND,
 )
-from alphalattice.control.product_host.maintenance.data_update import (
-    installed_data_update_binding,
-    read_workspace_inputs,
-)
+from alphalattice.control.product_host.maintenance.data_update import InputStatus
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.product_host.storage.plan_previews import (
     PLAN_PREVIEWS_DIRECTORY,
@@ -538,12 +535,9 @@ class StrategyScoringApplication:
             assert binding.observation_snapshot_hash is not None
             source = self.store.load_frozen_observations(binding.observation_snapshot_hash)
             return source.source_binding_hash, source.formation_sessions[-1]
-        identity = workspace_score_source_identity(self.session.workspace)
-        state = read_workspace_inputs(
-            self.session.workspace, installed_data_update_binding(self.session.workspace)
-        )
-        return identity, min(
-            state.panel_through,
+        inputs = workspace_input_status(self.session.workspace)
+        return inputs.source_identity, min(
+            inputs.status.panel_through,
             _latest_common_us_session(on_or_before=self.clock().date(), observed_at=self.clock()),
         )
 
@@ -820,6 +814,7 @@ class StrategyScoringApplication:
         observed_at: datetime | None = None,
         decoded_backings: WorkspaceObservationBacking | None = None,
         prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] | None = None,
+        inputs: InputStatus | None = None,
     ) -> PreparedWorkspaceComponentInputs | None:
         """Hold verified raw/Feature history for this Task's later cutoff projections.
 
@@ -831,6 +826,7 @@ class StrategyScoringApplication:
             observed_at: Explicit shared calendar observation; defaults to the owner clock.
             decoded_backings: Verified history body reads held by this step.
             prepared_backings: Prepared captures held by the same step.
+            inputs: The input status the calling stage carries, rechecked by the capture.
 
         Returns:
             Independently held immutable history, or no prepared value for a recorded
@@ -885,6 +881,7 @@ class StrategyScoringApplication:
                     training_factor_ids=training_factor_ids,
                     history=history,
                     prepared_backings=prepared_backings,
+                    inputs=inputs,
                 )
             except ValueError as error:
                 if str(error) not in {

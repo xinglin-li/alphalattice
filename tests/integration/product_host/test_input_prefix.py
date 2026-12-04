@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
+import textwrap
 from collections import Counter
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -172,7 +174,7 @@ def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
     ("formation", "changed", "world_reads"),
     [
         pytest.param(DAYS[-1], None, 0, id="the-capture-formation"),
-        pytest.param(DAYS[0], None, 1, id="an-earlier-formation"),
+        pytest.param(DAYS[0], None, 0, id="an-earlier-formation"),
         pytest.param(DAYS[-1], "world", 1, id="a-world-written-after-capture"),
         pytest.param(DAYS[-1], "store", None, id="a-store-changed-after-capture"),
     ],
@@ -180,9 +182,9 @@ def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
 def test_a_prepared_read_reuses_the_capture_world_only_at_its_formation(
     input_workspace, input_features, monkeypatch, formation, changed, world_reads
 ):
-    """requirement: a prepared read checks its store by the capture's proof alone, and takes the
-    capture's world only at the capture's formation while world has not moved; it equals the full
-    reader's at every cutoff, and a store changed since the capture is refused before any use."""
+    """requirement: a prepared read checks its store by the capture's proof, takes or projects the
+    capture's world while world is unmoved, equals the full reader's, and refuses a changed store
+    before any use."""
     source_hash = workspace_score_source_identity(input_workspace)
     prepared = prepare_workspace_component_inputs(
         input_workspace,
@@ -224,6 +226,195 @@ def test_a_prepared_read_reuses_the_capture_world_only_at_its_formation(
     prefix, _ = read_workspace_component_inputs(input_workspace, **request, prepared=prepared)
     assert (reads["_formation_world"], reads["workspace_score_source_identity"]) == (world_reads, 0)
     _same_source(full, prefix, AlphaCurrentArtifactStore(input_workspace / "artifacts"))
+    if formation != DAYS[0]:
+        return
+    # Each formation the capture holds: its world projected from the capture's equals the world
+    # read fresh there, part by part.
+    from alphalattice.control.product_host.research_authoring.feature_activations import (
+        workspace_feature_catalog,
+    )
+    from alphalattice.foundation.feature_engine.storage.repositories import (
+        FeatureStateRepository,
+    )
+
+    market = MarketDataRepository(input_workspace)
+    feature = FeatureStateRepository(
+        market.database,
+        market_data=market,
+        installed_catalog=workspace_feature_catalog(input_workspace),
+    )
+    for day in prepared.world.sessions[-len(DAYS) * 2 :]:
+        fresh = strategy_score_inputs._formation_world(
+            market, feature, formation=day, observed_at=OBSERVED_AT
+        )
+        projected = strategy_score_inputs._projected_world(
+            prepared.world, market, feature, formation=day
+        )
+        for name, value in projected._asdict().items():
+            assert value == getattr(fresh, name), f"{day}: {name}"
+
+
+_SAVED = (
+    "market_profile_id",
+    "active_manifest_id",
+    "active_manifest_revision",
+    "active_membership_fingerprint",
+    "active_candidate_manifest_document",
+    "pending_membership_fingerprint",
+    "pending_candidate_manifest_document",
+    "last_checked_at",
+    "last_changed_at",
+    "failure_code",
+)
+
+
+@pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
+@pytest.mark.parametrize(
+    ("written", "refusal"),
+    [
+        pytest.param(None, None, id="no-writer"),
+        pytest.param("RESEARCH_READY", None, id="a-readiness-writer-moving-nothing-else"),
+        pytest.param(
+            "FEATURE_BUILDING",
+            r"strategy_score\.workspace_inputs_not_ready",
+            id="a-readiness-writer-leaving-research",
+        ),
+        pytest.param(
+            "SPY",
+            r"strategy_score\.workspace_inputs_not_ready",
+            id="a-spy-reference-refresh-before-its-panel",
+        ),
+    ],
+)
+def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
+    input_workspace, input_features, monkeypatch, written, refusal
+):
+    """requirement: a stage's capture and every later check that carry its input status read the
+    status whole once; a writer that moves a recorded revision makes the next recheck read it
+    whole, which answers or refuses by the same code as a whole read, before the capture is used."""
+    from alphalattice.control.product_host.composition.strategy_score_inputs import (
+        workspace_input_status,
+    )
+    from alphalattice.control.product_host.maintenance import data_update
+
+    whole: Counter[str] = Counter()
+    read, hashed = data_update.read_input_status, data_update.score_source_identity
+    for owner in (data_update, strategy_score_inputs):  # the handle's read, and its recheck's
+        monkeypatch.setattr(
+            owner,
+            "read_input_status",
+            lambda *args, **kwargs: (whole.update(["read"]), read(*args, **kwargs))[1],
+        )
+    monkeypatch.setattr(
+        data_update,
+        "score_source_identity",
+        lambda status: (whole.update(["hash"]), hashed(status))[1],
+    )
+    inputs = workspace_input_status(input_workspace)
+    request = dict(
+        through=DAYS[-1],
+        observed_at=OBSERVED_AT,
+        expected_source_hash=inputs.source_identity,
+        ordered_feature_ids=input_features,
+    )
+    prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
+    assert inputs.recheck() is inputs and inputs.recheck().source_identity
+    assert (whole["read"], whole["hash"]) == (1, 1)  # one read, one source hash, kept
+    if written is None:
+        return
+    market = MarketDataRepository(input_workspace)
+    if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt
+        with market.database.connect(read_only=False) as connection:
+            connection.execute(
+                "UPDATE market_reference_current SET revision_hash = revision_hash || '-next' "
+                "WHERE reference_id = 'SPY'"
+            )
+    else:
+        record = market.readiness.load("us-current-index-research")
+        market.readiness.save(
+            **{name: getattr(record, name) for name in _SAVED},
+            status=written,
+            observed_at=OBSERVED_AT + timedelta(minutes=1),
+        )
+    if refusal is not None:
+        with pytest.raises(ValueError, match=refusal):
+            prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
+    else:
+        prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
+    assert whole["read"] == 2
+
+
+_WHOLE_STATUS_READS = frozenset(
+    {
+        "read_workspace_inputs",
+        "read_input_status",
+        "workspace_input_status",
+        "workspace_score_source_identity",
+        "_read_workspace_inputs",
+    }
+)
+"""Each call that reads the workspace input status whole: readiness, manifests, the Panel and
+every chunk footer, then its hash. A stage or request reads it once and rechecks its handle."""
+
+
+def _whole_status_reads_in_loops(source: str, path: str) -> list[str]:
+    """Each whole input-status read inside a loop's body or a comprehension: a read repeated per
+    request, formation or Task, where the stage's handle and its `recheck` serve."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.For | ast.AsyncFor):
+            repeated = [*node.body, *node.orelse]
+        elif isinstance(node, ast.While):
+            repeated = [node.test, *node.body, *node.orelse]
+        elif isinstance(node, ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp):
+            parts = [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+            repeated = [
+                *parts,
+                *(test for each in node.generators for test in each.ifs),
+                *(each.iter for each in node.generators[1:]),  # run once per outer item
+            ]
+        else:
+            continue
+        for part in repeated:
+            for call in ast.walk(part):
+                if not isinstance(call, ast.Call):
+                    continue
+                name = getattr(call.func, "id", None) or getattr(call.func, "attr", None)
+                if name in _WHOLE_STATUS_READS:
+                    found.append(f"{path}:{call.lineno} {name}")
+    return sorted(set(found))
+
+
+@pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
+def test_no_stage_reads_the_workspace_input_status_whole_in_a_loop() -> None:
+    """A loop never reads the input status whole: a stage carries the status it read once
+    (`read_input_status`, `workspace_input_status`) and rechecks its recorded revisions."""
+    repeated = textwrap.dedent(
+        """
+        def seal(requests, workspace, source):
+            for request in requests:
+                if workspace_score_source_identity(workspace) != source:
+                    raise ValueError("changed")
+            return [s for day in requests for s in read_input_status(workspace, day).sessions]
+        """
+    )
+    assert _whole_status_reads_in_loops(repeated, "sample.py") == [
+        "sample.py:4 workspace_score_source_identity",
+        "sample.py:6 read_input_status",
+    ]
+    carried = repeated.replace(
+        "workspace_score_source_identity(workspace)", "inputs.recheck()"
+    ).replace("read_input_status(workspace, day)", "inputs.status")
+    assert _whole_status_reads_in_loops(carried, "sample.py") == []
+    root = Path(strategy_score_inputs.__file__).resolve().parents[3]
+    offenders = [
+        hit
+        for path in sorted(root.rglob("*.py"))
+        for hit in _whole_status_reads_in_loops(
+            path.read_text(encoding="utf-8"), path.relative_to(root).as_posix()
+        )
+    ]
+    assert offenders == [], "carry the stage's input status and recheck it: " + str(offenders)
 
 
 def test_inference_selects_the_same_context_bytes_as_complete_training(

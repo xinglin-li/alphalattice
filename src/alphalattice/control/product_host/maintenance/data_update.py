@@ -97,6 +97,7 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.factor_research.publication.artifacts import (
@@ -116,7 +117,10 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     CurrentUniverseOnboardingStatus,
 )
 from alphalattice.foundation.market_data_ops.sources.local_file import LocalFileMarketDataProvider
-from alphalattice.foundation.market_data_ops.sources.manifest import read_market_profile
+from alphalattice.foundation.market_data_ops.sources.manifest import (
+    UniverseManifest,
+    read_market_profile,
+)
 from alphalattice.foundation.market_data_ops.sources.membership import MembershipEvent
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
@@ -215,6 +219,99 @@ class PreparationInputAfterDate(ValueError):
         super().__init__(self.failure_code)
 
 
+def score_source_identity(status: WorkspaceInputStatus) -> str:
+    """Identity of a verified input-status value, including captured Task readback."""
+    if status.readiness_status != "RESEARCH_READY":
+        raise ValueError("strategy_score.workspace_inputs_not_ready")
+    return str(
+        canonical_hash(
+            {
+                "manifest": status.manifest_revision,
+                "data": status.data_revision_hash,
+                "panel": status.panel_hash,
+            }
+        )
+    )
+
+
+@dataclass(frozen=True)
+class InputStatus:
+    """A verified input status that a stage or request carries: read whole and hashed once
+    (`read_input_status`), then rechecked by its recorded revisions (`recheck`), never read whole
+    again while they hold. Every writer that can change what the status says moves one of them:
+    the readiness record (status, active manifest, source checks), the data revision over the
+    manifest's listings, the active Panel, or what the readiness status reads beside them
+    (`_readiness_inputs`: the SPY reference, the Feature input gateway and its incidents)."""
+
+    root: Path
+    binding: WorkspaceDataUpdateBinding
+    status: WorkspaceInputStatus
+    allow_transition: bool
+    readiness: WorkspaceReadinessRecord
+    manifest: UniverseManifest
+    listing_ids: tuple[str, ...]
+    readiness_inputs: tuple[object, ...]
+    source_hash: str | None
+    """The status's score source identity, hashed once as it was read; None where the source
+    owner refuses one (inputs not ready)."""
+
+    @property
+    def source_identity(self) -> str:
+        """The status's score source identity as it was hashed at the read, or the source
+        owner's refusal for a status it gives none."""
+        if self.source_hash is not None:
+            return self.source_hash
+        return score_source_identity(self.status)
+
+    def recheck(self) -> InputStatus:
+        """This status while the readiness record, the data revision, the active Panel and what
+        the readiness status reads beside them read as recorded; otherwise the status read whole,
+        which answers and refuses as any whole read."""
+        market = MarketDataRepository(self.root)
+        profile = self.binding.market_profile_id
+        with market.database.retain(read_only=True, proves_bytes=False):
+            panels = PanelStateRepository(market.database, market_data=market)
+            panel = panels.feature_panel_snapshot_for_active(profile)
+            readiness = market.readiness.load(profile)
+            if (
+                readiness is not None
+                and readiness == self.readiness
+                and panel is not None
+                and panel["snapshot_hash"] == self.status.panel_hash
+                and _readiness_inputs(market, panels, readiness, self.status.manifest_revision)
+                == self.readiness_inputs
+                and market.maintenance_revision_fingerprint(
+                    self.manifest, listing_ids=self.listing_ids
+                )
+                == self.status.data_revision_hash
+            ):
+                return self
+        return read_input_status(self.root, self.binding, allow_transition=self.allow_transition)
+
+
+def _readiness_inputs(
+    market: MarketDataRepository,
+    panels: PanelStateRepository,
+    readiness: WorkspaceReadinessRecord,
+    revision: str,
+) -> tuple[object, ...]:
+    """What the readiness status reads beside the readiness record and the active Panel: the SPY
+    reference's revision and covered range (the readiness gate's check), and, as the status reads
+    them, the Feature input gateway and its unresolved incidents. A SPY refresh writes the
+    reference before the Panel is rebuilt, and an incident moves no other revision."""
+    reference = FeatureStateRepository(market.database, market_data=market).market_reference("SPY")
+    return (
+        None if reference is None else str(reference["revision_hash"]),
+        market.market_reference_raw_range("SPY"),
+        panels.feature_input_quality_disclosure(result_manifest_revision=revision).get(
+            "gateway_qualified"
+        )
+        if readiness.status == "RESEARCH_READY"
+        else None,
+        panels.has_unresolved_feature_input(revision),
+    )
+
+
 def read_workspace_inputs(
     root: Path,
     binding: WorkspaceDataUpdateBinding,
@@ -222,7 +319,21 @@ def read_workspace_inputs(
     allow_transition: bool = False,
     through: date | None = None,
 ) -> WorkspaceInputStatus:
-    """Local metadata/immutable-manifest read; never instantiate maintenance."""
+    """Local metadata/immutable-manifest read; never instantiate maintenance. A stage or request
+    that reads the status again carries `read_input_status`'s handle and rechecks it instead."""
+    return read_input_status(
+        root, binding, allow_transition=allow_transition, through=through
+    ).status
+
+
+def read_input_status(
+    root: Path,
+    binding: WorkspaceDataUpdateBinding,
+    *,
+    allow_transition: bool = False,
+    through: date | None = None,
+) -> InputStatus:
+    """The input status read whole once, as the handle a stage or request carries."""
     root = _confined_workspace(root)
     if binding != installed_data_update_binding(root):
         raise ValueError("workspace_data_update.installed_binding_mismatch")
@@ -242,9 +353,9 @@ def read_workspace_inputs(
                 )
             if not physical or physical[0] is None:
                 raise ValueError("workspace_preparation.qualified_local_inputs_required")
-            latest = max(physical[0], state.panel_through)
+            latest = max(physical[0], state.status.panel_through)
             if latest > through:
-                raise PreparationInputAfterDate(latest, state)
+                raise PreparationInputAfterDate(latest, state.status)
         return state
 
 
@@ -267,7 +378,7 @@ def read_archived_workspace_inputs(
         state = _read_workspace_inputs(
             root, binding, market, allow_transition=False, archived_panel_hash=panel_hash
         )
-    return binding, state
+    return binding, state.status
 
 
 def _read_workspace_inputs(
@@ -277,7 +388,7 @@ def _read_workspace_inputs(
     *,
     allow_transition: bool,
     archived_panel_hash: str | None = None,
-) -> WorkspaceInputStatus:
+) -> InputStatus:
 
     from ..research_authoring.feature_activations import feature_catalog_for  # lazy: not at start
 
@@ -377,10 +488,11 @@ def _read_workspace_inputs(
     source_failed = source_verification_failed(
         readiness.last_checked_at, readiness.source_check_failed_at
     )
-    return WorkspaceInputStatus.seal(
+    listing_ids = tuple(market.research_listing_sources(manifest))
+    status = WorkspaceInputStatus.seal(
         manifest_revision=revision,
         data_revision_hash=market.maintenance_revision_fingerprint(
-            manifest, listing_ids=tuple(market.research_listing_sources(manifest))
+            manifest, listing_ids=listing_ids
         ),
         data_through=market.manifest_raw_through(manifest),
         adjusted_through=market.manifest_provider_adjusted_through(manifest),
@@ -398,6 +510,25 @@ def _read_workspace_inputs(
         else None,
         listing_set_hash=panel_as_of_listing_identity(panel)[0],
     )
+    return InputStatus(
+        root,
+        binding,
+        status,
+        allow_transition,
+        readiness,
+        manifest,
+        listing_ids,
+        _readiness_inputs(market, panels, readiness, revision),
+        _score_source(status),
+    )
+
+
+def _score_source(status: WorkspaceInputStatus) -> str | None:
+    """The status's score source identity, or None where it refuses one."""
+    try:
+        return score_source_identity(status)
+    except ValueError:
+        return None
 
 
 def inspect_existing_data_workspace(root: Path) -> dict[str, object]:

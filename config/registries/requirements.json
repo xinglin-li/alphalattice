@@ -3713,6 +3713,13 @@
       "seconds": 3,
       "lower_layer": "The holder exercises the composed shutdown and the ordinary external stop route."
     },
+    "product_host.input_status_is_read_whole_once_per_stage": {
+      "description": "A stage's carried input status is read whole once; its rechecks read the recorded revisions, and a writer moving one makes the next recheck read whole and refuse by the whole read's code.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The recorded revisions are a real workspace's readiness record, data revision and active Panel; only a real store shows a writer moving them."
+    },
     "product_host.only_explicit_plugins_activate_with_verified_bytes": {
       "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",
       "owner": "alphalattice.control.product_host",
@@ -3756,7 +3763,7 @@
       "lower_layer": "The real manifest reader opens a file and must preserve its exact bytes on refusal."
     },
     "product_host.prepared_score_read_reuses_its_capture_world": {
-      "description": "A prepared score read takes the capture's world only at its formation while world is unmoved, equals the full reader's values, and is refused once the store changed.",
+      "description": "A prepared score read takes the capture's world at its formation, or projects it to an earlier one, while world is unmoved; each projection equals a fresh read, the values equal the full reader's, and a changed store is refused.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 18,
