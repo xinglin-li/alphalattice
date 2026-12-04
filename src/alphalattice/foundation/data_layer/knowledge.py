@@ -14,7 +14,7 @@ import sqlite3
 import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
@@ -1655,13 +1655,14 @@ class NumpyVectorIndex:
     ) -> tuple[tuple[SearchHit, ...], tuple[SearchHit, ...]]:
         """Overlap FTS with matrix ranking while the caller owns both SQLite reads."""
         with self._guard:
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=worker_width(1)), name="knowledge-evidence"
-            ) as pool:
-                selected = pool.submit(
-                    carry_resource_lease(partial(self._search, query, scope, limit, per_source))
-                )
+            pool = execution_port().held_threads("knowledge-evidence", workers=1)
+            selected = pool.submit(
+                carry_resource_lease(partial(self._search, query, scope, limit, per_source))
+            )
+            try:
                 words = lexical()
+            finally:
+                wait((selected,))
             return words, self._hits(*selected.result(timeout=0))
 
     def _search(

@@ -585,7 +585,7 @@ def _check_falling_child_width(monkeypatch) -> None:
         def shutdown(self, *, wait, cancel_futures):
             pass
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     grant = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=3))
     with (
         use_resource_lease(grant),
@@ -1495,7 +1495,7 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             order.append("joined")
             self._processes.clear()
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: None)
     idle = 0.0 if case in {"idle", "retiring"} else 180
     monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", idle)
@@ -1785,7 +1785,7 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path,
             self.joined = wait
             self._processes.clear()
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: pool.terminate())
     execution = UUID(int=3)
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))

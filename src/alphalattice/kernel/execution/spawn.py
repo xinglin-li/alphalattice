@@ -24,9 +24,11 @@ import threading
 import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
 from functools import partial
+from multiprocessing.context import BaseContext
 from pathlib import Path
 from sys import _getframe
 from typing import Any, Protocol, Self
@@ -35,6 +37,7 @@ from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
     register_task_resource,
+    worker_width,
 )
 from alphalattice.kernel.telemetry import label, private_bytes
 
@@ -537,6 +540,21 @@ def stop_tree(
 
 def _reap_time(deadline: float | None) -> float:
     return REAP_TIMEOUT if deadline is None else max(0.0, deadline - time.monotonic())
+
+
+def open_kept_process(
+    context: BaseContext,
+    *,
+    initialize: Callable[..., None],
+    arguments: tuple[Any, ...],
+) -> ProcessPoolExecutor:
+    """Construct the kept-worker owner's native executor with its spawn binding."""
+    return ProcessPoolExecutor(
+        max_workers=worker_width(1),
+        mp_context=context,
+        initializer=initialize,
+        initargs=arguments,
+    )
 
 
 def _join_pool_worker(child: Any, deadline: float) -> None:

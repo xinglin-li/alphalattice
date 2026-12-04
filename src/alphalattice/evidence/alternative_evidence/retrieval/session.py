@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from sys import getsizeof
@@ -20,7 +19,7 @@ from alphalattice.evidence.live_evidence.online_sources import (
 )
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_digest
-from alphalattice.kernel.resources import TaskResource, worker_width
+from alphalattice.kernel.resources import TaskResource
 
 from ..documents.canonicalization import SecTableCarry
 from ..documents.contracts import AlternativeEvidenceDocumentSet
@@ -361,13 +360,7 @@ class AlternativeEvidenceRetrievalSession:
         Chinese query or a rerank past its deadline."""
         self.read_handles: list[str] = []
         self._references = {value.workspace_document_id: value for value in document_set.documents}
-        self._worker = execution_port().register_pool(
-            ThreadPoolExecutor(
-                max_workers=worker_width(1),
-                thread_name_prefix="alternative-evidence-retrieval",
-            ),
-            name="evidence-retrieval",
-        )
+        self._worker = execution_port().open_threads("evidence-retrieval", workers=1)
         self._closed = False
 
     def close(self) -> None:
@@ -375,7 +368,7 @@ class AlternativeEvidenceRetrievalSession:
         if not self._closed:
             self._closed = True
             try:
-                self._worker.shutdown(wait=True)
+                self._worker.close(cancel_pending=False)
             finally:
                 if self._parsed_tables is not None:
                     self._parsed_tables[1].close()

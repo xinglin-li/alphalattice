@@ -5595,9 +5595,11 @@
           "submit(self, action: Callable[[], T], *, lane: ExecutionLane='background') -> Future[T]",
           "running(self, execution_id: UUID, timeout: float | None, heartbeat: ExecutionHeartbeat, *, publication_check: PublicationCheck | None=None) -> AbstractContextManager[None]",
           "cancel(self, execution_id: UUID | None) -> None",
-          "register_pool(self, pool: T, *, name: str, host_lifetime: bool=False) -> T",
-          "hand_back_pool(self, pool: Any) -> bool",
-          "adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None",
+          "task_pool(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "held_threads(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "process_threads(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "open_threads(self, name: str, *, workers: int, host_lifetime: bool=False) -> ThreadWork",
+          "close_work_pools(self, *, deadline: float) -> None",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
           "kept_worker_admission(self) -> KeptWorkerAdmission | None",
           "close_idle_loky(self, *, deadline: float | None=None) -> None"
@@ -5608,6 +5610,13 @@
         "KeptCalls": [
           "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None) -> None",
           "answer(self) -> Any"
+        ],
+        "ThreadWork": [
+          "submit(self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]",
+          "submit_latest(self, key: Hashable, call: Callable[[], object]) -> None",
+          "wait_next(self, futures: Iterable[Future[T]]) -> set[Future[T]]",
+          "cancel_batch(self, futures: Iterable[Future[Any]]) -> None",
+          "close(self, *, deadline: float | None=None, cancel_pending: bool=True) -> None"
         ]
       },
       "stability": "internal"

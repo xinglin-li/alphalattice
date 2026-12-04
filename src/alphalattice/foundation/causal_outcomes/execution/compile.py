@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple, Protocol
@@ -18,6 +18,7 @@ from alphalattice.foundation.market_data_ops.returns.execution import open_to_op
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
+from alphalattice.kernel.execution import CANCELLED, ExecutionStopped
 
 from .contracts import CausalExecutionSchedulePoint
 from .methods import (
@@ -407,23 +408,18 @@ class ListingRowDerivation:
         )
 
 
-_WORKER_DERIVATION: ListingRowDerivation | None = None
-
-
-def _initialize_derivation_worker(derivation: ListingRowDerivation) -> None:
-    global _WORKER_DERIVATION
-    _WORKER_DERIVATION = derivation
-
-
 def _derive_in_worker(
-    payload: tuple[str, str, pa.Table, tuple[CorporateActionEvent, ...]],
+    *,
+    derivation: ListingRowDerivation,
+    listing_id: str,
+    symbol: str,
+    bars: pa.Table,
+    actions: tuple[CorporateActionEvent, ...],
+    cancelled: Callable[[], bool],
 ) -> ListingExecutionRows:
-    if _WORKER_DERIVATION is None:
-        raise RuntimeError("causal execution derivation worker is not initialized")
-    listing_id, symbol, bars, actions = payload
-    return _WORKER_DERIVATION.derive(
-        listing_id=listing_id, symbol=symbol, bars=bars, actions=actions
-    )
+    if cancelled():
+        raise ExecutionStopped(CANCELLED)
+    return derivation.derive(listing_id=listing_id, symbol=symbol, bars=bars, actions=actions)
 
 
 __all__ = [

@@ -294,7 +294,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_weight,
 )
 from alphalattice.kernel.door import DoorPort, DoorRefusal, question_key
-from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers
+from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers, execution_port
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.kernel.resources import open_file_limit
 from alphalattice.protocols.actor_execution.answers import (
@@ -1611,7 +1611,9 @@ class PortfolioResearchOperations:
             unbound(error)
             return
         if self.read_native_usage is not None:
-            threading.Thread(target=self.read_native_usage, daemon=True).start()
+            execution_port().process_threads("native-usage", workers=1).submit_latest(
+                workspace, self.read_native_usage
+            )
 
     def _name_goal(self, provenance: RequestProvenance | None, goal: Goal | None) -> None:
         """File, once, the goal a bound Session holds, so its Sessions row reads it.

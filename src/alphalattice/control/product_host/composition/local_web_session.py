@@ -1572,7 +1572,9 @@ class LocalPortfolioWebSession:
         if not quiet:
             return False
         try:
-            execution_port().close_idle_loky(deadline=deadline)
+            owner = execution_port()
+            owner.close_work_pools(deadline=deadline)
+            owner.close_idle_loky(deadline=deadline)
         except child_process.TreeNotStopped:
             return False
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: stop

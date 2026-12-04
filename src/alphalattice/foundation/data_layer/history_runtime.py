@@ -70,7 +70,7 @@ from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
-from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.execution import execution_port, interruptible
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
@@ -1174,7 +1174,9 @@ def record_review(
 
 def render_in_background() -> None:
     """Render the notes awaiting their experience (`render_experiences`) off the caller's path."""
-    threading.Thread(target=render_experiences, name="experience-render", daemon=True).start()
+    execution_port().process_threads("experience-render", workers=1).submit_latest(
+        "notes", render_experiences
+    )
 
 
 def render_experiences() -> list[str]:

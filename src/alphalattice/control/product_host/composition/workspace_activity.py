@@ -38,7 +38,6 @@ import re
 import subprocess
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -139,8 +138,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
-from alphalattice.kernel.execution import execution_port
-from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.execution import ThreadWork, execution_port
 
 """Under `<workspace>/runtime`, the same store the Desk publishers use."""
 
@@ -245,7 +243,7 @@ class WorkspaceActivity:
     _dispatcher: LocalBackgroundDispatcher | None = field(default=None, init=False, repr=False)
     _registry: DuckDbTaskControlRegistry | None = field(default=None, init=False, repr=False)
     _wake_lock: Lock = field(init=False, repr=False)
-    _wake_sender: ThreadPoolExecutor | None = field(default=None, init=False, repr=False)
+    _wake_sender: ThreadWork | None = field(default=None, init=False, repr=False)
     _wake_capability: dict[str, object] | None = field(default=None, init=False, repr=False)
     _operations: PortfolioResearchOperations | None = field(default=None, init=False, repr=False)
     _artifacts: ArtifactResolver | None = field(default=None, init=False, repr=False)
@@ -306,10 +304,8 @@ class WorkspaceActivity:
                 goal, operations.heartbeats.runtime_paths
             )
         dispatcher.on_command_returned = self.command_returned
-        self._wake_sender = execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="codex-wake"),
-            name="codex-wake",
-            host_lifetime=True,
+        self._wake_sender = execution_port().open_threads(
+            "codex-wake", workers=1, host_lifetime=True
         )
         for held in registry.interrupt_wakes(observed_at=self.clock()):
             self._isolated(functools.partial(self._record_wake, held))
@@ -326,7 +322,7 @@ class WorkspaceActivity:
         with self._wake_lock:
             sender, self._wake_sender = self._wake_sender, None
         if sender is not None:
-            sender.shutdown(wait=True)
+            sender.close(cancel_pending=False)
 
     # ------------------------------------------------------------ Codex wakes
 

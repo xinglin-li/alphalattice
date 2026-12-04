@@ -12,7 +12,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
 from alphalattice.capabilities.domain_contracts.waits import wait_until
-from alphalattice.kernel.execution import child_process, execution_port
+from alphalattice.kernel.execution import child_process, process_execution
 from alphalattice.kernel.telemetry import (
     MemoryPeak,
     lifetime_peak_bytes,
@@ -134,10 +134,11 @@ def test_each_registered_kind_is_read_under_its_kind(
         assert reader.pid not in {row["pid"] for row in reading["unlabelled"]}
         return
     if launch == "pool":  # the pool its owner registers, under the name the product gives it
-        workers = execution_port().register_pool(
+        workers = process_execution()._register_pool(
             ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")),
             name=_POOLS[kind],
             host_lifetime=True,
+            opener=sys._getframe(),
         )
         try:
             workers.submit(time.sleep, 0).result(timeout=60)

@@ -423,18 +423,17 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
 ) -> None:
     """Parallel derivation publishes the identical snapshot and bytes."""
 
+    from dataclasses import replace
+
     from alphalattice.capabilities.domain_contracts.environment import numerical_thread_counts
+    from alphalattice.control.task_control import child
     from alphalattice.foundation.causal_outcomes.execution import publication as owner
-    from alphalattice.foundation.causal_outcomes.execution.compile import (
-        ListingRowDerivation,
-        _derive_in_worker,
-        _initialize_derivation_worker,
-    )
+    from alphalattice.foundation.causal_outcomes.execution.compile import ListingRowDerivation
     from alphalattice.foundation.causal_outcomes.execution.methods import (
         build_one_session_recipe,
         resolve_schedule_points,
     )
-    from alphalattice.kernel.execution import execution_port
+    from alphalattice.kernel.execution import child_process
     from alphalattice.kernel.resources import (
         NATIVE_THREAD_VARIABLES,
         ResourceAmounts,
@@ -458,11 +457,13 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     serial = publish(serial_workspace, workers=1)
     with (
         patch.object(owner, "PARALLEL_DERIVATION_ROW_THRESHOLD", 1),
-        patch.object(owner, "ProcessPoolExecutor", wraps=ProcessPoolExecutor) as executor,
+        patch.object(child_process, "ProcessPoolExecutor", wraps=ProcessPoolExecutor) as executor,
     ):
         parallel = publish(parallel_workspace, workers=2)
-    context = executor.call_args.kwargs.get("mp_context")
-    assert context is not None and context.get_start_method() == "spawn"
+    assert executor.call_count == 2
+    assert all(
+        call.kwargs["mp_context"].get_start_method() == "spawn" for call in executor.call_args_list
+    )
     assert serial.receipt.action == parallel.receipt.action == "PUBLISHED"
     assert parallel.manifest.snapshot_hash == serial.manifest.snapshot_hash
     assert parallel.manifest == serial.manifest
@@ -511,33 +512,38 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     for name in NATIVE_THREAD_VARIABLES:
         monkeypatch.setenv(name, "4")
     grant = ResourceLease("causal-derivation", ResourceAmounts(cpu=2, workers=2))
-    with (
-        use_resource_lease(grant),
-        execution_port().register_pool(
-            ProcessPoolExecutor(
-                max_workers=1,
-                mp_context=multiprocessing.get_context("spawn"),
-                initializer=_initialize_derivation_worker,
-                initargs=(derivation,),
-            ),
-            name="causal-derivation",
-        ) as pool,
-    ):
+    alternate = replace(
+        derivation, sealed_formations=frozenset(point.formation_session for point in points)
+    )
+    arguments = {
+        "listing_id": listing.listing_id,
+        "symbol": listing.symbol,
+        "bars": bars,
+        "actions": actions,
+    }
+    changed = alternate.derive(**arguments)
+    assert set(changed.tables) != set(here.tables)
+    with use_resource_lease(grant), child.bounded_child_workers():
+        pool = child._worker(1, threads=1)
         variables = {
             name: pool.submit(os.getenv, name).result() for name in NATIVE_THREAD_VARIABLES
         }
         assert set(variables.values()) == {"1"}, variables
-        there = pool.submit(
-            _derive_in_worker, (listing.listing_id, listing.symbol, bars, actions)
-        ).result()
+        for configuration, expected in ((derivation, here), (alternate, changed)):
+            with child.child_calls(
+                owner._DERIVE_LISTING, workers=1, preload_models=False, opens=()
+            ) as calls:
+                calls.make(arguments, shared={"derivation": ("causal-derivation", configuration)})
+                there = calls.answer()
+            assert there.listing_id == expected.listing_id
+            assert there.source_row_bindings == expected.source_row_bindings
+            assert set(there.tables) == set(expected.tables)
+            for key, table in expected.tables.items():
+                assert there.tables[key].equals(table)
+            assert child._worker(1, threads=1) is pool
         counts = pool.submit(numerical_thread_counts).result()
         record_property("native_thread_probe", {"variables": variables, "loaded": counts})
         assert all(threads == 1 for _api, threads in counts), counts
-    assert there.listing_id == here.listing_id
-    assert there.source_row_bindings == here.source_row_bindings
-    assert set(there.tables) == set(here.tables)
-    for key, table in here.tables.items():
-        assert there.tables[key].equals(table)
 
 
 def _new_children_after_wait(parent, previous):

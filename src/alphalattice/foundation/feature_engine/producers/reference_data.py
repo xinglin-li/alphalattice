@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -696,16 +696,16 @@ class SectorRefreshStager:
         if workers == 1:
             return [(listing, self._fetch_one(listing.provider_symbol)) for listing in chunk]
         by_future = {}
-        with execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sector-fetch"),
-            name="sector-fetch",
-        ) as pool:
+        pool = execution_port().held_threads("sector-fetch", workers=workers)
+        try:
             for listing in chunk:
                 by_future[pool.submit(self._fetch_one, listing.provider_symbol)] = listing
             completed = {
                 listing.listing_id: (listing, future.result())
                 for future, listing in by_future.items()
             }
+        finally:
+            wait(by_future)
         return [completed[listing.listing_id] for listing in chunk]
 
     def _fetch_one(self, provider_symbol: str):

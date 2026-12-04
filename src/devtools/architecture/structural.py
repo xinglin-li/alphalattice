@@ -1085,6 +1085,8 @@ _POOL_CONSTRUCTORS = frozenset(
     {
         "concurrent.futures.ThreadPoolExecutor",
         "concurrent.futures.thread.ThreadPoolExecutor",
+        "concurrent.futures.InterpreterPoolExecutor",
+        "concurrent.futures.interpreter.InterpreterPoolExecutor",
         "concurrent.futures.ProcessPoolExecutor",
         "concurrent.futures.process.ProcessPoolExecutor",
         "multiprocessing.Pool",
@@ -1102,13 +1104,41 @@ _POOL_CONSTRUCTORS = frozenset(
 _PROCESS_OPENERS = frozenset(
     {"subprocess.Popen", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell"}
 )
-_RESOURCE_OPENERS = _POOL_CONSTRUCTORS | _PROCESS_OPENERS | {"duckdb.connect"}
-_EXECUTION_PORTS = frozenset(
+_THREAD_OPENERS = frozenset({"threading.Thread", "threading.Timer"})
+_PROCESS_POOL_OPENERS = frozenset(
     {
-        "alphalattice.kernel.execution.execution_port",
-        "alphalattice.kernel.execution.pool.execution_port",
+        "concurrent.futures.ProcessPoolExecutor",
+        "concurrent.futures.process.ProcessPoolExecutor",
+        "multiprocessing.Pool",
+        "multiprocessing.pool.Pool",
     }
 )
+_RESOURCE_OPENERS = _POOL_CONSTRUCTORS | _PROCESS_OPENERS | _THREAD_OPENERS | {"duckdb.connect"}
+_THREAD_OWNERS = (
+    "/alphalattice/kernel/execution/pool.py",
+    "/alphalattice/kernel/execution/spawn.py",
+    "/alphalattice/kernel/execution/cancel.py",
+    "/alphalattice/kernel/execution/timers.py",
+)
+# Service, launcher and process-local owners with their own lifetime boundaries.
+_OWNED_THREAD_SITES = {
+    "control/observation_runtime/telemetry/process_metrics.py": {"ProcessResourceMonitor.start"},
+    "control/product_host/composition/local_web_session.py": {
+        "LocalPortfolioWebSession._upgrade_in_background"
+    },
+    "control/product_host/composition/task_supervision.py": {"TaskSupervisor.start"},
+    "control/product_host/composition/web_launcher.py": {"_ready", "_serve"},
+    "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
+    "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
+    "control/task_control/plugin_child.py": {"GuardedPlugin.__call__"},
+    "foundation/data_layer/history_startup.py": {"open_history"},
+    "foundation/data_layer/log.py": {"HostLog._arm"},
+    "foundation/data_layer/store.py": {"preload_grouping"},
+    "interface/local_application/client.py": {"LocalResearchClient._exchange"},
+    "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
+    "kernel/telemetry/meter.py": {"MemoryPeak.__init__"},
+    "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
+}
 _SPAWN_OWNERS = (
     "/alphalattice/kernel/execution/spawn.py",
     "/alphalattice/kernel/execution/darwin_tree.py",
@@ -1117,7 +1147,7 @@ _SPAWN_OWNERS = (
 
 
 def _resource_call_names(data: bytes) -> list[list[Any]]:
-    """Read constructor names and their immediate registration through imported aliases."""
+    """Read constructor names and the specific thread sites through imported aliases."""
     tree = ast.parse(file_text(data))
     imports: dict[str, str] = {}
     for node in ast.walk(tree):
@@ -1134,19 +1164,30 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
                 (item.asname or item.name, f"{node.module}.{item.name}") for item in node.names
             )
 
+    contexts: set[str] = set()
+
+    def is_context_call(node: ast.expr | None) -> bool:
+        return isinstance(node, ast.Call) and qualified(node.func) == "multiprocessing.get_context"
+
     def qualified(function: ast.expr) -> str:
         if isinstance(function, ast.Name):
             return imports.get(function.id, function.id)
         if isinstance(function, ast.Attribute):
             base = function.value
-            if (
-                function.attr == "Pool"
-                and isinstance(base, ast.Call)
-                and qualified(base.func) == "multiprocessing.get_context"
-            ):
+            if function.attr == "Pool" and (qualified(base) in contexts or is_context_call(base)):
                 return "multiprocessing.Pool"
             return f"{qualified(base)}.{function.attr}"
         return ""
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and is_context_call(node.value):
+            contexts.update(
+                qualified(target)
+                for target in node.targets
+                if isinstance(target, (ast.Name, ast.Attribute))
+            )
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and is_context_call(node.value):
+            contexts.add(qualified(node.target))
 
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     rows: list[list[Any]] = []
@@ -1156,17 +1197,14 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
         name = qualified(node.func)
         if name not in _RESOURCE_OPENERS:
             continue
-        parent = parents.get(node)
-        registered = (
-            isinstance(parent, ast.Call)
-            and bool(parent.args)
-            and parent.args[0] is node
-            and isinstance(parent.func, ast.Attribute)
-            and parent.func.attr == "register_pool"
-            and isinstance((receiver := parent.func.value), ast.Call)
-            and qualified(receiver.func) in _EXECUTION_PORTS
-        )
-        rows.append([node.lineno, name, registered])
+        scope = []
+        if name in _THREAD_OPENERS:
+            parent = parents.get(node)
+            while parent is not None:
+                if isinstance(parent, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    scope.append(parent.name)
+                parent = parents.get(parent)
+        rows.append([node.lineno, name, ".".join(reversed(scope))])
     return rows
 
 
@@ -1174,12 +1212,12 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
     """Refuse engine and worker constructors that bypass their registered owners."""
     violations: list[str] = []
     this = sys.modules[__name__]
-    with kept_facts("task-resource-openers", this):
+    with kept_facts("task-resource-openers-v3", this):
         for path in sorted(paths):
             filename = path.as_posix()
             rows = kept_fact(
                 this,
-                "task-resource-openers",
+                "task-resource-openers-v3",
                 path.read_bytes(),
                 _resource_call_names,
                 lambda rows: (
@@ -1189,24 +1227,27 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
                         and len(row) == 3
                         and type(row[0]) is int
                         and isinstance(row[1], str)
-                        and type(row[2]) is bool
+                        and isinstance(row[2], str)
                         for row in rows
                     )
                 ),
             )
-            for line, name, registered in sorted(rows):
+            for line, name, scope in sorted(rows):
                 if name == "duckdb.connect":
                     owned = filename.endswith(
                         "/alphalattice/control/workspace_runtime/reader_threads.py"
                     )
                 elif name in _PROCESS_OPENERS:
                     owned = filename.endswith(_SPAWN_OWNERS)
-                elif name.startswith(("joblib.", "loky.")):
-                    owned = filename.endswith("/alphalattice/kernel/execution/pool.py")
-                else:
-                    owned = registered or filename.endswith(
-                        "/alphalattice/kernel/execution/pool.py"
+                elif name in _PROCESS_POOL_OPENERS:
+                    owned = filename.endswith("/alphalattice/kernel/execution/spawn.py")
+                elif name in _THREAD_OPENERS:
+                    product_file = filename.rsplit("/src/", 1)[-1].removeprefix("alphalattice/")
+                    owned = filename.endswith(_THREAD_OWNERS) or scope in _OWNED_THREAD_SITES.get(
+                        product_file, ()
                     )
+                else:
+                    owned = filename.endswith("/alphalattice/kernel/execution/pool.py")
                 if not owned:
                     violations.append(f"{filename}:{line}: host.resource_owner_required: {name}")
     return tuple(violations)

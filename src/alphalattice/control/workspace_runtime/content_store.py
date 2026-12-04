@@ -25,7 +25,7 @@ import shutil
 import zipfile
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, fields, is_dataclass
@@ -109,8 +109,6 @@ _VERIFIED_ARRAY_CACHE_BYTES = 0
 _VERIFIED_ARRAY_CACHE_LOCK = Lock()
 _VERIFIED_SOURCE_BUILDS: dict[_VERIFIED_ARRAY_KEY, Future[None]] = {}
 _VERIFIED_SOURCE_CHECK_WORKERS = 2
-_VERIFIED_SOURCE_CHECK_POOL: ThreadPoolExecutor | None = None
-_VERIFIED_SOURCE_CHECK_POOL_LOCK = Lock()
 _VERIFIED_SOURCE_CHECK_SLOTS = BoundedSemaphore(_VERIFIED_SOURCE_CHECK_WORKERS)
 _VERIFIED_SOURCE_CHECK_RUNNING: ContextVar[bool] = ContextVar(
     "content_store_verified_source_check_running", default=False
@@ -370,18 +368,9 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
             raise failure
         return
 
-    global _VERIFIED_SOURCE_CHECK_POOL
-    with _VERIFIED_SOURCE_CHECK_POOL_LOCK:
-        if _VERIFIED_SOURCE_CHECK_POOL is None:
-            _VERIFIED_SOURCE_CHECK_POOL = execution_port().register_pool(
-                ThreadPoolExecutor(
-                    max_workers=_VERIFIED_SOURCE_CHECK_WORKERS,
-                    thread_name_prefix="content-source-check",
-                ),
-                name="content-source-check",
-                host_lifetime=True,
-            )
-        pool = _VERIFIED_SOURCE_CHECK_POOL
+    pool = execution_port().process_threads(
+        "content-source-check", workers=_VERIFIED_SOURCE_CHECK_WORKERS
+    )
     pending: list[Future[None]] = []
     submission_error: BaseException | None = None
     try:

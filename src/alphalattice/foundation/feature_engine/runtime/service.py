@@ -6,7 +6,7 @@ import json
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -161,7 +161,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import MarketData
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import ExecutionStopped, execution_port
+from alphalattice.kernel.execution import ExecutionStopped, ThreadWork, execution_port
 from alphalattice.kernel.resources import (
     carry_resource_lease,
     cpu_width,
@@ -584,7 +584,7 @@ class FeatureFoundationService:
         should_refresh_sector = refresh_sector and self.feature_state.sector_revision_refresh_due(
             self.manifest, observed_at=now
         )
-        sector_executor: ThreadPoolExecutor | None = None
+        sector_executor: ThreadWork | None = None
         sector_future: Future[SectorRefreshOutcome] | None = None
         sector_stager: SectorRefreshStager | None = None
         if (
@@ -608,13 +608,7 @@ class FeatureFoundationService:
                 transport_policy=self.sector_transport_policy,
                 activation_coordinator=self.sector_activation,
             )
-            sector_executor = execution_port().register_pool(
-                ThreadPoolExecutor(
-                    max_workers=worker_width(1),
-                    thread_name_prefix="sector-refresh-coordinator",
-                ),
-                name="feature-sector",
-            )
+            sector_executor = execution_port().open_threads("feature-sector", workers=1)
             sector_digests = open_stage_digests()
             acquire = partial(sector_stager.acquire, observed_at=now)
 
@@ -1172,7 +1166,7 @@ class FeatureFoundationService:
                 )
         except (AssertionError, ChildStartFailed, ExecutionStopped, HostStopping):
             if sector_executor is not None:
-                sector_executor.shutdown(wait=True, cancel_futures=True)
+                sector_executor.close()
             raise
         except Exception as exc:
             materialization_failure = {
@@ -1224,7 +1218,7 @@ class FeatureFoundationService:
             if sector_executor is not None:
                 # A background worker must never outlive the owning task and
                 # continue mutating the workspace after a blocked outcome.
-                sector_executor.shutdown(wait=True, cancel_futures=True)
+                sector_executor.close()
             return FeatureBuildOutcome(
                 FeatureBuildStatus.BLOCKED,
                 request.request_hash,
@@ -1257,7 +1251,7 @@ class FeatureFoundationService:
                 )
             finally:
                 assert sector_executor is not None
-                sector_executor.shutdown(wait=True)
+                sector_executor.close(cancel_pending=False)
             if sector_outcome.status != "completed":
                 # A previously complete taxonomy remains usable while its next
                 # full review is merely deferred. Initial initialization has no

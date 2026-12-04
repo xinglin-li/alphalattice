@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:e0ebcd110df2b95a2079e38ec117e06cc9910c8c0115f8215b296c9dc8de8544",
+   "successor": "blake3:b0e11cc3cb74941d78aa6cbd834f9d36092d513c3fb7722cdcdb158b0f41c3af",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b4b66086002c4ae052d6defb4b9e99d771f82b4604c8302b21d571d0bf4f97c3",
+   "successor": "blake3:2a4a14ea9234943a1d2485bc884fbc7ee4b17e2f9853a380d6e8e8f786ecaacb",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:d2c74e99b302cea9b431d9eac6b12671d83049e85a0e12bb8cf7456c49c699ce",
+   "successor": "blake3:702c3dfcc1d4fd0497e0b6734cc89d82b321c4c8a2b700871ed534d9f8ab2c06",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:03bf693caad4bff8a6c5389bb6927e95bc911526c063c8db16ecb94afebd5a10",
+   "successor": "blake3:6dd3effef4e5db8ef2f0c8b78805e2761aa749920384feba1c25809d8d0be32b",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:8ebd7b41308eef38cf53a061ec0f7ffaa0024e8f69b230f65c684d1984be3a5e",
+   "successor": "blake3:9425d5c747971da71fc1c2c20eb8ad946a8aec804be505aa536c4bcc4da59ff1",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:03628e1df53eeb1a8c518f3fcdd0fd653323cc839975af988cc7015cd84d3d16",
+   "successor": "blake3:59ecd33793c9185a1440e357535e39a0e5f61acdde3e1d065225a4b2323b2d20",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:9aec2bc773faf39e75176a9b57212025522fad6760e6657e1b3f4848f91902fe",
+   "successor": "blake3:fab4845a3c09aa17aef61f353ec62cb9ed8057b755759a1b8229461ffccff756",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a1be7c04d4ad31da59e5460c111cc0f07b6fc6f61c68bbddab9df8c615500471",
+   "successor": "blake3:25d21cc247119f22697c26150eb07778c921bc75dd4fe3b843926cfb0b32385f",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a44383f6169a14dfe2a41f5fad7b0ce32c539b19070fa6b0b57e3f9c40f59d1b",
+   "successor": "blake3:d80981a747afe19ef1a7bff4290ad1abe994f4a102d17c257f3ff849c71c4dc6",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:c1b61c0277d727c6f71495a74e998eee8991ee02c79b88eda1f9d54c7165a40d",
+   "successor": "blake3:e422763609f2581bca25d94fce54e1822441fefffcec405a3c08911de9a93a59",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:b37ef6e9138ca7fb321c062b2502d017932f9894710dd2ad78467cdd5a8df488",
+   "successor": "blake3:3af6c452dc2e09a322079f9675e32c78a55478ccbe208caaf81ccefe392ad882",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a00143fd158543188f52e5a0e37ce383af9d7fe47dc4150687feaa2eb3647d67",
+   "successor": "blake3:59cd857b8565d92a7ca07d86a3b00ff1853742aa967e94d08629bdf51a0d9d31",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c82f63ed5cf5d8231f5a48f0a54adc15f5594883855db861f6c282237acd0601",
+   "successor": "blake3:c4969652223dd22fa09fc72eabb8d9529b6461164dec8749556942eb54c20e7a",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:ecf507fcbdcffeb091aa7e16a4cfd386dbb3be4f306e08379f5f21867f6f8b59",
+   "successor": "blake3:64530958fff5bd3c069552ed175594b8332fa00997265bd91e6a9866997bf706",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:87db70ac0a3d3579f9ec0b42b496c66167b55e232a397d6d227d515b66e3c3d4",
+   "successor": "blake3:8380b4e91746d8c525977ba3b4993ba38b4a872d0984c50811de015d799c2725",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:87db70ac0a3d3579f9ec0b42b496c66167b55e232a397d6d227d515b66e3c3d4",
+   "successor": "blake3:8380b4e91746d8c525977ba3b4993ba38b4a872d0984c50811de015d799c2725",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:caa4676c78cd735db4e7adb6a15721252feeee6b727e12235b0a8bcc25c060d2",
+   "successor": "blake3:c495bd67559048c6c06a93f013618427340bf36d65c74d9b98c81dd350852fca",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:ddeaf90985fb1f02a330588e95085d25c4d9766305a66921f59e1cd05bbce1a9",
+   "successor": "blake3:0e4bf8b434a2c4d6d73ca7c2260188d0983b120c877b4b23a3fabf9f6315e37d",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:301f1cc684d1f54fd4d7e1019e8453a5134efc9dd1aae1ed4f118cfdd67c9010",
+   "successor": "blake3:5826a7eedfab79a22fd3fc0a9baf0b4c395ab348006d60c2b5c640b73c2bac76",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:a6551a158687a0a3048a03f2c15033220566d667a7d7fd5bf11f7d2e155d8d02",
+   "successor": "blake3:74df91391eb4b9c1c787930335483f3f9198b22e19a9a98fd80221e7ff7d5cf0",
+   "change": "Close worker pools with their Tasks and stop them with the Host",
+   "reason": "Source-only implementation successors, the same 20 roles after the review repair: worker pools are held by the execution and spawn owners; the repair adds only a stop-deadline cancel on an unwound fetch chunk and a static guard form, so the reviewed development replay (study readbacks, models and all nine durable result payloads bit for bit) carries by that diff."
+  }
+ ]
+}

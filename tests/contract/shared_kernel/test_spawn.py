@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import weakref
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext, suppress
 from functools import partial
@@ -29,11 +29,14 @@ from alphalattice.kernel.execution import (
     ExecutionStopped,
     cancel_execution,
     execution_cancellation,
-    execution_port,
     linux_scope,
     process_execution,
+    stop_deadline,
+    stop_reason,
 )
+from alphalattice.kernel.execution import pool as execution_pool
 from alphalattice.kernel.execution import spawn as execution_spawn
+from alphalattice.kernel.execution.pool import ExecutionPool
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLease,
@@ -48,14 +51,126 @@ from tests._support.module_view import module_view
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
 
+def _check_provider_unwind(owner: ExecutionPool) -> None:
+    """A failed transport unwinds a full Daily fetch chunk under the accepted Task stop."""
+    execution_id = uuid4()
+    task = ResourceLease(execution_id, ResourceAmounts(workers=4))
+    occupied = threading.Barrier(5)
+    release_running = threading.Event()
+    started: list[int] = []
+
+    def fetch_listing(listing: int) -> str | None:
+        started.append(listing)
+        if listing >= 4:
+            return "queued fetch started"
+        occupied.wait(timeout=5)
+        if listing == 0:
+            raise ConnectionError("fixture provider failure")
+        assert release_running.wait(timeout=5)
+        return stop_reason()
+
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(execution_id),
+    ):
+        workers = owner.task_pool("universe-refresh-failure", workers=4)
+        futures = [workers.submit(fetch_listing, listing) for listing in range(25)]
+        running, queued = futures[:4], futures[4:]
+
+        # The failing Future can report its error while its worker is occupied at completion.
+        # Release all four workers as soon as the owner has cancelled every queued fetch.
+        running[0].add_done_callback(lambda _: release_running.wait(timeout=5))
+
+        def settled(_future: object) -> None:
+            if all(future.cancelled() for future in queued):
+                release_running.set()
+
+        for future in queued:
+            future.add_done_callback(settled)
+        try:
+            occupied.wait(timeout=5)
+            with pytest.raises(ConnectionError, match="fixture provider failure"):
+                running[0].result(timeout=5)
+            cancel_execution(execution_id)
+            deadline = stop_deadline()
+            assert deadline is not None
+            workers.cancel_batch(futures)
+            assert time.monotonic() <= deadline
+            assert sorted(started) == [0, 1, 2, 3]
+            assert all(future.cancelled() for future in queued)
+            assert [future.result(timeout=1) for future in running[1:]] == [CANCELLED] * 3
+            assert "universe-refresh-failure" not in owner.registered_pool_names()
+            finish_task_resources()
+        finally:
+            release_running.set()
+            workers.close()
+
+
+def _check_stop_while_joining(owner: ExecutionPool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Stop during a failed provider's unwind shortens the pending download's join."""
+    execution_id = uuid4()
+    lease = ResourceLease(execution_id, ResourceAmounts(workers=2))
+    entered, release = threading.Event(), threading.Event()
+
+    def observe_deadline() -> float | None:
+        deadline = stop_deadline()
+        if deadline is not None:
+            release.set()
+        return deadline
+
+    def fetch() -> str | None:
+        worker = threading.current_thread()
+        join = worker.join
+
+        def stop_during_join(timeout: float | None = None) -> None:
+            cancel_execution(execution_id)
+            join(timeout)
+
+        monkeypatch.setattr(worker, "join", stop_during_join)
+        entered.set()
+        release.wait(timeout=2)
+        return stop_reason()
+
+    def fail() -> None:
+        raise ConnectionError("deferred provider error")
+
+    with (
+        use_resource_lease(lease),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(execution_id),
+    ):
+        monkeypatch.setattr(execution_pool, "stop_deadline", observe_deadline)
+        workers = owner.task_pool("stop-during-unwind", workers=2)
+        running, failed = workers.submit(fetch), workers.submit(fail)
+        try:
+            assert entered.wait(timeout=3)
+            with pytest.raises(ConnectionError, match="deferred provider error"):
+                failed.result(timeout=3)
+            assert stop_deadline() is None
+            workers.cancel_batch((running, failed))
+            deadline = stop_deadline()
+            assert deadline is not None and time.monotonic() <= deadline
+            assert running.result(timeout=0) == CANCELLED
+            assert "stop-during-unwind" not in owner.registered_pool_names()
+            finish_task_resources()
+        finally:
+            release.set()
+            workers.close()
+
+
 @pytest.mark.proves("execution.registered_pools_keep_their_workers")
-def test_registered_pools_keep_their_workers() -> None:
+def test_registered_pools_keep_their_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Register both pools and close the first without stopping the second's worker; a Task's
     pool, once ended or handed back, is kept by nothing the execution owner holds."""
     owner = process_execution()
+    _check_provider_unwind(owner)
+    with monkeypatch.context() as patch:
+        _check_stop_while_joining(owner, patch)
+    register = partial(owner._register_pool, host_lifetime=False, opener=sys._getframe())
     with (
-        owner.register_pool(ThreadPoolExecutor(1), name="first-test-pool") as first,
-        owner.register_pool(ThreadPoolExecutor(1), name="second-test-pool") as second,
+        register(ThreadPoolExecutor(1), name="first-test-pool") as first,
+        register(ThreadPoolExecutor(1), name="second-test-pool") as second,
     ):
         assert first is not second
         assert {"first-test-pool", "second-test-pool"} <= set(owner.registered_pool_names())
@@ -64,12 +179,12 @@ def test_registered_pools_keep_their_workers() -> None:
 
     task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
     with use_resource_lease(task), task_resource_lifetime(strict=True):
-        with owner.register_pool(ThreadPoolExecutor(1), name="returned") as returned:
+        with register(ThreadPoolExecutor(1), name="returned") as returned:
             assert returned.submit(lambda: 2).result(timeout=1) == 2
             assert returned.submit(current_resource_lease).result(timeout=1) is task
-        handed = owner.register_pool(ThreadPoolExecutor(1), name="handed")
+        handed = register(ThreadPoolExecutor(1), name="handed")
         assert owner.hand_back_pool(handed) and not owner.hand_back_pool(handed)
-        leaked = owner.register_pool(ThreadPoolExecutor(1), name="scope-proof")
+        leaked = register(ThreadPoolExecutor(1), name="scope-proof")
         with pytest.raises(ResourceLeftOpen, match=r"executor:scope-proof at .*test_spawn\.py:"):
             finish_task_resources()
     other = ResourceLease(uuid4(), task.amounts)
@@ -84,6 +199,94 @@ def test_registered_pools_keep_their_workers() -> None:
     del returned, handed
     gc.collect()
     assert [pool() for pool in dropped] == [None, None]
+
+    token = uuid4()
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(token),
+    ):
+        task_pool = getattr(owner, "task_pool", None)
+        assert task_pool is not None, "the execution owner must open the Task's pool"
+        workers = task_pool("teardown-proof", workers=8)
+        assert task_pool("teardown-proof", workers=8) is workers
+        started, settle = threading.Event(), threading.Event()
+
+        def work() -> str | None:
+            assert current_resource_lease() is task
+            started.set()
+            assert settle.wait(3)
+            return stop_reason()
+
+        running = workers.submit(work)
+        try:
+            assert started.wait(3)
+            queued = workers.submit(lambda: 7)
+            queued.add_done_callback(lambda _done: settle.set())
+            cancel_execution(token)
+            with pytest.raises(ExecutionStopped, match=CANCELLED):
+                workers.wait_next((running, queued))
+            workers.cancel_batch((running, queued))
+            finish_task_resources()
+        finally:
+            settle.set()
+        assert queued.cancelled()
+        assert wait((queued,), timeout=1).done == {queued}
+        assert running.result(timeout=3) == CANCELLED
+        with pytest.raises(ResourceLeftOpen, match="teardown-proof"):
+            workers.submit(lambda: 0)
+
+    host = ExecutionPool()
+    process_threads = getattr(host, "process_threads", None)
+    assert process_threads is not None, "the execution owner must hold process pools"
+    process_workers = process_threads("host-proof", workers=1)
+    assert process_threads("host-proof", workers=1) is process_workers
+    entered, release = threading.Event(), threading.Event()
+
+    def unfinished() -> None:
+        entered.set()
+        assert release.wait(3)
+
+    with use_resource_lease(task), task_resource_lifetime(strict=True):
+        task_workers = host.task_pool("host-task-proof", workers=1)
+        running = task_workers.submit(unfinished)
+        try:
+            assert entered.wait(3)
+            with pytest.raises(execution_spawn.TreeNotStopped, match="host-task-proof"):
+                host.close_work_pools(deadline=time.monotonic())
+            with pytest.raises(ResourceLeftOpen, match="host-task-proof"):
+                task_workers.submit(lambda: 0)
+            assert process_workers.submit(lambda: 9).result(timeout=3) == 9
+        finally:
+            release.set()
+        running.result(timeout=3)
+        host.close_work_pools(deadline=time.monotonic() + 3)
+        with pytest.raises(ResourceLeftOpen, match="host-proof"):
+            process_workers.submit(lambda: 0)
+    assert "host-task-proof" not in host.registered_pool_names()
+    assert "host-proof" not in host.registered_pool_names()
+
+    background = host.process_threads("latest-proof", workers=1)
+    submit_latest = getattr(background, "submit_latest", None)
+    assert submit_latest is not None, "the pool owner must coalesce background requests"
+    begun, resume = threading.Event(), threading.Event()
+    rendered: list[int] = []
+
+    def first_pass() -> None:
+        rendered.append(1)
+        begun.set()
+        assert resume.wait(3)
+
+    submit_latest("same-scope", first_pass)
+    try:
+        assert begun.wait(3)
+        submit_latest("same-scope", lambda: rendered.append(2))
+        submit_latest("same-scope", lambda: rendered.append(3))
+        submit_latest("another-scope", lambda: rendered.append(4))
+    finally:
+        resume.set()
+    host.close_work_pools(deadline=time.monotonic() + 3)
+    assert rendered == [1, 3, 4]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -287,9 +490,11 @@ def _assert_pool_retains_escaped_child(ready):
 
     execution_id = uuid4()
     with execution_cancellation(execution_id):
-        pool = execution_port().register_pool(
+        pool = process_execution()._register_pool(
             ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")),
             name="causal-derivation",
+            host_lifetime=False,
+            opener=sys._getframe(),
         )
         descendant = None
         try:
@@ -389,8 +594,11 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
 
         execution_id = uuid4()
         with execution_cancellation(execution_id):
-            pool = execution_port().register_pool(
-                ProcessPoolExecutor(max_workers=1), name="causal-derivation"
+            pool = process_execution()._register_pool(
+                ProcessPoolExecutor(max_workers=1),
+                name="causal-derivation",
+                host_lifetime=False,
+                opener=sys._getframe(),
             )
             try:
                 cancel_execution(execution_id)

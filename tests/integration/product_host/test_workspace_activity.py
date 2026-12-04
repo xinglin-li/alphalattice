@@ -80,7 +80,7 @@ SHAPED_ID, OTHER_ID = UNKNOWN_ID.replace("0", "a"), UNKNOWN_ID.replace("0", "b")
 def test_a_wake_submission_and_shutdown_share_the_same_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exercise the activity's executor boundary while a close starts inside submission."""
+    """Exercise the activity's pool boundary while a close starts inside submission."""
     from alphalattice.control.product_host.composition import workspace_activity
 
     closing = threading.Event()
@@ -96,22 +96,23 @@ def test_a_wake_submission_and_shutdown_share_the_same_boundary(
         def __exit__(self, *_: object) -> None:
             lock.release()
 
-    class WakeExecutor:
-        def __init__(self, **_: object) -> None:
-            pass
-
+    class WakeWork:
         def submit(self, *_: object) -> None:
             closer.start()
             assert closing.wait(timeout=5)
             events.append("submitted")
 
-        def shutdown(self, *, wait: bool) -> None:
-            assert wait
+        def close(self, *, cancel_pending: bool) -> None:
+            assert not cancel_pending
             events.append("closed")
             closing.set()
 
     monkeypatch.setattr(workspace_activity, "Lock", ObservedLock, raising=False)
-    monkeypatch.setattr(workspace_activity, "ThreadPoolExecutor", WakeExecutor)
+    monkeypatch.setattr(
+        workspace_activity,
+        "execution_port",
+        lambda: SimpleNamespace(open_threads=lambda *_args, **_kwargs: WakeWork()),
+    )
     activity = WorkspaceActivity(tmp_path, "wake-workspace", WorkspaceMutationGate(), "wake-host")
     closer = threading.Thread(target=activity.close)
     activity.attach(

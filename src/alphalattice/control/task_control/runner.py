@@ -11,7 +11,7 @@ import logging
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -281,10 +281,7 @@ class _WorkPool:
         self.width = max(1, width)
         self._ordinals = ordinals
         self._executor = (
-            execution_port().register_pool(
-                ThreadPoolExecutor(self.width, thread_name_prefix="task-work-item"),
-                name="task-work-item",
-            )
+            execution_port().open_threads("task-work-item", workers=self.width)
             if self.width > 1
             else None
         )
@@ -366,7 +363,7 @@ class _WorkPool:
         finally:
             try:
                 if self._executor is not None:
-                    self._executor.shutdown(wait=True)
+                    self._executor.close()
             finally:
                 for digests in self.digests.values():
                     digests.close()

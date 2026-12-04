@@ -20,7 +20,6 @@ import struct
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from threading import Lock
@@ -43,8 +42,7 @@ from alphalattice.foundation.data_layer.root import (
     world_table_ids,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.execution import child_process, execution_port, interruptible
-from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
@@ -157,7 +155,7 @@ class LogReader:
         self.root = root
         self._child: subprocess.Popen[bytes] | None = None
         self._used = False
-        self._answers: ThreadPoolExecutor | None = None
+        self._answers: ThreadWork | None = None
 
     def start_ahead(self) -> None:
         """Launch once ahead of the first read, without waiting for the child to import."""
@@ -184,10 +182,8 @@ class LogReader:
                     code="data_layer.history_unavailable",
                 ) from error
         if self._answers is None:
-            self._answers = execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="log-reader"),
-                name="log-reader",
-                host_lifetime=True,
+            self._answers = execution_port().open_threads(
+                "log-reader", workers=1, host_lifetime=True
             )
         return _ask(child, (name, filters), self._answers, self.root)
 
@@ -201,12 +197,10 @@ class LogReader:
                 _end(child, kill=not used)
         finally:
             if answers is not None:
-                answers.shutdown(wait=False)
+                answers.close(cancel_pending=False)
 
 
-def _ask(
-    child: subprocess.Popen[bytes], request: Any, answers: ThreadPoolExecutor, root: Path
-) -> Any:
+def _ask(child: subprocess.Popen[bytes], request: Any, answers: ThreadWork, root: Path) -> Any:
     """One read's exchange with the reader's process `child`, its answer awaited on `answers`:
     a read's own refusal raised again by its code; refused as `data_layer.history_unavailable`
     when the process cannot answer, or has not within READ_SECONDS, when it is ended and reaped,

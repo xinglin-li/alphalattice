@@ -58,6 +58,7 @@ class _Cancellation:
                 return
             self._deadline = monotonic() + 1.0
             self.reason = reason
+            self._condition.notify_all()
             if self._interrupts:
                 self._watcher = Thread(target=self._watch, name="execution-interrupt", daemon=True)
                 self._watcher.start()
@@ -216,6 +217,12 @@ def stop_deadline() -> float | None:
     """The absolute settlement deadline of this execution's accepted stop."""
     signal = _CURRENT.get()
     return signal._deadline if signal is not None and signal.reason is not None else None
+
+
+def execution_settlement_condition() -> Condition | None:
+    """Wake a settlement at stop acceptance, even while native interrupts are still running."""
+    signal = _CURRENT.get()
+    return None if signal is None else signal._condition
 
 
 @contextmanager

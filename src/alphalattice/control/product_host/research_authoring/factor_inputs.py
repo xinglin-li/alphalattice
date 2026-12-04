@@ -9,7 +9,7 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -113,7 +113,6 @@ from alphalattice.kernel.identity import (
     is_blake3,
     record_sealed,
 )
-from alphalattice.kernel.resources import worker_width
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExperimentEnvelope,
@@ -242,11 +241,14 @@ def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
     if len(distinct) <= 1:
         digests = {path: digest(path) for path in distinct}
     else:
-        with execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
-            name="factor-inputs",
-        ) as pool:
-            digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
+        pool = execution_port().held_threads("factor-inputs", workers=_DIGEST_WORKERS)
+        pending = {}
+        try:
+            for path in distinct:
+                pending[path] = pool.submit(digest, path)
+        finally:
+            wait(pending.values())
+        digests = {path: future.result(timeout=0) for path, future in pending.items()}
     return {path: digests[first_of[path]] for path in paths}
 
 

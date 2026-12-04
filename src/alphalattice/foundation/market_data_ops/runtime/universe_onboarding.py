@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -68,7 +68,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
@@ -689,7 +689,7 @@ class CurrentUniverseOnboarding:
     ) -> CurrentUniverseOnboardingOutcome:
         """Advance bounded listing work, checking for permission to continue between batches.
 
-        A false checkpoint stops new work. Already admitted downloads settle before return.
+        A false checkpoint cancels queued downloads and settles the running ones before return.
         """
         now = observed_at or observation_time()
         if now.tzinfo is None:
@@ -941,46 +941,50 @@ class CurrentUniverseOnboarding:
         ready: list[_Acquired] = []
         completed = 0
         stopped = False
-        with execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=width), name="universe-onboarding"
-        ) as pool:
-            try:
-                while queued or pending:
-                    if not (failures or stopped):
-                        while queued and len(pending) < width:
-                            item = queued.popleft()
-                            pending[pool.submit(self._fetch_hydration_timed, item)] = item
-                    if not pending:
-                        break
-                    if not any(future.done() for future in pending):
-                        self._hold.release()
-                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
-                    self._hold.take()
-                    for future in sorted(done, key=lambda value: pending[value].listing_id):
-                        item = pending.pop(future)
-                        self._accept_download(
-                            item, future, ready, failures, observed_at=observed_at
-                        )
-                        if len(ready) == self.hydration_chunk_size:
-                            # This completion frees a slot for the caller's audit fallback.
-                            # Refill only after the batch is applied.
-                            failures.extend(
-                                self._advance_acquired(ready, observed_at=observed_at, timed=True)
-                            )
-                            ready.clear()
-                    completed += len(done)
-                    if completed >= self.hydration_chunk_size:
-                        completed = 0
-                        if queued and not (failures or stopped) and checkpoint is not None:
-                            self._hold.release()
-                            stopped = not checkpoint()
-                if ready:
-                    with self._retained():
+        pool = execution_port().held_threads("universe-onboarding", workers=width)
+        try:
+            while queued or pending:
+                if not (failures or stopped):
+                    while queued and len(pending) < width:
+                        item = queued.popleft()
+                        pending[pool.submit(self._fetch_hydration_timed, item)] = item
+                if pending and (failures or stopped):
+                    self._hold.release()
+                    settling, pending = pending, {}
+                    pool.cancel_batch(settling)
+                    pending = {
+                        future: item for future, item in settling.items() if not future.cancelled()
+                    }
+                if not pending:
+                    break
+                if not any(future.done() for future in pending):
+                    self._hold.release()
+                done = pool.wait_next(pending)
+                self._hold.take()
+                for future in sorted(done, key=lambda value: pending[value].listing_id):
+                    item = pending.pop(future)
+                    self._accept_download(item, future, ready, failures, observed_at=observed_at)
+                    if len(ready) == self.hydration_chunk_size:
+                        # This completion frees a slot for the caller's audit fallback.
+                        # Refill only after the batch is applied.
                         failures.extend(
                             self._advance_acquired(ready, observed_at=observed_at, timed=True)
                         )
-            finally:
-                self._hold.release()
+                        ready.clear()
+                completed += len(done)
+                if completed >= self.hydration_chunk_size:
+                    completed = 0
+                    if queued and not (failures or stopped) and checkpoint is not None:
+                        self._hold.release()
+                        stopped = not checkpoint()
+            if ready:
+                with self._retained():
+                    failures.extend(
+                        self._advance_acquired(ready, observed_at=observed_at, timed=True)
+                    )
+        finally:
+            self._hold.release()
+            pool.cancel_batch(pending)
         return failures, stopped
 
     def _accept_download(
@@ -1056,6 +1060,8 @@ class CurrentUniverseOnboarding:
             raise TypeError("provider does not implement historical hydration")
         listing = self._listing(item.listing_id)
         for attempt in range(1, self.retry_budget + 1):
+            if reason := stop_reason():
+                raise ExecutionStopped(reason)
             try:
                 return self.provider.fetch_hydration(
                     listing_id=listing.listing_id,
