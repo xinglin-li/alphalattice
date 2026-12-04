@@ -890,6 +890,8 @@ def _size_selection(
         if set(blobs) != {*ids, policy_spec}:
             raise ValueError("a changed Python blob is missing")
         policy = json.loads(blobs.pop(policy_spec))
+        owed = tuple(family for family in edited if classify(family, (), policy)[0] == "large")
+        edited = tuple(family for family in edited if family not in owed)
         rows = selection_readers(policy)
         paths = {path for _meta, path in pairs}
         helpers: tuple[str, ...] = ()
@@ -920,6 +922,7 @@ def _size_selection(
         "base": workspace["base"],
         "head": workspace["head"],
         "families": list(edited),
+        "owed_to_nightly": list(owed),  # edited Large families: the nightly runs them, never commit
         "walkers": list(walkers),
         "derived": list(derived),
         "helpers": list(helpers),

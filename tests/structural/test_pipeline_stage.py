@@ -460,7 +460,9 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         after = spawn.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
         original_test = test.read_text(encoding="utf-8")
         test.write_text("def test_host(): pass\n", encoding="utf-8")
-        selected, _ = stage._size_selection("commit", {"base": before, "head": after}, (), tmp_path)
+        selected, record = stage._size_selection(
+            "commit", {"base": before, "head": after}, (), tmp_path
+        )
         test.write_text(original_test, encoding="utf-8")
         with pytest.raises(DefinitionError, match=r"pipeline\.stage_invalid"):
             stage._size_selection(
@@ -473,10 +475,11 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         imported_tree = "tests/structural/test_whole_tree.py::test_imported_tree"
         edited_nightly = "tests/test_heavy.py::test_heavy"
         edited_move = f"{moved}::test_moving"
+        assert record is not None and record["owed_to_nightly"] == [edited_nightly]
+        assert edited_nightly not in record["families"]
         assert set(selected) == {
             whole_tree,
             imported_tree,
-            edited_nightly,
             edited_move,
             materializer,
             host_holder,
@@ -576,10 +579,11 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         assert not bodies or (out / "base").read_text("utf-8") == summary["base"]  # the merge base
         assert not bodies or (out / "stage").read_text("utf-8") == "commit"
         if case == "size-required":
+            kept = json.loads((out / "size-stage-selection.json").read_text("utf-8"))
+            assert kept["owed_to_nightly"] == [edited_nightly]  # named beside the receipt
             named = (out / "named-selection").read_text("utf-8")
             assert named.startswith("@")
             assert set(json.loads(Path(named[1:]).read_text("utf-8"))) == {
-                edited_nightly,
                 edited_move,
                 whole_tree,
                 imported_tree,
@@ -588,7 +592,6 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             assert set(json.loads((out / "size-required").read_text("utf-8"))) == {
                 whole_tree,
                 imported_tree,
-                edited_nightly,
                 edited_move,
                 "tests/test_new.py::test_one",
                 "tests/test_host.py::test_host",

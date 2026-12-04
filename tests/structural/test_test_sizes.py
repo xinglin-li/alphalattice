@@ -631,8 +631,9 @@ def _memory_checks_read_no_host():
         assert event["failure"]["message"] in path.read_text("utf-8")
         assert not (tmp_path / "unexpected-test-run").exists()
         return
-    if case == "size-live-large-merge":
-        assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
+    if case == "size-live-large-merge":  # an edited Large family is the nightly's, never commit's
+        assert result.returncode == 5 and "1 deselected" in output, output
+        assert "NIGHTLY_EXECUTED" not in output
         return
     if case == "size-live-large-nightly":
         assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
