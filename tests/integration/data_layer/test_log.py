@@ -16,11 +16,12 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.foundation.data_layer import create_data_root
+from alphalattice.foundation.data_layer import create_data_root, history_runtime
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     attach,
+    read_committed_log,
     verify_from_checkpoint,
     verify_whole,
 )
@@ -399,19 +400,59 @@ def test_a_kill_inside_an_append_leaves_the_log_whole(root, point):
 
 
 @pytest.mark.proves("data_layer.one_host_writes_the_data_root")
-def test_a_second_host_is_refused_by_name_and_others_attach_read_only(root):
-    """While a Host holds the data root, another is refused with the code and the holder's pid;
-    a reader attaches read-only and its write is refused by SQLite."""
-    with HostLog.open(root, now_us=T0):
+def test_a_second_host_is_refused_by_name_and_others_attach_read_only(root, template, monkeypatch):
+    """The Host is the only writer, and its root holds one reader across committed batches."""
+    monkeypatch.setattr(host, "data_root", lambda: root)
+    opens = []
+
+    def opened(path, *, shared=False):
+        result = attach(path, shared=shared)
+        opens.append(result)
+        return result
+
+    monkeypatch.setattr(host, "attach", opened)
+    with HostLog.open(root, batch=1000, seconds=60, now_us=T0) as writer:
         with pytest.raises(DataError, match=f"pid {os.getpid()}") as refused:
             HostLog.open(root, now_us=T0)
         assert refused.value.failure.code == "data_layer.host_running"
-        with (
-            closing(attach(root)) as reader,
-            pytest.raises(sqlite3.OperationalError, match="readonly"),
-        ):
-            reader.execute("INSERT INTO event_text VALUES (1, 'x')")
+        with read_committed_log(root) as reader:
+            before = reader.execute("SELECT count(*) FROM event").fetchone()[0]
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                reader.execute("INSERT INTO event_text VALUES (1, 'x')")
+        writer.record("tool.call", attrs={"tool": "held-reader"}, phase="completed", started_us=T0)
+        with read_committed_log(root) as reader:
+            assert reader.execute("SELECT count(*) FROM event").fetchone()[0] == before
+        writer.flush()
+        for _ in range(8):
+            with read_committed_log(root) as reader:
+                assert reader.execute("SELECT count(*) FROM event").fetchone()[0] == before + 1
+        assert opens == [reader]
+        with read_committed_log(template) as alternate:
+            assert alternate.execute("SELECT count(*) FROM event").fetchone()[0] > 0
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            alternate.execute("SELECT 1")
+        # The read-only worker's trim has no HostLog in history_runtime.
+        history_runtime.release_log_reader()
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            reader.execute("SELECT 1")
+        with read_committed_log(root) as reopened:
+            assert reopened.execute("SELECT count(*) FROM event").fetchone()[0] == before + 1
+        assert opens == [reader, alternate, reopened]
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        reopened.execute("SELECT 1")
     HostLog.open(root, now_us=T0).close()  # released at close
+
+    monkeypatch.setattr(host, "data_root", lambda: template)
+    try:
+        history_runtime.held(root)
+        with read_committed_log(root) as bound:
+            assert bound.execute("SELECT 1").fetchone()[0] == 1
+        with read_committed_log(root) as again:
+            assert again is bound
+    finally:
+        history_runtime.close_history()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        bound.execute("SELECT 1")
 
 
 REPLY = """

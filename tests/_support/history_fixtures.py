@@ -3,12 +3,45 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.root import duckdb_session, enable_catalog_wal
+from alphalattice.foundation.data_layer.store import StorePort
+
+
+class _FixtureStore(StorePort):
+    """The fixture holds its private DuckDB session while the writer uses its cursor."""
+
+    session: Any
+
+    def close(self) -> None:
+        """Release the writer and its owning test session in order."""
+        try:
+            super().close()
+        finally:
+            self.session.close()
+
+
+def open_store_fixture(root: Path, log: HostLog) -> StorePort:
+    """Open the fixture's writer on an explicit data-layer session."""
+    if (root / "machine" / "catalog.sqlite").is_file():
+        enable_catalog_wal(root)
+    owner = duckdb_session(root)
+    assert owner is not None
+    try:
+        port = _FixtureStore.open(root, log, owner=owner)
+    except BaseException:
+        owner.close()
+        raise
+    assert isinstance(port, _FixtureStore)
+    port.session = owner
+    return port
 
 
 @pytest.fixture

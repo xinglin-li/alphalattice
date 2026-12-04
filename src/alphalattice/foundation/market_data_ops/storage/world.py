@@ -56,7 +56,7 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import canonical, digest
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.project import (
     ADMISSION_SUMMARY_TEXT_VERSION,
     lineage,
@@ -396,7 +396,7 @@ def _log_connection(root: Path | None = None) -> Iterator[sqlite3.Connection | N
                 return
     root = root or history.data_root()
     if (root / "machine" / "log.sqlite").is_file():
-        with closing(attach(root)) as con:
+        with read_committed_log(root) as con:
             yield con
     else:
         yield None

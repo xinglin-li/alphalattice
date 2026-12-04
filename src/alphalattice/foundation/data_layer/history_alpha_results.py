@@ -17,7 +17,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     recording,
     store,
 )
-from alphalattice.foundation.data_layer.log import HostLog, attach, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
     seed_rows,
@@ -335,7 +335,7 @@ def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
         return {}
     log = _open.get("log")
     if log is None:
-        with closing(attach(data_root())) as reader:
+        with read_committed_log(data_root()) as reader:
             read = _query(reader)
             profiles = _alpha_chunk_profiles(read, named)
             lane_ids = _alpha_lane_ids(read) if profiles else {}

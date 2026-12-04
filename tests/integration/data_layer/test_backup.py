@@ -22,8 +22,9 @@ from alphalattice.foundation.data_layer import arrays, backup, create_data_root
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import recipe_key
-from alphalattice.foundation.data_layer.store import SETTLE_FILES, StorePort, as_columns, stage
+from alphalattice.foundation.data_layer.store import SETTLE_FILES, as_columns, stage
 from alphalattice.kernel.identity import blake3_filename
+from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/backup.py"
 
@@ -86,7 +87,7 @@ def sample(tmp_path_factory):
     create_data_root(root)
     with (
         HostLog.open(root) as log,
-        closing(StorePort.open(root, log)) as port,
+        closing(open_store_fixture(root, log)) as port,
         port.lake.cursor() as reader,
     ):
         reader.execute("BEGIN").complete()
@@ -172,7 +173,7 @@ def test_a_machine_backup_restores_every_retained_result_all_equal(
     assert all((restored / handle).is_file() for handle in restored_files)
     assert {name: _sqlite_rows(restored / "machine" / name) for name in expected} == expected
     with HostLog.open(restored) as log:
-        port = StorePort.open(restored, log)
+        port = open_store_fixture(restored, log)
         assert _catalog_rows(port) == catalog
         lane = {"value": np.array([1.0, 2.0])}
         assert (
@@ -222,7 +223,7 @@ def _left(root):
 def _cleaned(root):
     """The Host's maintenance past the settle time: the dropped table's files left in `root`."""
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         port.maintain(datetime.now(UTC) + 2 * SETTLE_FILES)
         port.close()
     return _left(root)
@@ -307,7 +308,7 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
     original, first = tmp_path / "original", tmp_path / "first"
     create_data_root(original)
     with HostLog.open(original) as log:
-        port = StorePort.open(original, log)
+        port = open_store_fixture(original, log)
         _admit(original, port)
         for sql in ("CREATE TABLE lake.main.t AS FROM range(5000)", "DROP TABLE lake.main.t"):
             port.lake.execute(sql).fetchall()
@@ -388,7 +389,7 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
             HostLog.open(root) as log,
             pytest.raises(DataError, match="restore a machine backup") as refused,
         ):
-            StorePort.open(root, log)
+            open_store_fixture(root, log)
         assert refused.value.failure.code == "data_layer.root_moved"
     else:
         assert _left(root)
@@ -396,7 +397,7 @@ def test_a_relocated_root_backs_up_and_cleans_up_only_its_own_folder(tmp_path, c
     again = backup.restore_data_root(generation, tmp_path / "again")
     assert {p.name for p in (again / "machine").glob("catalog.sqlite*")} == {"catalog.sqlite"}
     with HostLog.open(again) as log:
-        port = StorePort.open(again, log)
+        port = open_store_fixture(again, log)
         assert _catalog_rows(port) == rows
         port.close()
     assert bool(_left(again)) != (RELOCATIONS[case] == "drops")  # a dropped one is not carried
@@ -541,7 +542,7 @@ def test_a_write_burst_finishes_between_log_and_catalog_backup_and_restore_repai
                 assert finished.wait(5), "backup held the writer across its copies"
 
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         _admit(root, port)
 
         def writer():
@@ -627,7 +628,7 @@ def test_a_write_burst_finishes_between_log_and_catalog_backup_and_restore_repai
     saved = json.loads((generation / "manifest.json").read_text(encoding="utf-8"))["head"]
     restored = backup.restore_data_root(generation, tmp_path / "restored")
     with HostLog.open(restored) as log:
-        port = StorePort.open(restored, log)
+        port = open_store_fixture(restored, log)
         assert _catalog_rows(port) == expected
         assert len(log.read("SELECT 1 FROM admission")) == 2
         assert log.read("SELECT seq FROM chain_head")[0][0] > saved["seq"]

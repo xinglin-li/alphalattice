@@ -56,14 +56,10 @@ from alphalattice.foundation.data_layer.panel_catalog import (
 )
 from alphalattice.foundation.data_layer.root import (
     attach_catalog,
-    bound_reads,
     catalog,
     catalog_matches,
     configure_read_cache,
-    enable_catalog_wal,
     hold_catalog,
-    lake_thread_config,
-    load_extensions,
     schema_text,
     sql_path,
     statements,
@@ -366,38 +362,18 @@ class StorePort:
 
     @classmethod
     def open(
-        cls, root: Path, log: HostLog, *, owner: Any = None, owner_lifetime: bool = False
+        cls, root: Path, log: HostLog, *, owner: Any, owner_lifetime: bool = False
     ) -> StorePort:
         """Attach the catalog and the reading surface's world macros, then run `start`. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
-        lake = (
-            storage.cursor(owner, owner_lifetime=owner_lifetime)
-            if owner is not None
-            else storage.connect(  # through the driver: DuckDB, the optional data extra
-                storage.MEMORY,
-                owner_lifetime=owner_lifetime,
-                config={
-                    "autoinstall_known_extensions": False,
-                    "autoload_known_extensions": False,
-                    **lake_thread_config(),
-                },
-            )
-        )
+        lake = storage.cursor(owner, owner_lifetime=owner_lifetime)
         try:
             configure_read_cache(lake)
-            if owner is None:
-                load_extensions(lake)
-                bound_reads(lake)
             if not catalog(root, owner=lake, keep_attached=True):
-                if owner is None:
-                    enable_catalog_wal(root)
                 attach_catalog(lake, root)
             lake.execute("SET TimeZone = 'UTC'").complete()
-            # A Host's owner checked this catalog through its reading session when the history
-            # opened, or this open just made it from catalog.sql: once per process.
-            if owner is None:
-                catalog_matches(lake)  # before the views, which name its columns
+            catalog_matches(lake)  # validate the writer's attachment before using its views
             port = cls(root, log, lake)
             for sql in view_statements(port.table_ids):
                 if "log." not in sql:

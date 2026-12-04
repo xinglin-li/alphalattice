@@ -16,7 +16,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.workspace_runtime.database import bind_each_connection
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.root import sql_path
+from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
 
@@ -147,8 +147,7 @@ def write_selection_index(
     (source,) = storage.first(connection.execute("SELECT current_database()"))
     archive = archive or {}
     quoted = '"' + source.replace('"', '""') + '"'
-    connection.execute(f"ATTACH '{sql_path(destination)}' AS frozen_selection")
-    try:
+    with attached_output(connection, destination, name="frozen_selection"):
         with storage.transaction(connection):
             selected = closed_selection(connection, database)
             if selected is None:
@@ -176,8 +175,6 @@ def write_selection_index(
                 else:
                     connection.execute(f"INSERT INTO {target} FROM {quoted}.main.{table}")
         return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
-    finally:
-        connection.execute("DETACH frozen_selection")
 
 
 _CONTENT_VERSION: Final = 1
@@ -216,10 +213,11 @@ def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     contents = {}
+    quoted_catalog = '"' + catalog.replace('"', '""') + '"'
     with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
         for name in tables:
             quoted = '"' + name.replace('"', '""') + '"'
-            relation = f"{catalog}.main.{quoted}"
+            relation = f"{quoted_catalog}.main.{quoted}"
             # the count and the sorted rows read one transaction's snapshot, or a read-only file
             (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
             sorted_rows = connection.sql(f"SELECT * FROM {relation} ORDER BY ALL")

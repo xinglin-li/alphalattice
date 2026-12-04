@@ -821,26 +821,6 @@ def test_stale_unreadable_or_unbound_telemetry_never_establishes_current_livenes
         )
         assert write_heartbeat(store_path, previous) is False
         assert write_heartbeat(store_path, foreign) is False
-        # An old sidecar can already hold either reading when a Host opens it.
-        old_runtime = tmp_path / "old-checkpoints.sqlite"
-        old_reader = TaskHeartbeatReader(old_runtime)
-        with sqlite3.connect(heartbeat_store_path(old_runtime)) as legacy:
-            legacy.execute("CREATE TABLE workspace_task_heartbeat (execution_id, signal_json)")
-            legacy.execute(
-                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
-                (str(previous.execution_id), previous.model_dump_json()),
-            )
-            legacy.commit()
-            assert old_reader.read(execution.execution_id) == readout()
-            assert (
-                build(old_reader.read(execution.execution_id)).liveness.telemetry == "DURABLE_ONLY"
-            )
-            legacy.execute(
-                "INSERT INTO workspace_task_heartbeat VALUES (?, ?)",
-                (str(foreign.execution_id), foreign.model_dump_json()),
-            )
-        legacy.close()
-        assert old_reader.read(execution.execution_id) == readout(foreign)
         unbound = build(readout(foreign))
         assert unbound.liveness.status == "NOT_RECENT" and unbound.liveness.telemetry == "UNBOUND"
         assert unbound.liveness.signal_sequence is None and unbound.liveness.operational_at is None

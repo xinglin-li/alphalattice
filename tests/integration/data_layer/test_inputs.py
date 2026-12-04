@@ -19,8 +19,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import governance, history, inputs, project
-from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.identity import blake3_filename, blake3_hex
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/inputs.py"
@@ -248,7 +248,7 @@ def test_a_binding_goes_with_its_last_workspace_and_its_views_with_it(
             laid_out = _laid_out(binding_hash, folder)
             inputs.keep_binding(root, log, binding_hash, laid_out, workspace=workspace)
             inputs.view(root, log.read, binding_hash, "-")
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         try:
             assert port.collect_unheld() == []  # held while a workspace binds it
             log.record("workspace.status_changed", ("workspace", "w1"), {"status": "deleted"})

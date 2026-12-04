@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from contextlib import closing
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -13,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from alphalattice.foundation.data_layer import history, project, risk_history
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage.world import world_listing
 
@@ -59,7 +58,7 @@ def read_factor_surface(input_digest: str) -> FactorIdiosyncraticRiskSurface | N
     if log is not None:
         profiles = log.read(_PROFILE, args)
     elif (data_root() / "machine" / "catalog.sqlite").is_file():
-        with closing(attach(data_root())) as connection:
+        with read_committed_log(data_root()) as connection:
             profiles = connection.execute(_PROFILE, args).fetchall()
     else:
         return None

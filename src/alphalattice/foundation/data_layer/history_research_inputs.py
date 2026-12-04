@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     held,
     holding,
 )
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
@@ -105,7 +104,7 @@ def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = No
         return carried(log.read)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
-    with closing(attach(where)) as con:
+    with read_committed_log(where) as con:
         return carried(_query(con))
 
 

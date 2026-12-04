@@ -1990,7 +1990,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "alphalattice.foundation.data_layer.*",
         }
     ),
-    "held-log": frozenset(),  # no held reader yet: every per-call open is named
+    "held-log": frozenset({"alphalattice.foundation.data_layer.log::read_committed_log"}),
     "loopback-contact": frozenset(
         {"alphalattice.interface.local_application.thin_cli", *_LAWFUL_BYPASSES["loopback-contact"]}
     ),

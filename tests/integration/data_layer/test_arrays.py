@@ -14,8 +14,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays, history
-from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
@@ -111,7 +111,7 @@ def _check_collected_array_can_be_kept_again(
             raise PermissionError("the collected body is still held open")
         unlink(candidate, *args, **kwargs)
 
-    with closing(StorePort.open(root, log)) as port, monkeypatch.context() as elapsed:
+    with closing(open_store_fixture(root, log)) as port, monkeypatch.context() as elapsed:
         after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
         elapsed.setattr(log, "clock", lambda: after_window)
         if queued:
@@ -169,7 +169,7 @@ def _check_a_size_matching_neither_encoding_is_refused(monkeypatch: pytest.Monke
         )
         arrays.keep_packed(root, log, payload, workspace=None)
     artifact = arrays.describe_packed(payload).artifact_id
-    with closing(StorePort.open(root, log)) as port, monkeypatch.context() as elapsed:
+    with closing(open_store_fixture(root, log)) as port, monkeypatch.context() as elapsed:
         after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
         elapsed.setattr(log, "clock", lambda: after_window)
         assert port.collect_unheld() == [artifact]
@@ -339,7 +339,7 @@ def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
             arrays.settle(root, log.read, lambda _: False)
         assert not (staged.parent / first).exists() and staged.is_file()
         return
-    port = StorePort.open(root, log)
+    port = open_store_fixture(root, log)
     port.close()
     assert port.started["placed"] == ([f"blobs/{first}"] if placed else [])
     assert len(port.started["collected"]) == int(not placed)

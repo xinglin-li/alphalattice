@@ -10,7 +10,7 @@ import shutil
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import wait
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -41,6 +41,7 @@ from alphalattice.control.task_control.scratch import own_task_scratch, task_scr
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
@@ -73,7 +74,6 @@ from alphalattice.foundation.data_layer.backup import (
     verify_data_root,
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
-from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -557,15 +557,11 @@ def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> Non
         held = None if full_proof() else file_fact(index, market_snapshots.CONTENT_FACT)
         if held is None:
             observed = os.stat(index)  # the version the read proves; a replaced file keeps nothing
-            alias = f"carried_{uuid.uuid4().hex}"
-            with storage.memory() as cursor:
-                cursor.execute(f"ATTACH '{sql_path(index)}' AS {alias} (READ_ONLY)")
-                try:
-                    held = market_snapshots.content_hash(
-                        cursor, alias, scratch=task_scratch_directory()
-                    )
-                finally:
-                    cursor.execute(f"DETACH {alias}")
+            with closing(open_workspace_database(index, read_only=True)) as reader:
+                (database,) = storage.first(reader.execute("SELECT current_database()"))
+                held = market_snapshots.content_hash(
+                    reader, database, scratch=task_scratch_directory()
+                )
             if held == bundle.market_index_hash:
                 record_file_fact(index, market_snapshots.CONTENT_FACT, held, stat=observed)
         if held != bundle.market_index_hash:

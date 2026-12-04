@@ -19,7 +19,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     recording,
     store,
 )
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.reading import (
     reading_session,
 )
@@ -169,7 +169,7 @@ def execution_outcome_artifact_id(content_hash: str) -> str:
     if log is not None:
         profile = _execution_outcome_profile(log.read, content_hash)
     else:
-        with closing(attach(_open.get("root") or data_root())) as log_reader:
+        with read_committed_log(_open.get("root") or data_root()) as log_reader:
             profile = _execution_outcome_profile(
                 lambda sql, args: log_reader.execute(sql, args).fetchall(), content_hash
             )

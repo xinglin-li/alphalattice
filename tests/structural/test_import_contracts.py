@@ -1022,6 +1022,12 @@ def _held_cases() -> dict[str, tuple[str, str, list[str], dict[str, int]]]:
         [f"{log}.reading:3: owner-bypass held-log keep; {_REPAIRS['held-log']}"],
         {},
     )
+    cases["only-the-held-log-reader-opens-the-log"] = (
+        f"{log}.log",
+        "def attach(r):\n    return r\ndef read_committed_log(r):\n    attach(r)\n",
+        [],
+        {},
+    )
     cases["the-log-modules-own-per-call-open-is-refused"] = (
         f"{log}.log",
         "def attach(r):\n    return r\ndef keep(r):\n    attach(r)\n",

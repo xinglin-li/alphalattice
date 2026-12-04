@@ -76,7 +76,6 @@
     "src/alphalattice/foundation/market_data_ops/storage/rebase.py::row-crossing[fetchall]": 2,
     "src/alphalattice/foundation/market_data_ops/storage/universe_workspace.py::row-crossing[fetchall]": 2,
     "src/alphalattice/foundation/market_data_ops/storage/world.py::row-crossing[fetchall]": 13,
-    "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::row-crossing[fetchall]": 2,
     "src/alphalattice/investment/alpha_research/candidates/artifacts.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/investment/alpha_research/candidates/qualification.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::row-crossing[to_pylist]": 9,

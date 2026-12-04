@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:9425d5c747971da71fc1c2c20eb8ad946a8aec804be505aa536c4bcc4da59ff1",
+   "successor": "blake3:d4a5e05c0aa831c34cddada2eec958db4eb3d1f1baa0d65aba8e2399aec58a30",
+   "change": "Reuse open data sessions across workspace reads",
+   "reason": "Equal value: the three roles move because their database opens now borrow the session pool owner's connection; the clean replay of the repair matches 47,372 records across 11 families and both terminal outcomes, the queue composition adds no behavior beyond its two parents, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:e422763609f2581bca25d94fce54e1822441fefffcec405a3c08911de9a93a59",
+   "successor": "blake3:07f042fd976026f950793dc324a248a2dcafc8d466fd1936ed15b1f5058cd4ee",
+   "change": "Reuse open data sessions across workspace reads",
+   "reason": "Equal value: the three roles move because their database opens now borrow the session pool owner's connection; the clean replay of the repair matches 47,372 records across 11 families and both terminal outcomes, the queue composition adds no behavior beyond its two parents, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:64530958fff5bd3c069552ed175594b8332fa00997265bd91e6a9866997bf706",
+   "successor": "blake3:f23037750f23a8ee49389b523f43a761233acc2d642f25e1b3078af7a54eef3b",
+   "change": "Reuse open data sessions across workspace reads",
+   "reason": "Equal value: the three roles move because their database opens now borrow the session pool owner's connection; the clean replay of the repair matches 47,372 records across 11 families and both terminal outcomes, the queue composition adds no behavior beyond its two parents, and no stored form or control changed"
+  }
+ ]
+}

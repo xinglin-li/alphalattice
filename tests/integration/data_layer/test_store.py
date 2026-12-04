@@ -48,6 +48,7 @@ from alphalattice.foundation.data_layer.store import (
 from alphalattice.foundation.data_layer.telemetry import decode
 from alphalattice.kernel.config import Change, override
 from alphalattice.protocols.plugin_contract import CatalogRead
+from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store.py"
 LISTING, MOVED = str(uuid.UUID(int=7)), str(uuid.UUID(int=8))
@@ -105,7 +106,7 @@ def seed(root: Path, log: HostLog, sessions: list[tuple[str, str, bool]]) -> Sto
     attrs = {key: rule[key] for key in ("family", "name", "version")}
     text = canonical(rule | {"spec": {"lag_seconds": 3600}}).decode()
     log.record("definition.registered", ("definition", "yf-close"), attrs, text=text)
-    port = StorePort.open(root, log)
+    port = open_store_fixture(root, log)
     calendar = log.require_lineage("provider", "calendar")
     market_id = port.market_id("XNYS", calendar)
     days = [
@@ -333,7 +334,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
     if case == "stopping":  # the batch holds the session's writer at its clock, then commits
         entered, release, done = threading.Event(), threading.Event(), {}
         with HostLog.open(root) as log:
-            port, clock = StorePort.open(root, log), log.clock
+            port, clock = open_store_fixture(root, log), log.clock
 
             def held() -> int:
                 entered.set()
@@ -356,7 +357,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
         assert done == {"rows": 1} and not stop.is_alive()
         return
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         try:
             if case == "concurrent-batches":
                 starting = threading.Barrier(2)
@@ -476,7 +477,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             assert posted[0]["subject"]["input_channel"] == "CODEX_OTLP"
         finally:
             port.close()
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         try:
             assert len(port.agent_telemetry("codex", "conversation-1", workspace_id="w1")) == 1
             assert port.unplaced_telemetry(workspace_id="w1") == 1
@@ -489,7 +490,7 @@ def test_the_next_start_repairs_an_owed_event_once_even_below_the_floor(root):
     """A commit's missing event is appended once at the next start, with its writer's envelope and
     its snapshot, while staging is refused below the free-space floor; repair again adds none."""
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         owed = owe(port)
         port.close()
         with (
@@ -499,7 +500,7 @@ def test_the_next_start_repairs_an_owed_event_once_even_below_the_floor(root):
             ),
         ):
             pass
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         again = repair(log, port.lake)
         kept = log.read(
             "SELECT type_version, workspace_id, actor_id, occurred_us, trace_id FROM event"
@@ -523,6 +524,7 @@ from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.kernel import storage
 from alphalattice.foundation.data_layer import store
 from alphalattice.foundation.data_layer.log import HostLog
+from tests._support.history_fixtures import open_store_fixture
 storage.install_driver(reader_threads.DRIVER)  # this process's entry installs its DuckDB driver
 root, point, batch = Path(sys.argv[1]), sys.argv[2], json.loads(Path(sys.argv[3]).read_text())
 lag = batch["lag"] and tuple(batch["lag"])
@@ -581,7 +583,7 @@ elif batch["table"] == "results":
     from types import SimpleNamespace
 
     with HostLog.open(root) as log:
-        port = store.StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         tables = {table: pa.table(store.as_columns(rows)) for table, rows in batch["rows"].items()}
         with store.stage(root, tables) as staged:
             if point == "commit":
@@ -601,7 +603,7 @@ elif batch["table"] == "results":
             port.commit(staged)
 else:
     with HostLog.open(root) as log:
-        port = store.StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         yf = log.require_lineage("provider", "yf")
         rows = pa.table(store.as_columns(batch["rows"]))
         with store.stage(root, batch["table"], yf, rows, lag=lag) as staged:
@@ -699,7 +701,7 @@ def test_a_kill_at_each_point_of_the_write_order_recovers_at_start(
         assert orphans  # the first table wrote files before the second insert was stopped
     schema = "world" if table in WORLD_KEYS else "results"
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         tables = tuple(given) if batch == "results set" else (table,)
         found = tuple(
             port.lake.execute(f"SELECT count(*) FROM lake.{schema}.{name}").fetchone()[0]
@@ -841,7 +843,7 @@ def _an_array_after_a_kill(root, point, given):
     lane = {"value": np.array(given)}
     artifact, kept = arrays.describe(lane).artifact_id, point != "commit"
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         port.close()
         assert port.started["placed"] == ([f"blobs/{artifact}"] if point == "repair" else [])
         collected = [handle.split("/")[1].startswith(".") for handle in port.started["collected"]]
@@ -864,7 +866,7 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
         HostLog.open(root) as log,
         stage(root, "raw_bar", log.require_lineage("provider", "yf"), bars(300)) as staged,
     ):
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         port.commit(staged)
         port.lake.execute("CALL ducklake_flush_inlined_data('lake')").complete()  # to files
         port.close()
@@ -876,10 +878,10 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
         HostLog.open(root) as log,
         stage(root, "raw_bar", log.require_lineage("provider", "yf"), bars(3, 2.0, day=2)) as live,
     ):
-        first = StorePort.open(root, log)  # a Host restarting while a producer stages
+        first = open_store_fixture(root, log)  # a Host restarting while a producer stages
         first.commit(live)
         first.close()
-        second = StorePort.open(root, log)
+        second = open_store_fixture(root, log)
         rows = second.lake.execute("SELECT count(*) FROM lake.world.raw_bar").fetchone()[0]
         second.close()
     data = orphan.relative_to(root).as_posix()
@@ -894,7 +896,7 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
         def start_then_lock(handle):  # a Host starts while a producer pauses before its lock
             if not starts:
                 starts.append(None)  # first: the start's own probe locks at once
-                starts[0] = StorePort.open(root, log)
+                starts[0] = open_store_fixture(root, log)
                 starts[0].close()
             lock(handle)
 
@@ -903,7 +905,7 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
             with stage(
                 root, "raw_bar", log.require_lineage("provider", "yf"), bars(1, 3.0, day=3)
             ) as late:
-                port = StorePort.open(root, log)
+                port = open_store_fixture(root, log)
                 port.commit(late)
                 port.close()
             outcome = "committed"
@@ -954,10 +956,7 @@ def _check_failed_stage_removes_partial_write(tmp_path, monkeypatch):
 
 _OPEN_HELPERS = {
     "configure_read_cache": None,
-    "load_extensions": None,
-    "bound_reads": None,
     "catalog": False,
-    "enable_catalog_wal": None,
     "attach_catalog": None,
     "catalog_matches": None,
     "world_table_ids": (),
@@ -971,7 +970,6 @@ _OPEN_FAILURE_STEPS = (
     "CREATE VIEW agent_telemetry",
     "CREATE VIEW open_test_view",
     "CREATE SCHEMA open_test_schema",
-    "owner",
 )
 
 
@@ -985,20 +983,17 @@ def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
     lake = Mock(spec=["execute", "close"])
     statement = Mock(spec=["complete"])
     lake.execute.side_effect = lambda sql: fail() if step in sql else statement
-    owner = Mock(cursor=Mock(return_value=lake)) if step == "owner" else None
-    monkeypatch.setattr(storeport.storage, "connect", lambda *args, **kwargs: lake)
+    owner = Mock(cursor=Mock(return_value=lake))
     for name, result in _OPEN_HELPERS.items():
         monkeypatch.setattr(
             storeport, name, fail if name == step else lambda *a, value=result, **kw: value
         )
-    if owner is not None:
-        monkeypatch.setattr(storeport, "configure_read_cache", fail)
     log = SimpleNamespace(reading=nullcontext)
     with pytest.raises(RuntimeError, match="open failed"):
         storeport.StorePort.open(tmp_path, log, owner=owner)
     lake.close.assert_called_once_with()
-    if owner is not None:
-        owner.close.assert_not_called()
+    owner.cursor.assert_called_once_with()
+    owner.close.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1050,10 +1045,10 @@ def test_a_held_file_waits_in_the_queue_and_goes_at_a_later_start(root):
     held = (root / "staging" / "adm-held" / "raw_bar.parquet").open("wb")
     with HostLog.open(root) as log:
         for _ in range(2):
-            StorePort.open(root, log).close()
+            open_store_fixture(root, log).close()
         row = log.read("SELECT kind, attempts, last_error FROM deletion_queue")[0]
         held.close()
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         port.close()
         assert log.read("SELECT count(*) FROM deletion_queue")[0][0] == 0
     assert port.started["collected"] == ["staging/adm-held"]
@@ -1101,7 +1096,7 @@ def test_an_admission_is_read_as_of_before_and_after_its_correction(root, monkey
             key,
             text=canonical(key | {"text": "The yf provider."}).decode(),
         )
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         with stage(root, "raw_bar", log.require_lineage("provider", "yf"), bars(3)) as first:
             port.commit(first)
         wall[0] -= 3_600 * 10**9  # an hour back
@@ -1134,7 +1129,7 @@ def _one_snapshot(root, refused: bool) -> None:
     whose rows never win against the block's own writes included; a refusal inside commits those
     made before it."""
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         yf = log.require_lineage("provider", "yf")
         before = port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchone()[0]
         made = []
@@ -1186,7 +1181,7 @@ def _published_once_they_commit(root) -> None:
     """A record naming a block's rows is published once a block that opened commits them: never
     for one rolled back, and a block whose transaction never opened leaves none to join."""
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         yf = log.require_lineage("provider", "yf")
         published: list[int] = []
         versions: list[pa.Table] = []
@@ -1357,7 +1352,7 @@ def _block_receipts(root, log) -> tuple[list[dict], dict[str, list[list[str]]]]:
 
 
 def _check_a_reader_publishes_one_admission(root, chunks):
-    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         yf = log.require_lineage("provider", "yf")
         rows = bars(2)
         if chunks == "duplicate":
@@ -1400,7 +1395,7 @@ def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
     axis = pa.table(
         {"artifact_id": ["risk-a", "risk-a"], "position": [1, 0], "listing_id": [MOVED, LISTING]}
     )
-    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         publish = getattr(port, "publish_results", None)
         assert callable(publish), "the writer has no direct Arrow results admission"
         before = port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()[0][0]
@@ -1458,7 +1453,7 @@ def _check_panel_part_admission_and_workspace_holds(root):
         }
     ).replace_schema_metadata({b"semantic": b"original"})
     content = "blake3:" + "a" * 64
-    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         for workspace in ("w1", "w2"):
             log.record("workspace.created", ("workspace", workspace), {"name": workspace})
         first = port.publish_panel_part(rows, content_hash=content, workspace="w1")
@@ -1551,7 +1546,7 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root,
     while a workspace roots it; parts written together store what each part alone stores; and
     the catalog connection it holds idle is closed when that hold or the writer's close fails."""
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         derive = partial(port.derive, FEATURES, recipe_key="r1", compute_ms=5)
         written = [derive(factors("d1", "momentum"), parts=parts("d1"))]
         written.append(derive(factors("d1", "momentum"), parts=parts("d1")))  # held already
@@ -1772,7 +1767,7 @@ def _check_maintenance_table_larger_than_budget(root, port, monkeypatch):
 )
 def test_maintenance_bounds_catalog_and_preserves_its_readers(root, case, monkeypatch, caplog):
     """A real catalog keeps recovery snapshots and equal as-of rows through maintenance."""
-    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         if case == "owed":
             _check_maintenance_keeps_owed_snapshots(root, log, port)
         elif case == "settled":
@@ -2301,7 +2296,7 @@ def test_a_legacy_document_is_known_from_its_availability_never_its_filing_date(
         attrs = {key: rule[key] for key in ("family", "name", "version")}
         text = canonical(rule | {"spec": {"lag_seconds": 0}}).decode()
         log.record("definition.registered", ("definition", "evidence"), attrs, text=text)
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         restated = "2024-02-01 00:00:00+00"  # the filing's other body, in 0.2.7 from then
         for rows in ([filing, recorded], [filing | {"doc_digest": C, "available_at": restated}]):
             with stage(
@@ -2786,7 +2781,7 @@ def _removed_workspace(root, monkeypatch, case, kept):
     if unreadable:
         folders["w3"] = root.parent / "also-removed"
         owners["c"] = "w3"
-    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         for workspace, path in folders.items():
             log.record(
                 "workspace.created",
@@ -2897,7 +2892,7 @@ def test_the_collector_takes_a_body_only_when_no_reference_pin_or_window_holds_i
         _produced(log, "a", "blob")
         _holds(log, holder)
         (root / "blobs" / "a").write_bytes(b"model")
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         if retention_days is not None:
             in_two_weeks = log.clock() + timedelta(days=14) // timedelta(microseconds=1)
             monkeypatch.setattr(log, "clock", lambda: in_two_weeks)
@@ -2920,7 +2915,7 @@ def test_each_body_kind_goes_and_a_crash_after_the_event_is_finished_at_the_next
     collected body is never held again."""
     monkeypatch.setattr(governance, "UNHELD", timedelta(0))
     with HostLog.open(root) as log:
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         with stage(root, "execution_outcome", None, arrow([outcome("2024-01-02")])) as staged:
             port.commit(staged)
         for artifact, storage in (("b", "blob"), ("i", "inline"), ("art-1", "table")):
@@ -2931,7 +2926,7 @@ def test_each_body_kind_goes_and_a_crash_after_the_event_is_finished_at_the_next
         port.close()
         queued = [row[0] for row in log.read("SELECT handle FROM deletion_queue ORDER BY 1")]
         monkeypatch.undo()
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         rows = port.lake.execute("SELECT count(*) FROM lake.results.execution_outcome").fetchone()
         port.close()
         with pytest.raises(DataError) as refused:

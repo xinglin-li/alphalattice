@@ -22,7 +22,7 @@ import re
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
@@ -139,6 +139,21 @@ def world_table_ids(connection: Any, *, attached: bool = False) -> dict[str, str
             f"SELECT name, definition_id FROM {schema}definition_name WHERE family = 'world_table'"
         ).fetchall()
     )
+
+
+@dataclass(frozen=True)
+class WorldCatalog:
+    """The world views' default catalog, or a workspace's bound catalog and registered IDs."""
+
+    name: str = "lake"
+    table_ids: Mapping[str, str] | None = None
+
+    def table_id(self, table: str) -> str:
+        """Bind a recorded world table ID or use the installed view macro."""
+        if self.table_ids is None:
+            return f"world_table_id('{table}')"
+        identity = self.table_ids.get(table)
+        return "NULL" if identity is None else "'" + identity.replace("'", "''") + "'"
 
 
 def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
@@ -383,6 +398,17 @@ def sql_path(path: PurePath) -> str:
     extended-length path (`//?/D:/...`, `//?/UNC/server/...` as forward slashes give them) in its
     ordinary spelling, which DuckDB can open and derive its WAL's name from."""
     return _without_extended_prefix(path.as_posix()).replace("'", "''")
+
+
+@contextmanager
+def attached_output(connection: Any, destination: Path, *, name: str) -> Iterator[None]:
+    """Write a new portable database through the existing writer's instance."""
+    alias = '"' + name.replace('"', '""') + '"'
+    connection.execute(f"ATTACH '{sql_path(destination)}' AS {alias}").complete()
+    try:
+        yield
+    finally:
+        connection.execute(f"DETACH {alias}").complete()
 
 
 def _without_extended_prefix(text: str) -> str:

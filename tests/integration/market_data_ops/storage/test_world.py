@@ -1290,9 +1290,10 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
         listings: Sequence[str] | None = None,
         *,
         workspace_id: str | None = None,
+        catalog: world_reads.WorldCatalog = world_reads.WORLD_CATALOG,
     ) -> dict[str, str]:
         uses["world"] += 1
-        return relations(cutoff_us, held_us, listings, workspace_id=workspace_id)
+        return relations(cutoff_us, held_us, listings, workspace_id=workspace_id, catalog=catalog)
 
     def read() -> tuple[object, ...]:
         before = uses["world"]
@@ -1651,9 +1652,10 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
         listings: Sequence[str] | None = None,
         *,
         workspace_id: str | None = None,
+        catalog: world_reads.WorldCatalog = world_reads.WORLD_CATALOG,
     ) -> dict[str, str]:
         uses["world"] += 1
-        return relations(cutoff_us, held_us, listings, workspace_id=workspace_id)
+        return relations(cutoff_us, held_us, listings, workspace_id=workspace_id, catalog=catalog)
 
     def read(copy: MarketDataRepository) -> tuple[object, ...]:
         before = uses["world"]

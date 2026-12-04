@@ -24,7 +24,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.project import registry_us
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
@@ -91,7 +91,7 @@ def _log(root: Path | None) -> Iterator[Any]:
     if not (root / "machine" / "log.sqlite").is_file():
         yield None
         return
-    with closing(attach(root)) as connection:
+    with read_committed_log(root) as connection:
         yield connection
 
 
@@ -811,11 +811,18 @@ def _heartbeat_step(path: Path) -> None:
             _record_imported_heartbeat(path, signal)
 
 
-def _heartbeat_verify(path: Path, _runner: object = None) -> bool:
+def _heartbeat_verify(path: Path) -> bool:
     """ALL EQUAL for every old execution, including its worker, sequence, seal and instant."""
     return all(
         read_heartbeat(path, signal.execution_id) == signal for signal in _stored_heartbeats(path)
     )
+
+
+def _store_files(path: Path) -> tuple[Path, ...]:
+    """A SQLite store's main file and the two companions retired with it."""
+    if path.suffix == ".sqlite":
+        return path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")
+    return (path,)
 
 
 def _set_aside(paths: tuple[Path, ...]) -> None:
@@ -828,17 +835,8 @@ def _set_aside(paths: tuple[Path, ...]) -> None:
     """
     held().flush()  # the conversion is durable before the old reader is set aside
     generation = utc_now().strftime("%Y%m%dT%H%M%S%fZ")
-    files = tuple(
-        file
-        for path in paths
-        for file in (
-            (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm"))
-            if path.suffix == ".sqlite"
-            else (path,)
-        )
-    )
     # The main file first, then its abandoned WAL side files.
-    for path in files:
+    for path in (file for original in paths for file in _store_files(original)):
         if not path.exists():
             continue
         target = path.parent / RETIRED_DIRECTORY / path.name
@@ -854,18 +852,18 @@ def heartbeat_family(path: Path) -> Family:
     return Family(
         "task-heartbeats",
         lambda _runner: import_heartbeats(path),
-        partial(_heartbeat_verify, path),
+        lambda _runner: not any(file.exists() for file in _store_files(path)),
     )
 
 
 def import_heartbeats(path: Path) -> None:
-    """The carrier's first-use import seam, and the family's restart-safe step."""
-    if not path.is_file():
-        return
-    _heartbeat_step(path)
-    if not _heartbeat_verify(path):
-        raise ValueError("task_control.heartbeat_import_unequal")
-    _set_aside((path,))
+    """Verify and retire the old signal, including companions left by an interrupted move."""
+    if path.is_file():
+        _heartbeat_step(path)
+        if not _heartbeat_verify(path):
+            raise ValueError("task_control.heartbeat_import_unequal")
+    if any(file.exists() for file in _store_files(path)):
+        _set_aside((path,))
 
 
 def _stored_telemetry(path: Path) -> tuple[dict[str, Any], ...]:

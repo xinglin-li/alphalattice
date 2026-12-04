@@ -155,6 +155,14 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     assert family.verify(None) is True
     assert not path.exists() and (path.parent / RETIRED_DIRECTORY / path.name).is_file()
     if family_name == "task-heartbeats":
+        # A kill after the main file was set aside can leave its companions.
+        companions = [path.with_name(path.name + suffix) for suffix in ("-wal", "-shm")]
+        for companion in companions:
+            companion.write_bytes(b"abandoned old sidecar")
+        assert not family.verify(None)
+        family.step(None)
+        assert family.verify(None)
+        assert all(not companion.exists() for companion in companions)
         assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (expected,)
         _, execution = registry.restart_recovery(
             task_id=task.task_id,

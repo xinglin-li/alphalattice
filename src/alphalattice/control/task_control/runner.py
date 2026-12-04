@@ -470,12 +470,10 @@ class TaskHeartbeatReader:
     Read-only access to the runners' operational heartbeats, for a reader that
     explains a Task without owning it.
 
-    The runner is the only writer; this opens its sidecars read-only, creates
-    nothing, and answers by execution id -- the store's own key. Every applicable
-    sidecar is inspected and the answer is a `TaskHeartbeatReadout`: a sidecar that
-    cannot be read is reported there by failure code and never hides what another
-    sidecar holds, and nothing that goes wrong inside a sidecar leaves this boundary
-    as an exception. A missing sidecar or row is simply no signal.
+    The runner is the only writer. Each configured source reads its signal
+    from the log by execution id. An old sidecar that still needs upgrade or a
+    log read failure stays visible beside any other source's signal. A missing
+    row is simply no signal.
     """
 
     def __init__(self, *runtime_paths: Path | str) -> None:
@@ -511,25 +509,13 @@ class TaskHeartbeatReader:
 
     @staticmethod
     def _read_store(path: Path, execution_id: UUID) -> TaskHeartbeatSignal | None:
-        # Filesystem access (the existence check included) and the read-only open are one
-        # boundary: whatever the operating system or SQLite refuses is "unreadable", named,
-        # and nothing else is caught here.
+        # Only upgrade opens an old file. A retained active sidecar has not been admitted.
         try:
-            if not path.is_file():
-                return read_heartbeat(path, execution_id)
-            with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5.0) as conn:
-                row = conn.execute(
-                    "SELECT signal_json FROM workspace_task_heartbeat WHERE execution_id = ?",
-                    (str(execution_id),),
-                ).fetchone()
+            if path.is_file():
+                raise _StoreUnreadable("task_control.heartbeat_store_unreadable")
+            return read_heartbeat(path, execution_id)
         except (OSError, sqlite3.Error) as error:
             raise _StoreUnreadable("task_control.heartbeat_store_unreadable") from error
-        except ValueError as error:
-            raise _StoreUnreadable("task_control.heartbeat_signal_invalid") from error
-        if row is None or row[0] is None:
-            return None
-        try:
-            return TaskHeartbeatSignal.model_validate_json(row[0])
         except ValueError as error:
             raise _StoreUnreadable("task_control.heartbeat_signal_invalid") from error
 

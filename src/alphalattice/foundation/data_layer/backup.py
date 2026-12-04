@@ -33,6 +33,8 @@ from alphalattice.foundation.data_layer.root import (
     bound_reads,
     catalog,
     copy_body,
+    duckdb_session,
+    enable_catalog_wal,
     link_body,
     load_extensions,
     make_body_directory,
@@ -801,9 +803,13 @@ def restore_data_root(generation: Path, target: Path) -> Path:
                 read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
             )
         relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")
+        enable_catalog_wal(partial)
         with HostLog.open(partial) as log:
-            port = StorePort.open(partial, log)
-            port.close()
+            owner = duckdb_session(partial)
+            if owner is None:
+                raise _refuse("backup_unreadable", "restore needs the installed DuckLake extension")
+            with closing(owner), closing(StorePort.open(partial, log, owner=owner)):
+                pass
         relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
         if os.path.lexists(target):
             raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")

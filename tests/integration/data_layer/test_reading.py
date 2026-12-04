@@ -34,7 +34,8 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
-from alphalattice.foundation.data_layer.store import StorePort, as_columns, stage
+from alphalattice.foundation.data_layer.store import as_columns, stage
+from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
 from tests.integration.data_layer.analytics_view_values import EXPECTED
 from tests.integration.data_layer.test_project import AGENT, T0, _aftermath, _define, _research
@@ -493,7 +494,7 @@ def _world(root, returns, sessions=260):
         before = log.clock()
         universe = log.require_lineage("universe", "sp500")
         provider = log.require_lineage("provider", "yf")
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         try:
             listings = [str(uuid.UUID(int=i + 1)) for i in range(4)]
             daily = [*returns, lambda t: 0.5]

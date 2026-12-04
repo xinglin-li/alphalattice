@@ -1264,10 +1264,6 @@
       "count": 1,
       "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
     },
-    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::carried_binding_check::attach-file": {
-      "count": 1,
-      "reason": "a database file attached per call instead of read through the instance the workspace owner keeps"
-    },
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1279,14 +1275,6 @@
     "src/alphalattice/control/task_control/registry.py::DuckDbTaskControlRegistry._project::heartbeat-age": {
       "count": 1,
       "reason": "a Task's last activity taken as the later of two times beside task_last_seen; read through the owner with Task liveness's remnants"
-    },
-    "src/alphalattice/control/task_control/runner.py::TaskHeartbeatReader._read_store::connect": {
-      "count": 1,
-      "reason": "reads a Task heartbeat file another process writes, read-only, outside any workspace store"
-    },
-    "src/alphalattice/control/task_control/upgrade.py::_log::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
     },
     "src/alphalattice/control/task_control/upgrade.py::_stored_heartbeats::connect": {
       "count": 1,
@@ -1368,50 +1356,6 @@
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
     },
-    "src/alphalattice/foundation/data_layer/history_alpha_results.py::read_alpha_development_chunks::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_execution_outcomes.py::execution_outcome_artifact_id::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_knowledge.py::carry_knowledge_snapshots::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_portfolio_results.py::_portfolio_read_profile::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_research_inputs.py::carry_research_inputs::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_runtime.py::_array_reader::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_runtime.py::carry_arrays::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/history_sector_results.py::read_sector_result::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/log.py::HostLog.lexical_reading::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/reading.py::_configure_reading::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/data_layer/risk_history.py::read_risk_covariance::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
     "src/alphalattice/foundation/data_layer/store.py::StorePort.telemetry_batch::catalog-write": {
       "count": 1,
       "reason": "a native export's one atomic catalog snapshot, which owes no admission event and so has nothing for repair to append, named by design"
@@ -1491,18 +1435,6 @@
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::write_selection_index::attach-file": {
-      "count": 1,
-      "reason": "a database file attached per call instead of read through the instance the workspace owner keeps"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::_log_connection::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::holds::attach-file": {
-      "count": 1,
-      "reason": "a database file attached per call instead of read through the instance the workspace owner keeps"
     },
     "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::PreResearchDeltaService._panel_storage_evidence::lake-file": {
       "count": 1,
@@ -1607,10 +1539,6 @@
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/factors.py::read_factor_surface::held-log": {
-      "count": 1,
-      "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
     },
     "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore._stored::lake-file": {
       "count": 1,

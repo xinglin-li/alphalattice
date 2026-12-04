@@ -8,7 +8,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import duckdb_session
-from alphalattice.foundation.data_layer.store import StorePort
+from tests._support.history_fixtures import open_store_fixture
 
 
 def assert_old_receipt_catalog_is_refused(root: Path) -> None:
@@ -25,5 +25,5 @@ def assert_old_receipt_catalog_is_refused(root: Path) -> None:
             DataError, match=r"results\.validation_receipt differ.*start a fresh data root"
         ) as stale,
     ):
-        StorePort.open(root, log)
+        open_store_fixture(root, log)
     assert stale.value.failure.code == "data_layer.schema_mismatch"

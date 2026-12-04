@@ -34,7 +34,7 @@ import secrets
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -51,7 +51,15 @@ from alphalattice.capabilities.domain_contracts import telemetry_names as teleme
 from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
-from alphalattice.foundation.data_layer.log import HostLog, attach, await_workers, envelope, uuid7
+from alphalattice.foundation.data_layer.log import (
+    HostLog,
+    await_workers,
+    envelope,
+    read_committed_log,
+    release_committed_log,
+    set_committed_log_root,
+    uuid7,
+)
 from alphalattice.foundation.data_layer.reading import (
     CONDITION_TYPE,
     CatalogReader,
@@ -215,6 +223,7 @@ def held(root: Path | None = None) -> HostLog:
                 f"the log at {where} did not open ({error}); restore it from its last backup",
                 code="data_layer.log_unavailable",
             ) from error
+        set_committed_log_root(where)
         with _lock:
             _open.update(log=log, root=where)
         return log
@@ -279,10 +288,16 @@ def store() -> StorePort | None:
     return port
 
 
+def catalog_root() -> Path:
+    """The catalog root the process reads by default, including the held Host's root."""
+    with _lock:
+        return (_open.get("root") or data_root()).resolve()
+
+
 @contextmanager
 def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
     """A cursor on the Host catalog or another root's read-only catalog."""
-    active = (_open.get("root") or data_root()).resolve()
+    active = catalog_root()
     where = active if root is None else root.resolve()
     port = store() if where == active else None
     if port is not None:
@@ -607,6 +622,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
+        set_committed_log_root(None)
         failure: BaseException | None = None
         try:
             yield folder
@@ -629,6 +645,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                             close_failure = error
                         else:
                             close_failure.add_note(f"Restoring the data root setting: {error}")
+                set_committed_log_root(aside.get("root"))
             try:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
@@ -693,6 +710,7 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
+        set_committed_log_root(None)
 
     def close_reading() -> None:
         with _read_lock:
@@ -897,7 +915,7 @@ def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> in
         return _carry(arrays, log.read, where, workspace, copy)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
-    with closing(attach(where)) as con:
+    with read_committed_log(where) as con:
         return _carry(arrays, _query(con), where, workspace, copy)
 
 
@@ -1012,14 +1030,14 @@ def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
     if not (where / "machine" / "log.sqlite").is_file():
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return
-    try:
-        con = attach(where)
-    except sqlite3.Error as error:
-        raise DataError(
-            f"the log at {where} cannot be read ({error}); start the Host on its data root",
-            code="data_layer.history_unavailable",
-        ) from error
-    with closing(con):
+    with ExitStack() as stack:
+        try:
+            con = stack.enter_context(read_committed_log(where))
+        except sqlite3.Error as error:
+            raise DataError(
+                f"the log at {where} cannot be read ({error}); start the Host on its data root",
+                code="data_layer.history_unavailable",
+            ) from error
         yield where, _query(con)
 
 
@@ -1136,6 +1154,7 @@ def start_log_reader() -> None:
 
 def release_log_reader() -> None:
     """Release the reading session under the log guard, keeping the held history."""
+    release_committed_log()
     with _held_log() as opened:
         if opened is not None and (reader := _open.get("reading")) is not None:
             reader.close()

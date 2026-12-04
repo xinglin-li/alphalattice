@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -30,15 +30,18 @@ from typing import Any, Final
 
 import pyarrow as pa
 
-from alphalattice.control.workspace_runtime.database import release_workspace_database
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
-from alphalattice.foundation.data_layer.root import sql_path
+from alphalattice.foundation.data_layer.history_runtime import catalog_root
+from alphalattice.foundation.data_layer.root import WorldCatalog, world_table_ids
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import blake3_from_filename, blake3_hex
+from alphalattice.kernel.identity import blake3_from_filename
 
 from . import market_snapshots, world
 from .world import DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
+
+WORLD_CATALOG: Final = WorldCatalog()
 
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
@@ -243,31 +246,37 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
     A copy is bound to world only then; marks alone show a past admission, and world may hold
     another workspace's later value of a key since. A family upgrade names its source listing
     scope; without one, every held listing is compared as for a whole research-input copy."""
-    named = relations(cutoff_us, cutoff_us, listings, workspace_id=workspace_id(database))
-    with session() as cursor:
-        if cursor is None:
-            return False
+    root = catalog_root()
+    if not (root / "machine" / "catalog.sqlite").is_file():
+        return False
+    with closing(open_workspace_database(database, read_only=True)) as cursor:
+        cursor.attach_market_catalog(root)
         _log_tables(cursor)
-        bound = binding(database)
-        alias = f"bound_{blake3_hex(bound)}" if bound else "bound_database"
-        release_workspace_database(database)  # an instance of the file this process keeps open
-        cursor.execute(f"ATTACH '{sql_path(database)}' AS {alias} (READ_ONLY)").fetchall()
-        try:
+        with world._log_connection(root) as log:
+            if log is None:
+                return False
+            catalog = WorldCatalog("workspace_market", world_table_ids(log))
+        named = relations(
+            cutoff_us, cutoff_us, listings, workspace_id=workspace_id(database), catalog=catalog
+        )
+        with cursor.snapshot():
+            (name,) = storage.first(cursor.execute("SELECT current_database()"))
+            own_schema = '"' + name.replace('"', '""') + '".main'
             has_index = storage.first(
                 cursor.execute(
                     "SELECT 1 FROM duckdb_tables() WHERE database_name = ? AND table_name = ?",
-                    [alias, market_snapshots.VERSIONS],
+                    [name, market_snapshots.VERSIONS],
                 )
             )
             committed = (
                 market_snapshots.version_relations(
-                    f"{alias}.main.{market_snapshots.VERSIONS}", "lake"
+                    f"{own_schema}.{market_snapshots.VERSIONS}", catalog.name
                 )
                 if has_index
                 else {}
             )
             for name, (table, rows, columns) in COMPARED.items():
-                pending = f"{alias}.main.{table}"
+                pending = f"{own_schema}.{table}"
                 source = pending
                 if committed and table in market_snapshots.OVERLAYS:
                     view, key = market_snapshots.OVERLAYS[table]
@@ -284,8 +293,6 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
                 if differ:
                     return False
             return True
-        finally:
-            cursor.execute(f"DETACH {alias}").fetchall()
 
 
 def workspace(database: Path) -> str | None:
@@ -363,6 +370,7 @@ def relations(
     listings: Sequence[str] | None = None,
     *,
     workspace_id: str | None = None,
+    catalog: WorldCatalog = WORLD_CATALOG,
 ) -> dict[str, str]:
     """WORKSPACE's relations as world knew them at `cutoff_us`, by the same names; with
     `held_us`, a selection's cutoff, only the rows world held by then: a 0.2.7 row's knowledge
@@ -372,13 +380,13 @@ def relations(
     no journal observations."""
     named = scope(listings)
     return {
-        "bars": bars(cutoff_us, held_us, named, workspace_id=workspace_id),
-        "adjusted": adjusted(cutoff_us, held_us, named, workspace_id=workspace_id),
-        "actions": actions(cutoff_us, held_us, named, workspace_id=workspace_id),
+        "bars": bars(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
+        "adjusted": adjusted(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
+        "actions": actions(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
         "action_evidence": actions(
-            cutoff_us, held_us, named, evidence=True, workspace_id=workspace_id
+            cutoff_us, held_us, named, evidence=True, workspace_id=workspace_id, catalog=catalog
         ),
-        "mappings": mappings(cutoff_us, held_us, named),
+        "mappings": mappings(cutoff_us, held_us, named, catalog=catalog),
         "bar_revisions": revisions("bar_revision", cutoff_us, held_us, workspace_id=workspace_id),
         "action_revisions": revisions(
             "corporate_action_revision", cutoff_us, held_us, workspace_id=workspace_id
@@ -408,26 +416,37 @@ def scope(listings: Sequence[str] | None) -> tuple[str, str] | None:
     return f"(SELECT {pairs})", ""
 
 
-def _asof(table: str, cutoff_us: int, held_us: int | None, *, versions: bool = False) -> str:
+def _asof(
+    table: str,
+    cutoff_us: int,
+    held_us: int | None,
+    *,
+    versions: bool = False,
+    catalog: WorldCatalog = WORLD_CATALOG,
+) -> str:
     """`table`'s versions world knew at `cutoff_us` (views.sql's `<table>_asof`), or every
     version with when it was replaced (`<table>_versions`, `versions`); with `held_us`, as world
     held them then: a version is replaced only by an admission committed by `held_us`, since a
     row is known at its writer's observed time, which a publish after `held_us` may precede."""
-    if held_us is None:
+    if held_us is None and catalog.table_ids is None:
         return f"{table}_versions" if versions else f"{table}_asof({cutoff_us})"
-    held = (
-        f"SELECT * FROM lake.world.superseded WHERE table_id = world_table_id('{table}')"
-        f" AND by_admission_id IN (SELECT admission_id FROM admission WHERE known_us <= {held_us})"
-    )
+    schema = f"{catalog.name}.world"
+    held = f"SELECT * FROM {schema}.superseded WHERE table_id = {catalog.table_id(table)}"
+    if held_us is not None:
+        held += (
+            " AND by_admission_id IN (SELECT admission_id FROM admission"
+            f" WHERE known_us <= {held_us})"
+        )
     if versions:
         return (
-            f"(SELECT r.*, s.superseded_asof AS visible_to FROM lake.world.{table} r"
+            f"(SELECT r.*, s.superseded_asof AS visible_to FROM {schema}.{table} r"
             f" LEFT JOIN ({held}) s ON s.version_id = r.version_id"
             " WHERE s.superseded_asof IS DISTINCT FROM TIMESTAMPTZ '-infinity')"
         )
     at = f"make_timestamptz({cutoff_us})"
     return (
-        f"(SELECT r.* FROM lake.world.{table} r ANTI JOIN ({held} AND superseded_asof <= {at}) s"
+        f"(SELECT r.* FROM {schema}.{table} r"
+        f" ANTI JOIN ({held} AND superseded_asof <= {at}) s"
         f" ON s.version_id = r.version_id WHERE r.known_asof <= {at} AND NOT r.retracted)"
     )
 
@@ -440,16 +459,19 @@ def _held_by(row: str, held_us: int | None) -> str:
     return f"{row}.admission_id IN ({admitted})"
 
 
-def _named(row: str, cutoff_us: int, held_us: int | None, named: tuple[str, str] | None) -> str:
+def _named(
+    row: str, held_us: int | None, named: tuple[str, str] | None, catalog: WorldCatalog
+) -> str:
     """The joins that name a world row's listing by its 0.2.7 id and its provider by name, and the
     filter on the row: its admission held by `held_us`, and its listing, the read's own ids when it
     names its listings, else world's alias of every listing, read at LATEST (an identity)."""
     provider = f" JOIN definition_lineage named ON named.definition_id = {row}.provider_id"
     where = f" WHERE {_held_by(row, held_us)}"
     if named is None:
+        aliases = _asof("provider_symbol", LATEST, None, catalog=catalog)
         return (
-            f" JOIN (SELECT listing_id AS world, symbol AS listing_id FROM"
-            f" provider_symbol_asof({LATEST}) WHERE provider_id = "
+            " JOIN (SELECT listing_id AS world, symbol AS listing_id FROM"
+            f" {aliases} WHERE provider_id = "
             f"(SELECT definition_id FROM market_aliases WHERE name = '{LISTING_ALIAS}')) alias"
             f" ON alias.world = {row}.listing_id{provider}{where}"
         )
@@ -504,16 +526,18 @@ def bars(
     named: tuple[str, str] | None = None,
     *,
     workspace_id: str | None = None,
+    catalog: WorldCatalog = WORLD_CATALOG,
 ) -> str:
     """0.2.7's raw_daily_bar_current with its provider's adjusted close, as world knew it at
     `cutoff_us`: listing_id, provider, session_date, open, high, low, close, volume and
     adjusted_close and the original payload reference for audit evidence."""
     payload = _payload("bar_revision", "r", "session_date", cutoff_us, held_us, workspace_id)
+    source = _asof("raw_bar", cutoff_us, held_us, catalog=catalog)
     return (
         "(SELECT alias.listing_id, named.name AS provider, r.session_date, r.open,"
         " r.high, r.low, r.close, CAST(r.volume AS BIGINT) AS volume, r.adjusted_close,"
         f" {payload} AS payload_hash"
-        f" FROM {_asof('raw_bar', cutoff_us, held_us)} r{_named('r', cutoff_us, held_us, named)})"
+        f" FROM {source} r{_named('r', held_us, named, catalog)})"
     )
 
 
@@ -523,10 +547,11 @@ def adjusted(
     named: tuple[str, str] | None = None,
     *,
     workspace_id: str | None = None,
+    catalog: WorldCatalog = WORLD_CATALOG,
 ) -> str:
     """0.2.7's provider_adjusted_close_current, as world knew it at `cutoff_us`: listing_id,
     provider, session_date and adjusted_close, where the bar's provider gave one."""
-    source = bars(cutoff_us, held_us, named, workspace_id=workspace_id)
+    source = bars(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog)
     return (
         "(SELECT listing_id, provider, session_date, adjusted_close"
         f" FROM {source} WHERE adjusted_close IS NOT NULL)"
@@ -540,12 +565,13 @@ def actions(
     *,
     evidence: bool = False,
     workspace_id: str | None = None,
+    catalog: WorldCatalog = WORLD_CATALOG,
 ) -> str:
     """0.2.7's active rows of corporate_action_current, as world knew them at `cutoff_us`:
     listing_id, provider, effective_date, action_kind, new_shares_per_old_share, cash_amount,
     provisional, provenance, status and payload reference. Normal reads hide withdrawals;
     audit evidence keeps the cutoff-visible withdrawal, as the original receipt's hash does."""
-    source = _asof("corporate_action", cutoff_us, held_us, versions=evidence)
+    source = _asof("corporate_action", cutoff_us, held_us, versions=evidence, catalog=catalog)
     payload = _payload(
         "corporate_action_revision", "c", "effective_date", cutoff_us, held_us, workspace_id
     )
@@ -561,12 +587,16 @@ def actions(
         " c.amount AS cash_amount, c.provisional, c.provenance,"
         " CASE WHEN c.retracted THEN 'RETRACTED' ELSE 'ACTIVE' END AS status,"
         f" {payload} AS payload_hash"
-        f" FROM {source} c{_named('c', cutoff_us, held_us, named)}{visible})"
+        f" FROM {source} c{_named('c', held_us, named, catalog)}{visible})"
     )
 
 
 def mappings(
-    cutoff_us: int = LATEST, held_us: int | None = None, named: tuple[str, str] | None = None
+    cutoff_us: int = LATEST,
+    held_us: int | None = None,
+    named: tuple[str, str] | None = None,
+    *,
+    catalog: WorldCatalog = WORLD_CATALOG,
 ) -> str:
     """0.2.7's provider_symbol_mapping, as world knew it at `cutoff_us`: listing_id, provider,
     provider_symbol, effective_from, effective_to and the source's lifecycle state; world's own
@@ -574,7 +604,7 @@ def mappings(
     return (
         "(SELECT alias.listing_id, named.name AS provider, m.symbol AS provider_symbol,"
         " m.valid_from AS effective_from, m.valid_to AS effective_to, m.lifecycle_state"
-        f" FROM {_asof('provider_symbol', cutoff_us, held_us)} m"
-        f"{_named('m', cutoff_us, held_us, named)}"
+        f" FROM {_asof('provider_symbol', cutoff_us, held_us, catalog=catalog)} m"
+        f"{_named('m', held_us, named, catalog)}"
         " AND m.provider_id NOT IN (SELECT definition_id FROM market_aliases))"
     )

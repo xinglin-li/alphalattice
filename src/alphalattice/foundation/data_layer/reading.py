@@ -20,7 +20,7 @@ import struct
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
-from contextlib import closing, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from threading import Lock
 from typing import IO, Any
@@ -30,7 +30,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.foundation.data_layer import sql_read
 from alphalattice.foundation.data_layer.chain import canonical, digest
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
     attach_catalog,
     catalog_matches,
@@ -93,7 +93,7 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
     if lake and log:
         table_ids = world_table_ids(connection, attached=True)
     elif lake:
-        with closing(attach(root)) as con:
+        with read_committed_log(root) as con:
             table_ids = world_table_ids(con)
     if shared:
         # The read-only views and writer macros have their own in-memory namespaces.

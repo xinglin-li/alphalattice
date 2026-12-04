@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from contextlib import closing
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
 
 _RISK_FORMATION = "risk_covariance_formation"
@@ -72,7 +71,7 @@ def read_risk_covariance(
     if log is not None:
         profiles = _risk_covariance_profiles(log.read, chunk_hash, axis_hash)
     elif (where / "machine" / "catalog.sqlite").is_file():
-        with closing(attach(where)) as connection:
+        with read_committed_log(where) as connection:
             profiles = _risk_covariance_profiles(
                 lambda sql, args: connection.execute(sql, args).fetchall(), chunk_hash, axis_hash
             )
