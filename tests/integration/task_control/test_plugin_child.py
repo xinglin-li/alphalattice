@@ -177,16 +177,25 @@ def _labelled(path: Path) -> bool:
 WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="only Windows labels integrity")
 MODIFY = "D:P(A;OICI;0x1301bf;;;AU)"  # Authenticated Users (M): a data volume's default ACL
 FORGED = "task_control.plugin_child_unanswered"  # what the Host makes of a forged refusal frame
+USER, OWNS = "this token's user", "the folder's owner"  # read from the running token
+OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
 
 
 @pytest.mark.proves("task_control.a_guarded_plugin_runs_confined_in_its_own_child")
 @pytest.mark.parametrize(
-    ("dacl", "owner", "refused"),
+    ("dacl", "owners", "refused"),
     [
         pytest.param(None, None, None, id="journey"),
         pytest.param("D:P(A;OICI;FA;;;OW)", None, None, id="label-as-the-profile", marks=WINDOWS),
         pytest.param(MODIFY, None, None, id="label-on-a-data-volume", marks=WINDOWS),
-        pytest.param(MODIFY, "S-1-5-18", "is owned by", id="label-another-owner", marks=WINDOWS),
+        # The token's own user, and as its default owner the folder's owner: an elevated
+        # administrator's folders are the Administrators group's, its user's on any other token.
+        pytest.param(
+            MODIFY, (USER, OWNS), None, id="label-owned-by-its-default-owner", marks=WINDOWS
+        ),
+        pytest.param(
+            MODIFY, (OTHER, OTHER), "is owned by", id="label-another-owner", marks=WINDOWS
+        ),
         pytest.param(
             MODIFY + "(A;OICI;0x1200a9;;;OW)",
             None,
@@ -208,14 +217,14 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     dacl: str | None,
-    owner: str | None,
+    owners: tuple[str, str] | None,
     refused: str | None,
 ) -> None:
     """A plugin runs confined in its own child on any volume its user owns its folder on, even
     when WMI fails, its own peak in its receipt, and each wrong reach, the null device's too, is
     refused by name, while no plugin module named as the slice's decoder reaches that read."""
     if dacl is not None:
-        _label_form(tmp_path, monkeypatch, dacl, owner, refused)
+        _label_form(tmp_path, monkeypatch, dacl, owners, refused)
         return
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
@@ -377,14 +386,15 @@ def _label_form(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     dacl: str,
-    owner: str | None,
+    owners: tuple[str, str] | None,
     refused: str | None,
 ) -> None:
-    """The child labels its own staging folder Low on any volume its user owns it on, granting
+    """The child labels its own staging folder Low on any volume its user or its token's default
+    owner (an elevated administrator's) owns it on, granting
     itself the WRITE_OWNER a data volume's ACL withholds, so the entries a Low child makes are
     cleared after; another owner, or a DACL its owner may not read or change, refuses by name,
     unchanged, and a run's Host returns that refusal by its name."""
-    if refused is not None and owner is None:  # through the child and its Host, as a run meets it
+    if refused is not None and owners is None:  # through the child and its Host, as a run meets it
         workspace = tmp_path / "workspace"
         workspace.mkdir()
         _protect(workspace, dacl)
@@ -422,8 +432,10 @@ def _label_form(
     staging.mkdir()
     _protect(staging, dacl)
     before = _descriptor(staging, 4)
-    if owner is not None:  # the folder's owner, read as this user, is another account
-        monkeypatch.setattr(plugin_guard, "user_sid", lambda: owner)
+    if owners is not None:  # this process made the folder: its default owner owns it
+        user, owner = plugin_guard.token_owners()
+        token = tuple({USER: user, OWNS: owner}.get(sid, sid) for sid in owners)
+        monkeypatch.setattr(plugin_guard, "token_owners", lambda: token)
     if refused is not None:
         with pytest.raises(plugin_guard.Refused) as error:
             plugin_guard.label_low(str(staging))

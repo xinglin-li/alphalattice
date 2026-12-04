@@ -271,6 +271,7 @@ def confine(staging: str, lease: Mapping[str, Any]) -> str:
     """Set this system's confinement for the child before the plugin loads; the layer set."""
     try:
         if sys.platform == "win32":
+            _drop_file_privileges()
             label_low(staging)
             _lower_to_low_integrity()
             return "low-integrity"
@@ -384,8 +385,10 @@ class _ExplicitAccess(ctypes.Structure):
     ]
 
 
-def user_sid() -> str:
-    """This process's user, as its string SID."""
+def token_owners() -> tuple[str, str]:
+    """This process's user and its token's default owner, the owner of every object it makes, as
+    string SIDs. They differ for an elevated administrator, whose default owner is
+    the Administrators group (S-1-5-32-544)."""
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
@@ -403,31 +406,39 @@ def user_sid() -> str:
         ctypes.POINTER(ctypes.c_uint32),
     ]
     advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
-    token, size, text = ctypes.c_void_p(), ctypes.c_uint32(), ctypes.c_wchar_p()
+    token = ctypes.c_void_p()
     if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
         raise ctypes.WinError(ctypes.get_last_error())  # TOKEN_QUERY
-    try:
-        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser: its size
-        user = ctypes.create_string_buffer(size.value)
-        if not advapi.GetTokenInformation(token, 1, user, size, ctypes.byref(size)):
+
+    def sid(kind: int) -> str:  # TokenUser (1) and TokenOwner (4) each begin with the SID
+        size, text = ctypes.c_uint32(), ctypes.c_wchar_p()
+        advapi.GetTokenInformation(token, kind, None, 0, ctypes.byref(size))  # its size
+        held = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, kind, held, size, ctypes.byref(size)):
             raise ctypes.WinError(ctypes.get_last_error())
-        sid = ctypes.c_void_p.from_buffer(user).value  # TOKEN_USER's first field
-        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+        if not advapi.ConvertSidToStringSidW(
+            ctypes.c_void_p.from_buffer(held).value, ctypes.byref(text)
+        ):
             raise ctypes.WinError(ctypes.get_last_error())
         try:
             return str(text.value)
         finally:
             kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+
+    try:
+        return sid(1), sid(4)
     finally:
         kernel.CloseHandle(token)
 
 
 def _grant_write_owner(path: str) -> None:
     """Grant this process's user WRITE_OWNER on a folder it owns, inherited by everything made in
-    it, so it may label the folder and clear the labels a Low child left (issue 1202-C2-8). A data
-    volume's default ACL grants a non-elevated user only Authenticated Users (M), which has no
-    WRITE_OWNER; the owner's implicit WRITE_DAC makes this grant. Only this folder's DACL changes;
-    a folder another account owns, or whose DACL its owner may not change, refuses by name."""
+    it, so it may label the folder and clear the labels a Low child left (issue 1202-C2-8). It owns
+    the folder as its user or as its token's default owner (an elevated administrator's folders
+    are the Administrators group's). A data volume's default ACL grants a non-elevated user only
+    Authenticated Users (M), which has no WRITE_OWNER; the owner's implicit WRITE_DAC makes this
+    grant. Only this folder's DACL changes; a folder another
+    account owns, or whose DACL its owner may not change, refuses by name."""
     advapi = _windows_security()
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
@@ -460,9 +471,13 @@ def _grant_write_owner(path: str) -> None:
     try:
         if not advapi.ConvertSidToStringSidW(owner, ctypes.byref(owned)):
             raise ctypes.WinError(ctypes.get_last_error())
-        user = user_sid()
-        if owned.value != user:
-            raise Refused(UNLABELABLE, f"{path} is owned by {owned.value}, not this user {user}")
+        user, default = token_owners()
+        if owned.value not in (user, default):  # what this process makes is its default owner's
+            raise Refused(
+                UNLABELABLE,
+                f"{path} is owned by {owned.value}, not this user {user}"
+                f" or its default owner {default}",
+            )
         if not advapi.ConvertStringSidToSidW(user, ctypes.byref(sid)):
             raise ctypes.WinError(ctypes.get_last_error())
         # WRITE_OWNER, GRANT_ACCESS, (OI)(CI); TRUSTEE_IS_SID, TRUSTEE_IS_USER
@@ -481,6 +496,60 @@ def _grant_write_owner(path: str) -> None:
     finally:
         for held in (granted, sid, owned, descriptor):
             kernel.LocalFree(ctypes.cast(held, ctypes.c_void_p))
+
+
+_FILE_PRIVILEGES = ("SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege")
+"""The privileges that supersede a file's DACL: reading, writing and taking any file whatever it
+grants. A token launched over SSH, or by a service, may hold them enabled."""
+
+
+class _PrivilegeEntry(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_int32), ("attributes", ctypes.c_uint32)]
+
+
+def _drop_file_privileges() -> None:
+    """Remove the privileges that supersede a file's DACL (`_FILE_PRIVILEGES`) from this child's
+    token before it touches its staging folder, so the folder's DACL decides what it may read,
+    change or label, and a DACL its owner may not read or change refuses by name, whatever token
+    launched it. A token that never held one is left as it is."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.LookupPrivilegeValueW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p]
+
+    class Privileges(ctypes.Structure):
+        _fields_ = [
+            ("count", ctypes.c_uint32),
+            ("privileges", _PrivilegeEntry * len(_FILE_PRIVILEGES)),
+        ]
+
+    advapi.AdjustTokenPrivileges.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.POINTER(Privileges),
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    removed = Privileges(len(_FILE_PRIVILEGES))
+    for entry, name in zip(removed.privileges, _FILE_PRIVILEGES, strict=True):
+        if not advapi.LookupPrivilegeValueW(None, name, ctypes.byref(entry)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        entry.attributes = 0x4  # SE_PRIVILEGE_REMOVED
+    token = ctypes.c_void_p()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:  # ERROR_NOT_ALL_ASSIGNED, for a privilege the token never held, is no failure
+        if not advapi.AdjustTokenPrivileges(token, 0, ctypes.byref(removed), 0, None, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(token)
 
 
 def label_low(path: str) -> None:
