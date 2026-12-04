@@ -2817,14 +2817,22 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     # Each source is confirmed by its path once per binding, staged or kept: on Windows that
     # confirmation reads the file's change stamp, the census's stamp open. The database is
     # confirmed before staging, for its recorded fact, and again by the final pass.
+    # A workspace on another volume than the data root reaches its sources through a folder
+    # link, so a source is confirmed by that name or by the one it resolves to: each is counted
+    # by the folder it resolves to, never by its spelling.
     stamped: Counter[str] = Counter()
     stamp = owner.FileDigestTrust.stamp
     once = {1} if os.name == "nt" else set()
 
+    def resolved(folder: Path) -> Path:
+        return Path(os.path.realpath(folder).removeprefix("\\\\?\\"))
+
+    root = resolved(source)
+
     def counted(path, *, handle=None):
-        plain = Path(str(path).removeprefix("\\\\?\\"))
-        if handle is None and plain.is_relative_to(source):
-            stamped[plain.relative_to(source).as_posix()] += 1
+        plain = resolved(Path(path).parent) / Path(path).name
+        if handle is None and plain.is_relative_to(root):
+            stamped[plain.relative_to(root).as_posix()] += 1
         return stamp(path, handle=handle)
 
     with monkeypatch.context() as counting:

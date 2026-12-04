@@ -291,13 +291,6 @@ def _first_rename_refused(
         fsync(descriptor)
         synced.append(os.fstat(descriptor))
 
-    with monkeypatch.context() as observed:
-        observed.setattr(os, "fsync", record_sync)
-        for lane in lanes:
-            arrays.keep(root, log, lane, workspace=None, durable=False)
-        staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
-        assert len(staged) == len(lanes)
-        assert all(any(os.path.samestat(path.stat(), found) for found in synced) for path in staged)
     first, rename = arrays.describe(lanes[0]).artifact_id, os.replace
 
     def refuse_first(source: Any, target: Any) -> None:
@@ -305,9 +298,25 @@ def _first_rename_refused(
             raise PermissionError(f"held: {target}")
         rename(source, target)
 
-    monkeypatch.setattr(os, "replace", refuse_first)
+    def staged_then_flushed() -> None:
+        # One unit holds the batch open: its commit timer (BATCH_SECONDS) waits on the log's
+        # guard, so a slow keep never commits the first lane before the second is staged; the
+        # flush inside it commits, with the first rename refused, when the unit ends.
+        with log.unit():
+            with monkeypatch.context() as observed:
+                observed.setattr(os, "fsync", record_sync)
+                for lane in lanes:
+                    arrays.keep(root, log, lane, workspace=None, durable=False)
+                staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
+                assert len(staged) == len(lanes)
+                assert all(
+                    any(os.path.samestat(path.stat(), found) for found in synced) for path in staged
+                )
+            monkeypatch.setattr(os, "replace", refuse_first)
+            log.flush()
+
     with pytest.raises(PermissionError):
-        log.flush()
+        staged_then_flushed()
     monkeypatch.setattr(os, "replace", rename)
 
 

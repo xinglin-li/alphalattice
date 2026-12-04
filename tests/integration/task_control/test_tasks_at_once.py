@@ -636,7 +636,8 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
 
     def fitted_once() -> None:  # a Host thread that ran one fit and stays alive
         with numerical_thread_limit(2):
-            fitted.set()
+            pass
+        fitted.set()  # its scope closed: the counts below are read with no scope of it open
         assert ended.wait(30)
 
     set_first = case == "set-first"
