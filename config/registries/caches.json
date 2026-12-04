@@ -3301,12 +3301,31 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Coalesces repeated Yahoo GETs within one acquisition's Ticker by URL, frozen parameters and timeout, never keeping a body for a later acquisition."
     },
-    "src/alphalattice/capabilities/data/calendar.py::materialize_calendar_schedule.calendar::exchange-calendar-dispatcher-schedule-reuse-delegated": {
+    "src/alphalattice/capabilities/data/calendar.py::<module>._CALENDAR_READS::request-calendar-ranges": {
       "owner": "alphalattice.capabilities.data",
       "defined_by": [
-        "src/alphalattice/capabilities/data/calendar.py::materialize_calendar_schedule.calendar"
+        "src/alphalattice/capabilities/data/calendar.py::_CALENDAR_READS"
       ],
-      "definition_line": 85,
+      "definition_line": 142,
+      "key": "normalized exchange IDs within one Daily planning request",
+      "dependency_coverage": "Installed exchange rules and the exact date range covered by the held Arrow clock columns",
+      "invalidation_rule": "planning request ends",
+      "size_bound": "3 exchange sets, each holding one contiguous range of overlapping reads",
+      "bound_scope": "request",
+      "eviction": "a disjoint request for the same exchange set or scope exit",
+      "safe_to_drop": "Yes, the same installed exchange rules reconstruct the range",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _CALENDAR_READS while the planning request holds the owner's scope"
+      },
+      "description": "Shares clock columns across overlapping calendar requests, extending only uncovered dates and applying each reader's own cutoff."
+    },
+    "src/alphalattice/capabilities/data/calendar.py::load_calendar_schedule.calendar::exchange-calendar-dispatcher-schedule-reuse-delegated": {
+      "owner": "alphalattice.capabilities.data",
+      "defined_by": [
+        "src/alphalattice/capabilities/data/calendar.py::load_calendar_schedule.calendar"
+      ],
+      "definition_line": 225,
       "key": "resolved calendar name plus equality of start/end/side kwargs",
       "dependency_coverage": "Scoped installed calendar rules; implicit default horizon is construction-time state",
       "invalidation_rule": "different kwargs replaces same name; process restart",

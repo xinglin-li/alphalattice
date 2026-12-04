@@ -299,6 +299,7 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     _places(tmp_path / "runtime", "2")
     execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
     both, leased, order = Barrier(2, timeout=60), [], []
+    first_runs, second_leases = Event(), Event()
     load_samples: list[object] = []
 
     def sample_load(**kwargs):
@@ -316,6 +317,9 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
                 order.append(salt)
                 if at_once:
                     both.wait()  # each stage waits for the other Task's: they run at once
+                elif salt == f"{kinds[0]}-0":  # the second is sent and asks its cores meanwhile
+                    first_runs.set()
+                    assert second_leases.wait(60)
                 if expected_fit_threads is not None and salt.startswith("alpha"):
                     application = research_experiments.ResearchExperimentApplication
                     with application._fit_threads(fit, fixture_digest(salt)):
@@ -363,9 +367,18 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
             registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
         )
         registry.started = dispatcher.drive_waiting
+        lease = TASK_LEASES.lease
+
+        def leasing(task_id, *args, **kwargs):
+            if TASK_LEASES.holders():
+                second_leases.set()
+            return lease(task_id, *args, **kwargs)
+
+        monkeypatch.setattr(TASK_LEASES, "lease", leasing)
         sent: list[Any] = []
         try:
             for index, kind in enumerate(kinds):
+                assert at_once or not index or first_runs.wait(60)
                 plan = {"program": {"kind": _KINDS[kind]}, "qualification_family": None}
                 command = _Study(session, f"{kind}-{index}", Meeting(), study=plan)
                 sent.append(dispatcher.submit(command).task_id)

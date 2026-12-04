@@ -19,12 +19,16 @@ does not reach.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from functools import lru_cache
 from itertools import pairwise
 from typing import Literal
+
+import numpy as np
+import numpy.typing as npt
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -318,18 +322,37 @@ class MembershipSchedule:
             raise ValueError("membership schedule requires sessions")
         if self.sessions != tuple(sorted(set(self.sessions))):
             raise ValueError("membership schedule sessions must be sorted and unique")
-        covered: list[date] = []
         by_session: dict[date, MembershipEpoch] = {}
         for epoch in self.epochs:
-            for session in self.sessions:
-                if epoch.first_session <= session <= epoch.last_session:
-                    if session in by_session:
-                        raise ValueError("membership epochs overlap")
-                    by_session[session] = epoch
-                    covered.append(session)
-        if tuple(sorted(covered)) != self.sessions:
+            for session in self.sessions[self._epoch_rows(epoch)]:
+                if session in by_session:
+                    raise ValueError("membership epochs overlap")
+                by_session[session] = epoch
+        if len(by_session) != len(self.sessions):
             raise ValueError("membership epochs do not cover the schedule's sessions")
         object.__setattr__(self, "_by_session", by_session)
+
+    def _epoch_rows(self, epoch: MembershipEpoch) -> slice:
+        return slice(
+            bisect_left(self.sessions, epoch.first_session),
+            bisect_right(self.sessions, epoch.last_session),
+        )
+
+    def epoch_columns(
+        self, positions: Mapping[str, int]
+    ) -> Iterator[tuple[slice, npt.NDArray[np.intp]]]:
+        """Yield each epoch's covered rows and member columns on the supplied listing axis."""
+        for epoch in self.epochs:
+            rows = self._epoch_rows(epoch)
+            if rows.start != rows.stop:
+                yield (
+                    rows,
+                    np.fromiter(
+                        (positions[listing] for listing in epoch.listing_ids),
+                        dtype=np.intp,
+                        count=len(epoch.listing_ids),
+                    ),
+                )
 
     def members(self, session: date) -> tuple[str, ...]:
         """Return the members effective for one session.

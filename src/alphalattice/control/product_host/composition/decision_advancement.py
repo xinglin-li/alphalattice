@@ -20,6 +20,7 @@ from uuid import UUID
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.calendar import calendar_read_scope
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -617,7 +618,7 @@ class DecisionAdvancementApplication:
         restored = self.data.restored(self._cycle_owner)
         source = _REQUEST_SOURCE.set([])
         try:
-            with verified_array_read_scope():
+            with calendar_read_scope(), verified_array_read_scope():
                 return {**self._plan(package_id, target), **restored}
         finally:
             _REQUEST_SOURCE.reset(source)

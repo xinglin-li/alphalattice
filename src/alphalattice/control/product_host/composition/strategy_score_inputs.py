@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.data.calendar import CalendarSchedule, load_calendar_schedule
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -141,6 +141,8 @@ class _FormationWorld(NamedTuple):
     """`_world_snapshot` before the reads: any write to world after it moves it."""
     manifest: UniverseManifest
     """The active manifest it was read under."""
+    calendar: CalendarSchedule
+    """The captured exchange clocks held for the formation and its proved prefixes."""
 
 
 def _world_snapshot(market: MarketDataRepository) -> int | None:
@@ -275,6 +277,7 @@ def _workspace_history_prefix_proof(
     extension_factor_ids: tuple[str, ...],
     feature_prefix_proof: str | None = None,
     world: _FormationWorld | None = None,
+    calendar: CalendarSchedule,
 ) -> _PrefixProof:
     """Bind actual source values and the dependency axes of a completed prefix, whole, by its
     axes alone, and for each listing (its raw bars, actions and stored Feature values).
@@ -306,11 +309,8 @@ def _workspace_history_prefix_proof(
             if feature_prefix_proof is None
             else feature_prefix_proof
         )
-    calendar = materialize_calendar_schedule(
-        ("XNAS", "XNYS"),
-        start=sessions[0],
-        end=sessions[-1],
-        as_of_timestamp=observed_at,
+    schedule_slice = calendar.closed(
+        start=sessions[0], end=sessions[-1], as_of_timestamp=observed_at
     )
     if world is None:
         readiness = market.readiness.load("us-current-index-research")
@@ -347,7 +347,7 @@ def _workspace_history_prefix_proof(
                 "kind": "WorkspaceObservationPrefixAxes.v1",
                 "sessions": sessions,
                 "listings": listings,
-                "calendar": calendar.to_pylist(),
+                "calendar": schedule_slice.to_pylist(),
                 "membership": membership,
                 "admitted_listings": schedule.admitted_listing_ids,
                 "exclusions": tuple(
@@ -748,22 +748,20 @@ def _fill_listing_formulas(
     targets: Mapping[str, FloatArray],
     columns: Mapping[str, np.ndarray[Any, Any]],
     specifications: tuple[FactorSpec, ...],
-    shape: tuple[int, int],
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
     admission: KeptWorkerAdmission,
 ) -> None:
     """Scatter complete listing histories and fill the Host's existing lanes in order."""
-    rows, listing_count = shape
+    rows, listing_count = len(sessions), len(listings)
+    shape = (rows, listing_count)
     width = min(admission.width, listing_count)
     parts = np.array_split(np.arange(listing_count), width)
     fields = tuple(
-        dict.fromkeys(
-            (
-                "session_date",
-                "listing_id",
-                *(field for spec in specifications for field in spec.required_fields),
-            )
-        )
+        dict.fromkeys(field for spec in specifications for field in spec.required_fields)
     )
+    session_axis = np.asarray(sessions, dtype=object)
+    listing_axis = np.asarray(listings, dtype=object)
     with admission.calls(
         f"{__name__}:_compute_listing_formulas", workers=width, opens=(), preload_models=False
     ) as calls:
@@ -771,9 +769,13 @@ def _fill_listing_formulas(
             calls.make(
                 {
                     "columns": {
-                        field: columns[field].reshape(shape)[:, part].reshape(-1)
-                        for field in fields
-                        if field in columns
+                        "session_date": np.repeat(session_axis, len(part)),
+                        "listing_id": np.tile(listing_axis[part], rows),
+                        **{
+                            field: columns[field].reshape(shape)[:, part].reshape(-1)
+                            for field in fields
+                            if field in columns
+                        },
                     },
                     "specifications": specifications,
                 }
@@ -923,6 +925,7 @@ def _kept_history_reuse(
             factor_ids=kept_stored,
             extension_factor_ids=kept_extensions,
             feature_prefix_proof=kept_proof,
+            calendar=world.calendar,
         )
         whole = kept_prefix.whole == head.dependency_prefix_hash
         if whole and same_columns:
@@ -961,6 +964,7 @@ def _kept_history_reuse(
             extension_factor_ids=selected_extensions,
             feature_prefix_proof=feature_proofs[-1],
             world=world,
+            calendar=world.calendar,
         )
     current = proved.listings(listing_proofs[-1])
     closed_of = dict(zip(sorted(listings), closed, strict=True))
@@ -990,15 +994,11 @@ def _formation_world(
     if sector is None or covered is None or not covered[0] <= formation <= covered[1]:
         raise ValueError("strategy_score.local_input_support_unavailable")
     # Only completed sessions exist here. Missing future maturities stay absent.
-    calendar = materialize_calendar_schedule(
-        ("XNAS", "XNYS"),
-        start=covered[0],
-        end=formation,
-        as_of_timestamp=observed_at,
-    )
+    calendar = load_calendar_schedule(("XNAS", "XNYS"), start=covered[0], end=formation)
+    schedule_slice = calendar.closed(start=covered[0], end=formation, as_of_timestamp=observed_at)
     clocks = {}
     counts: dict[date, int] = {}
-    for row in calendar.to_pylist():
+    for row in schedule_slice.to_pylist():
         day = row["session_date"]
         clocks[day] = row
         counts[day] = counts.get(day, 0) + 1
@@ -1030,6 +1030,7 @@ def _formation_world(
         feature.sector_history(manifest, listing_ids=listings),
         served,
         manifest,
+        calendar,
     )
 
 
@@ -1086,6 +1087,7 @@ def _projected_world(
         feature.sector_history(world.manifest, listing_ids=listings),
         world.served,
         world.manifest,
+        world.calendar.through(formation),
     )
 
 
@@ -1148,7 +1150,7 @@ def _read_workspace_component_inputs(
         if formation == prepared.through
         else _projected_world(prepared.world, market, feature, formation=formation)
     )
-    sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _, _ = world
+    sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _, _, _ = world
     shape = (len(sessions), len(listings))
     if prepared is None:
         ohlcv: dict[str, FloatArray] = {
@@ -1215,8 +1217,13 @@ def _read_workspace_component_inputs(
         proof_parts = reuse.parts()
     rebuilt = [listings[column] for column in restated]
     listing_positions = {listing: index for index, listing in enumerate(listings)}
+    formation_days = (
+        np.asarray(sessions, dtype="datetime64[D]")
+        if prepared is None or schedule.bootstrap is not None
+        else None
+    )
     if prepared is None:
-        formation_days = np.asarray(sessions, dtype="datetime64[D]")
+        assert formation_days is not None
         scheduled_rows: NDArray[np.intp] = np.asarray(
             [index for index, session in enumerate(sessions) if session in by_formation],
             dtype=np.intp,
@@ -1328,20 +1335,17 @@ def _read_workspace_component_inputs(
             _action_dividends(listing_actions, through=formation)
     reference_eligible: BoolArray | None = None
     nominal: IntArray | None = None
-    if schedule.bootstrap is not None:
+    if not capture and schedule.bootstrap is not None:
         reference_eligible = np.zeros(shape, dtype=np.bool_)
-        for row, day in enumerate(sessions):
-            reference_eligible[row, [listing_positions[name] for name in schedule.members(day)]] = (
-                True
-            )
-        nominal = reference_eligible.sum(axis=1, dtype=np.int64)
+        nominal = np.empty(len(sessions), dtype=np.int64)
+        for rows, columns in schedule.epoch_columns(listing_positions):
+            reference_eligible[rows, columns] = True
+            nominal[rows] = len(columns)
+        assert formation_days is not None
         for exclusion in exclusions:
-            rows = [
-                i
-                for i, day in enumerate(sessions)
-                if exclusion.first_session <= day <= exclusion.last_session
-            ]
-            reference_eligible[rows, listing_positions[exclusion.listing_id]] = False
+            left = formation_days.searchsorted(np.datetime64(exclusion.first_session))
+            right = formation_days.searchsorted(np.datetime64(exclusion.last_session), side="right")
+            reference_eligible[left:right, listing_positions[exclusion.listing_id]] = False
         # A missing close is not a usable observation. Zero volume is retained;
         # each selected feature still decides its own mathematical availability.
         reference_eligible &= np.isfinite(ohlcv["close"]) & (ohlcv["close"] > 0.0)
@@ -1434,8 +1438,6 @@ def _read_workspace_component_inputs(
                     listings,
                 )
             frame_columns = {
-                "session_date": np.repeat(np.asarray(sessions, dtype=object), len(listings)),
-                "listing_id": np.tile(np.asarray(listings, dtype=object), len(sessions)),
                 **{
                     f"{name}_split_adjusted": ohlcv[name].reshape(-1)
                     for name in ("open", "high", "low", "close")
@@ -1463,9 +1465,17 @@ def _read_workspace_component_inputs(
                         )
                         for spec in specifications
                     }
-                    _fill_listing_formulas(lanes, frame_columns, specifications, shape, admission)
+                    _fill_listing_formulas(
+                        lanes, frame_columns, specifications, sessions, listings, admission
+                    )
                     formula_values.update(lanes)
-                else:
+                elif specifications:
+                    frame_columns["session_date"] = np.repeat(
+                        np.asarray(sessions, dtype=object), len(listings)
+                    )
+                    frame_columns["listing_id"] = np.tile(
+                        np.asarray(listings, dtype=object), len(sessions)
+                    )
                     for name in formula_ids:
                         specification = extension.get(name)
                         if specification is None:

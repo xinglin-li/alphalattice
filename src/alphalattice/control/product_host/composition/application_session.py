@@ -400,7 +400,9 @@ class WorkspaceApplicationSession:
         places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
         stamp = self.task_control_registry.turn_stamp()
         others = sum(held != str(task.task_id) for held in stamp[: stamp.index("|")])
-        joining = others > 0
+        # It joins the Tasks running only when it may take a place beside them; one that may
+        # not runs after them, with the whole grant.
+        joining = others > 0 and self.task_control_registry.may_start(task.task_id)
         refused = _memory_refusal() if places > 1 and joining else None
         shares = (
             places > 1

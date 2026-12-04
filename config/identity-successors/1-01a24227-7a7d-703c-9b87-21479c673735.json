@@ -1,0 +1,209 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:c29cafdc2918c8c338fb51e2af8daa3cfcbb150ef977629ff6f10a144c0ca18b",
+   "successor": "blake3:680a5d1febb369ecdc8d5c96cf1887256f5b78c413ce1257f0a5c5f2b273c827",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:a45d803bce17a1c2aa01ef09e9376616252ce4bd7b7a0030f1135a0bdfc822f4",
+   "successor": "blake3:3552e229b808992385d32759c2601604c65a1f53eb8093a0b491945b29360a5f",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:6121983127b8781cae64308207210f64dceb5c8e2680fa1a3624ecddef0d1f4d",
+   "successor": "blake3:d75223f129346520e560a08f67ef6c696d4542d0e9bd0d79eda9286015ffe487",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:149a0d58d6dd1a41920e6c423ec083df020c2d1a1dfed563a1a2bd54e8f759f8",
+   "successor": "blake3:0172790acdd3f73128f52db769eb0926eb0d251ef1853332842ff117a8e9612c",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:f3b8f61eb1f1cac357ebe5e0e86437176057df7ab139d4c8ee77bf00deae1cf5",
+   "successor": "blake3:52ca0147ebaf1e906fca7f2d832ea2451afc6a227d0f1b2deab67088b753e481",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:72c590c0cc8132d8bf664bace306ca934376e2464b83c6340876506f7e067363",
+   "successor": "blake3:3757bc5417a8d5d9cc340e161ca0b0d64ca59065401c63d40fad6035301f2fbb",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:060c5f93e3dbd616972264b7adb47c03899cdf2636f189166b538842664c0976",
+   "successor": "blake3:b24874386671da00a51bbb093da957854d931ceb94a9de69c4cb827505009db5",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:05553d811c64820ea49606d2469ef2924616741c07ef3917a33ff626d1662266",
+   "successor": "blake3:c3dc1a435a057b3210fc5fce49e02742009bc0dfe9546b6979e7483f06425fef",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:bab7ef51e7cf788123a2d1f7cb267735d4f6be098381271cc0ec3341127bebbf",
+   "successor": "blake3:88ca616d291f1194ce553a4bba90c93ac0f4bdf6ca31614b1ddb2b2bb4be303f",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:04861883c3e791ecae038e446b1f8de95248cfdb159e491841ae28bd330ec66f",
+   "successor": "blake3:fabc1dccf790c848faa7c5152755a7e973357e802c2d0752ba4fa3aaa88a7b4d",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:85f8f6ff8e0b56f7d9b2bb192169d159700d9c529be69d845d0e73562a0f2ab0",
+   "successor": "blake3:666bbc7e44767748b808f5410a3eb65d57677e1bc97d1ccdc8a4739d47ae0184",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:209435b79ab714e5f320f41ccb5d9208edbdecd62de21262bdf1d7fbb913a847",
+   "successor": "blake3:63d3a1f4053e33e43afe68c143f6851dc93eb1a26f116b64aa621ded85b2b3d7",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8af17fa476dad586c00c6868a09752f7cf2818057b1a87c6e0ff9c6237d260bc",
+   "successor": "blake3:f9fd612d1e636f3496b6bf18e5896f6850d15805fe68ebe670946168ff69b789",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:4919a4bf340446ebd7c836833b64b70beacafc29218484b4504241e7043c47cb",
+   "successor": "blake3:8cfae5567c67d4677d7375179b7e339010d418779979ab1ccfa4f25915b3270a",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:e022098e5b2e4ee034f31c9b82610d72a1ecb77cff161b7055d64c9344525545",
+   "successor": "blake3:5048f13098c795a7d20604ca199539e0e435900b8ce553ae85eb507cdc2596a6",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:6b96f2645b0d8b866b4d7bc83a377033af6933d1a71708715dacb0b2b03d9f3c",
+   "successor": "blake3:dbf7e501ad28305d085e6d22b7933b47f63509598c17e2f04396b5d0c14bf7aa",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:35216ed21588881d45cba2bf52abc6e0e9a9a8c0dd24f04517b91e79b54128a7",
+   "successor": "blake3:dec076180c770434adb263b391df0f56d95b161c7309b5ce040637aaddb4314e",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:515f8ce45162cd8567d6d83f68cb9dda1828a22865e22ed3b926794655864875",
+   "successor": "blake3:79d862b7f440db7e391b118cef30e7876f8265f1bd68f5104e4aaa6d2d7250de",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:cf26a6bf475566958c06e99838a7bcd05de90ca756c128a7105a9b0fb05ded36",
+   "successor": "blake3:65c6c83bc4e205efa72fed5af5f4338a2e5aacf09a257a3b35291693b0517fc0",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e6de11aebc8cfef8479b3715a69bc74b5d6e7efba753479b46a5498a72794b5d",
+   "successor": "blake3:0e525c07fb5e9076871c3cef2355cf80300bf06d61bd85c5423de9c7b708654a",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:853d516bb8591e4831e3e78ec981d7027196cab01760242699a58d79f752f79e",
+   "successor": "blake3:18404d8c8af0cc9f54670549d293e9ccf6cdec9c136b8e2064e97eb49b641aa5",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:758928ac18e10eeee35f1529e96166875ac10952ccaae10bc4489e0e7ed2334c",
+   "successor": "blake3:bc06c8b9cecab6b434156a8fb324c946503da5217e7905c7611e4260b9d7b55e",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:eb53bc45995ace39e9ca180e5f3ebcbfb9bc0e11381a559f7164dca1d3cabc84",
+   "successor": "blake3:7282146383723fa39d652f5d41cee7848e98291b3ea9be6b827b7b5dcbd3c715",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:eb53bc45995ace39e9ca180e5f3ebcbfb9bc0e11381a559f7164dca1d3cabc84",
+   "successor": "blake3:7282146383723fa39d652f5d41cee7848e98291b3ea9be6b827b7b5dcbd3c715",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:e1702cde002da7b9720760790bd2d0b4ab13e7c42aadb4acabb56da6109a2d55",
+   "successor": "blake3:fc050e50190ef6239f8c99c8973756524452d5d63d9819acce394c8881778a07",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:482e93d1bc2714f2ead1fc777f639422d0e472d6fa0773953ed01e39d5070f7d",
+   "successor": "blake3:7c9bda8a984e8792b4efb64b544e312052c4ed978b99bc1bcef93ad556ec8922",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:da181096a985db05ebd22789afaf8d8c7bef10307ab4fd4c328427b43e64a108",
+   "successor": "blake3:b2d5cdf8bce409b06b0078d3750b868bfbbeba1949a8c40d1fa5f9f7473b9d03",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:b8b6a04415ac2c5833929db9310b5546a84937eb37d1a1052781dbf35d69c8ba",
+   "successor": "blake3:72bf784084b36141ecb26d26122f5c4a1321a715b78e9d8ec53576538bf5aa3f",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:593b466044732c95baf8c2b022e3c0239ef88984779b26e10305829313cc420f",
+   "successor": "blake3:95b5851089a4f0dc70879c4cb625f3f175bcd7ba55ad323c5935b8a90b18fdc6",
+   "change": "Reuse calendar schedules and membership ranges in strategy preparation",
+   "reason": "Equal value: the same 29 source-fingerprint roles move because the calendar schedule is computed once per plan and membership is held as epoch arrays; the review repair keeps disjoint calendar requests bounded, equal to fresh scalar results; the clean development replay matches 47,373 records in 11 listing families with keyed seals and both terminal outcomes; no layout or stored form changes"
+  }
+ ]
+}

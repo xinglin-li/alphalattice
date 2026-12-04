@@ -69,8 +69,10 @@ def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
     import pyarrow as pa
 
     from alphalattice.capabilities.data.calendar import (
+        calendar_read_scope,
         calendar_schedule_schema,
         canonicalize_calendar_schedule,
+        load_calendar_schedule,
     )
     from alphalattice.capabilities.data.errors import DataQualityError
 
@@ -114,6 +116,60 @@ def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
             (" xnys ", "XNAS", "XNYS"), start=start, end=end, as_of_timestamp=observed
         )
         assert actual.equals(expected)
+    clock_owners = {id(calendar): calendar for calendar in calendars.values()}
+    reads: dict[int, list[tuple[date, date]]] = {owner: [] for owner in clock_owners}
+
+    def counted_range(owner, original):
+        def read(start, end):
+            reads[owner].append((start, end))
+            return original(start, end)
+
+        return read
+
+    with monkeypatch.context() as scoped:
+        for owner, calendar in clock_owners.items():
+            scoped.setattr(
+                calendar, "sessions_in_range", counted_range(owner, calendar.sessions_in_range)
+            )
+        with calendar_read_scope():
+            for i in (1, 2, 0, 3):
+                start, end, observed = periods[i]
+                actual = materialize_calendar_schedule(
+                    ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+                )
+                assert actual.equals(references[i])
+        expected_reads = [
+            (periods[1][0], periods[1][1]),
+            (periods[0][0], periods[1][0] - timedelta(days=1)),
+            (periods[1][1] + timedelta(days=1), periods[0][1]),
+        ]
+        assert all(ranges == expected_reads for ranges in reads.values())
+        start, end, observed = periods[1]
+        assert materialize_calendar_schedule(
+            ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+        ).equals(references[1])
+        assert all(ranges == [*expected_reads, (start, end)] for ranges in reads.values())
+        for ranges in reads.values():
+            ranges.clear()
+        disjoint = (3, 1, 3)
+        with calendar_read_scope():
+            for i in disjoint:
+                start, end, observed = periods[i]
+                actual = materialize_calendar_schedule(
+                    ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+                )
+                assert actual.equals(references[i])
+        assert all(ranges == [periods[i][:2] for i in disjoint] for ranges in reads.values())
+    shared = load_calendar_schedule(("XNYS", "XNAS"), start=periods[0][0], end=periods[0][1])
+
+    def no_new_read(*_args, **_kwargs):
+        raise AssertionError("a retained slice reloaded the exchange schedule")
+
+    with monkeypatch.context() as retained:
+        for calendar in calendars.values():
+            retained.setattr(calendar, "sessions_in_range", no_new_read)
+        for (start, end, observed), expected in zip(periods, references, strict=True):
+            assert shared.closed(start=start, end=end, as_of_timestamp=observed).equals(expected)
     assert references[1].num_rows + 2 == references[2].num_rows
     for calendars_arg, start, end, observed, code in (
         (("UNKNOWN",), *periods[0], "data.provider_schema_drift"),
