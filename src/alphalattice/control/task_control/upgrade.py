@@ -29,7 +29,7 @@ from alphalattice.foundation.data_layer.project import registry_us
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, record_sealed
 
 from .contracts import (
     STALE_HEARTBEAT_SECONDS,
@@ -272,13 +272,7 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
             " WHERE e.type = 'task.requested' AND e.workspace_id = ?",
             [workspace_id],
         ).fetchall()
-    requests = target.parent / REQUESTS_DIRECTORY
-    requests.mkdir(parents=True, exist_ok=True)
-    for (text,) in texts:
-        name = canonical_hash(
-            TaskAdmissionRequest.model_validate_json(text).model_dump(mode="json")
-        )
-        (requests / f"{blake3_filename(name)}.json").write_bytes(text.encode("utf-8"))
+    _freeze_requests(target.parent / REQUESTS_DIRECTORY, [text for (text,) in texts])
     # Everything the store's Tasks bring goes first; the store is published last, filled under
     # another name and moved into place whole: a kill leaves no store, never a partial one or one
     # without its telemetry, and the next carry completes what is missing.
@@ -299,6 +293,20 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
         store.close()
     os.replace(filling, target)
     return len(rows["workspace_task"])
+
+
+def _freeze_requests(requests: Path, texts: list[str]) -> None:
+    """Write each frozen request under the digest of the request it holds, sealed as written."""
+    requests.mkdir(parents=True, exist_ok=True)
+    for text in texts:
+        name = canonical_hash(
+            TaskAdmissionRequest.model_validate_json(text).model_dump(mode="json")
+        )
+        path = requests / f"{blake3_filename(name)}.json"
+        partial = path.with_name(path.name + ".carrying")
+        partial.write_bytes(text.encode("utf-8"))
+        os.replace(partial, path)
+        record_sealed(path, name)
 
 
 def _carry_telemetry(workspace: Path, copy: Path, root: Path | None) -> None:

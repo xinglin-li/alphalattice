@@ -67,7 +67,9 @@ identity_blake3 = _blake3
 integrity_blake3 = _blake3
 change_blake3 = _blake3
 
-BLAKE3_PATTERN: Final = r"^blake3:[0-9a-f]{64}$"
+BLAKE3_TAG: Final = "blake3:"
+"""The tag a persisted BLAKE3 digest, or a shown beginning of one, starts with."""
+BLAKE3_PATTERN: Final = rf"^{BLAKE3_TAG}[0-9a-f]{{64}}$"
 _BLAKE3 = re.compile(BLAKE3_PATTERN)
 
 
@@ -80,7 +82,15 @@ def blake3_hex(value: str) -> str:
     """The validated digest's hex for an on-disk filename or binary encoding."""
     if not is_blake3(value):
         raise ValueError("identity.blake3_digest_invalid")
-    return value.removeprefix("blake3:")
+    return value.removeprefix(BLAKE3_TAG)
+
+
+def blake3_from_hex(value: str) -> str:
+    """The tagged digest of one complete hex BLAKE3 digest, such as a pinned one."""
+    tagged = BLAKE3_TAG + value
+    if not is_blake3(tagged):
+        raise ValueError("identity.blake3_digest_invalid")
+    return tagged
 
 
 def blake3_filename(value: str) -> str:
@@ -92,13 +102,13 @@ def blake3_from_filename(stem: str) -> str | None:
     """Recover a tagged digest from a recognized filename stem."""
     if not stem.startswith("blake3-"):
         return None
-    value = "blake3:" + stem.removeprefix("blake3-")
+    value = BLAKE3_TAG + stem.removeprefix("blake3-")
     return value if is_blake3(value) else None
 
 
 def tagged_blake3(digest: Blake3Digest) -> str:
     """Write a complete BLAKE3 digest in the product's persisted form."""
-    return "blake3:" + digest.hexdigest()
+    return BLAKE3_TAG + digest.hexdigest()
 
 
 def blake3_digest(data: Buffer) -> str:

@@ -50,7 +50,12 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    read_sealed,
+    record_sealed,
+)
 
 if TYPE_CHECKING:
     from .research_experiments import ResearchExperimentApplication
@@ -93,6 +98,11 @@ def _task_contract(
         ),
     )
     return envelope, goal, plan
+
+
+def _named(digest: str) -> Callable[[object], bool]:
+    """Whether a sweep report is the one its file's name digests."""
+    return lambda report: canonical_hash(report) == digest
 
 
 class StudyVerificationSweep:
@@ -274,10 +284,15 @@ class StudyVerificationSweep:
             if digest is None:
                 continue
             try:
-                report = json.loads(path.read_text(encoding="utf-8"))
+                report = read_sealed(
+                    path,
+                    digest,
+                    json.loads,
+                    _named(digest),
+                )
             except (OSError, ValueError):
                 continue
-            if canonical_hash(report) != digest:
+            if report is None:
                 continue
             if newest is None or str(report["finished_at"]) > str(newest["finished_at"]):
                 newest = report
@@ -297,6 +312,7 @@ class StudyVerificationSweep:
         staged = path.with_name(f"{path.name}.partial")
         staged.write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
         os.replace(staged, path)
+        record_sealed(path, digest)
         return str(digest)
 
     def work_waits(self) -> bool:

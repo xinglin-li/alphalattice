@@ -110,6 +110,7 @@ from alphalattice.kernel.execution import (
     KeptWorkerAdmission,
     execution_port,
 )
+from alphalattice.kernel.identity import blake3_from_hex
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -248,7 +249,9 @@ _KERNEL_IDS = sorted(
     spec.factor_id
     for spec in (*session_observation_factor_specs(), *session_liquidity_factor_specs())
 )
-PER_LISTING_REVIEWED = "blake3:5b9854d6b4d063dc3cf0d3862e025820c04954d02f987c1cc3673aed52c93b17"
+PER_LISTING_REVIEWED = blake3_from_hex(
+    "5b9854d6b4d063dc3cf0d3862e025820c04954d02f987c1cc3673aed52c93b17"
+)
 """The digest of the extension kernel ids reviewed to compute one listing at a time (each gives a
 listing subset its full frame's bytes; the test names them)."""
 PER_LISTING_EXTENSIONS = (

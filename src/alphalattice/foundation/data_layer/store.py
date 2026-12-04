@@ -70,6 +70,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.identity import BLAKE3_TAG
 from alphalattice.protocols.plugin_contract import CatalogRead
 
 _GROUPING = threading.Lock()
@@ -2193,7 +2194,7 @@ def newest(table: str) -> str:
 def feature_table(feature_set_id: str) -> str:
     """A feature set's table in `derived`, named by its lineage's id and never its name, so a
     renamed feature set keeps every cached partition: feature_set_ and the id's hex digits."""
-    return "feature_set_" + feature_set_id.removeprefix("blake3:").replace("-", "")
+    return "feature_set_" + feature_set_id.removeprefix(BLAKE3_TAG).replace("-", "")
 
 
 def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool = False) -> Any:

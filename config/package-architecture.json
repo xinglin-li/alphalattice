@@ -1255,37 +1255,9 @@
       "count": 1,
       "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
-    "src/alphalattice/control/guanyin/tasks/supervision.py::IncidentStore.put::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/product_host/composition/evidence_review_bundles.py::EvidenceReviewBundles.prepare_specialist_bundle::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/control/product_host/composition/strategy_score_inputs.py::<module>::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/control/product_host/composition/task_recovery.py::_liveness::heartbeat-age": {
       "count": 2,
       "reason": "the operational signal's own age beside task_last_seen's, and task_last_seen's age compared against task_control's one stale threshold"
-    },
-    "src/alphalattice/control/product_host/composition/verification_sweep.py::StudyVerificationSweep._seal::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/product_host/publication/goals.py::GoalStore.declare::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::FactorInputBundle::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::_record_input_publication::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::_seal_factor_inputs.legacy_rows::lake-file": {
       "count": 1,
@@ -1295,18 +1267,6 @@
       "count": 1,
       "reason": "a database file attached per call instead of read through the instance the workspace owner keeps"
     },
-    "src/alphalattice/control/product_host/research_authoring/feature_activations.py::_keep::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/product_host/research_authoring/input_revisions.py::ResearchInputRevisions.publish::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/product_host/research_authoring/model_training.py::<module>::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1314,22 +1274,6 @@
     "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture::connect": {
       "count": 1,
       "reason": "the backup reads the decisions door's file read-only in one transaction while it hashes and copies it: a copy of the file, not a use of the door"
-    },
-    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._generation::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._generation_file_refusal::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/control/product_host/storage/retention.py::BoundedStorageRetentionOwner._publish::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/research_program/authoring/workflow.py::ResearchProgramStore.publish::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/control/task_control/registry.py::DuckDbTaskControlRegistry._project::heartbeat-age": {
       "count": 1,
@@ -1346,10 +1290,6 @@
     "src/alphalattice/control/task_control/upgrade.py::_stored_heartbeats::connect": {
       "count": 1,
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
-    },
-    "src/alphalattice/control/task_control/upgrade.py::carry_tasks::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._validate_feature_input::lake-file": {
       "count": 1,
@@ -1439,10 +1379,6 @@
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
     },
-    "src/alphalattice/foundation/data_layer/experiences.py::_keep::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/foundation/data_layer/history_alpha_results.py::read_alpha_development_chunks::held-log": {
       "count": 1,
       "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
@@ -1475,10 +1411,6 @@
       "count": 1,
       "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
     },
-    "src/alphalattice/foundation/data_layer/knowledge.py::KnowledgeStore._experience_body::digest-tag": {
-      "count": 2,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/foundation/data_layer/log.py::HostLog.lexical_reading::held-log": {
       "count": 1,
       "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
@@ -1494,18 +1426,6 @@
     "src/alphalattice/foundation/data_layer/store.py::StorePort.telemetry_batch::catalog-write": {
       "count": 1,
       "reason": "a native export's one atomic catalog snapshot, which owes no admission event and so has nothing for repair to append, named by design"
-    },
-    "src/alphalattice/foundation/data_layer/store.py::feature_table::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
-    "src/alphalattice/foundation/factor_research/experiments/development_evidence.py::_publish_json::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/foundation/factor_research/inputs/execution_target.py::_table_content_hash::lake-file": {
-      "count": 1,
-      "reason": "a table's identity hashed over its Arrow IPC bytes, no file; it moves to arrow_identity with an identity replay"
     },
     "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession._base_axis::lake-file": {
       "count": 1,
@@ -1655,10 +1575,6 @@
       "count": 1,
       "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
     },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::_sector_change_mark::lake-file": {
-      "count": 1,
-      "reason": "a table's identity hashed over its Arrow IPC bytes, no file; it moves to arrow_identity with an identity replay"
-    },
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::holds::attach-file": {
       "count": 1,
       "reason": "a database file attached per call instead of read through the instance the workspace owner keeps"
@@ -1666,10 +1582,6 @@
     "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::PreResearchDeltaService._panel_storage_evidence::lake-file": {
       "count": 1,
       "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/interface/local_application/client.py::<module>::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
     },
     "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.load_sector_ema_manifest::lake-file": {
       "count": 1,
@@ -1779,10 +1691,6 @@
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/investment/alpha_research/scores/product_recipe.py::<module>::digest-tag": {
-      "count": 1,
-      "reason": "a pinned digest literal or a blake3: tag built or tested in place, whose accepted forms are not proved equal to kernel.identity's"
-    },
     "src/alphalattice/investment/risk_research/surfaces/factors.py::read_factor_surface::held-log": {
       "count": 1,
       "reason": "the Host log opened read-only per call; it takes the one reader the log keeps per process"
@@ -1806,10 +1714,6 @@
     "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/oversight/chief_risk_officer/publication/portfolio_review.py::PortfolioReviewPublicationService._write_register::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/protocols/actor_execution/projections.py::<module>::digest-tag": {
       "count": 1,

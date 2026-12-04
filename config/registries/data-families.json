@@ -3230,6 +3230,24 @@
         "workspace_runtime.writer_lease"
       ]
     },
+    "keyed-control-file-seals": {
+      "summary": "byte seals for control records whose lookup keys do not identify their full contents",
+      "class": "sealed-result",
+      "tier": 3,
+      "home": "a .seal companion beside each Goal declaration, Guanyin incident, research Program document index and CRO register",
+      "location": "workspace-runtime",
+      "bytes": null,
+      "writers": [
+        "identity.file_facts:_replace_keyed_bytes",
+        "identity.file_facts:publish_keyed_file"
+      ],
+      "readers": [
+        "guanyin.tasks.supervision",
+        "product_host.publication.goals",
+        "research_program.authoring.workflow",
+        "chief_risk_officer.publication.portfolio_review"
+      ]
+    },
     "person-settings": {
       "summary": "the person's settings: network access, the committee's daily run, the Task queue, the storage cap, the usage reading, how a review's Analysts are read and evidence source consent",
       "class": "authority-setting",
@@ -3284,6 +3302,7 @@
       "location": "workspace-runtime",
       "bytes": 1106792,
       "writers": [
+        "task_control.upgrade:_freeze_requests",
         "task_control.upgrade:carry_tasks",
         "task_control.upgrade:set_aside"
       ],
@@ -3900,7 +3919,7 @@
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
     "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",
-    "factor_research.inputs.execution_target:_table_content_hash": "serializes a table to an in-memory buffer to hash it",
+    "domain_contracts.arrow_identity:_ipc_table_buffer": "serializes a table to an in-memory buffer to preserve the existing Arrow IPC identities",
     "feature_engine.panels.closure_artifacts:sealed_before_content_hash": "serializes a table to an in-memory buffer to hash it",
     "sector_research.inputs.surface:_payload": "serializes a table to an in-memory buffer; the caller's store publishes the bytes",
     "task_control.runner:TaskHeartbeatReader": "opens an unswitched heartbeat SQLite file read-only; otherwise queries the held log or a mode=ro attach",

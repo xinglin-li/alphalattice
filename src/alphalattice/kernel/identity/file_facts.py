@@ -12,11 +12,14 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from stat import S_ISREG
-from threading import Lock
+from tempfile import NamedTemporaryFile
+from threading import Lock, RLock
 from typing import BinaryIO, Protocol
 
 from ._digests import (
+    BLAKE3_TAG,
     Blake3Digest,
+    blake3_digest,
     blake3_hex,
     integrity_blake3,
     integrity_blake3_stream,
@@ -186,6 +189,113 @@ def seal_kept(handle: BinaryIO, opened: Stamp | None) -> bool:
         return handle_stamp(handle) == opened
     except OSError:
         return False
+
+
+def read_sealed[T](
+    path: Path, digest: str, decode: Callable[[bytes], T], proves: Callable[[T], bool]
+) -> T | None:
+    """The value of a file its writer sealed under `digest` (`record_sealed`), read once.
+
+    While the record holds `digest` under the file's stamp the decoded value is the writer's.
+    Otherwise `proves` is asked of the decoded value.
+    None when `proves` refuses it: the file was replaced. `decode`'s errors, and OSError for a
+    missing or unreadable file, reach the caller, who keeps its own refusals."""
+    with path.open("rb") as handle:
+        held, opened = seal_read(path, digest, handle)
+        value = decode(handle.read())
+        if held and seal_kept(handle, opened):
+            return value
+        return value if proves(value) else None
+
+
+def _body_seal_path(path: Path) -> Path:
+    return path.with_name(path.name + ".seal")
+
+
+_KEYED_FILE_LOCK = RLock()
+_KEYED_DIGEST_SIZE = len(BLAKE3_TAG) + 64
+_UNREADABLE_KEYED_PROOF = b"-"
+
+
+def _keyed_staging_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.placing")
+
+
+def _replace_keyed_bytes(path: Path, payload: bytes) -> None:
+    staged = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(payload)
+        os.replace(staged, path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def _keyed_file_proof(path: Path) -> tuple[bytes | None, bool]:
+    """The selected digest and whether the companion is mid-publication.
+
+    A pending companion carries the previous proof and the next proof. The body rename
+    consumes its staged name, so only the proof on the corresponding side of that rename
+    can be used. An empty previous slot represents a genuine legacy body.
+    """
+    try:
+        with _body_seal_path(path).open("rb") as stream:
+            encoded = stream.read(2 * _KEYED_DIGEST_SIZE + 2)
+    except FileNotFoundError:
+        return None, False
+    previous, separator, successor = encoded.partition(b"\n")
+    if not separator:
+        return previous or _UNREADABLE_KEYED_PROOF, False
+    if not is_blake3(successor.decode("ascii", errors="replace")):
+        return _UNREADABLE_KEYED_PROOF, False
+    if previous and not is_blake3(previous.decode("ascii", errors="replace")):
+        previous = _UNREADABLE_KEYED_PROOF
+    try:
+        _keyed_staging_path(path).stat()
+    except FileNotFoundError:
+        return successor, True
+    return previous or None, True
+
+
+def publish_keyed_file(path: Path, payload: bytes) -> None:
+    """Place the body and its byte proof with the body rename as the commit point."""
+    seal = _body_seal_path(path)
+    staged = _keyed_staging_path(path)
+    digest = blake3_digest(payload).encode("ascii")
+    with _KEYED_FILE_LOCK:
+        previous, pending = _keyed_file_proof(path)
+        if pending:
+            # Settle the previous attempt before reusing the stage name that selects its proof.
+            if previous is None:
+                seal.unlink()
+            else:
+                _replace_keyed_bytes(seal, previous)
+        _replace_keyed_bytes(staged, payload)
+        _replace_keyed_bytes(seal, (previous or b"") + b"\n" + digest)
+        os.replace(staged, path)
+        _replace_keyed_bytes(seal, digest)
+
+
+def keyed_file_seal_holds(path: Path, payload: bytes) -> bool | None:
+    """Compare the body already in hand with its companion, or report an older file."""
+    with _KEYED_FILE_LOCK:
+        expected, _ = _keyed_file_proof(path)
+    return None if expected is None else blake3_digest(payload).encode("ascii") == expected
+
+
+def read_keyed_file[T](
+    path: Path, decode: Callable[[bytes], T], proves_legacy: Callable[[T], bool] | None = None
+) -> T | None:
+    """Prove one body read against its byte seal, or apply the existing check to a legacy file."""
+    with _KEYED_FILE_LOCK:
+        payload = path.read_bytes()
+        held = keyed_file_seal_holds(path, payload)
+    if held is False:
+        return None
+    value = decode(payload)
+    return value if held or proves_legacy is None or proves_legacy(value) else None
 
 
 class TrustStore(Protocol):

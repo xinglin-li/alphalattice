@@ -8,6 +8,7 @@ Tasks move onto the log, and set aside with that store after the log is verified
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -16,7 +17,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import blake3_from_filename
+from alphalattice.kernel.identity import blake3_from_filename, read_sealed
 
 from .contracts import ResearchGoal, ResearchPlan, TaskInputEnvelope
 
@@ -63,12 +64,22 @@ def read_frozen(runtime_root: Path) -> tuple[tuple[TaskAdmissionRequest, str], .
         return ()
     frozen: list[tuple[TaskAdmissionRequest, str]] = []
     for path in sorted(root.glob("*.json")):
+        named = blake3_from_filename(path.stem)
         try:
-            text = path.read_bytes().decode("utf-8")
-            request = cast(TaskAdmissionRequest, TaskAdmissionRequest.model_validate_json(text))
+            read = None if named is None else read_sealed(path, named, _frozen, _named(named))
         except (OSError, ValueError) as error:
             raise ValueError(f"task_control.admission_request_unreadable:{path.name}") from error
-        if blake3_from_filename(path.stem) != canonical_hash(request.model_dump(mode="json")):
+        if read is None:
             raise ValueError(f"task_control.admission_request_unreadable:{path.name}")
-        frozen.append((request, text))
+        frozen.append(read)
     return tuple(sorted(frozen, key=lambda pair: pair[0].admission_sequence))
+
+
+def _frozen(data: bytes) -> tuple[TaskAdmissionRequest, str]:
+    text = data.decode("utf-8")
+    return cast(TaskAdmissionRequest, TaskAdmissionRequest.model_validate_json(text)), text
+
+
+def _named(digest: str) -> Callable[[tuple[TaskAdmissionRequest, str]], bool]:
+    """Whether a frozen request is the one its file's name digests."""
+    return lambda read: canonical_hash(read[0].model_dump(mode="json")) == digest

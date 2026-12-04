@@ -80,6 +80,7 @@ from alphalattice.kernel.identity import (
     change_xxh3_128_hex,
     integrity_blake3,
     is_blake3,
+    publish_keyed_file,
     record_sealed,
     tagged_blake3,
 )
@@ -1080,6 +1081,11 @@ class ContentAddressedStore:
             self.root / category / f"{blake3_filename(content_hash)}.{extension}"
         )
 
+    def _admit_write(self, path: Path, content: bytes) -> None:
+        self._portable_path(path)
+        if self.capacity is not None:
+            self.capacity(len(content))
+
     def atomic_write(self, path: Path, content: bytes) -> None:
         """Check capacity and atomically replace the target with exact content bytes.
 
@@ -1089,15 +1095,20 @@ class ContentAddressedStore:
         Raises:
             ContentAddressedStoreError: A path component contains a colon.
         """
-        self._portable_path(path)
-        if self.capacity is not None:
-            self.capacity(len(content))
+        self._admit_write(path, content)
         with span("write", "content_store"):
             path.parent.mkdir(parents=True, exist_ok=True)
             staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
             staged.write_bytes(content)
             os.replace(staged, path)
             staged.unlink(missing_ok=True)
+
+    def publish_keyed_file(self, path: Path, content: bytes) -> None:
+        """Place a lookup-key body with its byte proof after checking store capacity."""
+        self._admit_write(path, content)
+        with span("write", "content_store"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            publish_keyed_file(path, content)
 
     def _place(self, target: Path, content: bytes, held: Path | None) -> None:
         """One content, one body: an equal file `held` elsewhere is named again, else the bytes

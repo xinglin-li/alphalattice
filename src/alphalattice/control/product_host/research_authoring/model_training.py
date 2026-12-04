@@ -46,12 +46,13 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
     ModelLifecycle,
 )
+from alphalattice.kernel.identity import blake3_from_hex
 
 # This is the repaired fixed sparse-source axis, not today's number of formulas.
 # Existing owners supply the IDs; the pin prevents a later catalogue addition
 # from silently changing the frozen component's common training-row denominator.
-FROZEN_TRAINING_FACTOR_AXIS_HASH = (
-    "blake3:75263afe8beddceec17d87569ee28eec4f360ebe28a60651b1ee4bea62b3abda"
+FROZEN_TRAINING_FACTOR_AXIS_HASH = blake3_from_hex(
+    "75263afe8beddceec17d87569ee28eec4f360ebe28a60651b1ee4bea62b3abda"
 )
 
 

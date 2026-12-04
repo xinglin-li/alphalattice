@@ -1,11 +1,23 @@
+import json
 import os
 from concurrent.futures import Future
 from pathlib import Path
+from time import time_ns
 
 import pytest
 
 from alphalattice.control.workspace_runtime import content_store
-from alphalattice.kernel.identity import blake3_from_filename
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    canonical_hash,
+    file_stamp,
+    publish_keyed_file,
+    read_keyed_file,
+    read_sealed,
+    record_sealed,
+)
+from tests._support.content_memo_fixtures import kept_here as kept_here
 
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/content_store.py"
 
@@ -113,3 +125,108 @@ def test_an_equal_file_held_elsewhere_is_named_again_not_written(tmp_path: Path,
     target = tmp_path / "store" / "body"
     store._place(target, content, source)
     assert target.read_bytes() == content and linked == ([source] if held == "equal" else [])
+
+
+def _canonical_named():
+    """A record named by its payload's canonical hash, as a governance plan or a sweep report."""
+    payload = {"targets": {"a.parquet": "kept"}}
+    digest = canonical_hash(payload)
+    other = json.dumps({"targets": {}}).encode()
+    return digest, payload, other, lambda value: canonical_hash(value) == digest
+
+
+def _key_named(*, same_key=False):
+    """A record named by a key it carries, as an incident or a Program index."""
+    digest = canonical_hash("incident key")
+    payload = {"key": digest, "state": "OPEN"}
+    other_key = digest if same_key else canonical_hash("another key")
+    other = json.dumps({"key": other_key, "state": "RESOLVED"}).encode()
+    return digest, payload, other, lambda value: value["key"] == digest
+
+
+_SEALED_FORMS = {
+    "canonical-named": _canonical_named,
+    "key-named": _key_named,
+    "same-key-replacement": lambda: _key_named(same_key=True),
+    "before-body-replace": lambda: _key_named(same_key=True),
+    "after-body-replace": lambda: _key_named(same_key=True),
+}
+
+
+@pytest.mark.proves("workspace_runtime.sealed_control_plane_file_refused_when_replaced")
+@pytest.mark.parametrize("form", sorted(_SEALED_FORMS), ids=sorted(_SEALED_FORMS))
+def test_a_sealed_control_plane_file_reads_through_its_seal_and_is_refused_when_replaced(
+    tmp_path, monkeypatch, kept_here, form
+):
+    """tamper: a control-plane file named by a digest of its data reads back through the seal its
+    writer recorded, its proof not asked; another file of its form put under its name is proved,
+    and refused."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    now = [time_ns()]  # the trust record's clock, moved past a file's racy tick without waiting
+    monkeypatch.setattr(facts, "wall_time", lambda: now[0] / 1e9)
+    monkeypatch.setattr(facts, "wall_time_ns", lambda: now[0])
+    workspace = tmp_path / "workspace"
+    digest, payload, other, proof = _SEALED_FORMS[form]()
+    path = workspace / "store" / f"{blake3_filename(digest)}.json"
+    path.parent.mkdir(parents=True)
+    proved: list[object] = []
+
+    def proves(value: object) -> bool:
+        proved.append(value)
+        return proof(value)
+
+    def read() -> object:
+        if form == "canonical-named":
+            return read_sealed(path, digest, json.loads, proves)
+        return read_keyed_file(path, json.loads, proves)
+
+    facts.keep_file_facts(workspace)
+    try:
+        staged = path.with_name("staged.tmp")
+        body = json.dumps(payload).encode()
+        staged.write_bytes(body)
+        os.replace(staged, path)
+        if form == "canonical-named":
+            record_sealed(path, digest)
+        else:
+            assert read() == payload
+            assert proved == [payload] and set(path.parent.iterdir()) == {path}
+            proved.clear()
+            publish_keyed_file(path, body)
+            facts.release_file_facts(workspace)
+            facts.keep_file_facts(workspace)
+        now[0] = max(now[0], max(file_stamp(path)[-2:]) + 10**10)
+        assert read() == payload
+        assert proved == ([payload] if form == "canonical-named" and not kept_here else [])
+        proved.clear()
+        if form in {"before-body-replace", "after-body-replace"}:
+            replace = os.replace
+
+            def interrupt(source, target):
+                if target != path:
+                    replace(source, target)
+                    return
+                if form == "after-body-replace":
+                    replace(source, target)
+                raise KeyboardInterrupt("stopped at the body replacement")
+
+            with monkeypatch.context() as stop:
+                stop.setattr(os, "replace", interrupt)
+                with pytest.raises(KeyboardInterrupt, match="stopped at the body replacement"):
+                    publish_keyed_file(path, other)
+            assert read() == (json.loads(other) if form == "after-body-replace" else payload)
+            assert not proved
+            if form == "after-body-replace":
+                staged.write_bytes(body)
+                os.replace(staged, path)
+                assert read() is None
+            publish_keyed_file(path, body)
+            assert read() == payload
+        staged.write_bytes(other)
+        os.replace(staged, path)
+        now[0] = max(now[0], max(file_stamp(path)[-2:]) + 10**10)
+        assert read() is None
+        assert proved == ([json.loads(other)] if form == "canonical-named" else [])
+    finally:
+        facts.release_file_facts(workspace)

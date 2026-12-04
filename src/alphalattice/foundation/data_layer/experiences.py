@@ -27,6 +27,7 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
+from alphalattice.kernel.identity import blake3_hex
 
 RENDERER_VERSION: Final = 1
 """The renderer's release: a change to `render`'s output takes the next number."""
@@ -268,7 +269,7 @@ _COLUMNS: Final = (
 
 def _keep(blobs: Path, named: str, body: bytes) -> None:
     """Keep the verified body as blobs/<hex>, replacing any torn body under its name."""
-    path = blobs / named.removeprefix("blake3:")
+    path = blobs / blake3_hex(named)
     try:
         existing_hash = verified_file_digest(path)
         if existing_hash == named:

@@ -54,6 +54,8 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     is_blake3,
+    read_sealed,
+    record_sealed,
 )
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
@@ -360,10 +362,12 @@ def _publish_json(
             raise AuthoringError(conflict)
         return
     if held is not None and held.is_file() and link_body(held, target, equal_to=content):
+        record_sealed(target, identity)
         return  # a held record with other bytes is never named: the bytes are written below
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     staged.write_bytes(content)
     os.replace(staged, target)
+    record_sealed(target, identity)
 
 
 def publish_factor_development_evidence(
@@ -413,12 +417,15 @@ class FactorDevelopmentEvidenceReader:
         if not path.is_file():
             raise AuthoringError("factor_research.development_evidence_unavailable")
         try:
-            evidence = FactorResearchDeterministicEvidence.model_validate_json(
-                path.read_text(encoding="utf-8")
+            evidence = read_sealed(
+                path,
+                checkpoint,
+                FactorResearchDeterministicEvidence.model_validate_json,
+                lambda found: found.checkpoint_hash == checkpoint,
             )
         except ValueError as error:
             raise AuthoringError("factor_research.development_evidence_invalid") from error
-        if evidence.checkpoint_hash != checkpoint:
+        if evidence is None:
             # The contract revalidates its own identity on parse, so this catches
             # the remaining case: a well-formed record stored under someone
             # else's name.
@@ -469,10 +476,15 @@ class FactorDevelopmentReceiptReader:
         if not path.is_file():
             raise AuthoringError("factor_research.development_receipt_unavailable")
         try:
-            receipt = FactorDevelopmentReceipt.model_validate_json(path.read_text(encoding="utf-8"))
+            receipt = read_sealed(
+                path,
+                receipt_hash,
+                FactorDevelopmentReceipt.model_validate_json,
+                lambda found: found.receipt_hash == receipt_hash,
+            )
         except ValueError as error:
             raise AuthoringError("factor_research.development_receipt_invalid") from error
-        if receipt.receipt_hash != receipt_hash:
+        if receipt is None:
             raise AuthoringError("factor_research.development_receipt_identity_conflict")
         child = self._children.load(receipt.checkpoint_hash)
         return receipt, child
@@ -554,16 +566,25 @@ class FactorDevelopmentCurationReader:
             return ()
         found = []
         for path in sorted(folder.glob("*.json")):
+            named = blake3_from_filename(path.stem)
             try:
-                receipt = FactorResearchReviewDecisionReceipt.model_validate_json(
-                    path.read_text(encoding="utf-8")
-                )
+                receipt = None if named is None else _curation(path, named)
             except ValueError as error:
                 raise AuthoringError("factor_research.development_curation_invalid") from error
-            if receipt.receipt_hash != blake3_from_filename(path.stem):
+            if receipt is None:
                 raise AuthoringError("factor_research.development_curation_identity_conflict")
             found.append(receipt)
         return tuple(found)
+
+
+def _curation(path: Path, named: str) -> FactorResearchReviewDecisionReceipt | None:
+    """A curation submission through its seal; None for one stored under another's name."""
+    return read_sealed(
+        path,
+        named,
+        FactorResearchReviewDecisionReceipt.model_validate_json,
+        lambda found: found.receipt_hash == named,
+    )
 
 
 def verify_factor_development_receipt(

@@ -107,12 +107,12 @@ from alphalattice.interface.local_application.thin_cli import (
 )
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
+from alphalattice.kernel.identity import BLAKE3_TAG
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
 """Issued hashes and ids beside the connection."""
-_BLAKE3_TAG = "blake3:"
 WHOLE_REFERENCE = re.compile(
-    rf"\b(?:{_BLAKE3_TAG}[0-9a-f]{{64}}|(?<!{_BLAKE3_TAG})[0-9a-f]{{64}}"
+    rf"\b(?:{BLAKE3_TAG}[0-9a-f]{{64}}|(?<!{BLAKE3_TAG})[0-9a-f]{{64}}"
     r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"
 )
 """Tagged BLAKE3 digest, SHA-256 or UUID."""
@@ -1435,7 +1435,7 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
 _SHOWN_REFERENCE = re.compile(r"(?<![/\\])" + WHOLE_REFERENCE.pattern + r"(?![/\\]|\.[A-Za-z])")
 """A whole hash or id outside a path: a path keeps its values whole, so it still opens."""
 _SHORT_REFERENCE = re.compile(
-    rf"{_BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{_BLAKE3_TAG})[0-9a-f]{{12}}"
+    rf"{BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{BLAKE3_TAG})[0-9a-f]{{12}}"
     r"|[0-9a-f]{8}-[0-9a-f]{3}"
 )
 """The first twelve characters of a digest or UUID, with the BLAKE3 tag retained."""
@@ -1497,7 +1497,7 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
         def shorten(match: re.Match[str]) -> str:
             full = match.group(0)
-            return full[: 12 + (len(_BLAKE3_TAG) if full.startswith(_BLAKE3_TAG) else 0)]
+            return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
 
         return _SHOWN_REFERENCE.sub(shorten, value)
     if isinstance(value, dict):

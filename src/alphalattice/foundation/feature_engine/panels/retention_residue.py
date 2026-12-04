@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -18,7 +18,12 @@ from alphalattice.control.workspace_runtime.database import open_workspace_datab
 from alphalattice.foundation.feature_engine.contracts import PANEL_ROW_IDENTITY_BY_CROSS_SECTION
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_partition_origins
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    blake3_from_filename,
+    read_sealed,
+)
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -81,6 +86,16 @@ def _table_exists(connection: duckdb.DuckDBPyConnection, name: str) -> bool:
         )
     )
     return bool(row and int(row[0]))
+
+
+def _index(digest: str) -> Callable[[object], bool]:
+    """Whether an availability index is the one its file's name digests: its index_hash is that
+    digest, the canonical hash of the rest of the index."""
+    return lambda body: (
+        isinstance(body, dict)
+        and body.get("index_hash") == digest
+        and canonical_hash({k: v for k, v in body.items() if k != "index_hash"}) == digest
+    )
 
 
 class PanelRetentionResidueOwner:
@@ -408,7 +423,10 @@ class PanelRetentionResidueOwner:
         values: dict[Path, str] = {}
         root = self.artifact_root / "storage-governance" / "availability"
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            named = blake3_from_filename(path.stem)
+            payload = None if named is None else read_sealed(path, named, json.loads, _index(named))
+            if payload is None:  # an availability index its name does not prove claims nothing
+                continue
             plan_hash = str(payload.get("eviction_plan_hash", ""))
             for entry in cast(list[dict[str, object]], payload.get("entries", [])):
                 if entry.get("availability") != "EVICTED_BY_RETENTION":

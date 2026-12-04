@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.encoders import DEADLINE_SECONDS, SHORTLIST
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import blake3_hex, is_blake3
 from alphalattice.kernel.resources import carry_resource_lease, cpu_width, worker_width
 
 type Precision = Literal["float16", "int8"]
@@ -639,13 +640,13 @@ class KnowledgeStore:
                 " AND (? IS NULL OR e.recorded_us <= ?)",
                 (experience_id, version, workspace_id, cutoff_us, cutoff_us),
             ).fetchone()
-        if row is None or re.fullmatch(r"blake3:[0-9a-f]{64}", row[0]) is None:
+        if row is None or not is_blake3(row[0]):
             raise DataError(
                 f"experience {experience_id}@{version} is not held in workspace {workspace_id}",
                 code="data_layer.knowledge_source_missing",
             )
         try:
-            body = (blobs / row[0].removeprefix("blake3:")).read_bytes()
+            body = (blobs / blake3_hex(row[0])).read_bytes()
             content = body.decode("utf-8")
         except (OSError, UnicodeError) as error:
             raise DataError(

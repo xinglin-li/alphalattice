@@ -746,6 +746,7 @@ _PERSISTING_CALLS = frozenset(
         "replace_with_retry",
         "publish_json",
         "publish_bytes",
+        "publish_keyed_file",
         "publish_model",
         "publish_research_workspace_manifest",
     }
@@ -1928,7 +1929,11 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
     "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
     "lake-file": frozenset(
-        {"alphalattice.foundation.data_layer.*", *_LAWFUL_BYPASSES["lake-file"]}
+        {
+            "alphalattice.foundation.data_layer.*",
+            "alphalattice.capabilities.domain_contracts.arrow_identity::_ipc_table_buffer",
+            *_LAWFUL_BYPASSES["lake-file"],
+        }
     ),
     "npz": frozenset(
         {
@@ -2006,7 +2011,13 @@ _BYTE_DIGESTS = frozenset(
     }
 )
 _SEAL_RECORDS = frozenset(
-    {"record_sealed", "record_sealed_file", "record_written_model_file_seal", "written"}
+    {
+        "publish_keyed_file",
+        "record_sealed",
+        "record_sealed_file",
+        "record_written_model_file_seal",
+        "written",
+    }
 )
 """The trust record's writer ports; ``verified_file_digest`` and ``record_file_fact`` record only
 when called with ``written``."""

@@ -4783,6 +4783,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "workspace_runtime.sealed_control_plane_file_refused_when_replaced": {
+      "description": "If a control-plane store read its digest-named file without the seal its writer recorded, or trusted a file replaced under that name, a later read would act on bytes nobody proved.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.sealed_read_leaves_nothing_behind": {
       "description": "If reading sealed bytes left a watching thread or an open handle, the Host would spend CPU on every read and a file could not be renamed or removed.",
       "owner": "alphalattice.control.workspace_runtime",

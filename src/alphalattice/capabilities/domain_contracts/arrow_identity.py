@@ -47,7 +47,9 @@ from alphalattice.kernel.identity import (
     Blake3Digest,
     canonical_hash,
     canonical_json,
+    change_xxh3_128_hex,
     identity_blake3,
+    integrity_blake3,
     tagged_blake3,
 )
 
@@ -366,6 +368,23 @@ def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int])
     if cells is None:
         raise ValueError("Arrow group column has no canonical value encoder")
     return pc.binary_join(pa.ListArray.from_arrays(pa.array(offsets, type=pa.int32()), cells), ",")
+
+
+def _ipc_table_buffer(table: pa.Table) -> pa.Buffer:
+    with pa.BufferOutputStream() as stream:
+        with pa.ipc.new_stream(stream, table.schema) as writer:
+            writer.write_table(table.combine_chunks())
+        return stream.getvalue()
+
+
+def arrow_ipc_table_digest(table: pa.Table) -> str:
+    """The persisted Factor target digest of the original Arrow IPC stream."""
+    return tagged_blake3(integrity_blake3(memoryview(_ipc_table_buffer(table))))
+
+
+def arrow_ipc_table_change_hash(table: pa.Table) -> str:
+    """The original local change digest of an already ordered Arrow table."""
+    return change_xxh3_128_hex(memoryview(_ipc_table_buffer(table)))
 
 
 def arrow_table_content_hash(table: pa.Table) -> str:

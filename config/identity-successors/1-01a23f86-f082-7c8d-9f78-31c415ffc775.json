@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2c594232e2a40738129b7637683e3dbaf7986ff37dd0bc6fd17b73d0364277ad",
+   "successor": "blake3:8c8acaf6e8a4a3d83b9bf1c5c04a9f858b13d0a8a75ca6b79cdebd5a5cd9add7",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:3b95f30bc184ade75e3acccee06a7ca7ec6c2b067b42702b42491cb5f35d9cdb",
+   "successor": "blake3:b5bf370e86c7fd142bf424fa96287af42a689c8d1dfdb1ae532f61de28566063",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:aa8d4aa0dff133dfa9d0dbb40fdb60742a1229147453604d5244a3c876cd5885",
+   "successor": "blake3:69cc38a5affdc3855c9c09f5879e160593b09ec055ead0e825f5d7beb8277f52",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5714b00bd1436df006c85061c095f53b56df83abb2bfa0b73718db41cfaa8908",
+   "successor": "blake3:f932c5e2aab278e088ce31a27c4db623672249a0aa3f4b492c7fa6b37412bb78",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:31b5a2e91bb9d8ced627c4656ab580e20f8956a09627702093ac9285f80ad854",
+   "successor": "blake3:fd2a88f7a5237248326581feb2ca8337ebeb363527ebecb393599dd50c43196b",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:c45b0557ed08d3ad762a8ccbfa21baffb2cccb2692efc97b9fd0ce3e2b010a4d",
+   "successor": "blake3:7b57f8b44b5f7459d06eedd950ca61a4e1095ef711d9aa1e232cc9e4d236126b",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:914713ac8d1f7877ba049ac88c70000143e1c7c61936b39c56b38766541d1ac2",
+   "successor": "blake3:d5ace1fe6ba4a0d402207ec2a8ca5bd63b7424d5b06a780831c6412a13c3c656",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:42a01dca9262286669dba6eceeaca380eba915c8b3b349a20f2c8b7f724307e2",
+   "successor": "blake3:ee56c801dbff30a74451474920f37f2ef0327bc5048d674ed5a7af58b3b7a34a",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:6994d555d0775320dcaf7dedde81848953f0d9c86a69149ec84ce8d5109fb4f9",
+   "successor": "blake3:da69f66e17c8c7e0cf26bd8488deafec7f70515180a7760c0cef6f7869aeef9e",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:11043b306ec7d1dd154f02056a5dcb0d322986ba2c0faafc9d9c93dd842e9710",
+   "successor": "blake3:9d59fa0ebde974e6a583e9926cf36c76517d87cfec4e44bf9aaad2f9a4f269d8",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:075fa7ca63899bddf8488de5ac7e0a1ecabb2b4a30568cce58e16056ee166e3c",
+   "successor": "blake3:ce03d2310fa27e66d8494fbcc5166dc548d36ee07545f5e1d893f160d723d962",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:8a2ffb8bad1b902de8a2a2d80e9c5bbd9a02b1da7f2cdac03a3106d805a0efff",
+   "successor": "blake3:1bd40205219b97996dd2eaa728fa4df8c54f3f86e0c101e873fa024e72b68b44",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:8a2ffb8bad1b902de8a2a2d80e9c5bbd9a02b1da7f2cdac03a3106d805a0efff",
+   "successor": "blake3:1bd40205219b97996dd2eaa728fa4df8c54f3f86e0c101e873fa024e72b68b44",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:4ee4fbffd30ef13da1de7f02d0b91d0176522dc4f07a5f6557c53585d91de562",
+   "successor": "blake3:b95aee4077a9eae544fae4d46b0ef42d95fbc2da6a7a5309833ca15b6905209a",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:d7785ad8846ea457e52985fa6e55866e19e37607f8eba134d3cf66a45553636e",
+   "successor": "blake3:c800ac138f6a216c5603153d52dbf9fad5ffd1a0ba206448985af6b4e62fee3e",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d5317544af12685fbdf0369ace392a6c3342087acf671cd7e5132ef7c8abbdc1",
+   "successor": "blake3:5655b03377838cb192935850849dc7e122e5906b77afc3fc9842e100b525c1af",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:f61a8f0e288509418f7f02804aee186853759c99474419632e826b184ba8cc29",
+   "successor": "blake3:d664a56837d4408a5d810881c6363928e7dd16451d6e5480f511bfe163b9d246",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:daf456b544b35ec2fa61297682412bcbb8ad6b5b11007a24d0ffd5499a0fab5c",
+   "successor": "blake3:47194348e8443b343cd988d1da677a8725328db887c82caf1ba935abcdf1bf3e",
+   "change": "Verify control-plane records through their file seals",
+   "reason": "Stored control-plane records now carry verified seals that survive an interrupted write; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families matches, with the same file names, stored bytes, tags and refusal messages"
+  }
+ ]
+}

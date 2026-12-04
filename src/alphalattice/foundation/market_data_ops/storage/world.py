@@ -82,7 +82,6 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     membership_values,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import change_xxh3_128_hex
 
 from . import market_snapshots
 
@@ -1715,15 +1714,11 @@ def _delta(
 
 def _sector_change_mark(rows: Any) -> str:
     """Mark the typed row multiset, including every copy of a repeated row."""
-    import pyarrow as pa  # lazy: the optional data extra, only for admission
+    from alphalattice.capabilities.domain_contracts import arrow_identity  # lazy: pyarrow
 
     keys = [(name, "ascending") for name in rows.column_names]
-    ordered = rows.sort_by(keys).replace_schema_metadata(None).combine_chunks()
-    with pa.BufferOutputStream() as stream:
-        with pa.ipc.new_stream(stream, ordered.schema) as writer:
-            for batch in ordered.to_batches():
-                writer.write_batch(batch)
-        return "arrow-rows-v1:" + change_xxh3_128_hex(memoryview(stream.getvalue()))
+    ordered = rows.sort_by(keys).replace_schema_metadata(None)
+    return "arrow-rows-v1:" + arrow_identity.arrow_ipc_table_change_hash(ordered)
 
 
 def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:

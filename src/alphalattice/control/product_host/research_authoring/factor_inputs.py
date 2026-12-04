@@ -111,6 +111,7 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     is_blake3,
+    record_sealed,
 )
 from alphalattice.kernel.resources import worker_width
 from alphalattice.protocols.research_authoring.contracts import (
@@ -333,7 +334,7 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
     # A version 3 binding's sealed index, by what it holds (`market_snapshots.content_hash`): the
     # rows a reader of it reads, Feature values among them, without the engine file's padding.
     market_index_hash: str | None = Field(
-        default=None, pattern=r"^blake3:[0-9a-f]{64}$", exclude_if=lambda v: v is None
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
     outcomes: tuple[tuple[str, str], ...] | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -1468,6 +1469,7 @@ def _record_input_publication(
             staged_receipt = Path(temporary) / "receipt.json"
             staged_receipt.write_text(payload, encoding="utf-8")
             staged_receipt.rename(target)
+            record_sealed(target, identity)
     if claim is not None:
         claim(updated)
 

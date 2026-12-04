@@ -34,7 +34,12 @@ from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.environment import held_offline
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    publish_keyed_file,
+    read_keyed_file,
+)
 from alphalattice.protocols.actor_execution.contracts import (
     ActorKind,
     ActorSubmissionBinding,
@@ -210,16 +215,13 @@ class ResearchProgramStore:
         if program.program_hash not in known:
             index = self._root / "by-document" / f"{blake3_filename(document_hash)}.json"
             index.parent.mkdir(parents=True, exist_ok=True)
-            staged = index.with_name(f".{index.name}.{uuid4().hex}.tmp")
-            staged.write_bytes(
-                _canonical_bytes(
-                    {
-                        "document_hash": document_hash,
-                        "program_hashes": [*known, program.program_hash],
-                    }
-                )
+            body = _canonical_bytes(
+                {
+                    "document_hash": document_hash,
+                    "program_hashes": [*known, program.program_hash],
+                }
             )
-            os.replace(staged, index)
+            publish_keyed_file(index, body)
 
     def recorded_for(self, document_hash: str) -> tuple[str, ...]:
         """The Programs a document sealed, oldest first, as its index names them.
@@ -238,7 +240,7 @@ class ResearchProgramStore:
         if not index.is_file():
             return ()
         try:
-            payload = json.loads(index.read_text(encoding="utf-8"))
+            payload = read_keyed_file(index, lambda body: json.loads(body.decode("utf-8")))
         except ValueError as error:
             raise AuthoringError("research_authoring.program_index_invalid") from error
         hashes = payload.get("program_hashes") if isinstance(payload, dict) else None

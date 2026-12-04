@@ -36,6 +36,7 @@
   ["workspace", "staging/*", "workspace_runtime: stage scratch", "scratch"],
   ["workspace", "held-state/*", "product_host.storage.backup: a restore's staged state", "workspace files"],
   ["workspace", "research-inputs/*", "foundation.data_layer.inputs: the workspace's bindings", "workspace files"],
+  ["workspace", "research-programs/by-document/*", "research_program.authoring.workflow: document-to-Program index and its file seal", "workspace files"],
   ["workspace", "runtime/artifacts/alternative-evidence/*", "evidence.alternative_evidence.publication: evidence records (artifacts.py:95); content-addressed, kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/portfolio-strategy-lab/advancement/*", "investment.portfolio_strategy_lab.publication: research update records (advancement_ledger.py:51); kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/portfolio-strategy-lab/public/*", "investment.portfolio_strategy_lab.publication: the portfolio ledger (portfolio_ledger.py:120); kept with the workspace", "workspace files"],

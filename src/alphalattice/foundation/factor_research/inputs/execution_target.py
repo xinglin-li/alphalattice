@@ -12,6 +12,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_ipc_table_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
@@ -31,7 +32,7 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     verify_execution_outcome_method_seal_marker,
 )
 from alphalattice.foundation.factor_research.programs.sealed import seal_contract
-from alphalattice.kernel.identity import BLAKE3_PATTERN, integrity_blake3, tagged_blake3
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -344,13 +345,6 @@ def _as_float64(column: pa.ChunkedArray) -> FloatArray:
     return cast(FloatArray, values)
 
 
-def _table_content_hash(table: pa.Table) -> str:
-    sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, table.schema) as writer:
-        writer.write_table(table.combine_chunks())
-    return tagged_blake3(integrity_blake3(sink.getvalue().to_pybytes()))
-
-
 def _ordered_source(source: pa.Table) -> pa.Table:
     missing = sorted(_REQUIRED_COLUMNS - set(source.schema.names))
     if missing:
@@ -658,7 +652,7 @@ def compile_factor_target_surface(
         formation_count=len(formations),
         listing_count=len(listings),
         row_count=target_table.num_rows,
-        table_content_hash=_table_content_hash(target_table),
+        table_content_hash=arrow_ipc_table_digest(target_table),
     )
     return FactorTargetSurface(table=target_table, manifest=manifest, quality=quality)
 
