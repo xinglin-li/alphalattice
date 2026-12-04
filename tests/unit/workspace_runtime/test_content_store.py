@@ -443,3 +443,64 @@ def test_a_named_model_body_seals_the_bytes_one_verified_read_compared(
         store.publish_model(
             category="plans", value=value, identity_field="content_hash", record_seal=True
         )
+
+
+def _published_chunk(tmp_path: Path, monkeypatch) -> tuple[Path, list[bool]]:
+    """A chunk written in a file scope, every BLAKE3 hash of a body counted from here."""
+    from alphalattice.foundation.data_layer import panel_storage
+
+    hashed: list[bool] = []
+    for name in ("integrity_blake3", "integrity_blake3_stream"):
+        hasher = getattr(file_facts, name)
+        monkeypatch.setattr(
+            file_facts, name, lambda *a, h=hasher, **k: (hashed.append(True), h(*a, **k))[1]
+        )
+    target = tmp_path / "chunks" / "part.parquet"
+    rows = pa.table({"v": [1, 2]})
+    panel_storage.publish_panel_chunk_file(target, rows, content_hash="chunk", metadata={})
+    return target, hashed
+
+
+@pytest.mark.proves("workspace_runtime.a_published_body_is_proved_once_per_scope")
+def test_a_published_body_is_hashed_once_across_its_links_and_reads(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A chunk sealed as it is written, named again by three links and read back as a manifest
+    does, is hashed once in its scope: a link moves only its change time."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+    from alphalattice.foundation.data_layer import panel_storage, root
+
+    facts.keep_file_facts(tmp_path)
+    try:
+        with facts.verified_file_scope(fresh=True):
+            target, hashed = _published_chunk(tmp_path, monkeypatch)
+            digest = facts.verified_file_digest(target)
+            for name in ("a", "b", "c"):
+                link = tmp_path / name / target.name
+                root.link_body(target, link, verify=lambda p: facts.verified_file_digest(p))
+                assert facts.verified_file_digest(link) == digest
+            panel_storage.open_panel_chunk_file(target, "chunk")
+            assert facts.verified_file_digest(target) == digest
+            assert len(hashed) == 1  # its writer's, as it wrote the bytes
+    finally:
+        facts.release_file_facts(tmp_path)
+
+
+@pytest.mark.proves("workspace_runtime.a_published_body_is_proved_once_per_scope")
+def test_a_published_body_edited_in_place_is_proved_cold(tmp_path: Path, monkeypatch) -> None:
+    """An in-place edit that moves a published body's modification time is hashed again, and the
+    digest read is that of its new bytes."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    facts.keep_file_facts(tmp_path)
+    try:
+        with facts.verified_file_scope(fresh=True):
+            target, hashed = _published_chunk(tmp_path, monkeypatch)
+            stat = target.stat()
+            with target.open("r+b") as handle:  # same size, another byte
+                handle.write(b"Q")
+            os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            assert facts.verified_file_digest(target) == _named(target.read_bytes())
+            assert len(hashed) == 2
+    finally:
+        facts.release_file_facts(tmp_path)

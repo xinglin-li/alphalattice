@@ -31,6 +31,7 @@ from ._digests import (
 from .file_facts import (
     RACY_SECONDS,
     FileDigestTrust,
+    PublishedProof,
     Sealed,
     SealingOutput,
     SealRead,
@@ -63,6 +64,7 @@ __all__ = [
     "Blake3Digest",
     "FileDigestTrust",
     "IdentityPort",
+    "PublishedProof",
     "SealRead",
     "Sealed",
     "SealingOutput",

@@ -4646,6 +4646,12 @@
         "decided": "2026-11-15: the excess is the coverage of the second file-system rule; keep every check"
       }
     },
+    "workspace_runtime.a_published_body_is_proved_once_per_scope": {
+      "description": "If each link or reread of a body published moments ago hashed it again, a stage naming one chunk in many listings would hash it once per name.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.a_workspace_connection_asks_no_catalog_for_the_digest": {
       "description": "If a workspace connection asked DuckDB's function catalog before every digest statement, each availability write would pay a catalog scan of tens of milliseconds for a function its instance installed at open.",
       "owner": "alphalattice.control.workspace_runtime",

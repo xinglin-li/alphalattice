@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 
 CALENDAR_SCHEMA_VERSION: Final = "calendar-schedule-v1"
 SUPPORTED_CALENDARS: Final = frozenset({"XNYS", "XNAS"})
@@ -139,15 +140,15 @@ class CalendarSchedule:
         return tuple(parts)
 
 
-_CALENDAR_READS: ContextVar[dict[tuple[str, ...], CalendarSchedule] | None] = ContextVar(
+_CALENDAR_READS: ContextVar[BoundedMemo[tuple[str, ...], CalendarSchedule] | None] = ContextVar(
     "calendar_reads", default=None
 )
 
 
 @contextmanager
 def calendar_read_scope() -> Iterator[None]:
-    """Hold exchange clocks for the overlapping reads of one plan."""
-    token = _CALENDAR_READS.set({})
+    """Hold one range for each NYSE, Nasdaq or joint exchange set in a plan."""
+    token = _CALENDAR_READS.set(BoundedMemo(capacity=3))
     try:
         yield
     finally:
@@ -155,7 +156,7 @@ def calendar_read_scope() -> Iterator[None]:
 
 
 def _held_calendar(
-    held: dict[tuple[str, ...], CalendarSchedule],
+    held: BoundedMemo[tuple[str, ...], CalendarSchedule],
     calendar_ids: tuple[str, ...],
     *,
     start: date,

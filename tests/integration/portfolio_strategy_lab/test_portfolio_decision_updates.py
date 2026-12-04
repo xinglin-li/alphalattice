@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
@@ -861,11 +862,13 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         prior_raw_market_hash=prior.content_hash,
     )
     load = store.content.load_model
-    part_reads = []
+    part_reads, heads = [], []  # a snapshot opened cold reads its head
 
     def counted(**query):
         if query["category"] == "decision-observation-parts":
             part_reads.append(query["content_hash"])
+        elif query["category"] == "decision-observation-heads":
+            heads.append(query["content_hash"])
         return load(**query)
 
     monkeypatch.setattr(store.content, "load_model", counted)
@@ -881,6 +884,23 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         app._observed(plan)
     removed.write_bytes(body)
     assert app._observed(plan) == issued
+
+    # One Task's scope takes the snapshot it verified last by its hash; another hash is cold.
+    # A concurrent request on its own thread, a readback, loads cold: it neither inherits the
+    # Task's snapshot nor replaces it.
+    heads.clear()
+    with store.task_observation_reads(), ThreadPoolExecutor(1) as request:
+        for value in (issued, issued, raw, raw, issued):
+            assert store.load_decision_observation(value.content_hash) == value
+        assert request.submit(store.load_decision_observation, raw.content_hash).result() == raw
+        removed.unlink()
+        with pytest.raises(ValueError, match="artifact_missing"):
+            request.submit(store.load_decision_observation, issued.content_hash).result()
+        assert store.load_decision_observation(issued.content_hash) == issued
+    assert len(heads) == 5 and heads[0] == heads[2] == heads[4] != heads[1] == heads[3], heads
+    with pytest.raises(ValueError, match="artifact_missing"):  # released: the next load is cold
+        store.load_decision_observation(issued.content_hash)
+    removed.write_bytes(body)
 
 
 @pytest.mark.parametrize("parts", [False, True], ids=["one-model-file", "observation-parts"])

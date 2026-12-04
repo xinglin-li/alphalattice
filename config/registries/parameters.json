@@ -11546,6 +11546,11 @@
 "count": 1,
 "description": "Convert a document's availability time from seconds to the store's microsecond known time."
 },
+"src/alphalattice/capabilities/data/calendar.py::capacity::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The request-local calendar memo keeps one range for each of the three supported NYSE, Nasdaq and joint exchange sets."
+},
 "src/alphalattice/capabilities/data/quality.py::EXTREME_MOVE_THRESHOLD::0.5": {
 "class": "METHOD",
 "count": 1,

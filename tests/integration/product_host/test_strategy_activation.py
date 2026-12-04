@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import json
 import time
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import Context
@@ -29,6 +30,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
+from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -724,11 +726,24 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
         book = request(historical["next_requests"]["run"])
         assert "task_id" in book, book
         expect_settled(book)
-        activated = request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]})
-        assert activated["status"] == "ACTIVATED", activated
-        first_update = activated["update"]
-        assert first_update["plan"]["status"] == "PLANNED", first_update
-        expect_settled(first_update["run"])
+        loads: Counter[str] = Counter()  # each sealed market-inputs snapshot opened cold
+        read = ContentAddressedStore.load_model
+
+        def counted(store, **query):
+            heads = query["category"] == "decision-observation-heads"
+            if heads and store.root.name == "advancement":  # the Task's own ledger, a cold open
+                loads[query["content_hash"]] += 1
+            return read(store, **query)
+
+        with monkeypatch.context() as counting:
+            counting.setattr(ContentAddressedStore, "load_model", counted)
+            activated = request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]})
+            assert activated["status"] == "ACTIVATED", activated
+            first_update = activated["update"]
+            assert first_update["plan"]["status"] == "PLANNED", first_update
+            expect_settled(first_update["run"])
+        # Its stages and input checks take the snapshot it sealed as verified once.
+        assert loads and max(loads.values()) == 1, loads
 
         updates = operations.research_updates
         assert updates is not None

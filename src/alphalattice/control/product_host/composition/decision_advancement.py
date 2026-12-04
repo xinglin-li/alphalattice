@@ -1174,7 +1174,9 @@ class DecisionAdvancementApplication:
         """
         task = self.session.task_control_registry.task(task_id)
         self._plan_of(task)
-        self.session.execute_admitted(task, self, self.clock, expected_task_hash)
+        # Its stages take the market snapshot it sealed once verified, until this run returns.
+        with self.ledger.task_observation_reads():
+            self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Describe structural plan/schema, checkpoint and framework execution compatibility.

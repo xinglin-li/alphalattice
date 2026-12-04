@@ -40,6 +40,25 @@
       },
       "description": "Keeps a settled observation within its request or Task stage for which it was taken."
     },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._PUBLISHED_BODIES::request-published-bodies": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_PUBLISHED_BODIES"
+      ],
+      "definition_line": 104,
+      "key": "a published body's file identity (device, file), or its normalized absolute name before its first read, within one request or Task stage",
+      "dependency_coverage": "Each identity holds the size and modification time its digest was sealed or proved at; a published body is never rewritten in place",
+      "invalidation_rule": "the body's size or modification time changes, a new file is published by rename, or the scope ends",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "request",
+      "eviction": "LRU at capacity; scope exit",
+      "safe_to_drop": "Yes: the next read hashes the body once more",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _PUBLISHED_BODIES in its owner"
+      },
+      "description": "Keeps a published body's first proof within its request or Task stage, so its links and rereads there take it."
+    },
     "src/alphalattice/interface/local_application/thin_cli.py::_build::process-host-build": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [

@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:d05a04b9f9f84cd1eef22b5d3017344af6171376ea6e735a43a9f4f8a7fac5ec",
+   "successor": "blake3:0044f180fa42893ad73756704f2ab27f2c60ac9b51400840e3f016fce00470a7",
+   "change": "Factor input sealing confirms each source by its path once",
+   "reason": "Source fingerprint only: the seal's by-path confirmation moved from the pre-staging pass to the final pass and the kept branch; every digest, binding and refusal is unchanged."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:50890b43a0957f962f2f6da3cf4bd5e7b4c12f559a19a5f93db8f5c1e9cac32e",
+   "successor": "blake3:f5d3b97e32143e9cc69512c1c04a3d5acdf3e3d9124bc66d87b47fdb88fdfde4",
+   "change": "Factor input sealing confirms each source by its path once",
+   "reason": "Source fingerprint only: the seal's by-path confirmation moved from the pre-staging pass to the final pass and the kept branch; every digest, binding and refusal is unchanged."
+  }
+ ]
+}

@@ -63,6 +63,7 @@ from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
+    PublishedProof,
     Sealed,
     SealingOutput,
     SealRead,
@@ -99,6 +100,9 @@ _FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = Contex
 """Open inside ``full_content_proof()``: what a proof has shown, shared by its reads."""
 _FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
     "verified_file_observations", default=None
+)
+_PUBLISHED_BODIES: ContextVar[BoundedMemo[object, PublishedProof] | None] = ContextVar(
+    "verified_published_bodies", default=None
 )
 
 type _BodyKey = tuple[object, ...]
@@ -331,6 +335,7 @@ _DIGEST_TRUST = FileDigestTrust(
     time_ns=lambda: wall_time_ns(),
     trusting=file_trust,
     observations=_FILE_OBSERVATIONS.get,
+    published=_PUBLISHED_BODIES.get,
 )
 
 
@@ -725,17 +730,21 @@ def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
         yield
         return
     observations: BoundedMemo[str, Stamp] = BoundedMemo()
+    published: BoundedMemo[object, PublishedProof] = BoundedMemo()
     bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
         capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
     )
     token = _FILE_OBSERVATIONS.set(observations)
+    published_token = _PUBLISHED_BODIES.set(published)
     body_token = _BODY_PROOFS.set(bodies)
     try:
         yield
     finally:
         _BODY_PROOFS.reset(body_token)
+        _PUBLISHED_BODIES.reset(published_token)
         _FILE_OBSERVATIONS.reset(token)
         bodies.close()
+        published.close()
         observations.close()
 
 
@@ -783,11 +792,19 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
         return False
 
 
-def record_sealed_file(path: Path, sealed: Sealed) -> str:
+def record_sealed_file(path: Path, sealed: Sealed, *, published: bool = False) -> str:
     """Record, as its writer after the durable rename, that `path` now holds the bytes it wrote
     into its private file (``SealingOutput``, ``seal_bytes``), so no read hashes them again while
-    the file's stamp holds; the digest, with no read."""
-    return _DIGEST_TRUST.written(path, sealed)
+    the file's stamp holds; the digest, with no read. A `published` body, placed by its owner's
+    publish path, is also named for the scope (``published_body``)."""
+    return _DIGEST_TRUST.written(path, sealed, published=published)
+
+
+def published_body(path: Path) -> None:
+    """Name the file now at `path`, placed or named again by the data layer's publish or link path
+    (whose law forbids an in-place rewrite), a published body for this file scope: its first proof
+    answers every later read of it while its size and modification time hold, with no hash."""
+    _DIGEST_TRUST.published_body(path)
 
 
 def write_sealed_file(

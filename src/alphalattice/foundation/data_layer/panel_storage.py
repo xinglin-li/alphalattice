@@ -194,7 +194,7 @@ def publish_panel_chunk_file(
         with staged.open("r+b") as handle:
             os.fsync(handle.fileno())
         os.replace(staged, target)
-        record_sealed_file(target, sealed)
+        record_sealed_file(target, sealed, published=True)  # a content-addressed body
     finally:
         staged.unlink(missing_ok=True)
     return merged

@@ -406,6 +406,15 @@ class TrustStore(Protocol):
         """A new entry, for the composer to keep beyond this process when its root is kept."""
 
 
+type PublishedProof = tuple[int, int, str | None] | None
+"""Under a published body's identity, its size and modification time and the digest proved at
+them; under a published name not yet read, None."""
+
+
+def _name(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
 class FileDigestTrust:
     """The one record of each file's BLAKE3: taken once after its write and trusted until its
     stamp changes.
@@ -428,14 +437,17 @@ class FileDigestTrust:
         time_ns: Callable[[], int],
         trusting: Callable[[], bool],
         observations: Callable[[], MutableMapping[str, Stamp] | None] = lambda: None,
+        published: Callable[[], MutableMapping[object, PublishedProof] | None] = (lambda: None),
     ) -> None:
-        """Bind the record's store, lock, measurement, clock and switch."""
+        """Bind the record's store, lock, measurement, clock and switch, and the scope's proofs of
+        published bodies (``published_body``)."""
         self._store = store
         self._lock = lock
         self._span = span
         self._time_ns = time_ns
         self._trusting = trusting
         self._observations = observations
+        self._published = published
         self._digest_locks: weakref.WeakValueDictionary[str, LockType] = (
             weakref.WeakValueDictionary()
         )
@@ -681,6 +693,9 @@ class FileDigestTrust:
         settled = self._settled(before)
         trusting = self._trusting()
         entries, key = self._store.place(path)
+        published = self._published() if trusting and before[1] else None
+        body = None if published is None else published.get((before[0], before[1]))
+        named = published is not None and (body is not None or _name(path) in published)
         if trusting:
             with self._lock:
                 held = entries.get(key)
@@ -693,6 +708,11 @@ class FileDigestTrust:
                         with self._span("hash", "file_digest"):
                             return tagged_blake3(integrity_blake3(kept[-1])), False
                 return held.digest, True
+            if body is not None and body[2] is not None and body[:2] == before[2:4]:
+                if kept is not None:  # a published body is never rewritten in place
+                    handle.seek(0)
+                    kept.append(handle.read())
+                return body[2], False
             with self._span("hash", "file_digest"):
                 digest = whole_digest(handle, kept)
         else:
@@ -705,6 +725,8 @@ class FileDigestTrust:
             with self._span("verify", "file_stamp_unavailable"):
                 pass
             return digest, False
+        if published is not None and named and before == after:
+            published[(before[0], before[1])] = (before[2], before[3], digest)
         if before == after and settled:
             if trusting:
                 self._keep(path, entries, key, TrustEntry(after, digest, whole_file=True))
@@ -722,9 +744,11 @@ class FileDigestTrust:
         sealed: Sealed,
         *,
         model_seal: tuple[str, str] | None = None,
+        published: bool = False,
     ) -> str:
         """Record, as its writer after the durable rename, the digest it took of the bytes it
-        wrote (``SealingOutput``), and return it: no read.
+        wrote (``SealingOutput``), and return it: no read. A `published` body is also named for
+        the scope (``published_body``).
 
         The writer's private file was stamped once closed. The name now holds those bytes while
         it is the same file (device and identity), with the same size and modification time: a
@@ -750,7 +774,26 @@ class FileDigestTrust:
             key,
             TrustEntry(stamp, sealed.digest, whole_file=True, model_seal=model_seal),
         )
+        if published:
+            self.published_body(path, sealed.digest, stamp=stamp)
         return sealed.digest
+
+    def published_body(
+        self, path: Path, digest: str | None = None, *, stamp: Stamp | None = None
+    ) -> None:
+        """Name the file at `path` a published body for this scope: one its owner placed by rename
+        or link, whose law forbids an in-place rewrite. Until the scope ends its identity (device,
+        file, size, modification time) answers the digest its writer sealed (`digest`, at the
+        `stamp` it holds) or its name's first read proved, with no hash. A link moves only its
+        change time, which says nothing of its bytes; a new file by rename, or a changed size or
+        time, is proved cold."""
+        published = self._published() if self._trusting() else None
+        if published is None:
+            return
+        if stamp is None:  # no stamp in hand: the name's first read proves it, with no extra open
+            published[_name(path)] = None
+        elif stamp[1]:
+            published[(stamp[0], stamp[1])] = (stamp[2], stamp[3], digest)
 
     def sealed(
         self,

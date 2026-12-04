@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
@@ -2813,7 +2814,27 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     # the same body and the Panel reader refuses the changed chunk before
     # anything is kept; across volumes the kept body is its own file, and the
     # kept check refuses it.
-    binding = bind_factor_inputs(**bind)
+    # Each source is confirmed by its path once per binding, staged or kept: on Windows that
+    # confirmation reads the file's change stamp, the census's stamp open. The database is
+    # confirmed before staging, for its recorded fact, and again by the final pass.
+    stamped: Counter[str] = Counter()
+    stamp = owner.FileDigestTrust.stamp
+    once = {1} if os.name == "nt" else set()
+
+    def counted(path, *, handle=None):
+        plain = Path(str(path).removeprefix("\\\\?\\"))
+        if handle is None and plain.is_relative_to(source):
+            stamped[plain.relative_to(source).as_posix()] += 1
+        return stamp(path, handle=handle)
+
+    with monkeypatch.context() as counting:
+        counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
+        binding = bind_factor_inputs(**bind)
+        database = stamped.pop("market-data.duckdb", 0)
+        assert (set(stamped.values()), database) == (once, 2 * len(once)), stamped
+        stamped.clear()
+        assert bind_factor_inputs(**bind) == binding  # kept: its first proof, confirmed once
+        assert set(stamped.values()) == once, stamped
     enhanced = read_factor_bundle(workspace, binding.binding_hash)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
     kept = next(view.rglob("*.parquet"))

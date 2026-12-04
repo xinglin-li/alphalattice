@@ -1,0 +1,209 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:b9437ac21510dd1622dc315bcd6a3fb31eb0496a0bf010417c6ef52a4267f362",
+   "successor": "blake3:5e99d301239b5f18afdc8ce2c015cbfa2bf67938d4f16195f505d54a708da854",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:98e1c5a4bae5002cf555dd67714bf13196f6c997cf360dc509d1ab57374ea827",
+   "successor": "blake3:c3f2519368bf8d8f6a84cb547f6ec7a543217ab9ebb5ac183bbb5d291d82305c",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:de9adc91e1bcab9e2213ff73eff380030965ab66c4ae69aeaf69e5f3f2d827bf",
+   "successor": "blake3:414d94b7d4e40d9a1b349e62f37a932a0fd71eb4fbf1ab62717fa0d7f0d9c075",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:0172790acdd3f73128f52db769eb0926eb0d251ef1853332842ff117a8e9612c",
+   "successor": "blake3:1e41e4ac0a197a450908cc411c5369af3af587916872cc180d390381e3fb9607",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:52ca0147ebaf1e906fca7f2d832ea2451afc6a227d0f1b2deab67088b753e481",
+   "successor": "blake3:1d3f70921a15ef3fd3a6a737929c96e067bd124dd4eed5181ca6a48c9170cdbe",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:3757bc5417a8d5d9cc340e161ca0b0d64ca59065401c63d40fad6035301f2fbb",
+   "successor": "blake3:f33a410279433e5e81c41475aa792da354956bbaa735960305d3ca9816e03e95",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:b24874386671da00a51bbb093da957854d931ceb94a9de69c4cb827505009db5",
+   "successor": "blake3:41604b41bf859d82ab44d0bef6765de1a74e49a83e0617255d7eed99a7c0474a",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:c3dc1a435a057b3210fc5fce49e02742009bc0dfe9546b6979e7483f06425fef",
+   "successor": "blake3:6fcb2e6b1ba909c4c96565cfaf29aa325c649be84375958defcdfe78e8b81701",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:88ca616d291f1194ce553a4bba90c93ac0f4bdf6ca31614b1ddb2b2bb4be303f",
+   "successor": "blake3:ba065cf3418a722c02fafc267527b58ca9b4d021566263aa90434861421b49c0",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:fabc1dccf790c848faa7c5152755a7e973357e802c2d0752ba4fa3aaa88a7b4d",
+   "successor": "blake3:a2a1240b021c6508d3cfe49869aa2562a642f9e48b640c9c97b902ab4cbc9e9d",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:03ecfabcdce491749b08031458a7950bfc73809b38836145489b840043b7826b",
+   "successor": "blake3:57634f9384c5ea77aa781288e5e3e4a990300536054d6a25fa13747d4ddb3d0b",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5788ecb521f4ea4442288c3451bb0e5695dda4b391cd83819276e0d33011087e",
+   "successor": "blake3:77206e90de94873a0d85bf82c6678351bf4cd32621c05ead884ff28e37e5ea08",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:43a35c4272bcb6f3d01eda61ccb119aab6f5395c039f61dc1f612c2e7058c46c",
+   "successor": "blake3:6783db71d2867a428992322bf61692546873f5752539bc55c2284260580418aa",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:5aa803a582c1ee0e1188979828162310e438851a5c2d9ceb953ec628df7ff216",
+   "successor": "blake3:3de45e5b78fc1e3923b5e82a8c14cbc6eb8e8dc38a89f7f2f436dae5db7723dc",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:0c83cabefe32eb830d94bda558bc0a04a3a75c98c1f571bf5b36642b0626ca9a",
+   "successor": "blake3:4074a3d1ee129de082764e9dacfc5d15d0a9fe1133760526e68e64cea8751747",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:05bb1ddc1de26faca23df7b05d3528234217e5adf52f1aef869f601e7d2cf007",
+   "successor": "blake3:df4c02a2fa458059e542455e57e0b484c47eade2042cd7a27269e2298b74820d",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:65e422cc3f54b1e2986c59a1e9ccf439a3e3ea8148326a7ae974d1ef1fb7728b",
+   "successor": "blake3:f33cf16474f975f22d87fcdf0a2b0076a30e19e1b1eb6240afe19bec96d9592c",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0044f180fa42893ad73756704f2ab27f2c60ac9b51400840e3f016fce00470a7",
+   "successor": "blake3:603371bc456cb93d9aa88f97b640279450a0fbb14a95fe26e33c5a419f2bdcb5",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:173d95c30a6d9a5a6fbd3281e59ed43ade9d0fe12de5958a2c6ac4358c6384c9",
+   "successor": "blake3:c951d843bfc6f87d750d7cf3ded984b97f8a295b72f28ab94ca8610dccca398e",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:28be74d64052db71aeaf24cea62307d1feea00b5ec767c4e16edd934001b9ccd",
+   "successor": "blake3:2fedac3baee02adb8cdc7db0b04bec437af3f3d293d52282ad026f6239d2eea6",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a0db9cff3d1295319e6da927ba50f4b3c585781cea9d740bd5f108ce898e406f",
+   "successor": "blake3:36e074b32234783083690711b6a92e01a64706ae18e1700e3e3198f7416ead3b",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f5d3b97e32143e9cc69512c1c04a3d5acdf3e3d9124bc66d87b47fdb88fdfde4",
+   "successor": "blake3:955da1773a6191e3c1e0eb3cea752d21750492569028e7f7cac6a0295acee028",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:74cff06882e4520304406f06137fae36ee5eb1863ff8ab7c24077cedce6393cc",
+   "successor": "blake3:e60f248e62cd2d1ce97253334337c294f346e142c4150f1c9134932cb3c46df1",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:74cff06882e4520304406f06137fae36ee5eb1863ff8ab7c24077cedce6393cc",
+   "successor": "blake3:e60f248e62cd2d1ce97253334337c294f346e142c4150f1c9134932cb3c46df1",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:e73bb429a8d8e528abc22233e5c47bddde762acad487364449a62b7cc1c0ed89",
+   "successor": "blake3:384a70bd959c5b4622133f94db3ce548a384903f477888418eda1ed2b6c35378",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:322606a0f334c101bc92b99d467304dbb7d8e5eae65ecb70642f60d72827db9d",
+   "successor": "blake3:3ef240eeeecec79c01dcc23fc2ba7c2a9303ca2ea16093fd3dfac567d38aea17",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:ccb9bc528623463f51e27e06ff9f72ebca8163dab5d0a737780551384e6a8874",
+   "successor": "blake3:e412d93e5c58951b69e3c198aef39987884131d09ec5a09acfe9cd5d31c8a8ef",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:6fda90b96a40765c23f80da50ff0544cd881809dece3d7d324a10eed60a28815",
+   "successor": "blake3:b5101b56d0b819528a876b3c5fdda72242f5039a2ce3f874076b940f96a8eca5",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:70ed0fa7f3ec777da254b24a65da104eb6c55b654f02087c3ad1b6dec43a84c9",
+   "successor": "blake3:65c7244e2208a8fe2ddf924ac03d558a4156920a611f0147d3c8f5ba4afc4adb",
+   "change": "Bound request calendar reads to three exchange sets",
+   "reason": "Source fingerprint only: the request calendar memo became a BoundedMemo of three exchange sets; each set still replaces its one held range, and the Arrow schedules, cutoff results and schedule hashes are unchanged."
+  }
+ ]
+}

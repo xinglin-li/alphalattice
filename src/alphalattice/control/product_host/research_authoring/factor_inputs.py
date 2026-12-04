@@ -1045,7 +1045,15 @@ def _seal_factor_inputs(
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]
     index_stat = index.stat() if index_hash is not None else None
-    source_digests = file_digests(sources.values())
+    # Only the database is confirmed by its path now: its digest is recorded below. Every other
+    # source is confirmed once, after its proof is used: by the final pass when staged, or by
+    # this proof when the binding is kept.
+    ordered = tuple(dict.fromkeys(sources.values()))
+    with storage.outside(*ordered):
+        source_proofs = _read_file_proofs(ordered)
+        if not _file_proofs_match_paths({index: source_proofs[index]}):
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+    source_digests = _proved_digests(source_proofs)
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]
     if index_hash is not None:
@@ -1109,6 +1117,10 @@ def _seal_factor_inputs(
     needs_logical = include_alpha_handoff and not has_logical_files
     if kept and not needs_logical:
         read_factor_bundle(workspace, bundle.binding_hash)
+        deferred = {path: proof for path, proof in source_proofs.items() if path != index}
+        with storage.outside(*deferred):
+            if not _file_proofs_match_paths(deferred):
+                raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     else:
         MarketDataRepository(source).load_universe_manifest_revision(universe)
         links_available = False

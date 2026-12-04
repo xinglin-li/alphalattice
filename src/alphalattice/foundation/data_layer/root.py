@@ -33,7 +33,10 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
 from alphalattice.capabilities.domain_contracts.project_layout import installation
-from alphalattice.control.workspace_runtime.verified_facts import record_sealed_file
+from alphalattice.control.workspace_runtime.verified_facts import (
+    published_body,
+    record_sealed_file,
+)
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
@@ -246,7 +249,8 @@ def publish_body(
     """Publish a staged body or generation. A log writer syncs before it records the body. A body
     its writer hashed as it wrote it (`sealed`: ``SealingOutput``, ``seal_bytes``) is recorded
     under that digest once named, so no read hashes it again; a copy, a link, a database or a
-    generation folder is published with none."""
+    generation folder is published with none. A body is named a published body for the file
+    scope, never rewritten in place, so its first proof answers its later reads there."""
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -255,7 +259,9 @@ def publish_body(
         os.rename(staged, target)
     fsync_directory(target.parent)
     if sealed is not None:
-        record_sealed_file(target, sealed)
+        record_sealed_file(target, sealed, published=True)
+    elif manifest is None:
+        published_body(target)
 
 
 def stage_body_copy(
@@ -310,11 +316,13 @@ def link_body(
         return True
     with written:
         staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+        published_body(source)  # the link names the same published file: one proof answers both
         try:
             os.link(source, staged)
         except OSError:  # another volume, or a file system without links
             copy_body(source, target, verify=verify)
             return True
+        published_body(staged)
         try:
             if verify is not None:
                 verify(staged)

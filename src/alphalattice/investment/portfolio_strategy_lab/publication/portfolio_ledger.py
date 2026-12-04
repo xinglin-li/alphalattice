@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -45,6 +46,12 @@ if TYPE_CHECKING:
     from alphalattice.investment.portfolio_strategy_lab.publication.rolling_history import (
         RollingReportHead,
     )
+
+
+_TASK_READ: ContextVar[tuple[object, Callable[[str], LocalQAMarketSnapshot]] | None] = ContextVar(
+    "portfolio_task_observation_read", default=None
+)
+"""The running Task's store and its verified snapshot read, bound by `task_observation_reads`."""
 
 
 class PortfolioLedgerStoreError(ValueError):
@@ -212,25 +219,58 @@ class ObservationStore:
         return tuple(uris)
 
     def load_decision_observation(self, content_hash: str) -> LocalQAMarketSnapshot:
-        """Reopen a complete, identity-checked source from legacy JSON or shared parts."""
+        """Reopen a complete, identity-checked source from legacy JSON or shared parts.
+
+        Inside a Task's `task_observation_reads` on this store, the snapshot that Task verified
+        last is taken by its content hash; any other hash is a cold load, as outside one.
+        """
+        bound = _TASK_READ.get()
+        if bound is not None and bound[0] is self:
+            return bound[1](content_hash)
         return self._load_decision_observation(content_hash, {})
 
     @contextmanager
-    def decision_observation_reads(self) -> Iterator[Callable[[str], LocalQAMarketSnapshot]]:
-        """Carry already proved parts and snapshots through one observation comparison."""
+    def decision_observation_reads(
+        self, *, last: bool = False
+    ) -> Iterator[Callable[[str], LocalQAMarketSnapshot]]:
+        """Carry already proved parts and snapshots through one observation comparison.
+
+        With `last`, only the last snapshot read is carried, without its parts: a cold load of
+        another hash replaces it, so one snapshot at most is held.
+        """
         parts: dict[str, list[object]] = {}
         snapshots: dict[str, LocalQAMarketSnapshot] = {}
 
         def read(content_hash: str) -> LocalQAMarketSnapshot:
-            if content_hash not in snapshots:
-                snapshots[content_hash] = self._load_decision_observation(content_hash, parts)
-            return snapshots[content_hash]
+            held = snapshots.get(content_hash)
+            if held is None:
+                if last:
+                    snapshots.clear()
+                held = self._load_decision_observation(content_hash, {} if last else parts)
+                snapshots[content_hash] = held
+            return held
 
         try:
             yield read
         finally:
             parts.clear()
             snapshots.clear()
+
+    @contextmanager
+    def task_observation_reads(self) -> Iterator[None]:
+        """Carry one Task's verified snapshot through its stages in this process.
+
+        The read is bound to the running Task's context, whose stages run on its thread, and to
+        this store. `load_decision_observation` takes it by its content hash until the Task's run
+        returns, when it is released. A concurrent request on another thread, or another store,
+        neither takes nor replaces it, and a Task resumed in another process verifies it again.
+        """
+        with self.decision_observation_reads(last=True) as read:
+            token = _TASK_READ.set((self, read))
+            try:
+                yield
+            finally:
+                _TASK_READ.reset(token)
 
     def _load_decision_observation(
         self, content_hash: str, proved_parts: dict[str, list[object]]
