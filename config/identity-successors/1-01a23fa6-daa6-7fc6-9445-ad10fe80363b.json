@@ -1,0 +1,209 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:03e4e3fd46831e806305873a6eb23030cc6d329736e311290a4a9475281f537d",
+   "successor": "blake3:e0ebcd110df2b95a2079e38ec117e06cc9910c8c0115f8215b296c9dc8de8544",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8c8acaf6e8a4a3d83b9bf1c5c04a9f858b13d0a8a75ca6b79cdebd5a5cd9add7",
+   "successor": "blake3:e68d881f6ca8db3b62fcc3b1f3c9b9302df5b077f4afbf611977e429487093e5",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:b5bf370e86c7fd142bf424fa96287af42a689c8d1dfdb1ae532f61de28566063",
+   "successor": "blake3:2aa2d0fcdedc77af236bc95121bd4cbb794244395382773cd15a168ac3df6eb6",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:192e4fa5e42f1a913d04a573a1d9973571f704329a9fdfffad7ff851b106d2b9",
+   "successor": "blake3:149a0d58d6dd1a41920e6c423ec083df020c2d1a1dfed563a1a2bd54e8f759f8",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:f4b9b4086f3b46b281b343010d304ef951a33e20953e248f9380e2fd051e6cd8",
+   "successor": "blake3:f3b8f61eb1f1cac357ebe5e0e86437176057df7ab139d4c8ee77bf00deae1cf5",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:fe511237f9e9dccd4df0a9550bd337ec5a674b2e872a620c9ced30bd112b61a3",
+   "successor": "blake3:72c590c0cc8132d8bf664bace306ca934376e2464b83c6340876506f7e067363",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:d8197bc76f09dd4907da3e01120952eac25c308f74773fb47e6123ec64c26d58",
+   "successor": "blake3:060c5f93e3dbd616972264b7adb47c03899cdf2636f189166b538842664c0976",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:fce16b6c733bab12d3da76e645cb3a02de2dc82c1e5c65424b35656e988b8333",
+   "successor": "blake3:05553d811c64820ea49606d2469ef2924616741c07ef3917a33ff626d1662266",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:da38cc125572c888d21cfe1746e3eecfd203b29e035bf7f2f2d225c567f7ea3f",
+   "successor": "blake3:bab7ef51e7cf788123a2d1f7cb267735d4f6be098381271cc0ec3341127bebbf",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:85b1c40ae06e4dfb8afb84a1a8e1db1c7b6cf85c6dff15c611c36d87e2065204",
+   "successor": "blake3:04861883c3e791ecae038e446b1f8de95248cfdb159e491841ae28bd330ec66f",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:f357624c4090ab384eaa812dd2f2834e248dbfb63fcfe2088a7408b4ce62dc67",
+   "successor": "blake3:47bced5085c8ce452b108028500e0d4348fc80fea73b36e2a3dc9cf163c2d6bc",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:69cc38a5affdc3855c9c09f5879e160593b09ec055ead0e825f5d7beb8277f52",
+   "successor": "blake3:1490eec404dfd8ea7da80554f817d7c93d03664b6a47a672d207852629f0e346",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:f932c5e2aab278e088ce31a27c4db623672249a0aa3f4b492c7fa6b37412bb78",
+   "successor": "blake3:932d273c25e8b11f8a70f6ac460c7e833241445fa72a22aa370b310b2abd4c25",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:fd2a88f7a5237248326581feb2ca8337ebeb363527ebecb393599dd50c43196b",
+   "successor": "blake3:9b7a54d46754a5ca9093b2fc7df1e67d751988316c5beb3edb315aab6444abd4",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:c2c25ef0e3a2ee34a9344e6acdc4046d5be2216fbc46a238f3fbd04083f3ce12",
+   "successor": "blake3:d7a88c825f9ad2c9470138c129a14bb3545c5bff5838406101a9f2edd331d6d1",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7b57f8b44b5f7459d06eedd950ca61a4e1095ef711d9aa1e232cc9e4d236126b",
+   "successor": "blake3:5a23b83c67ecaffe2ec76bf3e1500b81a6fb6ad52537c06a01dfbf46cb5d5f35",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e3222fcf3e81768c622c1c8ec7b7e8aacb25617dd2c09ff5f3920e8a72e88f47",
+   "successor": "blake3:97e6ca599cee0572bf3f7d40be2a29d3e908ce0064cc86ff85a7dfeeeb2ecefa",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:d5ace1fe6ba4a0d402207ec2a8ca5bd63b7424d5b06a780831c6412a13c3c656",
+   "successor": "blake3:c7de36d40793c8357d00afac932bffc6fbe5ae2e7c8a1bb91fb83e4138d1e0ba",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:ee56c801dbff30a74451474920f37f2ef0327bc5048d674ed5a7af58b3b7a34a",
+   "successor": "blake3:217141dcbf96f98d49ca18da1e81d35ca98b6f30f5df5b2fde420d165825519d",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:da69f66e17c8c7e0cf26bd8488deafec7f70515180a7760c0cef6f7869aeef9e",
+   "successor": "blake3:6d883276528bb22bd76e6bdc6cac891617556fc88c6e2c812a9876ca52a852c2",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9d59fa0ebde974e6a583e9926cf36c76517d87cfec4e44bf9aaad2f9a4f269d8",
+   "successor": "blake3:e4d03855392ab6801e2a82041b7978758cd362e3e5a28f665b502debd1b40542",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:ce03d2310fa27e66d8494fbcc5166dc548d36ee07545f5e1d893f160d723d962",
+   "successor": "blake3:65218165a96feec3e09cd7e24bedd89dfce9f979b46a460fbec999edecfddd85",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1bd40205219b97996dd2eaa728fa4df8c54f3f86e0c101e873fa024e72b68b44",
+   "successor": "blake3:bd4a74a9762d7123b23f85256533ade55d590a322e1c393979b0c2810b5dae2e",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1bd40205219b97996dd2eaa728fa4df8c54f3f86e0c101e873fa024e72b68b44",
+   "successor": "blake3:bd4a74a9762d7123b23f85256533ade55d590a322e1c393979b0c2810b5dae2e",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b95aee4077a9eae544fae4d46b0ef42d95fbc2da6a7a5309833ca15b6905209a",
+   "successor": "blake3:3529a8fbf67963e92ff528bd5c340e64ccc7e52bfebe3f119019914d47361eda",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:c800ac138f6a216c5603153d52dbf9fad5ffd1a0ba206448985af6b4e62fee3e",
+   "successor": "blake3:ddeaf90985fb1f02a330588e95085d25c4d9766305a66921f59e1cd05bbce1a9",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:5655b03377838cb192935850849dc7e122e5906b77afc3fc9842e100b525c1af",
+   "successor": "blake3:ed32a984122e9ebb0b77eb0d99a594dfdbcc5e1c6a000267f5d2221592645c70",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:d664a56837d4408a5d810881c6363928e7dd16451d6e5480f511bfe163b9d246",
+   "successor": "blake3:fe2079ea79fe7a7a3d09d0f4ee4ea60138da7e11c242e9b1e6b4bb18bc3df1b5",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:47194348e8443b343cd988d1da677a8725328db887c82caf1ba935abcdf1bf3e",
+   "successor": "blake3:4e26af15cfada578fa6c8c7befb7e80455f5c5f45517f5216cbea6d9f7a49791",
+   "change": "Reuse verified hashes during publication and daily updates",
+   "reason": "Publication and the Daily stop hashing the same payload again within one stage; nothing a user reads changes: a clean replay of 47,372 records across 11 listing families is equal, with the same first-use and next-day outcomes and the same stored values (carried across composition on 022bb7693d2ddf55cf4f135d70000e980f90ff0e)"
+  }
+ ]
+}

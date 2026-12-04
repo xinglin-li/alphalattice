@@ -151,11 +151,15 @@ def canonical_json(value: object, *, ensure_ascii: bool = True) -> str:
     return (_CANONICAL_ENCODER if ensure_ascii else _UTF8_CANONICAL_ENCODER).encode(value)
 
 
-def canonical_hash(value: object, *, ensure_ascii: bool = True) -> str:
-    """Hash canonical contract content, with the recorded ASCII or unescaped UTF-8 wire."""
-    return tagged_blake3(
-        identity_blake3(canonical_json(value, ensure_ascii=ensure_ascii).encode("utf-8"))
-    )
+def canonical_hash(
+    value: object, *, ensure_ascii: bool = True, already_encoded: bool = False
+) -> str:
+    """Hash canonical contract content or the canonical JSON text its caller already holds."""
+    if not already_encoded:
+        value = canonical_json(value, ensure_ascii=ensure_ascii)
+    if not isinstance(value, str):
+        raise TypeError("canonical hash requires str for already encoded content")
+    return tagged_blake3(identity_blake3(value.encode("utf-8")))
 
 
 def cro_review_register_hash(payload: Mapping[str, object]) -> str:

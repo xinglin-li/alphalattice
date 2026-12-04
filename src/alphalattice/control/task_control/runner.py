@@ -23,7 +23,7 @@ from typing import Final, Literal, Protocol
 from uuid import UUID, uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
-    BoundedMemo,
+    ScopedStageDigests,
     StageDigests,
     stage_digests,
 )
@@ -906,7 +906,7 @@ class TaskControlRunner:
             # This attempt, after the stage's interrupted ones in a row.
             attempt = registry.consecutive_interruptions(task_id, definition.stage_id) + 1
             refused = None if self.stage_gate is None else self.stage_gate(task)
-            digests: StageDigests = BoundedMemo()
+            digests = ScopedStageDigests()
             pool.digests[definition.stage_id] = digests
             pool.start(
                 definition,

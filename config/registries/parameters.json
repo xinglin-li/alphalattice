@@ -1,5 +1,10 @@
 {
 "entries": {
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::_CANONICAL_CONTENT_STAGE_BYTES::16777216": {
+"class": "LIMIT",
+"count": 1,
+"description": "Limit retained canonical wires and digests to sixteen MiB per request or Task stage."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
 "class": "LIMIT",
 "count": 1,

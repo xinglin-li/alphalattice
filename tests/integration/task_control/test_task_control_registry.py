@@ -1059,6 +1059,7 @@ def test_runner_returns_resources_before_publishing_success(
 def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from joblib.externals import loky
 
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
     from alphalattice.kernel.execution import pool as execution_pool
 
     class Workers:
@@ -1121,6 +1122,8 @@ def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.Mo
     class Adapter(_FixtureTaskAdapter):
         def verify_stage(self, *, task, execution, work_item, evidence):
             if work_item.stage_id == "publish_result":
+                if scenario == "alone":
+                    stage_canonical_digest({"task": str(task.task_id), "stage": work_item.stage_id})
                 open_folds()
             return evidence
 

@@ -278,8 +278,8 @@ def materialize_listing_rows(
     kernel_capability: str,
     kernel_capability_payload: dict[str, object] | None,
     listing_id: str,
-    source: FeatureSourceInputs,
-    source_sessions: tuple[date, ...] | None,
+    projected_bars: pd.DataFrame,
+    stock_input_hash: str,
     market_bars: pd.DataFrame,
     sessions: tuple[date, ...],
     preserved_rows: tuple[dict[date, tuple[str, ...]], pa.Table] | None,
@@ -288,14 +288,11 @@ def materialize_listing_rows(
 ) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...], str]:
     """One listing's Feature rows for `sessions` and its ineligibility facts, in a Host worker.
 
-    The writer reads the listing inputs, including any stored factors that remain
-    unchanged. This call assembles the final rows and computes their identities
-    once. The shipped kernels are rebuilt in the worker and checked against the
-    capability the build installed unless the build sends its own registry.
+    The writer sends the projected inputs and its digest, including any stored
+    factors that remain unchanged. This call assembles the final rows and computes
+    their identities once. The shipped kernels are rebuilt in the worker and checked
+    against the capability the build installed unless the build sends its own registry.
     """
-    projected_bars = feature_source_frame(source, sessions=source_sessions)
-    with span("hash", "listing_inputs"):
-        stock_input_hash = feature_source_values_hash(projected_bars, _REQUIRED_COLUMNS)
     registry = kernel_registry
     if registry is None:
         registry = _WORKER_KERNELS.get(kernel_capability)
@@ -963,6 +960,7 @@ class FeatureFoundationService:
                             sorted({day for _part, _plan, targets in remaining for day in targets})
                         )
                         work.calendar = calendar
+                        projected_inputs: dict[date, tuple[pd.DataFrame, str]] = {}
                         for part, listing_plan, target_factors in remaining:
                             selected_sessions = tuple(sorted(target_factors))
                             narrowed_start = self._bounded_input_start(
@@ -979,6 +977,19 @@ class FeatureFoundationService:
                                     _connection=base_connection,
                                 )
                             source = sources[narrowed_start]
+                            if narrowed_start not in projected_inputs:
+                                frame = verified_frame if narrowed_start == input_start else None
+                                if frame is None:
+                                    frame = feature_source_frame(
+                                        source,
+                                        sessions=self._source_sessions(calendar, narrowed_start),
+                                    )
+                                with span("hash", "listing_inputs"):
+                                    stock_input_hash = feature_source_values_hash(
+                                        frame, _REQUIRED_COLUMNS
+                                    )
+                                projected_inputs[narrowed_start] = frame, stock_input_hash
+                            projected_bars, stock_input_hash = projected_inputs[narrowed_start]
                             work.parts.append(
                                 _PartWork(
                                     catalog=part,
@@ -1009,10 +1020,8 @@ class FeatureFoundationService:
                                     "kernel_capability": kernel_capability,
                                     "kernel_capability_payload": kernel_payload,
                                     "listing_id": listing.listing_id,
-                                    "source": source,
-                                    "source_sessions": self._source_sessions(
-                                        calendar, narrowed_start
-                                    ),
+                                    "projected_bars": projected_bars,
+                                    "stock_input_hash": stock_input_hash,
                                     "sessions": selected_sessions,
                                     "preserved_rows": preserved_rows,
                                 },

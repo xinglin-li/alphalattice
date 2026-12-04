@@ -14,7 +14,10 @@ import numpy as np
 import pyarrow as pa
 from pyarrow import compute as pc
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    BoundedMemo,
+    stage_canonical_digest,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
@@ -93,7 +96,7 @@ class ProviderAdjustedRatioDiagnostic:
 
 def _canonical_hash(value: object) -> str:
     """Hash the market projection's retained UTF-8 identities."""
-    return canonical_hash(value, ensure_ascii=False)
+    return stage_canonical_digest(value, ensure_ascii=False)
 
 
 def _plain_number(value: object) -> str | None:

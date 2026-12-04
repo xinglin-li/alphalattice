@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
-    BoundedMemo,
+    ScopedStageDigests,
     StageDigests,
     stage_digests,
 )
@@ -1429,6 +1429,7 @@ _PHASE: tuple[str, StageDigests] | None = None
 def _forget_phase(phase: str) -> None:
     global _PHASE
     if _PHASE is not None and _PHASE[0] == phase:
+        _PHASE[1].close()
         _PHASE = None
 
 
@@ -1439,8 +1440,11 @@ def _phase_digests(phase: str | None) -> StageDigests | None:
     global _PHASE  # one kept worker runs one call at a time
     if phase is None:
         return None
-    if _PHASE is None or _PHASE[0] != phase:
-        _PHASE = phase, BoundedMemo(owner_lifetime=True)
+    if _PHASE is not None and _PHASE[0] != phase:
+        _forget_phase(_PHASE[0])
+    if _PHASE is None:
+        # The caller closes this shared phase when its kept calls finish.
+        _PHASE = phase, ScopedStageDigests(owner_lifetime=True)
     return _PHASE[1]
 
 

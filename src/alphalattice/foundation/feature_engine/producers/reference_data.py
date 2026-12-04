@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid5
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
     seal_payload_digest,
@@ -231,7 +232,7 @@ class MarketReferenceMaintainer:
                             observed_at=observed_at,
                         ),
                     )[0]
-            revision = canonical_hash(
+            revision = stage_canonical_digest(
                 {
                     "reference": SPY_REFERENCE_ID,
                     "raw_sessions": [

@@ -22,8 +22,9 @@ from alphalattice.capabilities.data.universe import (
     parse_membership,
     provider_symbol,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.identity import canonical_hash, is_blake3
+from alphalattice.kernel.identity import is_blake3
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,7 @@ def bootstrap_from_candidate_manifest_document(
 
 
 def _canonical_hash(value: object) -> str:
-    return canonical_hash(value, ensure_ascii=False)
+    return stage_canonical_digest(value, ensure_ascii=False)
 
 
 def _build_candidate_manifest(

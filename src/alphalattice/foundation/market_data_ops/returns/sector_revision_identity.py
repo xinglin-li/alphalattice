@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from alphalattice.kernel.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 
 
 def sector_revision_hash(
@@ -32,7 +32,7 @@ def sector_revision_hash(
         }
         for item in sorted(observations, key=lambda row: str(row["listing_id"]))
     )
-    return canonical_hash(
+    return stage_canonical_digest(
         {
             "source": "YAHOO_CURRENT_SECTOR",
             "manifest": manifest_revision,

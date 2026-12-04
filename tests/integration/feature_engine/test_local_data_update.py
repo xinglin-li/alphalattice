@@ -504,17 +504,14 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
     calls = []
     made = ChildCalls.make
 
-    # A listing's Feature computation, as the build hands it to a Host worker (W10), with the
-    # sessions of the input frame the worker projects from the stored inputs.
+    # A listing's Feature computation and the sessions handed to its Host worker.
     def counted(self, arguments, **shipped):
-        if "source" in arguments:
+        if "projected_bars" in arguments:
             calls.append(
                 (
                     arguments["listing_id"],
                     market.membership_events("us-current-index-research"),
-                    len(arguments["source_sessions"])
-                    if arguments["source_sessions"] is not None
-                    else arguments["source"].bars.num_rows,
+                    len(arguments["projected_bars"]),
                 )
             )
         return made(self, arguments, **shipped)
@@ -713,7 +710,7 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
 
     # A listing's Feature computation, as the build hands it to a Host worker (W10).
     def counted(self, arguments, **shipped):
-        if "source" in arguments:
+        if "projected_bars" in arguments:
             built.append(arguments["listing_id"])
         return made(self, arguments, **shipped)
 

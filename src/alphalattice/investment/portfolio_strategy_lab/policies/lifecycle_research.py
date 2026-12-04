@@ -17,6 +17,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     MARKED_TO_MARKET_AT_CLOSE_T,
@@ -306,7 +307,7 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
         if qa is not None and (
             qa.input_binding_hash != self.input_binding_hash
             or qa.formation_sessions != self.formation_sessions
-            or qa.listing_axis_hash != canonical_hash(self.ordered_listing_ids)
+            or qa.listing_axis_hash != stage_canonical_digest(self.ordered_listing_ids)
             or qa.returns_hash != self.returns_hash
             or qa.content_hash != self.outcome_snapshot_hash
             or any(end > qa.through for end in self.holding_end_sessions)
