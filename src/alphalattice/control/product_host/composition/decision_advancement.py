@@ -8,11 +8,11 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from sys import getsizeof
 from typing import Any, Literal, Protocol, Self, cast
 from uuid import UUID
 
@@ -104,6 +104,7 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
+    WorkItemLifecycle,
     failure_code_from,
 )
 from alphalattice.control.task_control.runner import (
@@ -113,7 +114,9 @@ from alphalattice.control.task_control.runner import (
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     CommittedKind,
+    verified_array_read_scope,
     verified_model_read_scope,
+    verified_request_value,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.causal_outcomes.execution.readers import (
@@ -122,6 +125,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     planned_local_qa_schedule,
     read_local_qa_market_snapshot,
 )
+from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.questions import network_question
@@ -202,14 +206,6 @@ def latest_per_recipe(
             for score in scores
         )
     )
-
-
-_HELD_COMPLETED_SCORES: ContextVar[list[tuple[FrozenComponentScoreSnapshot, ...]] | None] = (
-    ContextVar("held_completed_scores", default=None)
-)
-"""Within one plan request, the completed updates' scores as verified at its first read: the
-plan asks for them up to three times, and nothing it reads changes while it plans."""
-"""The role this advancement's implementation is recorded under in the identity successors."""
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
@@ -469,6 +465,7 @@ class DecisionAdvancementApplication:
         self.session, self.clock = updates.session, updates.clock
         self.ledger = AdvancementLedgerStore(self.session.workspace / "runtime" / "artifacts")
         self.index = CommittedIndex(self.ledger.root, self.ledger.content)
+        self.scoring.legacy_daily_publication = self._legacy_daily_publication
         self.scoring.additional_publications = self._completed_scores
         self.calibration.additional_input = self._completed_input
         data.cycle_owner = self._cycle_owner
@@ -600,11 +597,8 @@ class DecisionAdvancementApplication:
                 (`workspace_maintenance.membership_owner_unproved`).
         """
         restored = self.data.restored(self._cycle_owner)
-        held = _HELD_COMPLETED_SCORES.set([])
-        try:
+        with verified_array_read_scope():
             return {**self._plan(package_id, target), **restored}
-        finally:
-            _HELD_COMPLETED_SCORES.reset(held)
 
     def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
         checkpoint = self.updates._checkpoint(package_id)
@@ -707,6 +701,7 @@ class DecisionAdvancementApplication:
         )
         requests: list[tuple[int, date]] = []
         historical: list[str] = []
+        observation_checks: list[tuple[int, date, str, str]] = []
         for index, binding in enumerate(bindings):
             authority = self.scoring.authority_for_formation(
                 binding, min(target, checkpoint.epoch_end)
@@ -740,19 +735,22 @@ class DecisionAdvancementApplication:
             ):
                 raise ValueError("research_update.model_epoch_unavailable")
             current_source = workspace_score_source_identity(self.session.workspace)
-            requests.extend(
-                (index, d)
-                for d in sorted(needed)
-                if d not in existing
-                or (
-                    d in decisions
-                    and self.scoring.store.load_frozen_observation_snapshot(
-                        existing[d].observation_snapshot_hash
-                    ).source_binding_hash
-                    != current_source
-                )
-            )
+            for day in sorted(needed):
+                if day not in existing:
+                    requests.append((index, day))
+                elif day in decisions:
+                    observation_checks.append(
+                        (index, day, existing[day].observation_snapshot_hash, current_source)
+                    )
             historical.extend(existing[d].snapshot_hash for d in sorted(existing) if d <= target)
+        observations = self.scoring.store.load_frozen_observation_snapshots(
+            digest for _, _, digest, _ in observation_checks
+        )
+        requests.extend(
+            (index, day)
+            for index, day, digest, current_source in observation_checks
+            if observations[digest].source_binding_hash != current_source
+        )
         requests.sort(key=lambda item: (item[1], item[0]))
         score_days = tuple(sorted({d for _, d in requests}))
         # Seal this Task's own data plan.
@@ -1883,42 +1881,66 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.calibration_evidence_invalid")
         return self.calibration.read_input(plan, step.products[1], step.products[2])
 
-    def _completed_scores(self) -> tuple[FrozenComponentScoreSnapshot, ...]:
-        held = _HELD_COMPLETED_SCORES.get()
-        if held:
-            return held[0]
-        completed: list[
-            tuple[DecisionAdvancementPlan, tuple[FrozenComponentScoreSnapshot, ...]]
-        ] = []
-        with span("verify", "completed_scores"):
-            for task in self.session.task_control_registry.tasks():
-                if (
-                    task.input.input_schema_id == SCHEMA
-                    and task.lifecycle is TaskLifecycle.SUCCEEDED
-                ):
+    def _legacy_daily_publication(self, task: TaskRecord) -> ScoreStagePublication | None:
+        if task.task_kind != ADVANCEMENT_TASK_KIND or task.input.input_schema_id != SCHEMA:
+            return None
+        stages = self.session.task_control_registry.work_items(task.task_id)
+        if not any(
+            stage.stage_id == STAGES[3] and stage.lifecycle is WorkItemLifecycle.VERIFIED
+            for stage in stages
+        ):
+            return None
+        plan = self._plan_of(task, current=False)
+        step = self._need(plan, STAGES[3])
+        return ScoreStagePublication(task.task_id, STAGES[3], step.content_hash, step.products)
+
+    def _completed_scores(
+        self,
+        publications: tuple[tuple[TaskRecord, tuple[str, ...]], ...],
+        opened: Mapping[str, FrozenComponentScoreSnapshot],
+    ) -> tuple[FrozenComponentScoreSnapshot, ...]:
+        """Verify the matched Daily receipts and keep one proof per planning request."""
+        key = (
+            "daily-completed-scores",
+            str(self.scoring.store.root),
+            tuple((task.task_id, identities) for task, identities in publications),
+        )
+
+        def read() -> tuple[FrozenComponentScoreSnapshot, ...]:
+            completed: list[
+                tuple[DecisionAdvancementPlan, tuple[FrozenComponentScoreSnapshot, ...]]
+            ] = []
+            with span("verify", "completed_scores"):
+                for task, identities in publications:
                     plan = self._plan_of(task, current=False)
-                    # Every completed update stays bound to its sealed Task evidence, and each
-                    # score loads by its own snapshot hash, which covers every number
-                    # calibration reads.
                     self._verify_task_evidence(task, plan)
-                    completed.append(
-                        (
-                            plan,
-                            tuple(
-                                self.scoring.store.load_frozen_component_score(h)
-                                for h in self._need(plan, STAGES[3]).products
-                            ),
-                        )
+                    if not set(identities) <= set(self._need(plan, STAGES[3]).products):
+                        raise ValueError("research_update.task_evidence_invalid")
+                    scores = tuple(
+                        opened.get(digest) or self.scoring.store.load_frozen_component_score(digest)
+                        for digest in identities
                     )
-            # The latest score of each recipe is the one whose authority and observations a plan
-            # acts on, so its whole chain, preparation and observation arrays included, is
-            # verified again; an older day's chain was verified when its Task completed.
-            for index in latest_per_recipe(tuple(scores for _plan, scores in completed)):
-                self._verify_products(completed[index][0], STAGES[3])
-        values = tuple(score for _plan, scores in completed for score in scores)
-        if held is not None:
-            held.append(values)
-        return values
+                    completed.append((plan, scores))
+                # Re-prove the latest chain. Each older score keeps its own seal.
+                for index in latest_per_recipe(tuple(scores for _plan, scores in completed)):
+                    plan, scores = completed[index]
+                    self._verify_products(
+                        plan, STAGES[3], opened_scores={v.snapshot_hash: v for v in scores}
+                    )
+            return tuple(score for _plan, scores in completed for score in scores)
+
+        def retained_bytes(value: object) -> int:
+            size = getsizeof(value)
+            if isinstance(value, FrozenComponentScoreSnapshot):
+                fields = vars(value)
+                return size + getsizeof(fields) + sum(map(retained_bytes, fields.values()))
+            if isinstance(value, tuple):
+                return size + sum(map(retained_bytes, value))
+            return size
+
+        return verified_request_value(
+            key, read, nbytes=lambda scores: retained_bytes((key, scores)), _request_only=True
+        )
 
     def _completed_input(
         self, content_hash: str
@@ -1937,11 +1959,12 @@ class DecisionAdvancementApplication:
     def _historical_scores(
         self, package_id: str, component_recipe_hash: str
     ) -> dict[date, FrozenComponentScoreSnapshot]:
+        package_hash = self.scoring.packages[package_id].package_hash
         return {
             v.formation_session: v
             for v in select_calibration_scores(
-                self.scoring.published_scores(),
-                package_hash=self.scoring.packages[package_id].package_hash,
+                self.scoring.published_scores(package_hash, (component_recipe_hash,)),
+                package_hash=package_hash,
                 component_recipe_hash=component_recipe_hash,
                 issued=self.updates.issued_score_hashes(package_id, component_recipe_hash),
             )
@@ -1997,6 +2020,7 @@ class DecisionAdvancementApplication:
         stage: str,
         *,
         verified_branch: tuple[PortfolioUpdatePublication, ...] | None = None,
+        opened_scores: Mapping[str, FrozenComponentScoreSnapshot] | None = None,
         verified_feature_plans: dict[tuple[str, str, tuple[str, ...]], StrategyScorePlan]
         | None = None,
         verified_feature_preparations: dict[str, FrozenFeaturePreparation] | None = None,
@@ -2039,9 +2063,14 @@ class DecisionAdvancementApplication:
                 ):
                     raise ValueError("research_update.features_binding_invalid")
         elif stage == STAGES[3]:
+            product_pairs = tuple(
+                zip(step.products, self._need(plan, STAGES[2]).products[1:], strict=True)
+            )
+            if opened_scores is not None:
+                product_pairs = tuple(pair for pair in product_pairs if pair[0] in opened_scores)
             feature_steps = tuple(
-                self._load("decision-stages", h, DecisionAdvancementStep)
-                for h in self._need(plan, STAGES[2]).products[1:]
+                self._load("decision-stages", feature_hash, DecisionAdvancementStep)
+                for _, feature_hash in product_pairs
             )
             preparations = (
                 verified_feature_preparations if verified_feature_preparations is not None else {}
@@ -2051,9 +2080,12 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=verified_feature_plans,
                 verified_feature_preparations=preparations,
             )
-            for h, v, sp in zip(step.products, feature_steps, score_plans, strict=True):
+            for (h, _), v, sp in zip(product_pairs, feature_steps, score_plans, strict=True):
                 score = self.scoring.verify_score_step(
-                    sp, SCORE_STAGES[2], self.scoring._evidence(SCORE_STAGES[2], h)
+                    sp,
+                    SCORE_STAGES[2],
+                    self.scoring._evidence(SCORE_STAGES[2], h),
+                    opened=None if opened_scores is None else opened_scores[h],
                 )
                 preparation = preparations.get(v.products[1])
                 if preparation is None:
@@ -2150,7 +2182,8 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=plans,
                 verified_feature_preparations=preparations,
             )
-        if evidence != self._evidence(self._need(plan, work_item.stage_id)):
+        step = self._need(plan, work_item.stage_id)
+        if evidence != self._evidence(step):
             raise ValueError("research_update.task_evidence_invalid")
         if work_item.stage_id == "update_inputs":
             from ..maintenance.daily_health import (  # lazy: after verifying Daily inputs
@@ -2159,6 +2192,9 @@ class DecisionAdvancementApplication:
 
             record_daily_health(self.session.task_control_registry, task, plan.target, self.clock())
         if work_item.stage_id == STAGES[3]:  # the last stage that reads a Feature step
+            self.scoring.score_registrations.attach(
+                ScoreStagePublication(task.task_id, STAGES[3], step.content_hash, step.products)
+            )
             self._verified.pop(task.task_id, None)
         return evidence
 

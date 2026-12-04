@@ -141,6 +141,17 @@ def recipe_hashes_match(first: str, second: str, *, root: Path | None = None) ->
     )
 
 
+def recipe_equivalents(value: str, *, root: Path | None = None) -> tuple[str, ...]:
+    """The exact recipe spellings that the recorded successor relation matches."""
+    matches = {value}
+    for moves in _value_moves(root).values():
+        latest = _latest(moves, value)
+        matches.update(key for key in moves if _latest(moves, key) == latest)
+        if value in moves:
+            matches.add(latest)
+    return tuple(sorted(matches))
+
+
 class StrategyPackageError(ValueError):
     """Stable refusal for a package declaration, catalog or selection failure."""
 

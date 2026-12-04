@@ -886,8 +886,11 @@ class PortfolioResearchOperations:
                         clock=self.dispatcher.clock,
                     )
                     if self.has_data_update:
-                        self._scoring.additional_publications = lambda: (
-                            self._decision_advancement()._completed_scores()
+                        self._scoring.legacy_daily_publication = lambda task: (
+                            self._decision_advancement()._legacy_daily_publication(task)
+                        )
+                        self._scoring.additional_publications = lambda publications, opened: (
+                            self._decision_advancement()._completed_scores(publications, opened)
                         )
         return self._scoring
 

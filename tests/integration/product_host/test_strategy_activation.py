@@ -233,10 +233,10 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
         assert completed is not None
         plan_update = operations.research_updates.plan
 
-        def certify_twice():
+        def certify_twice(publications, opened):
             def certify():
                 with collect() as certification:
-                    value = completed()
+                    value = completed(publications, opened)
                 return value, readout(certification)
 
             result, first = Context().run(certify)

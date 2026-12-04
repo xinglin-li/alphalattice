@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -32,6 +32,10 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_alpha_scores import (
+    FrozenScoreKeys,
+    FrozenScoreRegistrations,
+)
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
 )
@@ -183,6 +187,26 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     """Current publication owner composed over immutable development evidence."""
 
     _packed_readback_error = AlphaCurrentArtifactReadbackError
+
+    _score_registrations: FrozenScoreRegistrations | None = None
+
+    def bind_score_registration(self, workspace: Callable[[], str]) -> FrozenScoreRegistrations:
+        """Bind current score publication to the Host's existing workspace log."""
+        self._score_registrations = FrozenScoreRegistrations(workspace, self._legacy_score_keys)
+        return self._score_registrations
+
+    def _legacy_score_keys(self) -> Iterator[FrozenScoreKeys]:
+        for digest in self.development_category_identities("frozen-component-scores"):
+            yield self._frozen_score_keys(self.load_frozen_component_score(digest))
+
+    @staticmethod
+    def _frozen_score_keys(value: FrozenComponentScoreSnapshot) -> FrozenScoreKeys:
+        return FrozenScoreKeys(
+            value.snapshot_hash,
+            value.request_hash,
+            value.strategy_package_hash,
+            value.component_recipe_hash,
+        )
 
     def load_workspace_observation_history(
         self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
@@ -444,6 +468,15 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             Validated observation snapshot with declared packed-array and source commitments.
         """
         return self._observation_snapshot_fact(content_hash)[0]
+
+    def load_frozen_observation_snapshots(
+        self, content_hashes: Iterable[str]
+    ) -> dict[str, FrozenScoreObservationSnapshot]:
+        """Read each requested snapshot descriptor once in request order."""
+        return {
+            digest: self.load_frozen_observation_snapshot(digest)
+            for digest in dict.fromkeys(content_hashes)
+        }
 
     def _observation_snapshot_fact(
         self, content_hash: str
@@ -723,7 +756,12 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Raises:
             ValueError: Existing content at that identity conflicts with the supplied record.
         """
-        return self._publish("frozen-component-scores", value, "snapshot_hash")
+        if self._score_registrations is not None:
+            self._score_registrations.prepare()
+        uri = self._publish("frozen-component-scores", value, "snapshot_hash")
+        if self._score_registrations is not None:
+            self._score_registrations.register(self._frozen_score_keys(value))
+        return uri
 
     def publish_frozen_feature_preparation(
         self,

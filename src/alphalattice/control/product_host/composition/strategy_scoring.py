@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -42,6 +42,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
     workspace_score_source_identity,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    DECISION_ADVANCEMENT_SCHEMA,
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
@@ -64,11 +65,13 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
+    WorkItemLifecycle,
 )
 from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
 )
+from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.publication.contracts import (
@@ -100,6 +103,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     FrozenStrategyPackage,
+    recipe_equivalents,
     recipe_hashes_match,
 )
 
@@ -307,7 +311,17 @@ class StrategyScoringApplication:
         ),
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
-    additional_publications: Callable[[], tuple[FrozenComponentScoreSnapshot, ...]] | None = None
+    legacy_daily_publication: Callable[[TaskRecord], ScoreStagePublication | None] | None = None
+    additional_publications: (
+        Callable[
+            [
+                tuple[tuple[TaskRecord, tuple[str, ...]], ...],
+                Mapping[str, FrozenComponentScoreSnapshot],
+            ],
+            tuple[FrozenComponentScoreSnapshot, ...],
+        ]
+        | None
+    ) = None
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -339,6 +353,9 @@ class StrategyScoringApplication:
         self.session, self._packages, self.clock = session, packages, clock
         self._manifests = held(manifest)
         self.store = AlphaCurrentArtifactStore(session.workspace / "artifacts")
+        self.score_registrations = self.store.bind_score_registration(
+            lambda: self.session.task_control_registry.workspace_id
+        )
         self.last_plan: StrategyScorePlan | None = None
         # Every plan an answer named, by its hash, sealed on disk until it expires: a run
         # from any of them, after a restart too, reopens it and checks it again.
@@ -504,7 +521,10 @@ class StrategyScoringApplication:
             return admitted
         # Only verified Task publications can supply an effective successor;
         # arbitrary files under the artifact root are not an active-model index.
-        for score in reversed(self.published_scores()):
+        recipe_hash = admitted.authority.model_set.recipe_hash
+        for score in reversed(
+            self.published_scores(binding.strategy_package_hash, recipe_equivalents(recipe_hash))
+        ):
             if score.strategy_package_hash == binding.strategy_package_hash and recipe_hashes_match(
                 score.component_recipe_hash, admitted.authority.model_set.recipe_hash
             ):
@@ -658,16 +678,15 @@ class StrategyScoringApplication:
         return _replan(self._plan_of(task, require_current=False))
 
     def _published(self, plan: StrategyScorePlan) -> FrozenComponentScoreSnapshot | None:
-        # Immutable files, not a second index or an in-memory numerical cache.
-        matches = [
-            value
-            for digest in self.store.development_category_identities("frozen-component-scores")
-            if (value := self.store.load_frozen_component_score(digest)).request_hash
-            == plan.plan_hash
-        ]
-        if len(matches) > 1:
+        identities = self.score_registrations.for_request(plan.plan_hash)
+        if len(identities) > 1:
             raise ValueError("strategy_score.publication_ambiguous")
-        return matches[0] if matches else None
+        if not identities:
+            return None
+        score = self.store.load_frozen_component_score(identities[0])
+        if score.request_hash != plan.plan_hash:
+            raise ValueError("strategy_score.publication_evidence_mismatch")
+        return score
 
     def reusable(self, plan: StrategyScorePlan) -> FrozenComponentScoreSnapshot | None:
         """Require current source, authority and exact publication evidence before score reuse.
@@ -687,22 +706,12 @@ class StrategyScoringApplication:
             raise ValueError("strategy_score.stale_plan")
         self._authority(plan.binding)
         value = self._published(plan)
-        if (
-            value is not None
-            and self.additional_publications is not None
-            and value in self.additional_publications()
-        ):
-            return value
-        for task in self.session.task_control_registry.tasks():
-            if (
-                task.task_kind == TASK_KIND
-                and task.lifecycle is TaskLifecycle.SUCCEEDED
-                and self._plan_of(task, require_current=False) == plan
-            ):
-                if value is not None and self._stage_hash(task, STAGES[3]) != value.snapshot_hash:
-                    raise ValueError("strategy_score.publication_evidence_mismatch")
-                return value
-        return None
+        if value is None:
+            return None
+        published = self.published_scores_by_snapshot(
+            (value.snapshot_hash,), opened=value, plan=plan
+        )
+        return value if value in published else None
 
     def admit(self, plan: StrategyScorePlan) -> CommandAdmission:
         """Reuse or admit the exact current component scoring plan.
@@ -1098,7 +1107,13 @@ class StrategyScoringApplication:
             Unchanged stage evidence after deterministic verification.
         """
         with verified_lifecycle_admissions():
-            return self.verify_step(self._plan_of(task), work_item.stage_id, evidence)
+            result = self.verify_step(self._plan_of(task), work_item.stage_id, evidence)
+        if work_item.stage_id == STAGES[3]:
+            digest = str(result[0].content_hash)
+            self.score_registrations.attach(
+                ScoreStagePublication(task.task_id, STAGES[3], digest, (digest,))
+            )
+        return result
 
     def verify_step(
         self, plan: StrategyScorePlan, stage: str, evidence: tuple[TaskEvidence, ...]
@@ -1120,7 +1135,12 @@ class StrategyScoringApplication:
         return evidence
 
     def verify_score_step(
-        self, plan: StrategyScorePlan, stage: str, evidence: tuple[TaskEvidence, ...]
+        self,
+        plan: StrategyScorePlan,
+        stage: str,
+        evidence: tuple[TaskEvidence, ...],
+        *,
+        opened: FrozenComponentScoreSnapshot | None = None,
     ) -> FrozenComponentScoreSnapshot:
         """Verify a score stage and return the exact snapshot checked by that verification.
 
@@ -1128,6 +1148,7 @@ class StrategyScoringApplication:
             plan: Exact admitted scoring plan.
             stage: Installed scoring result stage.
             evidence: Single-content exact stage evidence tuple.
+            opened: The same verified score already read by this request.
 
         Returns:
             Validated frozen score snapshot whose publication and request bindings were checked.
@@ -1137,7 +1158,7 @@ class StrategyScoringApplication:
         """
         if stage not in STAGES[2:]:
             raise ValueError("strategy_score.stage_unknown")
-        score = self._verify_step(plan, stage, evidence)
+        score = self._verify_step(plan, stage, evidence, opened=opened)
         assert isinstance(score, FrozenComponentScoreSnapshot)
         return score
 
@@ -1179,7 +1200,12 @@ class StrategyScoringApplication:
         return tuple(products)
 
     def _verify_step(
-        self, plan: StrategyScorePlan, stage: str, evidence: tuple[TaskEvidence, ...]
+        self,
+        plan: StrategyScorePlan,
+        stage: str,
+        evidence: tuple[TaskEvidence, ...],
+        *,
+        opened: FrozenComponentScoreSnapshot | None = None,
     ) -> FrozenComponentScoreSnapshot | FrozenFeaturePreparation | None:
         if len(evidence) != 1:
             raise ValueError("strategy_score.evidence_invalid")
@@ -1192,10 +1218,13 @@ class StrategyScoringApplication:
         elif stage == STAGES[1]:
             return self.verify_feature_steps(((plan, evidence),))[0]
         elif stage in STAGES[2:]:
-            score = self.store.load_frozen_component_score(content)
+            score = (
+                opened if opened is not None else self.store.load_frozen_component_score(content)
+            )
             self._verify_model_publication(score, plan.binding)
             if (
-                score.request_hash != plan.plan_hash
+                score.snapshot_hash != content
+                or score.request_hash != plan.plan_hash
                 or score.strategy_package_hash != plan.binding.strategy_package_hash
             ):
                 raise ValueError("strategy_score.result_evidence_invalid")
@@ -1235,7 +1264,9 @@ class StrategyScoringApplication:
             raise ValueError("strategy_score.model_publication_lifecycle_invalid")
         verify_model_set(self.store, value)
 
-    def published_score(self, task: TaskRecord) -> FrozenComponentScoreSnapshot | None:
+    def published_score(
+        self, task: TaskRecord, opened: FrozenComponentScoreSnapshot | None = None
+    ) -> FrozenComponentScoreSnapshot | None:
         """Read the exact Task publication once, including for downstream consumers.
 
         Walking every score file for every historical Task makes calibration's
@@ -1245,7 +1276,10 @@ class StrategyScoringApplication:
         plan = self._plan_of(task, require_current=False)
         if task.lifecycle is not TaskLifecycle.SUCCEEDED:
             return None
-        score = self.store.load_frozen_component_score(self._stage_hash(task, STAGES[3]))
+        digest = self._stage_hash(task, STAGES[3])
+        score = opened if opened is not None else self.store.load_frozen_component_score(digest)
+        if score.snapshot_hash != digest:
+            raise ValueError("strategy_score.publication_evidence_mismatch")
         self._verify_model_publication(score, plan.binding)
         if (
             score.request_hash != plan.plan_hash
@@ -1254,16 +1288,80 @@ class StrategyScoringApplication:
             raise ValueError("strategy_score.publication_evidence_mismatch")
         return score
 
-    def published_scores(self) -> tuple[FrozenComponentScoreSnapshot, ...]:
-        """Verified standalone publications plus the composed advancement's terminal receipts."""
-        values = tuple(
-            score
-            for task in self.session.task_control_registry.tasks()
-            if task.task_kind == TASK_KIND and (score := self.published_score(task)) is not None
+    def _legacy_publications(self) -> Iterator[ScoreStagePublication]:
+        registry = self.session.task_control_registry
+        for task in registry.tasks():
+            if task.lifecycle is not TaskLifecycle.SUCCEEDED:
+                continue
+            if task.task_kind == TASK_KIND:
+                for stage in registry.work_items(task.task_id):
+                    if (
+                        stage.stage_id == STAGES[3]
+                        and stage.lifecycle is WorkItemLifecycle.VERIFIED
+                    ):
+                        (evidence,) = stage.evidence
+                        digest = evidence.content_hash
+                        yield ScoreStagePublication(task.task_id, STAGES[3], digest, (digest,))
+                        break
+            elif (
+                task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
+                and self.legacy_daily_publication is not None
+            ):
+                daily = self.legacy_daily_publication(task)
+                if daily is not None:
+                    yield daily
+
+    def published_scores(
+        self, package_hash: str, recipe_hashes: tuple[str, ...]
+    ) -> tuple[FrozenComponentScoreSnapshot, ...]:
+        """Read the score publications for one installed package and its requested recipes."""
+        self.score_registrations.import_task_evidence(self._legacy_publications)
+        return self._decode_publications(
+            self.score_registrations.published_by_recipe(package_hash, recipe_hashes)
         )
-        return values + (
-            () if self.additional_publications is None else self.additional_publications()
+
+    def published_scores_by_snapshot(
+        self,
+        hashes: tuple[str, ...],
+        *,
+        opened: FrozenComponentScoreSnapshot | None = None,
+        plan: StrategyScorePlan | None = None,
+    ) -> tuple[FrozenComponentScoreSnapshot, ...]:
+        """Read the terminal publication evidence for exact score identities."""
+        self.score_registrations.import_task_evidence(self._legacy_publications)
+        return self._decode_publications(
+            self.score_registrations.published_by_snapshot(hashes), opened=opened, plan=plan
         )
+
+    def _decode_publications(
+        self,
+        references: tuple[tuple[UUID, str], ...],
+        *,
+        opened: FrozenComponentScoreSnapshot | None = None,
+        plan: StrategyScorePlan | None = None,
+    ) -> tuple[FrozenComponentScoreSnapshot, ...]:
+        registry = self.session.task_control_registry
+        grouped: dict[UUID, list[str]] = {}
+        for task_id, digest in references:
+            grouped.setdefault(task_id, []).append(digest)
+        values: list[FrozenComponentScoreSnapshot] = []
+        daily: list[tuple[TaskRecord, tuple[str, ...]]] = []
+        proofs = {} if opened is None else {opened.snapshot_hash: opened}
+        for task_id, digests in grouped.items():
+            task = registry.task(task_id)
+            if task.task_kind == TASK_KIND:
+                if plan is not None and self._plan_of(task, require_current=False) != plan:
+                    continue
+                (digest,) = digests
+                score = self.published_score(task, proofs.get(digest))
+                if score is not None:
+                    values.append(score)
+                    proofs[digest] = score
+            else:
+                daily.append((task, tuple(digests)))
+        if self.additional_publications is not None:
+            values.extend(self.additional_publications(tuple(daily), proofs))
+        return tuple(values)
 
     def readback(self, task_id: UUID | None = None) -> dict[str, object]:
         """Read one retained scoring task and its exact verified published score.

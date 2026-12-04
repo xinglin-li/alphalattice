@@ -268,9 +268,6 @@ class StrategyCalibrationApplication:
         """The workspace manifest scoring reads, the one holder the Host refreshes."""
         return self.scoring.manifest
 
-    def _published_scores(self) -> tuple[FrozenComponentScoreSnapshot, ...]:
-        return self.scoring.published_scores()
-
     def _binding(self, package_id: str) -> ResearchWorkspaceCalibrationInput:
         self._require_local_store()
         if manifest_fields_hash(
@@ -315,10 +312,10 @@ class StrategyCalibrationApplication:
         """
         binding = self._binding(package_id)
         seed, _, _, _ = load_observations(self.store, binding.seed_hash)
-        scores = {v.snapshot_hash: v for v in self._published_scores()}
-        if score_hash not in scores:
+        matched = self.scoring.published_scores_by_snapshot((score_hash,))
+        if not matched:
             raise ValueError("portfolio_calibration.published_score_required")
-        score = scores[score_hash]
+        score = matched[-1]
         if score.strategy_package_hash != binding.strategy_package_hash or not recipe_hashes_match(
             score.component_recipe_hash, seed.component_recipe_hash
         ):
@@ -326,7 +323,9 @@ class StrategyCalibrationApplication:
         history = select_calibration_scores(
             tuple(
                 v
-                for v in scores.values()
+                for v in self.scoring.published_scores(
+                    score.strategy_package_hash, (score.component_recipe_hash,)
+                )
                 if v.formation_session > seed.formation_sessions[-1] or v == score
             ),
             package_hash=score.strategy_package_hash,
@@ -456,7 +455,12 @@ class StrategyCalibrationApplication:
         seed, _, _, _ = load_observations(self.store, plan.binding.seed_hash)
         if seed.strategy_package_hash != plan.binding.strategy_package_hash:
             raise ValueError("portfolio_calibration.seed_package_mismatch")
-        published = {v.snapshot_hash for v in self._published_scores()}
+        published = {
+            v.snapshot_hash
+            for v in self.scoring.published_scores_by_snapshot(
+                (*plan.history_score_hashes, plan.score_snapshot_hash)
+            )
+        }
         if (
             not set(plan.history_score_hashes) <= published
             or plan.score_snapshot_hash not in published
