@@ -13,7 +13,7 @@ from pydantic import JsonValue
 
 from alphalattice.capabilities.domain_contracts.domain.models import TypedFailure
 from alphalattice.capabilities.domain_contracts.domain.serialization import (
-    canonical_json_bytes,
+    normalize_json,
     parse_model,
 )
 from alphalattice.capabilities.knowledge.contracts import (
@@ -41,7 +41,7 @@ from alphalattice.capabilities.knowledge.enums import (
     ResourceNamespace,
 )
 from alphalattice.capabilities.knowledge.errors import KnowledgeError, knowledge_failure
-from alphalattice.kernel.identity import blake3_digest
+from alphalattice.kernel.identity import blake3_digest, canonical_json
 
 type ResourceKey = tuple[ResourceKind, str, str]
 
@@ -202,7 +202,8 @@ class SystemResourceCatalog:
                     f"declared resource identity differs: {entry.relative_path}",
                     code="knowledge.resource_integrity",
                 )
-            if blake3_digest(canonical_json_bytes(resource)) != entry.logical_hash:
+            encoded = canonical_json(normalize_json(resource), ensure_ascii=False).encode("utf-8")
+            if blake3_digest(encoded) != entry.logical_hash:
                 raise KnowledgeError(
                     f"declared resource logical hash differs: {entry.relative_path}",
                     code="knowledge.resource_integrity",

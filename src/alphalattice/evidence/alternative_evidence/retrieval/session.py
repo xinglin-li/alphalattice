@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from sys import getsizeof
 from typing import Any, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.control.workspace_runtime.verified_facts import verified_body
+from alphalattice.control.workspace_runtime.verified_facts import verified_body, verified_file_scope
 from alphalattice.evidence.live_evidence.online_sources import (
     PARSE_MEMO_ENTRY_BYTES,
     TableCell,
@@ -790,9 +791,15 @@ class AlternativeEvidenceRetrievalSession:
         """
         if self._closed:
             raise ValueError("alternative_evidence.retrieval_session_closed")
-        return self._worker.submit(
-            self._table_view_refusals, document_id=document_id, placeholders=placeholders
-        ).result()
+        with verified_file_scope():
+            context = copy_context()
+            return self._worker.submit(
+                lambda: context.run(
+                    self._table_view_refusals,
+                    document_id=document_id,
+                    placeholders=placeholders,
+                )
+            ).result()
 
     def _table_view_refusals(
         self, *, document_id: str, placeholders: tuple[TablePlaceholder, ...]
@@ -883,7 +890,11 @@ class AlternativeEvidenceRetrievalSession:
         """
         if self._closed:
             raise ValueError("alternative_evidence.retrieval_session_closed")
-        return self._worker.submit(self._read_table_views, span_handles=span_handles).result()
+        with verified_file_scope():
+            context = copy_context()
+            return self._worker.submit(
+                lambda: context.run(self._read_table_views, span_handles=span_handles)
+            ).result()
 
     def _read_table_views(
         self, *, span_handles: tuple[str, ...]
@@ -896,6 +907,8 @@ class AlternativeEvidenceRetrievalSession:
         self.matter_read_count += 1
         anchors = self._resolve_spans(span_handles, grow=False)
         resolved: list[AlternativeEvidenceResolvedSpan] = []
+        # The session pins these bytes in _originals even if the proof memo evicts their entry.
+        proved_originals: set[tuple[int, str]] = set()
         per_span_bytes = _MAX_TOOL_BYTES // len(span_handles)
         for anchor in anchors:
             placeholder, rows_from = self._table_views[anchor.span_handle]
@@ -908,8 +921,11 @@ class AlternativeEvidenceRetrievalSession:
                     f"original behind {reference.semantic_handle}"
                 )
             content, content_digest, media_type = original
-            if verified_body(content, content_digest, form="raw") is None:
-                raise ValueError("alternative_evidence.table_view_original_tampered")
+            proof_key = (id(content), content_digest)
+            if proof_key not in proved_originals:
+                if verified_body(content, content_digest, form="raw") is None:
+                    raise ValueError("alternative_evidence.table_view_original_tampered")
+                proved_originals.add(proof_key)
             if media_type != "text/html":
                 raise TableViewError(
                     "alternative_evidence.table_view_original_unavailable: the original is "

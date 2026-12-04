@@ -2129,7 +2129,7 @@ def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
     return facts.verified_file_digest(target)
 
 
-def _stored_body_forms(facts, _target, _clock, _tmp_path, monkeypatch) -> str:
+def _stored_body_forms(facts, target, clock, tmp_path, monkeypatch) -> str:
     content = b"one"
     key = blake3(content).hexdigest()
     reads = []
@@ -2166,6 +2166,46 @@ def _stored_body_forms(facts, _target, _clock, _tmp_path, monkeypatch) -> str:
     assert all(row["detail"] != "body_digest" for row in timing.rows())
     assert reads == [key]
 
+    with facts.verified_file_scope(), collect() as timing:
+        assert facts.verified_body(content, _ONE, form="raw") is content
+        assert facts.verified_body(content, _ONE, form="raw", size=len(content)) is content
+        assert facts.verified_body(content, key, form="raw", tagged=False) is content
+        assert facts.verified_body(content, _ONE, form="raw", size=len(content) + 1) is None
+        assert facts.verified_body(b"two", _ONE, form="raw") is None
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 2
+
+    with facts.verified_file_scope(), collect() as timing:
+        assert facts.verified_body(content, _ONE, form="raw") is content
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
+
+    with facts.verified_file_scope(), collect() as timing:
+        stored = zlib_header + zlib.compress(content)
+        body = facts.verified_body(stored, _ONE, form="zlib", size=len(content))
+        assert body == content
+        assert facts.verified_body(body, _ONE, form="raw") is body
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
+
+    _check_largest_stored_body(facts, target, clock)
+
+    target.write_bytes(content)
+    clock.settle(target)
+
+    def read():
+        return facts.verified_body_file(
+            target, ("raw", _ONE), lambda body: facts.verified_body(body, _ONE, form="raw")
+        )
+
+    with facts.verified_file_scope(), collect() as timing:
+        first = read()
+        assert first == content
+        assert read() is first
+        replacement = tmp_path / "body-replacement"
+        replacement.write_bytes(b"two")
+        replacement.replace(target)
+        clock.settle(target)
+        assert read() is None
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 2
+
     def unavailable(*_args, **_kwargs):
         raise RuntimeError("counting unavailable")
 
@@ -2173,6 +2213,29 @@ def _stored_body_forms(facts, _target, _clock, _tmp_path, monkeypatch) -> str:
         monkeypatch.setattr(timing, "add", unavailable)
         assert facts.verified_body(content, _ONE, size=len(content), form="raw") is content
     return _ONE
+
+
+def _check_largest_stored_body(facts, target, clock) -> None:
+    from alphalattice.evidence.alternative_evidence.contracts import MAXIMUM_SOURCE_DOCUMENT_BYTES
+
+    largest = b"x" * MAXIMUM_SOURCE_DOCUMENT_BYTES
+    digest = "blake3:" + blake3(largest).hexdigest()
+    target.write_bytes(facts.SOURCE_OBJECT_ZLIB + zlib.compress(largest, level=0))
+    clock.settle(target)
+
+    def read():
+        return facts.verified_body_file(
+            target,
+            ("zlib", digest, len(largest)),
+            lambda body: facts.verified_body(body, digest, form="zlib", size=len(largest)),
+        )
+
+    with facts.verified_file_scope(), collect() as timing:
+        proved = read()
+        assert proved == largest
+        assert read() is proved
+        assert facts.verified_body(proved, digest, form="raw") is proved
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
 
 
 # Each input, the trust record's hashes it costs (a writer's hash of the file it renamed into

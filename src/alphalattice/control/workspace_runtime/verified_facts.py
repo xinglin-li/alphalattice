@@ -36,6 +36,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -65,6 +66,7 @@ from alphalattice.kernel.identity import (
     Stamp,
     TrustEntry,
     bind_sealed,
+    blake3_from_hex,
     blake3_hex,
     change_xxh3_128_hex,
     handle_stamp,
@@ -94,6 +96,40 @@ _FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = Contex
 _FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
     "verified_file_observations", default=None
 )
+
+type _BodyKey = tuple[object, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _BodyProof:
+    stored: bytes | None
+    body: bytes
+
+
+type _BodyEntry = _BodyProof | _BodyKey
+_BODY_PROOFS: ContextVar[BoundedMemo[_BodyKey, _BodyEntry] | None] = ContextVar(
+    "verified_body_proofs", default=None
+)
+_BODY_PROOF_BYTES = 20 * 1024 * 1024
+"""Room for one maximum admitted Evidence body and its legacy encoded stream."""
+
+
+def _body_proof_size(key: _BodyKey, value: _BodyEntry) -> int:
+    if not isinstance(value, _BodyProof):
+        return 0  # An alias retains its key, not the proved bytes.
+    stored, body = value.stored, value.body
+    return len(body) + (len(stored) if stored is not None and stored is not body else 0)
+
+
+def _kept_body(
+    proofs: BoundedMemo[_BodyKey, _BodyEntry], key: _BodyKey
+) -> tuple[_BodyKey, _BodyProof] | None:
+    held = proofs.get(key)
+    if isinstance(held, tuple):
+        key = held
+        held = proofs.get(key)
+    return (key, held) if isinstance(held, _BodyProof) else None
+
 
 _Key = tuple[str, str]
 _Entry = tuple[tuple[int, int, int], str]
@@ -685,11 +721,17 @@ def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
         yield
         return
     observations: BoundedMemo[str, Stamp] = BoundedMemo()
+    bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
+        capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
+    )
     token = _FILE_OBSERVATIONS.set(observations)
+    body_token = _BODY_PROOFS.set(bodies)
     try:
         yield
     finally:
+        _BODY_PROOFS.reset(body_token)
         _FILE_OBSERVATIONS.reset(token)
+        bodies.close()
         observations.close()
 
 
@@ -978,6 +1020,14 @@ def _body_proof_span() -> Iterator[None]:
                 measurement.__exit__(None, None, None)
 
 
+def world_body_key(locator: bytes) -> str | None:
+    """Resolve a well-formed locator to its body key."""
+    if not locator.startswith(WORLD_OBJECT):
+        return None
+    match = _WORLD_DIGEST.fullmatch(locator, len(WORLD_OBJECT))
+    return None if match is None else match[0].decode("ascii")
+
+
 def verified_body(
     stored: bytes,
     digest: str | None,
@@ -991,20 +1041,39 @@ def verified_body(
 
     A World locator supplies its own hex digest and resolves through the caller's reader. A
     zlib source expands within its recorded size. Other digests are tagged unless the World
-    catalog supplies bare hex. Some records carry only a digest. Every call proves anew.
+    catalog supplies bare hex. Within a read scope, proofs keep the exact immutable object
+    so an address reused by a different byte object cannot inherit its proof.
     """
     if form == "world":
-        if read_world is None or not stored.startswith(WORLD_OBJECT):
+        key = world_body_key(stored)
+        if read_world is None or key is None:
             return None
-        match = _WORLD_DIGEST.fullmatch(stored, len(WORLD_OBJECT))
-        if match is None:
-            return None
-        key = match[0].decode("ascii")
         stored = read_world(key)
         if digest is not None and (not is_blake3(digest) or blake3_hex(digest) != key):
             return None
-        digest, tagged = key, False
-    elif form == "zlib":
+        digest, tagged, form = key, False, "raw"
+
+    if form != "raw" and form != "zlib":
+        raise ValueError(f"verification.body_form_unknown: {form}")
+    if digest is None:
+        return None
+    try:
+        expected = digest if tagged else blake3_from_hex(digest)
+    except ValueError:
+        return None
+    if form == "raw" and size is not None and len(stored) != size:
+        return None
+
+    proofs = None if full_proof() else _BODY_PROOFS.get()
+    supplied = stored
+    proof_key = ("bytes", id(supplied), expected, size if form == "zlib" else None, form)
+    if proofs is not None and (held := _kept_body(proofs, proof_key)) is not None:
+        proof = held[1]
+        pinned = proof.body if form == "raw" else proof.stored
+        if pinned is supplied:
+            return proof.body
+
+    if form == "zlib":
         if size is None or size < 0 or not stored.startswith(SOURCE_OBJECT_ZLIB):
             return None
         expander = zlib.decompressobj()
@@ -1012,16 +1081,46 @@ def verified_body(
             stored = expander.decompress(memoryview(stored)[len(SOURCE_OBJECT_ZLIB) :], size + 1)
         except zlib.error:
             return None
-        if not expander.eof or expander.unused_data:
+        if not expander.eof or expander.unused_data or len(stored) != size:
             return None
-    elif form != "raw":
-        raise ValueError(f"verification.body_form_unknown: {form}")
-    if digest is None or (size is not None and len(stored) != size):
-        return None
+
     with _body_proof_span():
         hashed = integrity_blake3(stored)
-    actual = tagged_blake3(hashed) if tagged else hashed.hexdigest()
-    return stored if actual == digest else None
+    if tagged_blake3(hashed) != expected:
+        return None
+    if proofs is not None:
+        proofs[proof_key] = _BodyProof(supplied, stored)
+        proofs[("body", id(stored))] = proof_key
+        if form == "zlib":
+            proofs[("bytes", id(stored), expected, None, "raw")] = proof_key
+    return stored
+
+
+def verified_body_file[T: bytes | None](
+    path: Path,
+    identity: tuple[object, ...],
+    decode: Callable[[bytes], T],
+) -> T:
+    """Open a sealed body through this scope, using the current native file stamp.
+
+    The caller binds the expected digest and decoder form in identity. A new file or write
+    changes the stamp, so another read proves the new bytes before it can be kept.
+    """
+    proofs = None if full_proof() else _BODY_PROOFS.get()
+    if proofs is None:
+        return decode(path.read_bytes())
+    with path.open("rb") as handle:
+        stamp = _DIGEST_TRUST.reuse_stamp(handle)
+        key = ("file", os.path.normcase(os.path.abspath(path)), stamp, *identity)
+        if stamp is not None and (held := _kept_body(proofs, key)) is not None:
+            return cast(T, held[1].body)
+        body = decode(handle.read())
+        if body is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
+            owner = _kept_body(proofs, ("body", id(body)))
+            proofs[key] = (
+                owner[0] if owner is not None and owner[1].body is body else _BodyProof(None, body)
+            )
+        return body
 
 
 def file_read_stamp(handle: BinaryIO) -> Stamp:

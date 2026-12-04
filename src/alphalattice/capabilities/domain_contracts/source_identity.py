@@ -38,6 +38,7 @@ from alphalattice.kernel.identity import (
 )
 
 from .adapter_families import declared, product_entry_points
+from .environment import file_trust
 from .identity import canonical_hash
 
 _PHYSICAL_NAMESPACE_GROUPS = frozenset(
@@ -143,8 +144,10 @@ def source_component_id_from_tracked_path(tracked_path: str) -> str:
 type SourceSyntaxKey = tuple[bytes, str, tuple[tuple[str, str], ...]]
 type SourceSyntaxValue = tuple[str, tuple[str, ...]]
 type SourceSyntaxProofs = dict[SourceSyntaxKey, SourceSyntaxValue]
-_PARSED: BoundedMemo[SourceSyntaxKey, SourceSyntaxValue] = BoundedMemo(capacity=2048)
-"""Syntax and imports indexed by exact bytes, package and import bindings."""
+type _StampedSyntaxKey = tuple[tuple[Path, Stamp], str, tuple[tuple[str, str], ...]]
+type _SyntaxEntry = tuple[SourceSyntaxKey, SourceSyntaxValue]
+_PARSED: BoundedMemo[SourceSyntaxKey | _StampedSyntaxKey, _SyntaxEntry] = BoundedMemo(capacity=2048)
+"""Syntax and imports indexed by confirmed file stamp or exact bytes, package and bindings."""
 
 
 def source_syntax_digest(path: Path) -> str:
@@ -331,12 +334,44 @@ def _package(module: str, path: Path) -> str:
 
 def _parsed(
     path: Path, package: str, *, bindings: tuple[tuple[str, str], ...] = ()
-) -> tuple[str, tuple[str, ...]]:
+) -> SourceSyntaxValue:
+    bound_stamp, stamp = _trusted_source_stamp(path)
+    key = ((path, stamp), package, bindings) if stamp is not None else None
+    if key is not None and (entry := _PARSED.get(key)) is not None:
+        _confirm_source_stamp(path, key[0][1])
+        exact, value = entry
+        if (proofs := _SYNTAX_PROOFS.get()) is not None:
+            proofs[exact] = value
+        return value
+
+    payload = _read_source_bytes(path, stamp=bound_stamp)
+    value = _parsed_payload(payload, package=package, filename=path.name, bindings=bindings)
+    if key is not None:
+        _PARSED[key] = (payload, package, bindings), value
+    return value
+
+
+def _read_source_bytes(path: Path, *, stamp: Stamp | None = None) -> bytes:
     try:
-        payload = path.read_bytes()
+        if stamp is None:
+            return path.read_bytes()
+        with path.open("rb") as handle:
+            before = FileDigestTrust.stamp(path, handle=handle)
+            if before != stamp:
+                raise ValueError(f"shared_kernel.source_identity_unsettled:{path}")
+            payload = handle.read()
+            named = path.stat()
+            if (
+                FileDigestTrust.stamp(path, handle=handle) != before
+                or (named.st_dev, named.st_ino) != before[:2]
+            ):
+                raise ValueError(f"shared_kernel.source_identity_unsettled:{path}")
     except OSError as error:
+        if stamp is not None:
+            raise ValueError(f"shared_kernel.source_identity_unsettled:{path}") from error
         raise ValueError("shared_kernel.source_syntax_unreadable") from error
-    return _parsed_payload(payload, package=package, filename=path.name, bindings=bindings)
+    _confirm_source_stamp(path, stamp)
+    return payload
 
 
 _SYNTAX_PROOFS = ContextVar[SourceSyntaxProofs | None]("source_syntax_proofs", default=None)
@@ -352,25 +387,27 @@ def source_syntax_proofs(held: SourceSyntaxProofs | None = None) -> Iterator[Sou
     proofs = {} if held is None else held
     token = _SYNTAX_PROOFS.set(proofs)
     try:
-        yield proofs
+        with source_role_acquisition():
+            yield proofs
     finally:
         _SYNTAX_PROOFS.reset(token)
 
 
 def _parsed_payload(
     payload: bytes, *, package: str, filename: str, bindings: tuple[tuple[str, str], ...] = ()
-) -> tuple[str, tuple[str, ...]]:
+) -> SourceSyntaxValue:
     proofs = _SYNTAX_PROOFS.get()
     exact = (payload, package, bindings)
     if proofs is not None and (held := proofs.get(exact)) is not None:
         return held
-    kept = _PARSED.get(exact)
-    if kept is None:
+    entry = _PARSED.get(exact)
+    if entry is None:
         tree = _mutable_tree(payload, filename, change_xxh3_128_hex(payload))
         imported = _imports(tree, package=package)
         if bindings:
             _bind_syntax_imports(tree, dict(bindings))
-        kept = _PARSED[exact] = (_syntax_digest(tree), imported)
+        entry = _PARSED[exact] = exact, (_syntax_digest(tree), imported)
+    kept = entry[1]
     if proofs is not None:
         proofs[exact] = kept
     return kept
@@ -657,7 +694,8 @@ def canonical_closure(
     Returns:
         Each closure module's digest, by module name.
     """
-    return _canonical_digests(_walked(entries, root, rule, frozenset(), _canonical_walk), rule)
+    with source_role_acquisition():
+        return _canonical_digests(_walked(entries, root, rule, frozenset(), _canonical_walk), rule)
 
 
 def _canonical_digests(parsed: dict[str, _Canonical], rule: NumberDecidingRule) -> dict[str, str]:
@@ -828,7 +866,21 @@ def _routed(held: _Canonical) -> _Canonical:
 
 
 def _canonical(path: Path, package: str) -> _Canonical:
-    key, payload = _keyed(path, package)
+    bound_stamp, stamp = _trusted_source_stamp(path)
+    identity = path, package
+    held = _MODULE_STAMPS.get(identity) if stamp is not None else None
+    if stamp is not None and held is not None and held[0] == stamp:
+        _confirm_source_stamp(path, stamp)
+        return held[1]
+    parsed = _read_canonical(path, package, stamp=bound_stamp)
+    if stamp is not None:
+        _MODULE_STAMPS[identity] = stamp, parsed
+    return parsed
+
+
+def _read_canonical(path: Path, package: str, *, stamp: Stamp | None = None) -> _Canonical:
+    payload = _read_source_bytes(path, stamp=stamp)
+    key = _bytes_key(payload, package)
     kept = _CANONICAL.get(key)
     if kept is None:
         kept = _CANONICAL[key] = _cached_canonical(payload, key, path.name)
@@ -977,14 +1029,6 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
     except OSError:
         with suppress(OSError):
             partial.unlink(missing_ok=True)
-
-
-def _keyed(path: Path, package: str) -> tuple[tuple[str, str], bytes]:
-    try:
-        payload = path.read_bytes()
-    except OSError as error:
-        raise ValueError("shared_kernel.source_syntax_unreadable") from error
-    return _bytes_key(payload, package), payload
 
 
 _TREES: BoundedMemo[tuple[str, bytes], ast.Module] = BoundedMemo()
@@ -1465,6 +1509,16 @@ class _RoleSources:
         self.confirmed: dict[Path, _FileVersion] = {}
         self.phase: str | None = None
         self.phase_releases: dict[object, Callable[[str], None]] = {}
+        self._observations = Lock()
+
+    def version(self, path: Path) -> _FileVersion:
+        with self._observations:
+            version = self.confirmed.get(path)
+            if version is None:
+                version = self.opened.get(path)
+            if version is None:
+                version = self.opened[path] = _file_version(path)
+            return version
 
 
 _ACQUIRED_ROLE_SOURCES: ContextVar[_RoleSources | None] = ContextVar(
@@ -1519,37 +1573,57 @@ def _settled_stamp(stamp: Stamp | None, recorded_at: int) -> bool:
     return stamp is not None and recorded_at - max(stamp[-2:]) > RACY_SECONDS * 10**9
 
 
+def _trusted_source_stamp(path: Path) -> tuple[Stamp | None, Stamp | None]:
+    """Return the stamp for a cold read and the settled stamp for a retained parse."""
+    scope = _ACQUIRED_ROLE_SOURCES.get()
+    trust = file_trust()
+    if scope is None and not trust:
+        return None, None
+    try:
+        present, stamp = scope.version(path) if scope is not None else _file_version(path)
+    except OSError:
+        return None, None
+    if not present:
+        return None, None
+    settled_stamp = stamp if trust and _settled_stamp(stamp, wall_time_ns()) else None
+    return (stamp if scope is not None else settled_stamp), settled_stamp
+
+
+def _confirm_source_stamp(path: Path, stamp: Stamp) -> None:
+    """Share an observation proved by retained syntax or the bracketed cold read."""
+    if (scope := _ACQUIRED_ROLE_SOURCES.get()) is not None:
+        scope.confirmed[path] = True, stamp
+
+
 class _ClosureInputs:
     """Files and absent import candidates encountered while resolving a role."""
 
     def __init__(self, acquired: _RoleSources | None) -> None:
         self.recorded_at = wall_time_ns()
+        self.scoped = acquired is not None
         self.acquired = acquired if acquired is not None else _RoleSources()
         self.versions: dict[Path, _FileVersion] = {}
         self.parsed: dict[tuple[Path, str], tuple[Stamp, _Canonical]] = {}
 
     def is_file(self, path: Path) -> bool:
         if path not in self.versions:
-            version = self.acquired.confirmed.get(path)
-            if version is None:
-                if path not in self.acquired.opened:
-                    self.acquired.opened[path] = _file_version(path)
-                version = self.acquired.opened[path]
-            self.versions[path] = version
+            self.versions[path] = self.acquired.version(path)
         return self.versions[path][0]
 
     def canonical(self, path: Path, package: str) -> tuple[_Canonical, tuple[str, ...]]:
         stamp = self.versions[path][1]
         identity = path, package
-        settled = _settled_stamp(stamp, self.recorded_at)
+        settled = stamp is not None and _settled_stamp(stamp, self.recorded_at)
         held = _MODULE_STAMPS.get(identity) if settled else None
-        if held is not None and held[0] == stamp:
+        if stamp is not None and held is not None and held[0] == stamp:
             parsed = held[1]
+            if self.scoped:
+                self.acquired.confirmed[path] = True, stamp
         else:
             # New bytes need their own final check. A retained parse can carry the
             # observation already confirmed by another role in this acquisition.
             self.acquired.confirmed.pop(path, None)
-            parsed = _canonical(path, package)
+            parsed = _read_canonical(path, package, stamp=stamp if self.scoped else None)
             if settled and stamp is not None:
                 self.parsed[identity] = stamp, parsed
         routed = _routed(parsed)  # an installed route is identity input, as in canonical_closure

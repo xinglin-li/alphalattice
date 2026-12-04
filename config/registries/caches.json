@@ -818,7 +818,7 @@
         "path_expression": "In-memory _MODULE_STAMPS in source_identity"
       },
       "source_commit": "a31a8dfb41cccaaea75de370781874053b6b488e",
-      "description": "Reuses the canonical module input across roles that reach the same file."
+      "description": "Reuses the canonical module input for closures and roles that reach the same file."
     },
     "src/alphalattice/protocols/actor_execution/projections.py::_cl100k::module-cl100k": {
       "owner": "alphalattice.protocols.actor_execution",
@@ -866,9 +866,9 @@
         "src/alphalattice/capabilities/domain_contracts/source_identity.py::_PARSED"
       ],
       "definition_line": 145,
-      "key": "Complete source bytes, relative-import package and moved-module bindings",
-      "dependency_coverage": "Yes: source bytes, relative-import package and bindings used to name syntax imports",
-      "invalidation_rule": "A change to any key input computes a new entry",
+      "key": "Complete source bytes or source path and confirmed stamp, relative-import package and moved-module bindings",
+      "dependency_coverage": "Yes: exact bytes or file identity, size and change clocks, plus the package and bindings used to name syntax imports",
+      "invalidation_rule": "Changed inputs compute a new entry; untrusted or unsettled stamps use bytes",
       "size_bound": "2048 entries",
       "bound_scope": "process",
       "eviction": "LRU at capacity",
@@ -878,7 +878,7 @@
         "path_expression": "In-memory _PARSED in its module, instance, or call namespace"
       },
       "source_commit": "d058b5a3630e1e14b1713299f0ac176916f07d0e",
-      "description": "Keeps Python syntax digests and import bindings for identical source bytes and package context."
+      "description": "Keeps Python syntax digests and imports for identical source bytes and package context, avoiding a byte read for a confirmed stamp."
     },
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._TREES::source-ast-bytes": {
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -4240,6 +4240,25 @@
       },
       "source_commit": "7d96fb1694d1d04e9a4a26e739056c753ee1b43e",
       "description": "Keeps macOS' proc_pid_rusage, typed, for the memory meter's footprint readings in one process."
+    },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._BODY_PROOFS::request-body-proofs": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_BODY_PROOFS"
+      ],
+      "definition_line": 110,
+      "key": "Exact immutable body object or normalized file path and settled stamp, plus its expected identity and decode form",
+      "dependency_coverage": "Verified stored and decoded body, original digest, size, and decoder identity",
+      "invalidation_rule": "A new body object, a changed file stamp, the end of the file scope, or full proof",
+      "size_bound": "64 entries and 20 MiB of retained body buffers per verified file scope, with one charge for aliased buffers",
+      "bound_scope": "request or Task stage",
+      "eviction": "Least recently used at capacity; cleared at scope exit",
+      "safe_to_drop": "Yes. Open and prove the body again using its original commitment.",
+      "location": {
+        "scope": "request or Task stage",
+        "path_expression": "In-memory _BODY_PROOFS"
+      },
+      "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
     }
   }
 }

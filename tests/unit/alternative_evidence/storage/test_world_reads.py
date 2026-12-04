@@ -71,9 +71,9 @@ def test_a_world_body_read_returns_its_verified_bytes_or_refuses_by_name(tmp_pat
 def test_a_missing_body_blob_is_refused_by_name(tmp_path):
     """World's blob for a body is not on disk: the read refuses by its code, and no longer offers
     the removed rollback setting as a way on."""
-    missing = tmp_path / "blobs" / ("c" * 64)
+    missing = world_reads.WORLD_OBJECT + b"c" * 64
     with pytest.raises(DataError) as refused:
-        world_reads._blob(missing)
+        world_reads.locator_body(missing, tmp_path, digest="blake3:" + "d" * 64)
     assert refused.value.failure.code == "alternative_evidence.world_body_missing"
     assert "ALPHALATTICE_EVIDENCE_READS" not in str(refused.value)
 

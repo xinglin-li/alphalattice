@@ -14,14 +14,14 @@ from alphalattice.capabilities.domain_contracts.domain.base import (
     ShortString,
 )
 from alphalattice.capabilities.domain_contracts.domain.models import TypedFailure
-from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
+from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
 from alphalattice.capabilities.knowledge.enums import (
     ArgumentValueKind,
     ResolutionStatus,
     ResourceKind,
     ResourceNamespace,
 )
-from alphalattice.kernel.identity import blake3_digest
+from alphalattice.kernel.identity import blake3_digest, canonical_json
 
 StableId = Annotated[
     str,
@@ -291,7 +291,10 @@ class ArgumentRule(DomainModel):
             raise ValueError("argument minimum cannot exceed maximum")
         if self.has_default and not _argument_value_matches_rule(self.default, self):
             raise ValueError("argument default does not satisfy its rule")
-        encoded_allowed = tuple(canonical_json_bytes(value) for value in self.allowed_values)
+        encoded_allowed = tuple(
+            canonical_json(normalize_json(value), ensure_ascii=False)
+            for value in self.allowed_values
+        )
         if len(encoded_allowed) != len(set(encoded_allowed)):
             raise ValueError("allowed argument values must be unique")
         if any(not _argument_value_matches_rule(value, self) for value in self.allowed_values):
@@ -470,18 +473,17 @@ def _package_argument_audit_hash(
     normalized_arguments: tuple[tuple[str, ArgumentValue], ...],
     failure: TypedFailure | None,
 ) -> str:
-    return blake3_digest(
-        canonical_json_bytes(
-            {
-                "status": status,
-                "reference": reference,
-                "submitted_argument_names": submitted_argument_names,
-                "installed_versions": installed_versions,
-                "normalized_arguments": normalized_arguments,
-                "failure": failure,
-            }
-        )
+    value = normalize_json(
+        {
+            "status": status,
+            "reference": reference,
+            "submitted_argument_names": submitted_argument_names,
+            "installed_versions": installed_versions,
+            "normalized_arguments": normalized_arguments,
+            "failure": failure,
+        }
     )
+    return blake3_digest(canonical_json(value, ensure_ascii=False).encode("utf-8"))
 
 
 def _matches_argument_kind(value: ArgumentValue, kind: ArgumentValueKind) -> bool:
@@ -525,8 +527,11 @@ def _argument_value_matches_rule(value: ArgumentValue, rule: ArgumentRule) -> bo
     if not _matches_argument_kind(value, rule.value_kind):
         return False
     if rule.allowed_values:
-        encoded = canonical_json_bytes(value)
-        if all(canonical_json_bytes(allowed) != encoded for allowed in rule.allowed_values):
+        encoded = canonical_json(normalize_json(value), ensure_ascii=False)
+        if all(
+            canonical_json(normalize_json(allowed), ensure_ascii=False) != encoded
+            for allowed in rule.allowed_values
+        ):
             return False
     numbers = _argument_numbers(value)
     if rule.minimum is not None:

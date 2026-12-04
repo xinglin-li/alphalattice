@@ -38,7 +38,11 @@ from typing import Any, Final
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
-from alphalattice.control.workspace_runtime.verified_facts import WORLD_OBJECT, verified_body
+from alphalattice.control.workspace_runtime.verified_facts import (
+    WORLD_OBJECT,
+    verified_body,
+    verified_body_file,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import data_root
@@ -577,8 +581,12 @@ def _import_original(
     member = resolve_confined(sources, f"{_CARRIED_ORIGINALS}/{filename}")
     if not member.is_file():
         return
-    content = member.read_bytes()
-    if verified_body(content, name, form="raw", size=reference.content_bytes) is None:
+    content = verified_body_file(
+        member,
+        ("carried-original", name, reference.content_bytes),
+        lambda stored: verified_body(stored, name, form="raw", size=reference.content_bytes),
+    )
+    if content is None:
         raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
     digest = blake3_hex(name)
     locator = WORLD_OBJECT + digest.encode("ascii")

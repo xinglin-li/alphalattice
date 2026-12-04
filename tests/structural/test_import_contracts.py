@@ -541,8 +541,18 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         "import json\nfrom alphalattice.kernel.identity import identity_blake3\ndef key(v):\n"
         "    text = json.dumps(v, sort_keys=True)\n    return identity_blake3(text.encode())\n",
         [
-            f"{_STORE}:5: owner-bypass canonical-json key; hash a value through "
-            "kernel.identity's canonical_hash"
+            f"{_STORE}:5: owner-bypass canonical-json key; encode or hash a value through "
+            "kernel.identity's canonical_json or canonical_hash"
+        ],
+        {},
+    ),
+    "a-strict-canonical-encoder-is-refused-without-a-local-digest": (
+        _STORE,
+        "from json import dumps as encode\ndef canonical_bytes(v):\n"
+        "    return encode(v, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()\n",
+        [
+            f"{_STORE}:3: owner-bypass canonical-json canonical_bytes; encode or hash a value "
+            "through kernel.identity's canonical_json or canonical_hash"
         ],
         {},
     ),
@@ -566,8 +576,8 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         "import json as j\nfrom alphalattice.kernel.identity import identity_blake3\ndef key(v):\n"
         "    return identity_blake3(j.dumps(v).encode())\n",
         [
-            f"{_STORE}:4: owner-bypass canonical-json key; hash a value through "
-            "kernel.identity's canonical_hash"
+            f"{_STORE}:4: owner-bypass canonical-json key; encode or hash a value through "
+            "kernel.identity's canonical_json or canonical_hash"
         ],
         {},
     ),
@@ -576,8 +586,8 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         "from json import dumps\nfrom alphalattice.kernel.identity import identity_blake3\n"
         "def key(v):\n    payload = dumps(v).encode()\n    return identity_blake3(payload)\n",
         [
-            f"{_STORE}:5: owner-bypass canonical-json key; hash a value through "
-            "kernel.identity's canonical_hash"
+            f"{_STORE}:5: owner-bypass canonical-json key; encode or hash a value through "
+            "kernel.identity's canonical_json or canonical_hash"
         ],
         {},
     ),

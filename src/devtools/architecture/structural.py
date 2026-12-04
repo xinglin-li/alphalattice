@@ -2025,7 +2025,9 @@ credited with that form; every other site of the kind is refused by name unless
 _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "connect": "open the database through its store's owner",
     "digest-tag": "tag or match a digest through kernel.identity (tagged_blake3, is_blake3)",
-    "canonical-json": "hash a value through kernel.identity's canonical_hash",
+    "canonical-json": (
+        "encode or hash a value through kernel.identity's canonical_json or canonical_hash"
+    ),
     "file-verification": "verify the file through verified_facts.verified_file_digest",
     "unrecorded-seal": "record the placed file's digest with record_sealed",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
@@ -2412,7 +2414,8 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
     name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
     code (a tag, a prefix test or a pattern; a docstring is none). ``canonical-json``: a byte
-    digest taken of ``json.dumps`` text, directly or through a name the function assigned it to.
+    digest taken of ``json.dumps`` text, directly or through a name the function assigned it to,
+    or a separate strict, compact, sorted JSON encoder.
     ``file-verification``: a byte digest compared in place, one taken of ``read_bytes()``, or an
     ``update_mmap`` read. ``unrecorded-seal``: a function that takes a byte digest or a digest
     filename and places a file (``os.replace``, a one-argument ``replace`` or ``rename``, or the
@@ -2818,13 +2821,26 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         def dumps(c: ast.AST) -> bool:
             return isinstance(c, ast.Call) and resolved(c) == "json.dumps"
 
+        def strict_canonical_encoder(c: ast.Call) -> bool:
+            if resolved(c) not in {"json.dumps", "json.JSONEncoder"}:
+                return False
+            options = {option.arg: option.value for option in c.keywords}
+            match options.get("sort_keys"), options.get("allow_nan"), options.get("separators"):
+                case ast.Constant(value=True), ast.Constant(value=False), ast.Tuple(
+                    elts=[ast.Constant(value=","), ast.Constant(value=":")]
+                ):
+                    return True
+            return False
+
         dumped = carried(dumps, values)
         for n in body:
-            if (
-                isinstance(n, ast.Call)
-                and called(n) in _BYTE_DIGESTS
-                and not _within(n, parents, operation)  # the outermost digest, once
-                and any(holds(argument, dumps, dumped) for argument in n.args)
+            if isinstance(n, ast.Call) and (
+                strict_canonical_encoder(n)
+                or (
+                    called(n) in _BYTE_DIGESTS
+                    and not _within(n, parents, operation)  # the outermost digest, once
+                    and any(holds(argument, dumps, dumped) for argument in n.args)
+                )
             ):
                 sites.append([n.lineno, "canonical-json", own])
 
