@@ -1955,6 +1955,18 @@
       "seconds": 10,
       "lower_layer": "Its behaviour is pytest's own fixture scopes, a real Host's construction and the wrapped operation door the root conftest installs."
     },
+    "evaluation.codex_real_use_removes_only_its_own_sign_in": {
+      "description": "A sign-in copy is removed only by the take that created it, in a Codex turn or a fresh run; a pre-existing copy survives a fileless, missing or refused take, and none lands on its source or the person's Codex.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.codex_real_use_takes_queued_wakes_before_its_script": {
+      "description": "With wakes queued, a Codex-host real-use turn sends no prompt of its own, so Codex delivers each once in queue order and the script waits; with none, it sends the script.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.continuation_snapshot_integrity": {
       "description": "A native acceptance continuation admits only the exact tracked bytes written by its recorded prestart configure and refuses other tracked changes.",
       "owner": "devtools.evaluation",
